@@ -6,7 +6,9 @@ Create Date: 2026-11-27
 
 * ``payroll_sheets.basis`` (``paid`` | ``held``, NOT NULL, default ``paid``): the basis of the month when the sheet was saved; every sheet that exists is ``paid`` (the only rule there was).  The screens and the
   Excel read the basis of a month from the answer, never from the settings of the centre.
-Rollback (downgrade): the constraint and the column are dropped.
+* The UPDATE OF THE DATA (B7, not a branch of compatibility): a centre that has at least one sheet or one payout gets ``payroll_basis = paid`` from ``min`` (its history was calculated so) with a line in the
+  journal of the rules written by «обновление данных»; a centre without any stays without a choice (the payroll asks the owner).  A centre that already has a choice is not touched (run twice: no duplicates).
+Rollback (downgrade): the choices and their journal lines are removed, the constraint and the column are dropped.
 """
 from __future__ import annotations
 
@@ -29,9 +31,34 @@ def upgrade() -> None:
     op.execute(f"ALTER TABLE payroll_sheets DROP CONSTRAINT IF EXISTS {CHECK}")
     op.execute(f"ALTER TABLE payroll_sheets ADD CONSTRAINT {CHECK} CHECK (basis IN ('paid', 'held')) NOT VALID")
     op.execute(f"ALTER TABLE payroll_sheets VALIDATE CONSTRAINT {CHECK}")
+    op.execute(GRANT_PAID)
+
+
+GRANT_PAID = """
+WITH history AS (
+    SELECT o.id AS org_id FROM organizations o
+    WHERE (EXISTS (SELECT 1 FROM payroll_sheets s WHERE s.org_id = o.id) OR EXISTS (SELECT 1 FROM payroll_payouts p WHERE p.org_id = o.id))
+      AND NOT (COALESCE(o.settings -> 'policy', '{}'::jsonb) ? 'payroll_basis')
+), changed AS (
+    UPDATE organizations o
+       SET settings = jsonb_set(
+               COALESCE(o.settings, '{}'::jsonb), '{policy}',
+               COALESCE(o.settings -> 'policy', '{}'::jsonb) || jsonb_build_object('payroll_basis', jsonb_build_array(
+                   jsonb_build_object('from', 'min', 'value', 'paid', 'at', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US')))), true)
+      FROM history WHERE o.id = history.org_id
+    RETURNING o.id
+)
+INSERT INTO org_money_audit (id, org_id, actor_id, action, occurred_at, details)
+SELECT gen_random_uuid(), id, NULL, 'policy_changed', now() AT TIME ZONE 'utc',
+       jsonb_build_object('section', 'payroll', 'key', 'payroll_basis', 'before', 'null'::jsonb, 'after', 'paid', 'from', 'min', 'kind', 'first', 'by', 'обновление данных',
+                          'text', 'За что платим преподавателю: не выбрано → за оплаченные уроки (обновление данных: у центра уже есть зарплата)')
+FROM changed
+"""
 
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
+    op.execute("DELETE FROM org_money_audit WHERE action = 'policy_changed' AND details ->> 'section' = 'payroll'")
+    op.execute("UPDATE organizations SET settings = settings #- '{policy,payroll_basis}' WHERE settings -> 'policy' ? 'payroll_basis'")
     op.execute(f"ALTER TABLE payroll_sheets DROP CONSTRAINT IF EXISTS {CHECK}")
     op.drop_column("payroll_sheets", "basis")
