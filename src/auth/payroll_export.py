@@ -52,8 +52,13 @@ LEGEND_GREY = "серая 1 — засчитан, но ученик не зап�
 LEGEND_GREY_INCLUDED = "серая 1 — засчитан, но ученик не заплатил (в «Заработано» входит только с «да» в колонке «Включено в расчёт»)"
 
 
-def legend_line(show_included: bool) -> str:
-    """The legend names the column «Включено в расчёт» only when the file has it."""
+HELD_NOTE = "Основа: за все проведённые уроки"          # B1 (Б6): the caption of a sheet of a month paid «за все проведённые уроки» (the words of the basis, ``payroll_service.basis_words``)
+
+
+def legend_line(show_included: bool, show_unpaid: bool = True) -> str:
+    """The legend names the column «Включено в расчёт» only when the file has it; a sheet of a month paid «за все проведённые уроки» has no grey cell and no column «Не оплачено уроков» - no word about them."""
+    if not show_unpaid:
+        return LEGEND_HEAD + LEGEND_TAIL[3:]
     return LEGEND_HEAD + (LEGEND_GREY_INCLUDED if show_included else LEGEND_GREY) + LEGEND_TAIL
 
 
@@ -188,6 +193,8 @@ def sheet_status(sheet: Mapping[str, Any]) -> str:
                    + (" (месяц открыт)" if payout.get("basis") == "fresh" else " — сохраните новую сумму"))
     if sheet.get("note"):
         status += f" · Примечание: {sheet['note']}"
+    if sheet.get("basis") == "held":
+        status += f" · {HELD_NOTE}"
     return status
 
 
@@ -195,12 +202,13 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     """One teacher's sheet (``SheetOut.model_dump()``)."""
     columns, column_of = _columns(sheet)
     lines = sheet["lines"]
-    show_included = any(line.get("include_unpaid") for line in lines)        # empty in the normal case: only when the owner used it
+    show_unpaid = sheet.get("basis") != "held"                                # B1 (Б6): a month paid «за все проведённые уроки» has no «не оплачено» - no column, no grey cell
+    show_included = show_unpaid and any(line.get("include_unpaid") for line in lines)        # empty in the normal case: only when the owner used it
     first_date_col = len(HEADERS_LEFT) + 1
     last_date_col = first_date_col + len(columns) - 1
     right_col = last_date_col + 1
     included_col = right_col + 2 if show_included else None
-    amount_col = right_col + (3 if show_included else 2)
+    amount_col = right_col + 1 + (1 if show_unpaid else 0) + (1 if show_included else 0)
     width = amount_col
     many_groups = len({line["group_id"] for line in lines}) > 1
 
@@ -217,7 +225,8 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
         xs.header_cell(ws, header_row, first_date_col + i, date.fromisoformat(day),
                        number_format=xs.DATE_SHORT if k == 0 else f'DD.MM" ({k + 1})"')
     xs.header_cell(ws, header_row, right_col, HEADER_COUNTED)
-    xs.header_cell(ws, header_row, right_col + 1, HEADER_UNPAID)
+    if show_unpaid:
+        xs.header_cell(ws, header_row, right_col + 1, HEADER_UNPAID)
     if included_col:
         xs.header_cell(ws, header_row, included_col, HEADER_INCLUDED)
     xs.header_cell(ws, header_row, amount_col, HEADER_EARNED)
@@ -237,8 +246,8 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
         nonlocal row
         if current_group is None or not many_groups:
             return
-        values = {right_col: sums["counted"], right_col + 1: sums["unpaid"], amount_col: sums["amount"]}
-        xs.total_row(ws, row, f"Итого: {group_name}", values, width, formats={right_col: "0", right_col + 1: "0"})
+        values = {right_col: sums["counted"], **({right_col + 1: sums["unpaid"]} if show_unpaid else {}), amount_col: sums["amount"]}
+        xs.total_row(ws, row, f"Итого: {group_name}", values, width, formats={right_col: "0", **({right_col + 1: "0"} if show_unpaid else {})})
         row += 1
 
     for line in lines:
@@ -275,7 +284,7 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
                 _put(ws, row, col, 0, **{**style, "font": red, "fill": excused_fill})
             elif state == engine.EXCUSED_PENDING:
                 _put(ws, row, col, "Ув.?", **{**style, "fill": pending_fill})
-            elif state == engine.UNPAID:
+            elif state == engine.UNPAID and show_unpaid:
                 _put(ws, row, col, 1, **{**style, "fill": unpaid_fill, "font": grey})
             elif state == engine.UNDECIDED:                                  # #154: an additional lesson whose payment is not decided yet (not in the sum)
                 _put(ws, row, col, "ждёт решения", **{**style, "fill": pending_fill, "font": grey})
@@ -286,7 +295,8 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
         for col in range(first_date_col, last_date_col + 1):                 # a day without a mark still has its borders
             ws.cell(row=row, column=col).border = xs.BORDER
         _put(ws, row, right_col, line["counted"], font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-        _put(ws, row, right_col + 1, line["unpaid"], font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
+        if show_unpaid:
+            _put(ws, row, right_col + 1, line["unpaid"], font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
         if included_col:
             _put(ws, row, included_col, "да" if line.get("include_unpaid") else None, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
         _put(ws, row, amount_col, line["amount"], font=xs.FONT_BODY, border=xs.BORDER, number_format=MONEY, alignment=xs.ALIGN_CENTER_TOP)
@@ -294,8 +304,8 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     subtotal()
 
     # ---- the blue «Итого» row of the table
-    totals = {right_col: sheet["counted_total"], right_col + 1: sheet["unpaid_total"], amount_col: sheet["total_amount"]}
-    xs.total_row(ws, row, "Итого", totals, width, formats={right_col: "0", right_col + 1: "0"})
+    totals = {right_col: sheet["counted_total"], **({right_col + 1: sheet["unpaid_total"]} if show_unpaid else {}), amount_col: sheet["total_amount"]}
+    xs.total_row(ws, row, "Итого", totals, width, formats={right_col: "0", **({right_col + 1: "0"} if show_unpaid else {})})
 
     # ---- «Заработано / Выплачено / К выплате» (blue) and the payouts
     payout = sheet.get("payout")
@@ -330,7 +340,7 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     # ---- the legend of the codes of the date columns: one quiet line
     row += 2
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=width)
-    _put(ws, row, 1, legend_line(show_included), font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT_TOP)
+    _put(ws, row, 1, legend_line(show_included, show_unpaid), font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT_TOP)
 
     # ---- widths: from the content; a lesson day is as narrow as its date
     xs.autosize(ws, header_row_number=header_row, last_col=width, min_width=10, wrap_cols=(1, 4),
@@ -363,7 +373,8 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
     for item in unsaved:
         rows.append((item.get("teacher_name") or "Преподаватель", None, item.get("note") or UNSAVED_NOTE))
     status = xs.words_join([f"По состоянию на {xs.date_ru(as_of)}" if as_of else None, f"Учителей: {len(rows)}",
-                            f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None])
+                            f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None,
+                            HELD_NOTE if any(s.get("basis") == "held" for s in sheets) else None])
     title = f"Зарплата — {xs.month_title(month)}" + (f" · {org_name}" if org_name else "")
     header_row = xs.title_block(ws, [clean_text(title), status,
                                      f"Заработано {_sum(totals[2])} · Выплачено {_sum(totals[3])} · К выплате {_sum(totals[4])}"], width)
