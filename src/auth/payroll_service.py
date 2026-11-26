@@ -59,6 +59,7 @@ from src.models.auth import (
 )
 
 from . import business_clock as bc
+from . import centre_policy
 from .closed_period import open_lesson_key, unconfirmed_cancellations
 from . import lesson_types
 from . import payment_status as ps
@@ -152,6 +153,20 @@ class PercentRequired(PayrollInvalid):
 
 class PriceNotEditable(PayrollInvalid):
     code = "PRICE_NOT_EDITABLE"
+
+
+BASIS_REQUIRED_TEXT = "Выберите, за что платите преподавателям"
+BASIS_REQUIRED_TEACHER_TEXT = "Центр ещё не настроил расчёт зарплаты"
+
+
+class PayrollBasisRequired(PayrollError):
+    """PAYROLL-MONTH B1 (Б3): the centre has not chosen what it pays the teacher for - the payroll does not work (nothing is calculated, saved or paid) until it does.  409 ``PAYROLL_BASIS_REQUIRED``."""
+
+    status_code = 409
+    code = "PAYROLL_BASIS_REQUIRED"
+
+    def __init__(self, message: str = BASIS_REQUIRED_TEXT) -> None:
+        super().__init__(message)
 
 
 class RevisionConflict(PayrollError):
@@ -395,6 +410,43 @@ class PayrollService:
     def divisor_at(self, org_id: str, first: date) -> int:
         """The divisor of the month that begins on ``first`` (LOGIC-A, F7)."""
         return self._divisor_in(self._divisor_rows(org_id), first, self._block(org_id).get("divisor", engine.DEFAULT_DIVISOR))
+
+    # ---------------------------------------------------------- the basis (PAYROLL-MONTH B1)
+
+    def basis_at(self, org_id: str, first: date) -> Optional[str]:
+        """``paid`` | ``held`` | ``None`` (not chosen) for the month that begins on ``first``.  THE ONE READ of the key in the payroll (like ``divisor_at``): ``_collect`` and the guard of the routes."""
+        return centre_policy.CentrePolicy.of(self.db, org_id).value(centre_policy.PAYROLL_BASIS, first)
+
+    def require_basis(self, org_id: str, first: date, message: str = BASIS_REQUIRED_TEXT) -> str:
+        basis = self.basis_at(org_id, first)
+        if basis is None:
+            raise PayrollBasisRequired(message)
+        return basis
+
+    def basis_view(self, org_id: str) -> Dict[str, Any]:
+        """``GET /org/payroll/basis``: the value in force now, since when, the change that is waiting, and the words of the window of a change (the screen shows them, it does not make them)."""
+        key = centre_policy.KEYS[centre_policy.PAYROLL_BASIS]
+        today = ps.business_today()
+        view = centre_policy.CentrePolicy.of(self.db, org_id).month_view(centre_policy.PAYROLL_BASIS, today)
+        current, start = today.replace(day=1), centre_policy.next_month_start(today)
+        value, since, pending = view["value"], view["since"], view["pending"]
+        out: Dict[str, Any] = {
+            "chosen": value is not None, "basis": value, "words": None if value is None else key.words(value), "since": None if since is None else month_label(since),
+            "since_text": None if value is None else ("с самого начала" if since is None else f"с {centre_policy.month_words(since)}"), "pending": None,
+            "current_month": month_label(current), "change_from": month_label(start), "change_from_text": centre_policy.month_words(start),
+            "change_text": (f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
+                            "и закрытые месяцы считаются по прежнему правилу."),
+            "options": [{"value": v, "words": key.words(v)} for v in key.allowed],
+            "text": f"{key.title}: {key.words(value)}" + ("" if value is None or since is None else f" · действует с {centre_policy.month_words(since)}")}
+        if pending is not None:
+            out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"]),
+                              "text": f"с {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"}
+        return out
+
+    def set_basis(self, org_id: str, actor_id: str, basis: str) -> Dict[str, Any]:
+        """``PUT /org/payroll/basis``: the first choice acts for all the time, a change from the next month (``centre_policy``); the owner's alone (the route)."""
+        centre_policy.update(self.db, org_id, actor_id, {centre_policy.PAYROLL_BASIS: basis})
+        return self.basis_view(org_id)
 
     def update_settings(self, org_id: str, actor_id: str, divisor: int, valid_from: Optional[str] = None) -> PayrollSettings:
         """The divisor acts from the 1st day of ``valid_from`` (a month "YYYY-MM", default: this month); earlier months keep theirs."""

@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from . import payroll_engine as engine
 
@@ -41,6 +41,47 @@ class PayrollSettingsUpdate(BaseModel):
 
     divisor: int
     valid_from: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}$")
+
+
+class BasisOption(BaseModel):
+    value: str
+    words: str
+
+
+class BasisPending(BaseModel):
+    """The change that has not started yet: ``text`` = «с декабря 2026: за оплаченные уроки»."""
+
+    basis: str
+    words: str
+    from_month: str
+    from_text: str
+    text: str
+
+
+class PayrollBasis(BaseModel):
+    """PAYROLL-MONTH B1 (Б2): what the centre pays the teacher for.  ``chosen`` false: nothing chosen, the payroll does not work (``basis`` / ``words`` null).  ``since``: the month the value in force acts
+    from (null = from the beginning).  ``change_from``: the month a NEW choice would start from (the next month); ``change_text`` is the sentence of the window.  The basis of a MONTH is in the answers of
+    that month (``basis``), not here."""
+
+    chosen: bool
+    basis: Optional[str] = None
+    words: Optional[str] = None
+    text: str
+    since: Optional[str] = None
+    since_text: Optional[str] = None
+    pending: Optional[BasisPending] = None
+    current_month: str
+    change_from: str
+    change_from_text: str
+    change_text: str
+    options: List[BasisOption] = Field(default_factory=list)
+
+
+class PayrollBasisUpdate(BaseModel):
+    """``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``."""
+
+    model_config = ConfigDict(extra="forbid")
+    basis: str
 
 
 # ---- requests ---------------------------------------------------------------------

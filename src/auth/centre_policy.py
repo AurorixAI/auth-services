@@ -123,6 +123,17 @@ class CentrePolicy:
         key = KEYS[name]
         return value_of(self.block.get(name), key, on)
 
+    def month_view(self, name: str, today: date) -> Dict[str, Any]:
+        """A key by months as the settings page shows it: the value in force on ``today``, the month it acts from (``None`` = from the beginning), the change that has not started yet."""
+        key = KEYS[name]
+        versions = self.block.get(name)
+        started = [v for v in (versions if isinstance(versions, list) else []) if isinstance(v, dict) and "value" in v and _parse_from(v.get("from")) <= (today.year, today.month, today.day)]
+        since = max(started, key=lambda v: _parse_from(v.get("from")), default=None)
+        ahead = pending_of(versions, today)
+        return {"value": value_of(versions, key, today),
+                "since": None if since is None or since.get("from") in (None, "min") else _from_date(since).replace(day=1),
+                "pending": None if ahead is None else {"value": ahead["value"], "from": _from_date(ahead)}}
+
     # the two rules of this pack, in the words the code asks them
     @property
     def lesson_window_days(self) -> int:

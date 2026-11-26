@@ -18,7 +18,7 @@ from src.models.auth import Organization
 
 from .dependencies import MONEY_RIGHT_REQUIRED_TEXT, money_rights_flag, require_org_admin, require_payroll_owner
 from .ops_rules import forbidden
-from . import money_effects, payment_status, xlsx_style
+from . import centre_policy, money_effects, payment_status, xlsx_style
 from .payroll_export import UNSAVED_NOTE, XLSX_MIME, build_workbook, export_filename
 from .payroll_schemas import (
     CalculateRequest,
@@ -31,6 +31,8 @@ from .payroll_schemas import (
     PayoutOut,
     PayoutVoidRequest,
     PayoutVoided,
+    PayrollBasis,
+    PayrollBasisUpdate,
     PayrollSettings,
     PayrollSettingsUpdate,
     RateHistoryRow,
@@ -99,6 +101,27 @@ def update_payroll_settings(
         return out
     except PayrollError as exc:
         raise _http(exc)
+
+
+# ---- the basis of the payroll (PAYROLL-MONTH B1) ------------------------------------
+
+
+@router.get("/org/payroll/basis", response_model=PayrollBasis)
+def get_payroll_basis(user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """За что платим преподавателю: действующее сейчас значение, с какого месяца и ожидающая смена (нужно выбрать, пока значения нет)."""
+    return PayrollService(db).basis_view(user["org_id"])
+
+
+@router.put("/org/payroll/basis", response_model=PayrollBasis)
+def put_payroll_basis(request: PayrollBasisUpdate, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Выбрать основу зарплаты (``paid`` — за оплаченные уроки, ``held`` — за все проведённые): первый выбор действует на все месяцы, смена — со следующего месяца. Только владелец."""
+    return PayrollService(db).set_basis(user["org_id"], user["user_id"], request.basis)
+
+
+@router.get("/org/payroll/basis/history")
+def payroll_basis_history(limit: int = Query(50, ge=1, le=200), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Журнал выбора основы: кто, когда, «было → стало»."""
+    return centre_policy.history(db, user["org_id"], limit=limit, section=centre_policy.PAYROLL_SECTION)
 
 
 # ---- rates (UX-2) -----------------------------------------------------------------
