@@ -321,6 +321,7 @@ class MonthSeed:
     first: date
     last: date
     divisor: int
+    basis: str = centre_policy.BASIS_PAID           # PAYROLL-MONTH B1: what the month is paid for (``paid`` | ``held``), read ONCE in ``_collect`` (``basis_at``)
     teachers: Dict[UUID, TeacherSeed] = field(default_factory=dict)
     lessons_without_teacher: int = 0
     open_unknown: bool = False          # Money-1 A6 (П7): the check of the unfinished lessons failed - «не удалось проверить», NOT «0»
@@ -559,8 +560,9 @@ class PayrollService:
         (F1: what the student is charged - ``LessonCover.price``); the kind of lessons is the one of the DAY of the lesson (F14), so the
         line of a student splits in two when the group changed its type inside the month.
         """
+        basis = self.require_basis(org_id, first)         # B1 (Б3): THE door - a centre that has not chosen what it pays for has no payroll (``PayrollBasisRequired``, 409)
         divisor = self.divisor_at(org_id, first)
-        seed = MonthSeed(first, last, divisor)
+        seed = MonthSeed(first, last, divisor, basis)
         found = self._open_lessons(org_id, first, last) if with_open else {}
         seed.open_unknown = found is None
         seed.open_items = {t: sorted(v, key=lambda x: (x["lessonDate"], x["groupId"])) for t, v in (found or {}).items()}
@@ -1225,7 +1227,10 @@ class PayrollService:
             group = by_month[first]
             teachers = {s.teacher_id for s in group}
             last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
-            seed = self._collect(org_id, first, last, teacher_ids=teachers)
+            try:
+                seed = self._collect(org_id, first, last, teacher_ids=teachers)
+            except PayrollBasisRequired:                     # the counter of the menu is never an error: a month without a basis is not «changed»
+                continue
             book = payroll_rates.load_book(self.db, org_id, list(teachers))
             changed = 0
             for sheet in group:
@@ -1851,8 +1856,11 @@ class PayrollService:
         for first, sheets in by_month.items():
             last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
             teachers = {row.teacher_id for row in sheets}
-            now = self._collect(org_id, first, last, teacher_ids=teachers)
-            then = self._collect(org_id, first, last, teacher_ids=teachers, group_books={group_id: book})
+            try:
+                now = self._collect(org_id, first, last, teacher_ids=teachers)
+                then = self._collect(org_id, first, last, teacher_ids=teachers, group_books={group_id: book})
+            except PayrollBasisRequired:                     # no basis: no payroll part in the answer of a price change (B1, Б3)
+                continue
             for row in sheets:
                 before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
                 empty = fingerprint_of(first, row.teacher_id, [])
@@ -1889,8 +1897,11 @@ class PayrollService:
         for first, items in by_month.items():
             last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
             teachers = {row.teacher_id for row in items}
-            now = self._collect(org_id, first, last, teacher_ids=teachers)
-            then = self._collect(org_id, first, last, teacher_ids=teachers, override_books={membership.id: book})
+            try:
+                now = self._collect(org_id, first, last, teacher_ids=teachers)
+                then = self._collect(org_id, first, last, teacher_ids=teachers, override_books={membership.id: book})
+            except PayrollBasisRequired:
+                continue
             for row in items:
                 before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
                 empty = fingerprint_of(first, row.teacher_id, [])
@@ -1924,8 +1935,11 @@ class PayrollService:
         for first, items in by_month.items():
             last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
             teachers = {row.teacher_id for row in items}
-            now = self._collect(org_id, first, last, teacher_ids=teachers)
-            then = self._collect(org_id, first, last, teacher_ids=teachers, type_rows={group.id: rows})
+            try:
+                now = self._collect(org_id, first, last, teacher_ids=teachers)
+                then = self._collect(org_id, first, last, teacher_ids=teachers, type_rows={group.id: rows})
+            except PayrollBasisRequired:
+                continue
             for row in items:
                 before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
                 empty = fingerprint_of(first, row.teacher_id, [])

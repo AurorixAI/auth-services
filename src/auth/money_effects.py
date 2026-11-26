@@ -159,7 +159,7 @@ class SheetProbe:
     def measure(self, into: str) -> None:
         """R3 n4: one calculation of the month for ALL its tracked teachers (and one load of their rates), not one per sheet - a rate backdated over a year names hundreds of sheets."""
         from . import payroll_rates
-        from .payroll_service import PayrollService
+        from .payroll_service import PayrollBasisRequired, PayrollService
 
         bucket = self.before if into == "before" else self.after
         service = PayrollService(self.db)
@@ -173,6 +173,10 @@ class SheetProbe:
             try:
                 seed = service._collect(str(self.org_id), first, last, teacher_ids=teachers)
                 book = payroll_rates.load_book(self.db, str(self.org_id), list(teachers))
+            except PayrollBasisRequired:                     # PAYROLL-MONTH B1: no basis - no payroll part in the answer of a money action: nothing measured, no line, no noise in the log
+                for sheet in sheets:
+                    bucket[sheet.id] = None
+                continue
             except Exception:
                 logger.exception("could not calculate the month %s for the effects", first)
                 seed = book = None

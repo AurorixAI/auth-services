@@ -47,7 +47,7 @@ def sheets_touched_by_lesson_teacher_change(
         return [{"month": str(lesson_date)[:7]}] if sheets else []
     from .closed_period import ClosedPeriods
     from .payroll_payouts import PayrollPayoutService
-    from .payroll_service import PayrollService
+    from .payroll_service import PayrollBasisRequired, PayrollService
 
     out: List[Dict[str, Any]] = []
     for sheet in sheets:
@@ -55,7 +55,10 @@ def sheets_touched_by_lesson_teacher_change(
             status = status_cache[sheet.id]
         else:
             month_open = ClosedPeriods.of(db, org_id).closed_for([sheet.teacher_id], first_of_month) is None
-            fresh = PayrollService(db)._fresh_total(str(org_id), sheet) if month_open else None          # a closed month is by the saved total: no calculation needed
+            try:
+                fresh = PayrollService(db)._fresh_total(str(org_id), sheet) if month_open else None          # a closed month is by the saved total: no calculation needed
+            except PayrollBasisRequired:                                                                      # B1: no basis - the state is by the saved total
+                fresh = None
             status = PayrollPayoutService(db).state_for(str(org_id), sheet, fresh).state
             if status_cache is not None:
                 status_cache[sheet.id] = status

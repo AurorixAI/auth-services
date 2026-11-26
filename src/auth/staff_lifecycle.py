@@ -210,7 +210,11 @@ class StaffLifecycle:
         from . import payment_status as ps
         from .closed_period import month_first, month_title
 
+        from .payroll_service import PayrollService
+
         current = month_first(ps.business_today())
+        if PayrollService(self.db).basis_at(str(org_id), current) is None:      # PAYROLL-MONTH B1: no basis - no payroll part (nothing can be saved or paid until the owner chooses)
+            return {"unsaved_months": [], "unpaid_months": [], "text": ""}
         since = current.replace(year=current.year - 1)
         held = {r[0] for r in self.db.query(func.substr(GroupAttendance.lesson_date, 1, 7)).filter(
             GroupAttendance.org_id == org_id, GroupAttendance.teacher_id == user_id, GroupAttendance.status == "completed",

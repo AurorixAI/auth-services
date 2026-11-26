@@ -25,6 +25,7 @@ from .payroll_service import PayrollService
 NO_STUDENTS = "NO_STUDENTS"
 RATE_MISSING = "RATE_MISSING"
 HIDDEN = "HIDDEN"
+BASIS_MISSING = "BASIS_MISSING"            # PAYROLL-MONTH B1: the centre has not chosen what it pays for - there is no estimate of a pay
 
 
 def substitute_pay_estimates(svc, org_id: Any, group, lesson_id: str, lesson_date: str, start_minutes: int, teacher_ids: Iterable[UUID],
@@ -36,6 +37,8 @@ def substitute_pay_estimates(svc, org_id: Any, group, lesson_id: str, lesson_dat
         return {t: {"amount": None, "reason": HIDDEN} for t in ids}
     day = date.fromisoformat(lesson_date)
     month = day.replace(day=1)
+    if PayrollService(db).basis_at(str(org_id), month) is None:
+        return {t: {"amount": None, "reason": BASIS_MISSING} for t in ids}
     roster = {r["student_id"] for r in svc._attendance_roster_at(group.id, bc.lesson_instant_utc(day, start_minutes))}
     memberships = [m for m in db.query(StudentGroup).filter(StudentGroup.group_id == group.id, StudentGroup.is_active.is_(True)).all() if str(m.student_id) in roster]
     if not memberships:

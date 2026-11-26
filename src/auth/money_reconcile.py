@@ -69,6 +69,7 @@ ROW_CODE_TEXT = {
 }
 GAP_PAYROLL_ERROR = "payroll_error"              # a month / a sheet the payroll could not recalculate (an exception)
 GAP_PAYROLL_NO_FRESH = "payroll_no_fresh"        # a sheet the payroll cannot price (a rate is missing): nothing to compare
+GAP_PAYROLL_NO_BASIS = "payroll_no_basis"        # PAYROLL-MONTH B1: the centre has not chosen the basis of the payroll: the payroll checks of this month are skipped («основа не выбрана»), not failed
 GAP_NO_SNAPSHOT = "membership_no_snapshot"       # a membership with no snapshot yet: I-2 has nothing to compare on its first night
 GAP_CENTRE_INACTIVE = "centre_not_active"        # a centre that is not active is not checked at all
 PAYROLL_GAPS = (GAP_PAYROLL_ERROR, GAP_PAYROLL_NO_FRESH)            # a run with one of these is not «clean»
@@ -480,7 +481,7 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
 
 def _drift(db, org_uuid: UUID, closed_sheets: List[PayrollSheet], today: date, gaps: Optional[Dict[str, int]] = None) -> List[Found]:
     """I-3 (d) over the last ``DRIFT_MONTHS`` closed months: one calculation of each month for all its sheets (the payroll's own ``_collect``)."""
-    from .payroll_service import PayrollService
+    from .payroll_service import PayrollBasisRequired, PayrollService
 
     if not closed_sheets:
         return []
@@ -492,6 +493,9 @@ def _drift(db, org_uuid: UUID, closed_sheets: List[PayrollSheet], today: date, g
         last = date(first.year + (first.month == 12), first.month % 12 + 1, 1) - timedelta(days=1)
         try:
             seed = service._collect(str(org_uuid), first, last, teacher_ids={s.teacher_id for s in month_sheets})
+        except PayrollBasisRequired:
+            _gap(gaps, GAP_PAYROLL_NO_BASIS, len(month_sheets))
+            continue
         except Exception:
             logger.exception("money reconcile: the month %s of org %s could not be calculated", first, org_uuid)
             _gap(gaps, GAP_PAYROLL_ERROR, len(month_sheets))

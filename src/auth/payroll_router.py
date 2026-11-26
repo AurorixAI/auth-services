@@ -69,6 +69,16 @@ def _http(exc: PayrollError) -> HTTPException:
     return HTTPException(exc.status_code, exc.detail)
 
 
+def require_basis_chosen(user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)) -> dict:
+    """PAYROLL-MONTH B1 (Б3): the owner's payroll works only after the centre chose what it pays for - without it 409 ``PAYROLL_BASIS_REQUIRED`` BEFORE anything is read, saved or paid (a sheet or a payout cannot
+    exist without a basis; the first choice acts for all the months, so the current month tells).  The settings, the rates and the basis itself stay open: they are how the owner gets out of it."""
+    try:
+        PayrollService(db).require_basis(user["org_id"], ps_today().replace(day=1))
+    except PayrollError as exc:
+        raise _http(exc)
+    return user
+
+
 def _xlsx(content: bytes, filename: str) -> Response:
     return Response(
         content=content,
@@ -181,7 +191,7 @@ def changed_months(user: dict = Depends(require_org_admin), money_right: bool = 
 
 @router.get("/org/payroll/months/{month}", response_model=MonthOverview)
 def month_overview(month: str, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
-    """Преподаватели месяца: типы занятий, подсказанный %, сохранённая ведомость, предупреждения."""
+    """Преподаватели месяца: типы занятий, подсказанный %, сохранённая ведомость, предупреждения.  Без выбранной основы — 409: дверь ``_collect`` (первым же чтением; отдельной проверки нет — у списка месяца есть бюджет запросов)."""
     try:
         return PayrollService(db).month_overview(user["org_id"], month)
     except PayrollError as exc:
@@ -192,7 +202,7 @@ def month_overview(month: str, user: dict = Depends(require_payroll_owner), db: 
 def calculate_month(
     month: str,
     request: CalculateRequest,
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     """Предпросмотр ведомостей месяца. Ничего не записывает."""
@@ -203,7 +213,7 @@ def calculate_month(
 
 
 @router.get("/org/payroll/months/{month}/export.xlsx")
-def export_month(month: str, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+def export_month(month: str, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)):
     """Excel: первый лист «Итого» (учитель · заработано · выплачено · к выплате) и лист на каждого преподавателя с сохранённой ведомостью месяца."""
     missing: list = []
     try:
@@ -223,7 +233,7 @@ def export_month(month: str, user: dict = Depends(require_payroll_owner), db: Se
 
 @router.post("/org/payroll/sheets", response_model=SheetOut, status_code=201)
 def save_sheet(
-    request: SheetCreate, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)
+    request: SheetCreate, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)
 ):
     """Сохранить ведомость преподавателя; если она уже есть — следующая редакция (нужен ``revision``)."""
     try:
@@ -235,7 +245,7 @@ def save_sheet(
 @router.get("/org/payroll/sheets", response_model=list[SheetBrief])
 def list_sheets(
     month: Optional[str] = Query(None, max_length=7),
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     try:
@@ -245,7 +255,7 @@ def list_sheets(
 
 
 @router.get("/org/payroll/sheets/{sheet_id}", response_model=SheetOut)
-def get_sheet(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+def get_sheet(sheet_id: UUID, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)):
     try:
         return PayrollService(db).get_sheet(user["org_id"], sheet_id)
     except PayrollError as exc:
@@ -256,7 +266,7 @@ def get_sheet(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: S
 def patch_sheet(
     sheet_id: UUID,
     request: SheetPatch,
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     """Правка = новая редакция. ``revision`` защищает от чужой правки (409 SHEET_REVISION_CONFLICT)."""
@@ -267,7 +277,7 @@ def patch_sheet(
 
 
 @router.get("/org/payroll/sheets/{sheet_id}/revisions", response_model=list[RevisionOut])
-def sheet_revisions(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+def sheet_revisions(sheet_id: UUID, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)):
     try:
         return PayrollService(db).revisions(user["org_id"], sheet_id)
     except PayrollError as exc:
@@ -275,7 +285,7 @@ def sheet_revisions(sheet_id: UUID, user: dict = Depends(require_payroll_owner),
 
 
 @router.get("/org/payroll/sheets/{sheet_id}/diff", response_model=SheetDiff)
-def sheet_diff(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+def sheet_diff(sheet_id: UUID, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)):
     """Что изменится при пересчёте по текущим данным (по строкам)."""
     try:
         return PayrollService(db).diff(user["org_id"], sheet_id)
@@ -284,7 +294,7 @@ def sheet_diff(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: 
 
 
 @router.get("/org/payroll/sheets/{sheet_id}/export.xlsx")
-def export_sheet(sheet_id: UUID, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+def export_sheet(sheet_id: UUID, user: dict = Depends(require_basis_chosen), db: Session = Depends(get_db)):
     try:
         sheets, label = PayrollService(db).sheets_for_export(user["org_id"], sheet_id, None)
     except PayrollError as exc:
@@ -311,7 +321,7 @@ def _fresh(db: Session, org_id: str):
 def list_payouts(
     month: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$"),
     teacher_id: Optional[UUID] = None,
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     """Выплаты (живые и отменённые) за месяц / преподавателя."""
@@ -329,7 +339,7 @@ def create_payout(
     sheet_id: UUID,
     request: PayoutCreate,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     """Записать выплату зарплаты по сохранённой зарплате месяца (выплата вперёд допустима: «Выплачено вперёд» / «Выплачено больше»)."""
@@ -343,7 +353,7 @@ def create_payout(
 def void_payout(
     payout_id: UUID,
     request: PayoutVoidRequest,
-    user: dict = Depends(require_payroll_owner),
+    user: dict = Depends(require_basis_chosen),
     db: Session = Depends(get_db),
 ):
     try:

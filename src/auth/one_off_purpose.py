@@ -346,7 +346,7 @@ class OneOffPurpose:
         """What «Оплатить» would add to the teacher's month, per lesson (the owner only, LESSONS 45).  R3 #19 / LESSONS 38: ONE formula - the payroll itself: the fresh total of the month of the
         teacher with THIS lesson decided «Оплатить» (inside a SAVEPOINT that is thrown away) minus the total as it stands; so the sum shown before the decision is the one the sheet gets after it,
         with the excuses and the students who did not pay."""
-        from .payroll_service import PayrollService
+        from .payroll_service import PayrollBasisRequired, PayrollService
 
         out: Dict[str, Optional[Dict[str, Any]]] = {}
         if not owner:
@@ -369,6 +369,9 @@ class OneOffPurpose:
                 finally:
                     nested.rollback()
                     self.db.refresh(one_off)
+            except PayrollBasisRequired:                     # B1: no basis - no estimate of the pay (the list of decisions stays), no noise in the log
+                out[one_off.id] = None
+                continue
             except Exception:        # an estimate must never break the list of decisions
                 logger.exception("Could not estimate the pay of the one-off lesson %s", one_off.id)
                 out[one_off.id] = None

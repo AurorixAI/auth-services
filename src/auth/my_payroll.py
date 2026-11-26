@@ -20,7 +20,7 @@ from . import payments_texts as tx
 from . import payroll_engine as engine
 from .closed_period import ClosedPeriods, month_first
 from .payroll_payouts import PayrollPayoutService
-from .payroll_service import MonthInvalid, PayrollService, month_label, parse_month
+from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, MonthInvalid, PayrollService, month_label, parse_month
 
 PRELIMINARY_TEXT = "Предварительно: сумма может измениться до сохранения зарплаты"
 NOT_SAVED_TEXT = "Зарплата за месяц ещё не сохранена"
@@ -61,6 +61,7 @@ class MyPayroll:
         first, _last = parse_month(month)
         if first > month_first(ps.business_today()):
             raise MonthInvalid("Этот месяц ещё не наступил")
+        self.payroll.require_basis(org_id, first, BASIS_REQUIRED_TEACHER_TEXT)         # PAYROLL-MONTH B1: the centre has not chosen what it pays for - the teacher is told so (409), no sum
         sheet = self.db.query(PayrollSheet).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == teacher_id, PayrollSheet.period_month == first).first()
         items = self.payouts.payouts_of(org_id, month=first, teacher_ids=[teacher_id]).get((teacher_id, first), [])
         carry = self.payouts.carry_ins(org_id, [teacher_id], first).get(teacher_id, 0)
@@ -99,6 +100,7 @@ class MyPayroll:
         """The current month and the last 12 in which the teacher has a sheet or held a lesson, newest first - one pass: the sheets and the payouts of the range in two queries, the advance
         chain once (R3 К11), the fresh calculation only for the months that are open."""
         current = month_first(ps.business_today())
+        self.payroll.require_basis(org_id, current, BASIS_REQUIRED_TEACHER_TEXT)
         since = date(current.year - 1, current.month, 1)
         sheets = {s.period_month: s for s in self.db.query(PayrollSheet).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == teacher_id, PayrollSheet.period_month >= since)}
         held = lessons_held(self.db, org_id, teacher_id, since, date(current.year + 1, 12, 31))

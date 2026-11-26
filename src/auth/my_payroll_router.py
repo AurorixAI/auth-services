@@ -54,4 +54,7 @@ def my_payroll(month: str = Query(..., max_length=7), user: dict = Depends(requi
 def my_payroll_months(user: dict = Depends(require_org_member), db: Session = Depends(get_db)):
     """Месяцы преподавателя (текущий и последние 12 с ведомостью или проведёнными уроками), новые сверху."""
     teacher = _teacher(user)
-    return {"items": MyPayroll(db).months(user["org_id"], teacher)}
+    try:
+        return {"items": MyPayroll(db).months(user["org_id"], teacher)}
+    except PayrollError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
