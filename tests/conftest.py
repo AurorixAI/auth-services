@@ -117,7 +117,28 @@ def _legacy_slots_valid_from_the_beginning(request, monkeypatch):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "legacy_valid_from: keep the real fallback of a slot without validFrom")
+    config.addinivalue_line("markers", "payroll_basis_unset: the centre has NOT chosen the basis of the payroll (the real default); every other test has «за оплаченные уроки»")
     config.addinivalue_line("markers", "real_bcrypt: the test is about the production cost of the password hash (12), keep it")
+
+
+@pytest.fixture(autouse=True)
+def _payroll_basis_is_paid_for_the_older_tests(request, monkeypatch):
+    """PAYROLL-MONTH B1: a centre has NO basis of the payroll until the owner chooses it (the real default: ``None``, the payroll answers 409).  The older tests were written for the one rule
+    that existed - «за оплаченные уроки» - and build centres that never chose: for them the default of the key is ``paid`` (as the data update gives it to every centre with a history, B7).  A test
+    about the choice itself carries ``@pytest.mark.payroll_basis_unset`` and sees the real default."""
+    if request.node.get_closest_marker("payroll_basis_unset"):
+        yield
+        return
+    try:
+        import dataclasses
+
+        from src.auth import centre_policy
+    except Exception:  # pragma: no cover - a unit test without the application stack
+        yield
+        return
+    key = centre_policy.KEYS[centre_policy.PAYROLL_BASIS]
+    monkeypatch.setitem(centre_policy.KEYS, centre_policy.PAYROLL_BASIS, dataclasses.replace(key, default=centre_policy.BASIS_PAID))
+    yield
 
 
 @pytest.fixture(autouse=True)

@@ -7,7 +7,11 @@ in ONE place - through ``CentrePolicy`` - never as a constant beside the code.  
 write of the payment settings and of the rules of the lessons loses neither), and every change goes to the journal of the centre (``org_money_audit``, ``details.section = "lessons"``:
 who, when, «было → стало»); the page of the payment settings does not show these lines, the page of the lessons does.
 
-Not here: the dates of the money (``centre_cancel_recalc`` lives with the payments), a screen or a route for a key without a value / with a month (the payroll pack)."""
+A key «by months» (``by_month``: PAYROLL-MONTH B1, the basis of the payroll) acts from the 1st day of a month: the FIRST choice (nothing chosen yet) acts for ALL the time (``from = "min"``), a
+change acts from the 1st day of the NEXT month (Asia/Tashkent); a second change in the same month replaces the version that has not started yet (the one with the same ``from``), and a return to the
+value in force removes it; the journal (``section = "payroll"``) says «было» = the value in force NOW (never the future one); ``CentrePolicy.value(name, on=first of the month)`` reads the month.
+
+Not here: the dates of the money (``centre_cancel_recalc`` lives with the payments), a screen for a key."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,6 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import business_clock as bc
+from .payments_texts import MONTHS_GENITIVE
 from src.models.auth import Organization, OrgMoneyAudit, User
 from .money_journal_actions import POLICY_CHANGED
 from .ops_rules import OpsError, conflict, not_found, unprocessable
@@ -26,6 +31,9 @@ from .ops_rules import OpsError, conflict, not_found, unprocessable
 LESSON_WINDOW_DAYS = "teacher_lesson_window_days"
 PAST_CANCEL_NEEDS_CONFIRMATION = "past_cancel_needs_confirmation"
 LESSONS_SECTION = "lessons"
+PAYROLL_BASIS = "payroll_basis"
+PAYROLL_SECTION = "payroll"
+BASIS_PAID, BASIS_HELD = "paid", "held"
 
 TEACHER_ACCESS_DAYS = 7           # the days a substitute / a former teacher keeps the access to a group and to his lesson in the journal (NOT the window of the actions: ``access_days``)
 
@@ -38,10 +46,15 @@ class PolicyKey:
     allowed: Tuple[Any, ...]
     title: str
     hint: str
+    by_month: bool = False           # acts from the 1st day of a month (see the head of the module)
+    labels: Tuple[Tuple[Any, str], ...] = ()      # the words of the values that are not numbers / yes-no
 
     def words(self, value: Any) -> str:
         if value is None:
             return "не выбрано"
+        for stored, text in self.labels:
+            if stored == value:
+                return text
         if isinstance(value, bool):
             return "да" if value else "нет"
         return str(value)
@@ -54,6 +67,10 @@ KEYS: Dict[str, PolicyKey] = {k.name: k for k in (
     PolicyKey(PAST_CANCEL_NEEDS_CONFIRMATION, LESSONS_SECTION, True, (True, False),
               "Отмену прошедшего урока преподавателем или администратором без доступа к деньгам подтверждает владелец или администратор с доступом к деньгам",
               "Пока отмена не подтверждена, перерасчёта ученикам нет."),
+    PolicyKey(PAYROLL_BASIS, PAYROLL_SECTION, None, (BASIS_PAID, BASIS_HELD),
+              "За что платим преподавателю",
+              "Новое правило начнёт действовать со следующего месяца: текущий и закрытые месяцы считаются по прежнему.",
+              by_month=True, labels=((BASIS_PAID, "за оплаченные уроки"), (BASIS_HELD, "за все проведённые уроки"))),
 )}
 
 
@@ -132,6 +149,56 @@ def lesson_window_days(db: Session, org_id: Any) -> int:
     return CentrePolicy.of(db, org_id).lesson_window_days
 
 
+def next_month_start(today: date) -> date:
+    return date(today.year + (today.month == 12), today.month % 12 + 1, 1)
+
+
+def month_words(first: date) -> str:
+    """«декабря 2026» - the month of «с декабря 2026» (the genitive)."""
+    return f"{MONTHS_GENITIVE[first.month - 1]} {first.year}"
+
+
+def pending_of(versions: Any, today: date) -> Optional[Dict[str, Any]]:
+    """The version of a key by months that has NOT started yet (its ``from`` is after today), the latest; ``None`` when there is none."""
+    if not isinstance(versions, list):
+        return None
+    ahead = [v for v in versions if isinstance(v, dict) and "value" in v and v.get("from") not in (None, "min") and _parse_from(v.get("from")) > (today.year, today.month, today.day)]
+    return max(ahead, key=lambda v: _parse_from(v.get("from"))) if ahead else None
+
+
+def _journal(org_id: Any, actor_id: Any, now: Any, key: PolicyKey, before: Any, after: Any, text: str, **extra: Any) -> OrgMoneyAudit:
+    return OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)) if actor_id else None, action=POLICY_CHANGED, occurred_at=now, details={
+        "section": key.section, "key": key.name, "before": before, "after": after, "text": text, **extra})
+
+
+def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any, today: date, now: Any) -> Tuple[List[Dict[str, Any]], Any, Optional[str], Dict[str, Any]]:
+    """A write of a key by months: ``(versions, before, text of the journal | None, extra of the journal)``.  ``before`` is the value in force NOW; ``text`` is ``None`` when nothing changes.
+    First choice (nothing in force): ONE version from ``min``.  Else: the pending version (the next month) is replaced / removed, or one is added from the 1st day of the next month."""
+    current = value_of(versions, key, today)
+    if current is None:                                                  # the first choice acts for all the time
+        entry = {"from": "min", "value": value, "at": now.isoformat()}
+        return [entry], None, f"{key.title}: {key.words(None)} → {key.words(value)}", {"from": "min", "kind": "first"}
+    start = next_month_start(today)
+    pending = pending_of(versions, today)
+    kept = [v for v in versions if v is not pending]
+    if pending is not None:
+        if value == current:                                             # back to what is in force: the pending change goes away
+            return kept, current, f"{key.title}: смена на «{key.words(pending['value'])}» с {month_words(_from_date(pending))} отменена, остаётся «{key.words(current)}»", {
+                "from": pending["from"], "kind": "cancelled", "cancelled": pending["value"]}
+        if value == pending["value"]:
+            return versions, current, None, {}
+    elif value == current:
+        return versions, current, None, {}
+    entry = {"from": start.isoformat(), "value": value, "at": now.isoformat()}
+    kept.append(entry)
+    return kept, current, f"{key.title}: {key.words(current)} → {key.words(value)} (с {month_words(start)})", {"from": start.isoformat(), "kind": "replaced" if pending else "change"}
+
+
+def _from_date(version: Dict[str, Any]) -> date:
+    y, m, d = _parse_from(version.get("from"))
+    return date(y, m, d)
+
+
 def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any]) -> Dict[str, Any]:
     """Write the rules the owner changed (an absent key stays).  The row of the organisation is locked; only the ``policy`` block is replaced; one line of the journal per changed key.
     A value the key does not allow is a 422 ``POLICY_VALUE_INVALID``; a key that is not a rule is a 422 ``POLICY_KEY_UNKNOWN``."""
@@ -150,19 +217,24 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any]) -> 
     audit: List[OrgMoneyAudit] = []
     for name, value in changes.items():
         key = KEYS[name]
+        versions = [dict(v) for v in (block.get(name) or []) if isinstance(v, dict)]
+        if key.by_month:
+            versions, before, text, extra = _change_by_month(versions, key, value, today, now)
+            if text is None:
+                continue                                                  # the same value / the same pending change: nothing to write
+            block[name] = versions
+            audit.append(_journal(org_id, actor_id, now, key, before, value, text, **extra))
+            continue
         before = value_of(block.get(name), key)
         if before == value and isinstance(before, bool) == isinstance(value, bool):
             continue
-        versions = [dict(v) for v in (block.get(name) or []) if isinstance(v, dict)]
         entry = {"from": today.isoformat(), "value": value, "at": now.isoformat()}
         if versions and versions[-1].get("from") == today.isoformat():
             versions[-1] = entry
         else:
             versions.append(entry)
         block[name] = versions
-        audit.append(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=POLICY_CHANGED, occurred_at=now, details={
-            "section": key.section, "key": name, "before": before, "after": value,
-            "text": f"{key.title}: {key.words(before)} → {key.words(value)}"}))
+        audit.append(_journal(org_id, actor_id, now, key, before, value, f"{key.title}: {key.words(before)} → {key.words(value)}"))
     if audit:
         block["updated_by"], block["updated_at"] = str(actor_id), now.isoformat()
         org.settings = {**(org.settings or {}), "policy": block}
@@ -173,11 +245,10 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any]) -> 
     return CentrePolicy.of(db, org_id).view()
 
 
-def history(db: Session, org_id: Any, *, limit: int = 50) -> Dict[str, Any]:
-    """The journal of the rules of the lessons, the newest first: who, when, «было → стало»."""
-    rows = [r for r in (db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == POLICY_CHANGED)
-                        .order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(max(1, min(limit, 200))).all())
-            if (r.details or {}).get("section") == LESSONS_SECTION]
+def history(db: Session, org_id: Any, *, limit: int = 50, section: str = LESSONS_SECTION) -> Dict[str, Any]:
+    """The journal of the rules of one section (the lessons by default), the newest first: who, when, «было → стало»."""
+    rows = (db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == POLICY_CHANGED, OrgMoneyAudit.details["section"].astext == section)
+            .order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(max(1, min(limit, 200))).all())
     names = {u.id: " ".join(p for p in (u.last_name, u.first_name) if p) for u in db.query(User).filter(User.id.in_({r.actor_id for r in rows if r.actor_id}))} if rows else {}
-    return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None, "actor_name": names.get(r.actor_id),
+    return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None, "actor_name": names.get(r.actor_id) or (r.details or {}).get("by"),
                        "key": (r.details or {}).get("key"), "text": (r.details or {}).get("text") or "", "details": r.details or {}} for r in rows]}
