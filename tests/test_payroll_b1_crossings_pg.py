@@ -197,3 +197,61 @@ def test_a_late_payment_after_the_month_is_closed(pg_session, clock, basis):
     else:
         assert found == []
     assert client(w, "owner").get(f"{ORG}/payroll/sheets/{sid}").json()["stale"] is (basis == "paid")
+
+
+# ------------------------------------------------------------------------------------------------ a student leaves / is moved in the middle of the month
+def invariant_one(paid_sheet: dict, held_sheet: dict, per_lesson: int = 18_750):
+    """Invariant 1 of the analysis: ``held`` >= ``paid`` on the same data, and the difference is the cost of the unpaid attendances of the ``paid`` sheet: every one of them is a lesson of 450 000 x 50 % / 12."""
+    unpaid = paid_sheet["unpaid_total"]
+    assert held_sheet["total_amount"] - paid_sheet["total_amount"] == unpaid * per_lesson, (paid_sheet["total_amount"], held_sheet["total_amount"], unpaid)
+    assert held_sheet["counted_total"] == paid_sheet["counted_total"] + unpaid and held_sheet["unpaid_total"] == 0
+    return unpaid
+
+
+def test_a_student_who_leaves_in_the_middle_of_the_month_lessons_before_the_leaving_are_paid_in_both_bases(pg_session, clock):
+    """Hand: Mon 09.11 held with nine (the first student still in the group), on 10.11 the first student leaves (he has paid; nothing to settle), Wed 11.11 held with the other eight.  held: 9 x 18 750 =
+    168 750 + 8 x 18 750 = 150 000 -> 318 750.  paid: the debtor (the ninth) is out of both lessons: Mon 8 x 18 750 = 150 000 + Wed 7 x 18 750 = 131 250 -> 281 250 (two unpaid attendances: 2 x 18 750 = 37 500 less)."""
+    sheets = {}
+    for basis in BASES:
+        w, g, people, members = world(pg_session, clock, basis)
+        clock.set("2026-11-09 12:00")
+        hold(w, g, people, "2026-11-09", MON)
+        clock.set("2026-11-10 12:00")
+        preview = client(w, "owner").get(f"{ORG}/groups/{g.id}/students/{people[0].id}/leave-preview")
+        assert preview.status_code == 200, preview.text
+        left = client(w, "owner").post(f"{ORG}/groups/{g.id}/students/{people[0].id}/leave", json={"settle": []})
+        assert left.status_code == 200, left.text
+        clock.set("2026-11-11 12:00")
+        hold(w, g, people, "2026-11-11", WED, marks=marks_of(people[1:], first_present=8))
+        clock.set("2026-11-26 12:00")
+        sheets[basis] = calc(w)
+    assert (sheets["paid"]["total_amount"], sheets["held"]["total_amount"]) == (281_250, 318_750)
+    assert invariant_one(sheets["paid"], sheets["held"]) == 2
+
+
+def test_a_student_moved_to_another_group_in_the_middle_of_the_month(pg_session, clock):
+    """Hand: the second group (Tue / Thu 10:00, 450 000, the same teacher).  Mon 09.11 «Г» with nine; on 10.11 the first student is MOVED to the second group; Wed 11.11 «Г» with the other eight; Tue 17.11 the
+    second group with the moved student alone.  held: 9 x 18 750 = 168 750 + 8 x 18 750 = 150 000 + 1 x 18 750 = 18 750 -> 337 500 (the payment does not matter).  paid: whatever the account of the moved
+    student says, the difference to ``held`` is the cost of the unpaid attendances (invariant 1), and the debtor is unpaid at least twice (Mon and Wed)."""
+    from tests.ops_helpers import new_group, new_slot
+    from tests.pg_world import give_group_price
+
+    sheets = {}
+    for basis in BASES:
+        w, g, people, members = world(pg_session, clock, basis)
+        g2 = new_group(pg_session, w.org, w.ids, "G2", "Вторая", w.A, [new_slot("lesson-tue", 2, "10:00", "11:30", "2026-01-01"), new_slot("lesson-thu", 4, "10:00", "11:30", "2026-01-01")])
+        give_group_price(pg_session, g2, 450_000, valid_from=D(2026, 1, 1))
+        pg_session.commit()
+        clock.set("2026-11-09 12:00")
+        hold(w, g, people, "2026-11-09", MON)
+        clock.set("2026-11-10 12:00")
+        moved = client(w, "owner").post(f"{ORG}/groups/{g2.id}/students/{people[0].id}", params={"mode": "transfer"}, json={"from_group_id": str(g.id)})
+        assert moved.status_code in (200, 201), moved.text
+        clock.set("2026-11-11 12:00")
+        hold(w, g, people, "2026-11-11", WED, marks=marks_of(people[1:], first_present=8))
+        clock.set("2026-11-17 12:00")
+        hold(w, g2, [people[0]], "2026-11-17", "lesson-tue")
+        clock.set("2026-11-26 12:00")
+        sheets[basis] = calc(w)
+    assert sheets["held"]["total_amount"] == 337_500
+    assert invariant_one(sheets["paid"], sheets["held"]) >= 2
