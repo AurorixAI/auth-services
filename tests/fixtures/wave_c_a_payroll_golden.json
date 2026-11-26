@@ -111,6 +111,8 @@
  "next_month_get": [
   200,
   {
+   "basis": "paid",
+   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -545,6 +547,8 @@
  "patch_recalculate": [
   200,
   {
+   "basis": "paid",
+   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -948,6 +952,8 @@
  "patch_tick": [
   200,
   {
+   "basis": "paid",
+   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -1654,6 +1660,8 @@
   "Выплата уже внесена"
  ],
  "save": {
+  "basis": "paid",
+  "basis_words": "за оплаченные уроки",
   "counted_total": 19,
   "created_by_name": "Иван Owner",
   "divisor_default": 12,
@@ -2031,6 +2039,8 @@
   "written_off_total": 0
  },
  "save_next_revision": {
+  "basis": "paid",
+  "basis_words": "за оплаченные уроки",
   "counted_total": 19,
   "created_by_name": "Иван Owner",
   "divisor_default": 12,
@@ -2444,6 +2454,8 @@
  "stale_get": [
   200,
   {
+   "basis": "paid",
+   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,

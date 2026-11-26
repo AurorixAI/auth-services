@@ -141,6 +141,11 @@ def test_the_tick_for_an_unpaid_student_works_as_before_in_paid_and_is_refused_i
             body["line_overrides"] = [{"membership_id": str(members[8].id), "include_unpaid": False}]
             r = client(w, "owner").post(f"{ORG}/payroll/sheets", json=body)
             assert r.status_code == 201 and r.json()["total_amount"] == 168_750, r.text
+            # the same tick on the SAVED sheet (the patch without a recalculation): refused, the sheet is as it was
+            sid = r.json()["id"]
+            patched = client(w, "owner").patch(f"{ORG}/payroll/sheets/{sid}", json={"revision": 1, "line_overrides": [{"membership_id": str(members[8].id), "include_unpaid": True}]})
+            assert patched.status_code == 409 and patched.json()["detail"]["code"] == "INCLUDE_UNPAID_UNAVAILABLE", patched.text
+            assert client(w, "owner").get(f"{ORG}/payroll/sheets/{sid}").json()["revision"] == 1
         else:
             assert r.status_code == 201 and r.json()["total_amount"] == expect, r.text
             assert shown["total_amount"] == 150_000
@@ -255,3 +260,31 @@ def test_a_student_moved_to_another_group_in_the_middle_of_the_month(pg_session,
         sheets[basis] = calc(w)
     assert sheets["held"]["total_amount"] == 337_500
     assert invariant_one(sheets["paid"], sheets["held"]) >= 2
+
+
+# ------------------------------------------------------------------------------------------------ the money of a student is taken back (the window of a void / a refund)
+@pytest.mark.parametrize("basis", BASES)
+def test_the_payment_of_a_student_is_cancelled_the_window_names_the_payroll_in_paid_only(pg_session, clock, basis):
+    """Hand: Wed 25.11 held with nine, a draft of November saved: paid 8 x 18 750 = 150 000 / held 9 x 18 750 = 168 750.  The owner cancels the payment of the FIRST student (a human road: the window first -
+    ``dry_run`` - then the real one).  paid: his lesson is not covered any more: fresh 131 250, the window names the sheet (changed by - 18 750).  held: nothing moves: no payroll line in the window, the fresh
+    total is 168 750, the sentence does not speak about a salary."""
+    from src.models.auth import StudentPayment
+
+    w, g, people, members = world(pg_session, clock, basis)
+    hold(w, g, people, "2026-11-25", WED)
+    shown = calc(w)
+    saved = client(w, "owner").post(f"{ORG}/payroll/sheets", json={"month": "2026-11", "teacher_id": str(w.A.id), "expected_fingerprint": shown["source_fingerprint"]})
+    assert saved.status_code == 201 and saved.json()["total_amount"] == (150_000 if basis == "paid" else 168_750), saved.text
+    payment = pg_session.query(StudentPayment).filter_by(membership_id=members[0].id).one()
+    url = f"{ORG}/payments/{payment.id}/void"
+    preview = client(w, "owner").post(url, params={"dry_run": "true"}, json={"reason": "Внесено по ошибке"})
+    assert preview.status_code == 200, preview.text
+    real = client(w, "owner").post(url, json={"reason": "Внесено по ошибке"})
+    assert real.status_code == 200, real.text
+    for answer in (preview.json(), real.json()):
+        lines = answer["money_effects"]["payroll"]
+        if basis == "paid":
+            assert [(x["freshBefore"], x["freshAfter"], x["changedBy"]) for x in lines] == [(150_000, 131_250, -18_750)]
+        else:
+            assert lines == [] and "зарплат" not in answer["money_effects"]["text"].lower()
+    assert calc(w)["total_amount"] == (131_250 if basis == "paid" else 168_750)

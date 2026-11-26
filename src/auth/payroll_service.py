@@ -1630,6 +1630,7 @@ class PayrollService:
             else:
                 seed = self._seed_if_month_over(org_id, sheet)         # Г-6 (N7): a tick or a note re-saves the sheet; after the month it CLOSES it - never with data that moved since
                 given = self._changes_from_body(body.line_overrides, self._line_keys(saved_lines))
+                self._refuse_unpaid_tick(sheet.basis or centre_policy.BASIS_PAID, given)           # a tick of a sheet saved «за все проведённые уроки»: refused, as on the save
                 lines = []
                 for line in saved_lines:
                     item = given.get(line.get("line_key") or line["membership_id"]) or given.get(line["membership_id"])      # m12: the line first
