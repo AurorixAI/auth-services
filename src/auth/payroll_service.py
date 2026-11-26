@@ -155,6 +155,11 @@ class PriceNotEditable(PayrollInvalid):
     code = "PRICE_NOT_EDITABLE"
 
 
+def basis_words(basis: Optional[str]) -> str:
+    """«за оплаченные уроки» / «за все проведённые уроки»: the words of the basis of a month (the screen shows them under the title of the list and of the sheet)."""
+    return centre_policy.KEYS[centre_policy.PAYROLL_BASIS].words(basis)
+
+
 BASIS_REQUIRED_TEXT = "Выберите, за что платите преподавателям"
 BASIS_REQUIRED_TEACHER_TEXT = "Центр ещё не настроил расчёт зарплаты"
 
@@ -421,9 +426,10 @@ class PayrollService:
 
     # ---------------------------------------------------------- the basis (PAYROLL-MONTH B1)
 
-    def basis_at(self, org_id: str, first: date) -> Optional[str]:
-        """``paid`` | ``held`` | ``None`` (not chosen) for the month that begins on ``first``.  THE ONE READ of the key in the payroll (like ``divisor_at``): ``_collect`` and the guard of the routes."""
-        return centre_policy.CentrePolicy.of(self.db, org_id).value(centre_policy.PAYROLL_BASIS, first)
+    def basis_at(self, org_id: str, first: date, policy: Optional["centre_policy.CentrePolicy"] = None) -> Optional[str]:
+        """``paid`` | ``held`` | ``None`` (not chosen) for the month that begins on ``first``.  THE ONE READ of the key in the payroll (like ``divisor_at``): ``_collect`` and the guard of the routes ask it;
+        ``policy`` (``CentrePolicy.of``, one query) lets a list of months read many of them without a query each."""
+        return (policy or centre_policy.CentrePolicy.of(self.db, org_id)).value(centre_policy.PAYROLL_BASIS, first)
 
     def require_basis(self, org_id: str, first: date, message: str = BASIS_REQUIRED_TEXT) -> str:
         basis = self.basis_at(org_id, first)
@@ -957,6 +963,7 @@ class PayrollService:
         revision: Optional[int],
         fingerprint: str,
         stale: Optional[bool],
+        basis: str,
         note: Optional[str] = None,
         open_lessons: Optional[int] = None,
         payout: Optional[PayoutState] = None,
@@ -965,6 +972,8 @@ class PayrollService:
     ) -> SheetOut:
         counters = engine.sheet_counters(lines)
         return SheetOut(
+            basis=basis,
+            basis_words=basis_words(basis),
             id=str(sheet.id) if sheet is not None else None,
             saved=sheet is not None,
             month=month_label(first),
@@ -1042,6 +1051,7 @@ class PayrollService:
             revision=sheet.revision,
             fingerprint=sheet.source_fingerprint,
             stale=stale,
+            basis=sheet.basis or centre_policy.BASIS_PAID,
             note=note,
             payout=payout,
         )
@@ -1212,6 +1222,8 @@ class PayrollService:
             period_end=last.isoformat(),
             month_open=ps.business_today() <= last,
             divisor=seed.divisor,
+            basis=seed.basis,
+            basis_words=basis_words(seed.basis),
             teachers=out,
             lessons_without_teacher=seed.lessons_without_teacher,
         )
@@ -1311,12 +1323,13 @@ class PayrollService:
                     revision=None,
                     fingerprint=teacher.fingerprint,
                     stale=None,
+                    basis=seed.basis,
                     open_lessons=None if seed.open_unknown else teacher.open_lessons,
                     open_lesson_items=seed.open_items.get(str(tid), []),
                     unconfirmed_items=seed.unconfirmed.get(str(tid), []),
                 )
             )
-        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, sheets=sheets)
+        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, basis=seed.basis, basis_words=basis_words(seed.basis), sheets=sheets)
 
     # ----------------------------------------------------------------- save
 
@@ -1450,6 +1463,7 @@ class PayrollService:
                 sheet.updated_by = actor
                 sheet.updated_at = now
                 sheet.confirmed_open_lessons = confirmed
+                sheet.basis = seed.basis
             else:
                 sheet = PayrollSheet(
                     org_id=UUID(str(org_id)),
@@ -1466,6 +1480,7 @@ class PayrollService:
                     updated_by=actor,
                     updated_at=now,
                     confirmed_open_lessons=confirmed,
+                    basis=seed.basis,
                 )
                 self.db.add(sheet)
                 self.db.flush()
@@ -1638,6 +1653,8 @@ class PayrollService:
             sheet.lines = lines
             sheet.total_amount = engine.sheet_total(lines)
             sheet.source_fingerprint = fingerprint
+            if seed is not None:
+                sheet.basis = seed.basis                      # a recalculation is by the basis of the month; a tick of a saved sheet (no collection) keeps the basis the sheet was saved with
             sheet.updated_by = actor
             sheet.updated_at = now
             if confirmed is not _KEEP:
@@ -1708,6 +1725,7 @@ class PayrollService:
             PayrollSheet.source_fingerprint,
             PayrollSheet.percent_inputs,
             PayrollSheet.lines.contains([{"fee_overridden": True}]).label("manual_fee"),
+            PayrollSheet.basis,
             PayrollSheet.updated_by,
             PayrollSheet.updated_at,
         ).filter(PayrollSheet.org_id == org_id)
@@ -1735,6 +1753,8 @@ class PayrollService:
                 month=month_label(r.period_month),
                 revision=r.revision,
                 total_amount=r.total_amount,
+                basis=r.basis or centre_policy.BASIS_PAID,
+                basis_words=basis_words(r.basis or centre_policy.BASIS_PAID),
                 stale=(
                     fresh.get(r.teacher_id, fingerprint_of(first, r.teacher_id, [])) != r.source_fingerprint
                     or bool(r.manual_fee)

@@ -547,6 +547,58 @@
         "title": "ArchivedGroupOut",
         "type": "object"
       },
+      "BasisOption": {
+        "properties": {
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "words"
+        ],
+        "title": "BasisOption",
+        "type": "object"
+      },
+      "BasisPending": {
+        "description": "The change that has not started yet: ``text`` = «с декабря 2026: за оплаченные уроки».",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "from_month": {
+            "title": "From Month",
+            "type": "string"
+          },
+          "from_text": {
+            "title": "From Text",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "basis",
+          "words",
+          "from_month",
+          "from_text",
+          "text"
+        ],
+        "title": "BasisPending",
+        "type": "object"
+      },
       "BlockDate": {
         "properties": {
           "date": {
@@ -598,6 +650,16 @@
       },
       "CalculateResponse": {
         "properties": {
+          "basis": {
+            "default": "paid",
+            "title": "Basis",
+            "type": "string"
+          },
+          "basis_words": {
+            "default": "",
+            "title": "Basis Words",
+            "type": "string"
+          },
           "month": {
             "title": "Month",
             "type": "string"
@@ -3108,6 +3170,16 @@
       },
       "MonthOverview": {
         "properties": {
+          "basis": {
+            "default": "paid",
+            "title": "Basis",
+            "type": "string"
+          },
+          "basis_words": {
+            "default": "",
+            "title": "Basis Words",
+            "type": "string"
+          },
           "divisor": {
             "title": "Divisor",
             "type": "integer"
@@ -6425,6 +6497,121 @@
         "title": "PayoutVoided",
         "type": "object"
       },
+      "PayrollBasis": {
+        "description": "PAYROLL-MONTH B1 (Б2): what the centre pays the teacher for.  ``chosen`` false: nothing chosen, the payroll does not work (``basis`` / ``words`` null).  ``since``: the month the value in force acts\nfrom (null = from the beginning).  ``change_from``: the month a NEW choice would start from (the next month); ``change_text`` is the sentence of the window.  The basis of a MONTH is in the answers of\nthat month (``basis``), not here.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "change_from": {
+            "title": "Change From",
+            "type": "string"
+          },
+          "change_from_text": {
+            "title": "Change From Text",
+            "type": "string"
+          },
+          "change_text": {
+            "title": "Change Text",
+            "type": "string"
+          },
+          "chosen": {
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "current_month": {
+            "title": "Current Month",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/BasisOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasisPending"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "since_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since Text"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "chosen",
+          "text",
+          "current_month",
+          "change_from",
+          "change_from_text",
+          "change_text"
+        ],
+        "title": "PayrollBasis",
+        "type": "object"
+      },
+      "PayrollBasisUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``.",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "basis"
+        ],
+        "title": "PayrollBasisUpdate",
+        "type": "object"
+      },
       "PayrollSettings": {
         "description": "LOGIC-A (F7): the divisor is a history by month (like the rates).  ``divisor`` / ``valid_from`` - the one of the\ncurrent month; ``history`` - every row, oldest first (the seed row of the migration is ``2020-01``).",
         "properties": {
@@ -8964,6 +9151,16 @@
       "SheetOut": {
         "description": "A saved sheet (``id`` set) or a preview (``saved`` false, nothing is written).",
         "properties": {
+          "basis": {
+            "default": "paid",
+            "title": "Basis",
+            "type": "string"
+          },
+          "basis_words": {
+            "default": "",
+            "title": "Basis Words",
+            "type": "string"
+          },
           "counted_total": {
             "default": 0,
             "title": "Counted Total",
@@ -12676,6 +12873,124 @@
             "message": "Ученик ушёл, неоплаченной суммы нет: принимать нечего",
             "status": 422
           }
+        ]
+      }
+    },
+    "/org/payroll/basis": {
+      "get": {
+        "description": "За что платим преподавателю: действующее сейчас значение, с какого месяца и ожидающая смена (нужно выбрать, пока значения нет).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollBasis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Payroll Basis",
+        "tags": [
+          "Payroll"
+        ]
+      },
+      "put": {
+        "description": "Выбрать основу зарплаты (``paid`` — за оплаченные уроки, ``held`` — за все проведённые): первый выбор действует на все месяцы, смена — со следующего месяца. Только владелец.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayrollBasisUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollBasis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Payroll Basis",
+        "tags": [
+          "Payroll"
+        ]
+      }
+    },
+    "/org/payroll/basis/history": {
+      "get": {
+        "description": "Журнал выбора основы: кто, когда, «было → стало».",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Payroll Basis History",
+        "tags": [
+          "Payroll"
         ]
       }
     },

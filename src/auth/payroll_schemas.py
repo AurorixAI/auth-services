@@ -285,6 +285,9 @@ class SheetOut(BaseModel):
     undecided_total: int = 0  # #154: cells «не решено» of the sheet (a student x a lesson whose payment waits for a decision) - not in the sum
     warnings: SheetWarnings = Field(default_factory=SheetWarnings)
     source_fingerprint: str = ""
+    # PAYROLL-MONTH B1: what THIS month is paid for: ``paid`` | ``held`` (a saved sheet: the basis it was saved with) and its words.  The screen and the Excel read it here, never from the settings of the centre.
+    basis: str = "paid"
+    basis_words: str = ""
     stale: Optional[bool] = None  # saved: the data changed after the sheet was saved
     note: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -303,6 +306,8 @@ class SheetBrief(BaseModel):
     month: str
     revision: int
     total_amount: int
+    basis: str = "paid"                       # B1: what the month of the sheet is paid for (``paid`` | ``held``) and its words
+    basis_words: str = ""
     stale: Optional[bool] = None
     updated_by_name: Optional[str] = None
     updated_at: Optional[str] = None
@@ -311,6 +316,8 @@ class SheetBrief(BaseModel):
 class CalculateResponse(BaseModel):
     month: str
     month_open: bool
+    basis: str = "paid"                       # B1: what the month is paid for (``paid`` | ``held``) and its words
+    basis_words: str = ""
     sheets: List[SheetOut]
 
 
@@ -370,6 +377,8 @@ class MonthOverview(BaseModel):
     period_end: str
     month_open: bool
     divisor: int
+    basis: str = "paid"                       # B1: what the month is paid for (``paid`` | ``held``) and its words - the screen draws the list by it
+    basis_words: str = ""
     teachers: List[MonthTeacher]
     lessons_without_teacher: int = 0  # completed lessons whose teacher snapshot is empty: nobody is paid for them
 

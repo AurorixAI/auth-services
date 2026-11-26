@@ -1782,6 +1782,8 @@ class PayrollSheet(Base):
     # ``"<lessonDate>|<groupId>|<lessonId>"``.  Replaced by every save of the sheet (a save without the question clears it); a reopening and a recalculation (PATCH) leave it as it is.
     # The nightly reconciliation does not call a lesson of this list a failure of the system: it is a decision of the centre.
     confirmed_open_lessons = Column(JSONB, nullable=True)
+    # PAYROLL-MONTH B1: what the month was paid for when the sheet was saved: ``paid`` («за оплаченные уроки») | ``held`` («за все проведённые уроки»).  A sheet of before the basis is ``paid``.
+    basis = Column(String(8), nullable=False, default="paid", server_default="paid")
 
     revisions = relationship(
         "PayrollSheetRevision",
@@ -1796,6 +1798,7 @@ class PayrollSheet(Base):
         CheckConstraint("total_amount >= 0", name="ck_payroll_sheets_total"),
         CheckConstraint("revision >= 1", name="ck_payroll_sheets_revision"),
         CheckConstraint("divisor_default BETWEEN 1 AND 31", name="ck_payroll_sheets_divisor"),
+        CheckConstraint("basis IN ('paid', 'held')", name="ck_payroll_sheets_basis"),
         Index("idx_payroll_sheets_org_month", "org_id", "period_month"),
     )
 

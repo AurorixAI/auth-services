@@ -296,6 +296,8 @@
     "unpaid_students": 0
   },
   "source_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+  "basis": "paid",
+  "basis_words": "за оплаченные уроки",
   "stale": false,
   "note": null,
   "created_by_name": null,

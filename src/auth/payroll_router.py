@@ -191,7 +191,8 @@ def changed_months(user: dict = Depends(require_org_admin), money_right: bool = 
 
 @router.get("/org/payroll/months/{month}", response_model=MonthOverview)
 def month_overview(month: str, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
-    """Преподаватели месяца: типы занятий, подсказанный %, сохранённая ведомость, предупреждения.  Без выбранной основы — 409: дверь ``_collect`` (первым же чтением; отдельной проверки нет — у списка месяца есть бюджет запросов)."""
+    """Преподаватели месяца: типы занятий, подсказанный %, сохранённая ведомость, предупреждения."""
+    # without a chosen basis: 409 from the door of ``_collect`` (its first read; no separate guard here - the list of a month has a budget of queries)
     try:
         return PayrollService(db).month_overview(user["org_id"], month)
     except PayrollError as exc:

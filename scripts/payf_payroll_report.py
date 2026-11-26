@@ -34,7 +34,7 @@ def main(argv=None) -> int:
 
     from src.auth import payment_status as ps
     from src.auth import payments_service
-    from src.auth.payroll_service import PayrollService
+    from src.auth.payroll_service import PayrollBasisRequired, PayrollService
     from src.core.database import engine
     from src.models.auth import Organization, PayrollSheet, User
 
@@ -59,6 +59,9 @@ def main(argv=None) -> int:
                     payments_service.PAYROLL_COUNTS_DEDUCTION = False
                     try:
                         was = service._fresh_total(str(org.id), sheet)
+                    except PayrollBasisRequired:                 # PAYROLL-MONTH B1: a centre that has not chosen what it pays for has no fresh total (it has no sheets after the data update either)
+                        checked -= 1
+                        continue
                     finally:
                         payments_service.PAYROLL_COUNTS_DEDUCTION = True
                     now = service._fresh_total(str(org.id), sheet)

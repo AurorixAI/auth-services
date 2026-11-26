@@ -48,7 +48,7 @@ def test_the_chain_ends_at_lr3():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(config())
-    assert script.get_heads() == [HEAD] and script.get_revision("lr1a2b3c4d5e").down_revision == BEFORE and script.get_revision("lr2a2b3c4d5e").down_revision == "lr1a2b3c4d5e"
+    assert script.get_heads() == ["pb1a2b3c4d5e"] and script.get_revision("pb1a2b3c4d5e").down_revision == HEAD and script.get_revision("lr1a2b3c4d5e").down_revision == BEFORE and script.get_revision("lr2a2b3c4d5e").down_revision == "lr1a2b3c4d5e"
     assert script.get_revision(HEAD).down_revision == "lr2a2b3c4d5e"
 
 

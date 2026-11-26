@@ -18,9 +18,10 @@ from src.models.auth import GroupAttendance, PayrollSheet
 from . import payment_status as ps
 from . import payments_texts as tx
 from . import payroll_engine as engine
+from .centre_policy import CentrePolicy
 from .closed_period import ClosedPeriods, month_first
 from .payroll_payouts import PayrollPayoutService
-from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, MonthInvalid, PayrollService, month_label, parse_month
+from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, MonthInvalid, PayrollService, basis_words, month_label, parse_month
 
 PRELIMINARY_TEXT = "Предварительно: сумма может измениться до сохранения зарплаты"
 NOT_SAVED_TEXT = "Зарплата за месяц ещё не сохранена"
@@ -66,12 +67,13 @@ class MyPayroll:
         items = self.payouts.payouts_of(org_id, month=first, teacher_ids=[teacher_id]).get((teacher_id, first), [])
         carry = self.payouts.carry_ins(org_id, [teacher_id], first).get(teacher_id, 0)
         last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
-        return self._build(org_id, teacher_id, first, sheet, items, carry, lessons_held(self.db, org_id, teacher_id, first, last).get(first, 0))
+        return self._build(org_id, teacher_id, first, sheet, items, carry, lessons_held(self.db, org_id, teacher_id, first, last).get(first, 0), CentrePolicy.of(self.db, org_id))
 
-    def _build(self, org_id: str, teacher_id: UUID, first: date, sheet: Optional[PayrollSheet], items: List[Any], carry: int, held: int) -> Dict[str, Any]:
+    def _build(self, org_id: str, teacher_id: UUID, first: date, sheet: Optional[PayrollSheet], items: List[Any], carry: int, held: int, policy: CentrePolicy) -> Dict[str, Any]:
         today_first = month_first(ps.business_today())
         closed = ClosedPeriods.of(self.db, org_id).closed_for([teacher_id], first) is not None
-        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "state": "not_saved", "preliminary": False, "lessons_counted": held, "total": None,
+        basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
+        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "basis": basis, "basis_words": basis_words(basis), "state": "not_saved", "preliminary": False, "lessons_counted": held, "total": None,
                "paid": 0, "balance": 0, "carry_in": 0, "text": NOT_SAVED_TEXT, "updated_at": None}
         if first < today_first and sheet is None:
             return out                                                    # the month is over and the owner has not saved a sheet at all
@@ -107,4 +109,5 @@ class MyPayroll:
         keys = sorted({current} | set(sheets) | set(held), reverse=True)
         payouts = self.payouts.payouts_of(org_id, teacher_ids=[teacher_id])
         carries = self.payouts.carry_chain(org_id, teacher_id, keys)
-        return [self._build(org_id, teacher_id, first, sheets.get(first), payouts.get((teacher_id, first), []), carries.get(first, 0), held.get(first, 0)) for first in keys]
+        policy = CentrePolicy.of(self.db, org_id)
+        return [self._build(org_id, teacher_id, first, sheets.get(first), payouts.get((teacher_id, first), []), carries.get(first, 0), held.get(first, 0), policy) for first in keys]

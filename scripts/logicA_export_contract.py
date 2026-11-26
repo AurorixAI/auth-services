@@ -54,6 +54,9 @@ OPERATIONS = [
     # payroll
     ("get", "/org/payroll/settings"),
     ("put", "/org/payroll/settings"),
+    ("get", "/org/payroll/basis"),                 # PAYROLL-MONTH B1: what the centre pays the teacher for (the value in force, the change that waits, the words of the window)
+    ("put", "/org/payroll/basis"),
+    ("get", "/org/payroll/basis/history"),
     ("get", "/org/payroll/months/{month}"),
     ("post", "/org/payroll/months/{month}/calculate"),
     ("post", "/org/payroll/sheets"),
