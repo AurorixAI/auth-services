@@ -1,0 +1,145 @@
+"""PAYROLL-MONTH B1: the world of the owner's mock (``payroll_b1_mock``): the numbers of Kamol's November in BOTH bases (718 750 / 756 250, by hand in the head of the builder) and the export of the REAL answers
+for the screens (Б8, LESSONS 178): with ``PAYROLL_B1_ANSWERS_DIR`` set the test writes every answer as a file and a README (file -> state -> route); always it checks the numbers it promises."""
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from tests.payroll_b1_helpers import calc
+from tests.payroll_b1_mock import HELD_TOTAL, ORG, PAID_TOTAL, build_mock, live_november
+from tests.ops_helpers import clock, client, needs_pg, pg_session  # noqa: F401  (fixtures)
+
+pytestmark = [needs_pg, pytest.mark.payroll_basis_unset]
+OUT = os.environ.get("PAYROLL_B1_ANSWERS_DIR")
+KAMOL = "Эргашев Камол"
+
+
+class Dump:
+    """Writes the answers to a folder when asked; the README is the table of what each file is."""
+
+    def __init__(self):
+        self.rows = []
+        self.root = Path(OUT) if OUT else None
+
+    def json(self, folder: str, name: str, state: str, route: str, r, code: int = 200):
+        assert r.status_code == code, (name, r.status_code, r.text[:300])
+        self.rows.append((f"{folder}/{name}", state, route))
+        if self.root:
+            path = self.root / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(r.json(), ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+        return r.json()
+
+    def binary(self, folder: str, name: str, state: str, route: str, r):
+        assert r.status_code == 200 and len(r.content) > 1000, (name, r.status_code)
+        self.rows.append((f"{folder}/{name}", state, route))
+        if self.root:
+            path = self.root / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(r.content)
+
+    def readme(self):
+        if not self.root:
+            return
+        lines = ["# Настоящие ответы сервера, выкладка В1 «Основа зарплаты» (27.11.2026)", "",
+                 "Выгружено тестом `tests/test_payroll_b1_mock_pg.py` (`PAYROLL_B1_ANSWERS_DIR`): ответы настоящих ручек на настоящих данных, без правок руками. Мир: центр «Алго Тест», владелец Валиев Рустам, преподаватель "
+                 "Эргашев Камол (Группа 50 %, Индивидуально 60 %, делитель 12), замена Ли Сергей; «Математика 7» (пн и пт, девять учеников, 450 000: ученик на уроке = 18 750; девятый ученик заплатил 75 000 — его уроки с 06.11 "
+                 "не оплачены) и «Азизов» (индивидуально, 500 000: урок = 25 000). Сегодня чт 26.11.2026, 12:00. Ноябрь Камола: `paid` — 718 750, `held` — 756 250 (разница 37 500 = 2 × 18 750 за девятого ученика 06.11 и 13.11).", "",
+                 "| Файл | Состояние | Ручка |", "|---|---|---|"]
+        lines += [f"| `{f}` | {s} | `{r}` |" for f, s, r in self.rows]
+        (self.root / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def teacher_row(overview: dict, name_part: str) -> dict:
+    return next(t for t in overview["teachers"] if name_part in (t["teacher_name"] or ""))
+
+
+@pytest.mark.parametrize("basis, total, math, li", [
+    # Kamol's November (by hand, see the head of the builder): paid 718 750 (Math 618 750 + Azizov 100 000), held 756 250 (Math 656 250 + Azizov 100 000).
+    # The substitute Ли С. (16.11, nine present, the ninth not paid): paid 8 x 18 750 = 150 000, held 9 x 18 750 = 168 750.
+    ("paid", PAID_TOTAL, 618_750, 150_000),
+    ("held", HELD_TOTAL, 656_250, 168_750),
+])
+def test_the_world_of_the_mock_both_bases(pg_session, clock, basis, total, math, li):
+    w, g_math, g_az, people, members, aziz = build_mock(pg_session, clock, basis)
+    live_november(w, g_math, g_az, people, members, aziz)
+    sheet = calc(w)
+    assert sheet["total_amount"] == total
+    blocks = {b["group_name"]: b["total_amount"] for b in sheet["groups"]}
+    assert blocks == {"Математика 7": math, "Азизов (индивидуально)": 100_000}
+    assert calc(w, teacher=w.B)["total_amount"] == li
+    overview = client(w, "owner").get(f"{ORG}/payroll/months/2026-11").json()
+    row = teacher_row(overview, "Эргашев")
+    assert (row["warnings"]["open_lessons"], row["warnings"]["unconfirmed_cancellations"], row["undecided_lessons"]) == (1, 1, 1)
+    assert (overview["basis"], row["warnings"]["unpaid"], row["warnings"]["unpaid_students"]) == (basis, (2 if basis == "paid" else 0), (1 if basis == "paid" else 0))
+
+
+def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
+    dump = Dump()
+    P = f"{ORG}/payroll"
+    # ---- a centre that has not chosen
+    w, g_math, g_az, people, members, aziz = build_mock(pg_session, clock, "paid")
+    from src.models.auth import Organization
+
+    org = pg_session.get(Organization, w.org.id)
+    org.settings = {k: v for k, v in (org.settings or {}).items() if k != "policy"}                 # the world is built with a choice; THIS copy is the centre that has not chosen yet
+    pg_session.commit()
+    owner = client(w, "owner")
+    dump.json("unset", "basis.json", "ничего не выбрано", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
+    for name, state, route, r in (
+        ("month_list.json", "список месяца", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11")),
+        ("calculate.json", "расчёт месяца", "POST /org/payroll/months/2026-11/calculate", owner.post(f"{P}/months/2026-11/calculate", json={})),
+        ("save_sheet.json", "создание ведомости", "POST /org/payroll/sheets", owner.post(f"{P}/sheets", json={"month": "2026-11", "teacher_id": str(w.A.id), "expected_fingerprint": "x"})),
+        ("sheets_list.json", "список ведомостей", "GET /org/payroll/sheets", owner.get(f"{P}/sheets")),
+        ("month_excel.json", "Excel месяца", "GET /org/payroll/months/2026-11/export.xlsx", owner.get(f"{P}/months/2026-11/export.xlsx")),
+        ("payout.json", "выплата", "POST /org/payroll/sheets/{id}/payouts", owner.post(f"{P}/sheets/00000000-0000-4000-8000-000000000001/payouts", json={"amount": 1000, "paid_on": "2026-11-26", "method": "cash"})),
+    ):
+        dump.json("unset", name, f"{state}: отказ, суммы нет", route, r, 409)
+    teacher = client(w, "A")
+    dump.json("unset", "my_payroll_month.json", "«Моя зарплата», месяц: отказ для преподавателя", "GET /org/me/payroll?month=2026-11", teacher.get(f"{ORG}/me/payroll", params={"month": "2026-11"}), 409)
+    dump.json("unset", "my_payroll_months.json", "«Моя зарплата», список: отказ для преподавателя", "GET /org/me/payroll/months", teacher.get(f"{ORG}/me/payroll/months"), 409)
+    dump.json("unset", "settings.json", "настройки зарплаты открыты (делитель)", "GET /org/payroll/settings", owner.get(f"{P}/settings"))
+    dump.json("unset", "removal_impact.json", "увольнение преподавателя: зарплатной части нет", "GET /org/members/{id}/removal-impact", owner.get(f"{ORG}/members/{w.member('A').id}/removal-impact"))
+    dump.json("unset", "refused_admin.json", "администратору зарплата закрыта (403, как раньше)", "GET /org/payroll/months/2026-11", client(w, "admin").get(f"{P}/months/2026-11"), 403)
+    dump.json("unset", "first_choice.json", "первый выбор: «за все проведённые уроки» (действует на все месяцы)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+    # ---- the two bases on the same world
+    for basis in ("paid", "held"):
+        w, g_math, g_az, people, members, aziz = build_mock(pg_session, clock, basis)
+        ids = live_november(w, g_math, g_az, people, members, aziz)
+        owner, teacher = client(w, "owner"), client(w, "A")
+        month = dump.json(basis, "month_list.json", f"список месяца, ноябрь на {basis}", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
+        assert month["basis"] == basis
+        calculated = dump.json(basis, "calculate_kamol.json", "расчёт Камола", "POST /org/payroll/months/2026-11/calculate", owner.post(f"{P}/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id)]}))
+        assert calculated["sheets"][0]["total_amount"] == (PAID_TOTAL if basis == "paid" else HELD_TOTAL)
+        dump.json(basis, "calculate_li.json", "расчёт Ли С. (замена 16.11)", "POST /org/payroll/months/2026-11/calculate", owner.post(f"{P}/months/2026-11/calculate", json={"teacher_ids": [str(w.B.id)]}))
+        body = {"month": "2026-11", "teacher_id": str(w.A.id), "expected_fingerprint": calculated["sheets"][0]["source_fingerprint"], "confirm_open_lessons": True}
+        if basis == "held":
+            tick = dict(body, line_overrides=[{"membership_id": str(members[8].id), "include_unpaid": True}])
+            dump.json(basis, "tick_refused.json", "отметка «начислить» в месяце на held: отказ", "POST /org/payroll/sheets", owner.post(f"{P}/sheets", json=tick), 409)
+        saved = dump.json(basis, "sheet_saved.json", "ведомость сохранена (черновик: месяц идёт)", "POST /org/payroll/sheets", owner.post(f"{P}/sheets", json=body), 201)
+        dump.json(basis, "sheet_get.json", "ведомость", "GET /org/payroll/sheets/{id}", owner.get(f"{P}/sheets/{saved['id']}"))
+        dump.json(basis, "sheets_list.json", "список ведомостей", "GET /org/payroll/sheets?month=2026-11", owner.get(f"{P}/sheets", params={"month": "2026-11"}))
+        payout = dump.json(basis, "payout_created.json", "выплата 300 000 (аванс 15.11 по макету)", "POST /org/payroll/sheets/{id}/payouts",
+                           owner.post(f"{P}/sheets/{saved['id']}/payouts", json={"amount": 300_000, "paid_on": "2026-11-26", "method": "cash"}), 201)
+        assert payout is not None
+        dump.json(basis, "month_list_with_sheet.json", "список месяца после сохранения и выплаты", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
+        dump.json(basis, "my_payroll_month.json", "«Моя зарплата» Камола, ноябрь (идёт)", "GET /org/me/payroll?month=2026-11", teacher.get(f"{ORG}/me/payroll", params={"month": "2026-11"}))
+        dump.json(basis, "my_payroll_months.json", "«Моя зарплата», список месяцев", "GET /org/me/payroll/months", teacher.get(f"{ORG}/me/payroll/months"))
+        dump.binary(basis, "export_sheet.xlsx", "Excel ведомости Камола", "GET /org/payroll/sheets/{id}/export.xlsx", owner.get(f"{P}/sheets/{saved['id']}/export.xlsx"))
+        dump.binary(basis, "export_month.xlsx", "Excel месяца", "GET /org/payroll/months/2026-11/export.xlsx", owner.get(f"{P}/months/2026-11/export.xlsx"))
+        dump.json(basis, "basis.json", f"настройка: действует {basis}", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
+        assert ids["extra_paid"] and ids["extra_waiting"]
+        if basis == "paid":
+            # ---- the choice «held from December»: November stays paid in every answer
+            dump.json("change", "basis_pending.json", "выбрано «за все проведённые уроки» со следующего месяца: действует paid, ждёт смена с декабря 2026", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+            dump.json("change", "basis_history.json", "журнал выбора основы", "GET /org/payroll/basis/history", owner.get(f"{P}/basis/history"))
+            clock.set("2026-12-02 12:00")
+            dump.json("change", "basis_after_change.json", "02.12: смена вступила в силу", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
+            nov = dump.json("change", "month_list_2026-11_after_change.json", "ноябрь после смены: по-прежнему paid", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
+            dec = dump.json("change", "month_list_2026-12.json", "декабрь: held", "GET /org/payroll/months/2026-12", owner.get(f"{P}/months/2026-12"))
+            assert (nov["basis"], dec["basis"]) == ("paid", "held")
+            dump.json("change", "my_payroll_months_after_change.json", "«Моя зарплата» Камола после смены: ноябрь paid, декабрь held", "GET /org/me/payroll/months", teacher.get(f"{ORG}/me/payroll/months"))
+            dump.json("change", "sheets_list_after_change.json", "ведомость ноября после смены остаётся paid", "GET /org/payroll/sheets", owner.get(f"{P}/sheets"))
+            clock.set("2026-11-26 12:00")
+    dump.readme()
