@@ -169,6 +169,13 @@ class PayrollBasisRequired(PayrollError):
         super().__init__(message)
 
 
+class IncludeUnpaidUnavailable(PayrollError):
+    """PAYROLL-MONTH B1 (Б4): in a month paid «за все проведённые уроки» every held lesson is paid - there is nobody to «начислить»: a tick sent for such a month is refused (the screen does not offer it)."""
+
+    status_code = 409
+    code = "INCLUDE_UNPAID_UNAVAILABLE"
+
+
 class RevisionConflict(PayrollError):
     status_code = 409
     code = "SHEET_REVISION_CONFLICT"
@@ -563,6 +570,7 @@ class PayrollService:
         basis = self.require_basis(org_id, first)         # B1 (Б3): THE door - a centre that has not chosen what it pays for has no payroll (``PayrollBasisRequired``, 409)
         divisor = self.divisor_at(org_id, first)
         seed = MonthSeed(first, last, divisor, basis)
+        held = basis == centre_policy.BASIS_HELD
         found = self._open_lessons(org_id, first, last) if with_open else {}
         seed.open_unknown = found is None
         seed.open_items = {t: sorted(v, key=lambda x: (x["lessonDate"], x["groupId"])) for t, v in (found or {}).items()}
@@ -742,7 +750,7 @@ class PayrollService:
                     if excuse == "pending":
                         pending += 1
                         pending_by_type[types.type_at(group.id, lesson.day)] = pending_by_type.get(types.type_at(group.id, lesson.day), 0) + 1
-                    if not cover.paid:
+                    if not cover.paid and not held:          # B4: «за все проведённые уроки» does not divide the lessons into paid and not paid: the lesson of a student who did not pay counts like any other
                         state = engine.UNPAID
                     elif excuse == "pending":
                         state = engine.EXCUSED_PENDING
@@ -752,12 +760,12 @@ class PayrollService:
                     # a lesson before the first charged day (accounting start / "paid until" / transfer day) has the price of its day
                     if cover.price is not None:
                         price_amount, price_source = cover.price.amount, cover.price.source
-                    elif cover.cover_source == "before_start":
+                    elif cover.cover_source == "before_start" or (held and not cover.paid):       # B4: no price of a period (an account without a segment for the day) - the price of the day, as for a lesson before the accounting
                         day_price = books.price(membership.id, membership.group_id, lesson.day)
                         price_amount, price_source = day_price.amount, "day"
                     else:
                         price_amount, price_source = None, "none"
-                    cover_label = "unpaid" if not cover.paid else (
+                    cover_label = None if held else "unpaid" if not cover.paid else (          # B4: the mark of the cover is about payments: «за все проведённые уроки» has none
                         cover.cover_source if cover.cover_source in ("money", "writeoff", "before_start") else "money")
                     marks.append(
                         engine.Mark(
@@ -1403,6 +1411,7 @@ class PayrollService:
             )
         keys = self._line_keys(s.identity for s in teacher.lines)
         given = self._changes_from_body(body.line_overrides, keys)
+        self._refuse_unpaid_tick(seed.basis, given)
         self._check_expected(body.expected_fingerprint, teacher.fingerprint)
         before = self.db.query(PayrollSheet.confirmed_open_lessons).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == body.teacher_id, PayrollSheet.period_month == first).scalar()
         confirmed = self._open_lessons_answer(org_id, first, body.teacher_id, body.confirm_open_lessons, before)        # the unresolved lessons the owner said «save anyway» to
@@ -1514,6 +1523,13 @@ class PayrollService:
         return out
 
     @staticmethod
+    @staticmethod
+    def _refuse_unpaid_tick(basis: str, given: Dict[str, Any]) -> None:
+        """B4: a tick «начислить за неоплаченного» (``include_unpaid`` true) in a month paid «за все проведённые уроки» is 409 ``INCLUDE_UNPAID_UNAVAILABLE`` - nothing is saved; ``false`` is no tick and passes."""
+        if basis == centre_policy.BASIS_HELD and any(item.include_unpaid for item in given.values()):
+            raise IncludeUnpaidUnavailable("В этом месяце платят за все проведённые уроки: отметка «начислить» не нужна")
+
+    @staticmethod
     def _apply_overrides(changes: Dict[str, _Change], given: Dict[str, Any], keys: Optional[Dict[str, List[str]]] = None) -> None:
         """What a request says about a line wins over what the sheet had; a field it leaves out stays.
 
@@ -1591,6 +1607,7 @@ class PayrollService:
                 changes = self._carried_changes(sheet)
                 keys = self._line_keys(s.identity for s in teacher.lines)
                 self._changes_from_body(body.line_overrides, keys)           # LINE_NOT_FOUND for a line (or line key) that is not on the fresh sheet
+                self._refuse_unpaid_tick(seed.basis, given)
                 self._check_expected(body.expected_fingerprint, teacher.fingerprint)
                 self._apply_overrides(changes, given, keys)
                 lines = self._render(teacher, percents, changes, seed.divisor)
