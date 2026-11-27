@@ -46,9 +46,20 @@ class Dump:
                  "Выгружено тестом `tests/test_payroll_b1_mock_pg.py` (`PAYROLL_B1_ANSWERS_DIR`): ответы настоящих ручек на настоящих данных, без правок руками. Мир: центр «Алго Тест», владелец Валиев Рустам, преподаватель "
                  "Эргашев Камол (Группа 50 %, Индивидуально 60 %, делитель 12), замена Ли Сергей; «Математика 7» (пн и пт, девять учеников, 450 000: ученик на уроке = 18 750; девятый ученик заплатил 75 000 — его уроки с 06.11 "
                  "не оплачены) и «Азизов» (индивидуально, 500 000: урок = 25 000). Сегодня чт 26.11.2026, 12:00. Ноябрь Камола: `paid` — 718 750, `held` — 756 250 (разница 37 500 = 2 × 18 750 за девятого ученика 06.11 и 13.11).", "",
+                 "**Имена полей (В1, правка Б9):** основа МЕСЯЦА — `pay_basis` (`paid` | `held`) и `pay_basis_words` («за оплаченные уроки» / «за все проведённые уроки») в ответах списка месяца, расчёта, ведомости (и в списке ведомостей) и «Моей зарплаты»; "
+                 "в ответе ведомости `payout.basis` (`fresh` | `saved`) — другое, имя то же прежнее; в настройке `GET /org/payroll/basis` поле `basis` — действующее значение настройки. Слова основы показывает экран с сервера, сам не собирает.", "",
+                 "**Окно смены основы (`GET/PUT /org/payroll/basis`):** поле `change_immediate` и готовая фраза `change_text`. Пока по зарплате ничего не записано (нет ни ведомости, ни выплаты) выбор действует СРАЗУ и его можно исправить: "
+                 "«Начнёт действовать сразу: по зарплате ещё ничего не записано.» (`unset/basis.json`, `unset/first_choice_corrected.json`; в журнале вид `corrected`: «исправлен первый выбор»). Как только есть ведомость или выплата — смена «со следующего месяца»: "
+                 "«Начнёт действовать с декабря 2026 — со следующего месяца. Ноябрь 2026 и закрытые месяцы считаются по прежнему правилу.» (`change/basis_pending.json`, `paid/basis.json`).", "",
                  "| Файл | Состояние | Ручка |", "|---|---|---|"]
         lines += [f"| `{f}` | {s} | `{r}` |" for f, s, r in self.rows]
         (self.root / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def dump_basis_window(owner, P) -> tuple:
+    """``(change_immediate, change_text)`` of the settings of a centre that has not chosen: the window says «сразу»."""
+    d = owner.get(f"{P}/basis").json()
+    return d["change_immediate"], d["change_text"]
 
 
 def teacher_row(overview: dict, name_part: str) -> dict:
@@ -102,7 +113,12 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
     dump.json("unset", "settings.json", "настройки зарплаты открыты (делитель)", "GET /org/payroll/settings", owner.get(f"{P}/settings"))
     dump.json("unset", "removal_impact.json", "увольнение преподавателя: зарплатной части нет", "GET /org/members/{id}/removal-impact", owner.get(f"{ORG}/members/{w.member('A').id}/removal-impact"))
     dump.json("unset", "refused_admin.json", "администратору зарплата закрыта (403, как раньше)", "GET /org/payroll/months/2026-11", client(w, "admin").get(f"{P}/months/2026-11"), 403)
-    dump.json("unset", "first_choice.json", "первый выбор: «за все проведённые уроки» (действует на все месяцы)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+    assert dump_basis_window(owner, P) == (True, "Начнёт действовать сразу: по зарплате ещё ничего не записано.")
+    first = dump.json("unset", "first_choice.json", "первый выбор: «за все проведённые уроки» (действует на все месяцы)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+    assert (first["basis"], first["since"], first["pending"], first["change_immediate"]) == ("held", None, None, True)
+    corrected = dump.json("unset", "first_choice_corrected.json", "исправление первого выбора, пока по зарплате ничего не записано: «за оплаченные уроки» действует СРАЗУ (смены «с декабря» нет)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "paid"}))
+    assert (corrected["basis"], corrected["pending"], corrected["change_immediate"], corrected["change_text"]) == ("paid", None, True, "Начнёт действовать сразу: по зарплате ещё ничего не записано.")
+    dump.json("unset", "basis_history_after_correction.json", "журнал: первый выбор и его исправление (вид corrected)", "GET /org/payroll/basis/history", owner.get(f"{P}/basis/history"))
     # ---- the two bases on the same world
     for basis in ("paid", "held"):
         w, g_math, g_az, people, members, aziz = build_mock(pg_session, clock, basis)
@@ -132,7 +148,8 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
         assert ids["extra_paid"] and ids["extra_waiting"]
         if basis == "paid":
             # ---- the choice «held from December»: November stays paid in every answer
-            dump.json("change", "basis_pending.json", "выбрано «за все проведённые уроки» со следующего месяца: действует paid, ждёт смена с декабря 2026", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+            pending = dump.json("change", "basis_pending.json", "выбрано «за все проведённые уроки» со следующего месяца: действует paid, ждёт смена с декабря 2026 (в центре уже есть ведомость и выплата: окно «со следующего месяца»)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+            assert (pending["basis"], pending["pending"]["from_month"], pending["change_immediate"]) == ("paid", "2026-12", False) and pending["change_text"].startswith("Начнёт действовать с декабря 2026 — со следующего месяца.")
             dump.json("change", "basis_history.json", "журнал выбора основы", "GET /org/payroll/basis/history", owner.get(f"{P}/basis/history"))
             clock.set("2026-12-02 12:00")
             dump.json("change", "basis_after_change.json", "02.12: смена вступила в силу", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
