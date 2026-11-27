@@ -19,7 +19,7 @@ recalculation disappears by itself because it is a function of the cancelled row
 The mixin lives in ``Substitutions`` (``lesson_substitutions.py``): it uses its locks, its exam saga, its system records.  Nothing here commits - the caller does."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from src.models.auth import GroupAudit
@@ -107,7 +107,8 @@ class LessonCancelMixin:
             row = self._cancelled_row(group, ref, actor, reason, {"cancellation_kind": kind}, kind=kind, day_off_id=day_off_id, request=request)
         else:
             self._cancel_started_row(group, ref, row, actor, reason, kind)
-        OneOffPurpose(self.svc).release(group, lesson_id, actor)          # #154: a cancelled make-up frees the lesson it made up for (the deduction comes back by itself)
+        if kind != UNCONFIRMED:          # #154: a cancelled make-up frees the lesson it made up for (the deduction comes back by itself); a WAITING cancellation moves nothing - it frees it when the kind is confirmed (C12.1)
+            OneOffPurpose(self.svc).release(group, lesson_id, actor)
         released = self._release_substitute(group, ref, actor, "cancel", {"dayOffId": str(day_off_id)} if by_day_off else None)
         if released:
             warnings.append({"code": "SUBSTITUTE_RELEASED", "message": f"Замена снята: {released}"})
@@ -256,7 +257,7 @@ class LessonCancelMixin:
                                assigned_teacher_id=group.teacher_id, snapshot=trace, created_at=bc.utc_now()))
         main = TeacherBook(self.db).default_teacher(group, iso, hhmm_to_minutes(ref.end_time))
         reqs = self._lesson_requests(group, lesson_id, iso)
-        cancelled = lesson_outcomes(list(reversed(reqs)))             # #157 A10: the record of THIS cancellation learns that the lesson is back (its chip stops being «Урок отменён»)
+        cancelled = lesson_outcomes(list(reversed(reqs)), row.status)             # #157 A10: the record of THIS cancellation learns that the lesson is back (its chip stops being «Урок отменён»)
         if cancelled is not None and cancelled.status == "cancelled":
             self.event(cancelled, "lesson_restored", actor, {"reason": reason})
         if main is not None:
@@ -280,11 +281,12 @@ class LessonCancelMixin:
                 out["moneyEffects"]["text"] = money_effects.deduction_text(gone, done=not dry_run, past=bool(past))
         return out
 
-    def withdraw_cancellation(self, org_id: Any, actor_id: Any, group_id: Any, lesson_id: str, day: date, expected_kind: Optional[str] = None) -> Dict[str, Any]:
-        """LESSON-RULES С3: the teacher gives back HIS OWN cancellation while it WAITS (``unconfirmed``) and the lesson is inside the window of the centre: the same return to the mark as the owner's
-        «Урок был» (the right is this one case only), written as the teacher's (the group audit says ``teacher``, the trigger is ``teacher_withdraw``).  After the decision, in an archived group, in a closed
-        month, for a cancellation of somebody else or of a lesson older than the window: a refusal.  The answer carries no money."""
-        from .cancellation_kind import already_decided
+    def withdraw_cancellation(self, org_id: Any, actor_id: Any, group_id: Any, lesson_id: str, day: date, expected_kind: Optional[str] = None, org_role: str = "teacher") -> Dict[str, Any]:
+        """LESSON-RULES С3 / С11: the AUTHOR gives back HIS OWN cancellation while it WAITS (``unconfirmed``): the same return to the mark as the owner's «Урок был» (the right is this one case only), written as
+        his (the group audit says his role, the trigger is ``teacher_withdraw``).  A teacher - inside the window of the centre; an administrator without the right of money - as long as it is not confirmed
+        (``cancellation_kind.withdraw_refusal`` is the one rule, the flag ``canWithdraw`` reads the same).  After the decision, in an archived group, in a closed month, for a cancellation of somebody else:
+        a refusal.  The answer carries no money."""
+        from .cancellation_kind import already_decided, withdraw_refusal
         from .ops_rules import forbidden, is_too_old_for_teacher, lesson_too_old_text
 
         actor = _uuid(actor_id)
@@ -298,12 +300,14 @@ class LessonCancelMixin:
                    .with_for_update().first())
             if row is None or row.status != "cancelled" or row.cancellation_kind != "unconfirmed":
                 raise already_decided(self.db, group, row, lesson_id, day)
-            if row.marked_by != actor:
-                raise forbidden("NOT_YOUR_CANCELLATION", "Эту отмену оформили не вы: вернуть урок на отметку может владелец или администратор")
+            role = org_role if org_role in ("owner", "admin", "teacher") else "teacher"
             window = CentrePolicy.of(self.db, org_id).lesson_window_days
-            if is_too_old_for_teacher(day, bc.business_today(), window):
+            refusal = withdraw_refusal(author=row.marked_by == actor, role=role, in_window=not is_too_old_for_teacher(day, bc.business_today(), window))
+            if refusal == "NOT_YOUR_CANCELLATION":
+                raise forbidden("NOT_YOUR_CANCELLATION", "Эту отмену оформили не вы: вернуть урок на отметку может владелец или администратор")
+            if refusal == "LESSON_TOO_OLD":
                 raise forbidden("LESSON_TOO_OLD", lesson_too_old_text(window), windowDays=window)
-            out = self._restore_locked(org_id, actor, "teacher", group_id, lesson_id, day, "Преподаватель отозвал отмену", False, False, expected_kind, True)
+            out = self._restore_locked(org_id, actor, role, group_id, lesson_id, day, "Преподаватель отозвал отмену" if role == "teacher" else "Автор отмены отозвал её", False, False, expected_kind, True)
             self.db.commit()
             return {k: out[k] for k in ("ok", "restored", "lessonId", "lessonDate", "previousKind", "returnedToReview") if k in out}
         except BaseException:
@@ -337,10 +341,25 @@ class LessonCancelMixin:
             "cancellationKind", "cancellationReason", "version", "cancelledBy", "cancelledAt")}})
 
 
-def lesson_outcomes(reqs: List[Req]) -> Optional[Req]:
-    """The record that says what became of a lesson: the NEWEST of its ``rescheduled`` / ``cancelled`` records and its restore (a restore ends it: ``None``).  ``reqs`` oldest first."""
-    last = None
-    for r in reqs:
+ROW_UNKNOWN = object()
+
+
+def lesson_outcomes(reqs: List[Req], row_status: Any = ROW_UNKNOWN) -> Optional[Req]:
+    """THE place that chooses «the last event of a lesson» (the journal, the schedule, the card of a student, the confirmation and the return read it): the record that says what became of the lesson - the
+    newest of its ``rescheduled`` / ``cancelled`` records and its restore (a restore ends it: ``None``).  «Newest» is by the moment the record BECAME what it is (``decided_at``, else ``created_at``) and, at
+    one instant, by the order the records were written (``reqs`` oldest first).  ``row_status``: the state of the journal row of the lesson NOW (``cancelled`` / ``completed`` / ``in_progress`` / ``None`` for
+    no row) when the caller has it - the truth for a tie of the instants: a lesson whose row is cancelled is cancelled (the newest cancellation counts even when a restore carries the same instant), a lesson
+    whose row is not cancelled has been given back (a ``cancelled`` record is no outcome)."""
+    ordered = [r for _, r in sorted(enumerate(reqs), key=lambda p: (p[1].decided_at or p[1].created_at or datetime.min, p[0]))]
+    last, newest_cancel = None, None
+    for r in ordered:
         if r.status in ("rescheduled", "cancelled") or (r.status == "closed" and r.closed_reason == RESTORED):
             last = r
-    return None if last is None or last.status == "closed" else last
+            if r.status != "closed":
+                newest_cancel = r
+    out = None if last is None or last.status == "closed" else last
+    if row_status is ROW_UNKNOWN:
+        return out
+    if row_status == "cancelled":
+        return out or newest_cancel
+    return None if out is not None and out.status == "cancelled" else out

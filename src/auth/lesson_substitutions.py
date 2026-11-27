@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import event, func, literal, or_, select
+from sqlalchemy import and_, event, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -30,10 +30,11 @@ from src.models.auth import OrgDayOff
 from . import business_clock as bc
 from .centre_policy import CentrePolicy
 from . import exam_bridge, exam_release, substitution_rules as R
+from .cancellation_kind import withdraw_refusal
 from .closed_period import ClosedPeriods, lesson_teacher_ids
 from .days_off import DaysOffService
 from .lesson_cancel import LessonCancelMixin, RESTORED, lesson_outcomes
-from .lesson_window import WindowMarks, apply_window
+from .lesson_window import WaitingMarks, WindowMarks, apply_window, reported_by_role
 from .lesson_teachers import (
     TEACHING_ROLES,
     BusyItem,
@@ -92,7 +93,7 @@ SNAPSHOT_KEYS: Dict[str, Tuple[str, ...]] = {
 }
 SNAPSHOT_KEYS["closed"] = SNAPSHOT_KEYS["closed"] + ("byDayOff",)
 # ``dayOffId`` is the machinery for a teacher: he reads ``byDayOff: true`` instead (derived in ``clean_snapshot``, never stored); ``subject`` / ``needsDecision`` of ``day_off_voided`` are written with the event
-_MANAGER_ONLY: Dict[str, Tuple[str, ...]] = {"cancelled": ("cancellationKind",), "closed": ("reason", "cancellationKind", "previous", "dayOffId"), "lesson_restored": ("reason", "previous"), "confirmed": ("cancellationKind", "reason"),
+_MANAGER_ONLY: Dict[str, Tuple[str, ...]] = {"cancelled": ("cancellationKind",), "closed": ("reason", "cancellationKind", "previous", "dayOffId"), "lesson_restored": ("reason", "previous"), "confirmed": ("reason",),          # С11 п.16: the teacher reads the kind of a confirmed cancellation («по вине центра» / «праздник») in the event as in the block; the reason of the owner stays his own
                                               "reopened": ("dayOffId",), "assignment_cleared": ("dayOffId",), "day_off_voided": ("dayOffId",)}
 CLOSED_OUTCOME = {          # #157 A11: ``closed_reason`` -> the code of ``outcome`` (``LESSON_CANCELLED`` is told apart by the closing trigger: a day off)
     "LESSON_OUTSIDE_WINDOW": "not_resolved_in_time", "LESSON_STARTED": "lesson_started", "LESSON_REMOVED": "lesson_removed", "GROUP_ARCHIVED": "group_archived",
@@ -301,9 +302,11 @@ class SubstitutionsBase:
             state = ctx.rows.get((r.group_id, r.lesson_id, r.lesson_date))
             if r.id in ctx.restored:
                 return "included_in_payroll" if state is not None and state[0] == "completed" else "lesson_restored"          # LESSON-RULES: the lesson was given back; held afterwards it is in the pay
-            if ctx.triggers.get(r.id) == "teacher_cancel" or r.decided_via == "teacher_cancel":
+            past = r.decided_at is not None and r.starts_at is not None and r.decided_at >= r.starts_at          # the lesson had begun when it was cancelled: the rule of the confirmation applied to it
+            by_teacher = ctx.triggers.get(r.id) == "teacher_cancel" or r.decided_via == "teacher_cancel"
+            if past or by_teacher:
                 kind = state[1] if state is not None and state[0] == "cancelled" else None
-                return {"unconfirmed": "cancel_waiting", "centre": "cancelled_centre", "holiday": "cancelled_holiday"}.get(kind or "", "lesson_not_held")          # LESSON-RULES: the words of the teacher's block
+                return {"unconfirmed": "cancel_waiting", "centre": "cancelled_centre", "holiday": "cancelled_holiday"}.get(kind or "", "lesson_not_held" if by_teacher else "cancelled")          # LESSON-RULES: the words of the teacher's block follow the KIND of the cancellation, whoever cancelled (the road ``decide`` too)
             return "cancelled"
         if r.status == "closed":
             if r.closed_reason == "LESSON_CANCELLED":
@@ -369,13 +372,12 @@ class SubstitutionsBase:
         state = ctx.rows.get((r.group_id, r.lesson_id, r.lesson_date))
         if r.status == "cancelled" and state is not None and state[0] == "cancelled" and state[1] == "unconfirmed" and r.decided_at is not None:
             out["waitingDays"] = max(0, (bc.business_today() - bc.utc_to_business_date(r.decided_at)).days)
-            if ctx.viewer != MANAGER and ctx.window is not None:          # «Отозвать»: the teacher's OWN waiting cancellation, inside the window, month open, group active - the conditions of ``withdraw_cancellation``
-                marks = ctx.window.of(r.requester_id, r.lesson_date)
+            if ctx.viewer != MANAGER and ctx.window is not None:          # «Отозвать»: the teacher's OWN waiting cancellation, inside the window, month open, group active - ONE rule with the road (``withdraw_refusal``)
                 group = ctx.groups.get(r.group_id)
-                out["canWithdraw"] = bool(ctx.marked_by.get((r.group_id, r.lesson_id, r.lesson_date)) == ctx.viewer and marks["canActSelf"] and not marks["monthClosed"]
-                                          and group is not None and group.status == "active")
-        if r.id in ctx.restored:
-            out["teacherCanMark"] = (bc.business_today() - date.fromisoformat(r.lesson_date)).days <= ctx.window_days
+                out["canWithdraw"] = bool(withdraw_refusal(author=ctx.marked_by.get((r.group_id, r.lesson_id, r.lesson_date)) == ctx.viewer, role="teacher", in_window=ctx.window.within_window(r.lesson_date)) is None
+                                          and not ctx.window.of(r.requester_id, r.lesson_date)["monthClosed"] and group is not None and group.status == "active")
+        if r.id in ctx.restored and ctx.window is not None:
+            out["teacherCanMark"] = ctx.window.within_window(r.lesson_date)
         return out
 
     def items(self, reqs: Sequence[Req], viewer: Any) -> List[Dict[str, Any]]:
@@ -830,7 +832,8 @@ class SubstitutionsBase:
         return func.greatest(func.coalesce(Req.decided_at, Req.created_at), newest)
 
     def list(self, org_id: Any, *, status: str, group_id: Optional[str], teacher_id: Optional[str], date_from: Optional[date], date_to: Optional[date],
-             urgent: Optional[bool], search: Optional[str], limit: int, offset: int, backdated_only: bool = False, money_right: bool = True) -> Dict[str, Any]:
+             urgent: Optional[bool], search: Optional[str], limit: int, offset: int, backdated_only: bool = False, money_right: bool = True,
+             actor_id: Any = None, org_role: Optional[str] = None) -> Dict[str, Any]:
         """The list of «Замены».  LESSON-RULES С7: ``pending`` = the waiting requests AND the cancellations that wait for the owner; ``decided`` = the decided requests AND the entries of the journal («оформлен
         задним числом», «отметки исправлены», «добавил урок»), a waiting cancellation is NOT in it; each is ONE list (``substitution_lists``: ``UNION ALL``, one count, one page).  ``backdated_only``: only
         the entries that look back.  ``money_right`` marks who may decide a waiting cancellation (the roles without it read the same rows: «решает владелец», no sums)."""
@@ -844,7 +847,12 @@ class SubstitutionsBase:
             q = q.filter(Req.status != PENDING)
             waiting = (select(GroupAttendance.id).where(GroupAttendance.group_id == Req.group_id, GroupAttendance.lesson_id == Req.lesson_id, GroupAttendance.lesson_date == Req.lesson_date,
                                                          GroupAttendance.status == "cancelled", GroupAttendance.cancellation_kind == "unconfirmed").correlate(Req).exists())
-            q = q.filter(~waiting)                          # a cancellation that has no outcome yet is not history
+            newer = aliased(Req)
+            newest = ~(select(newer.id).where(newer.group_id == Req.group_id, newer.lesson_id == Req.lesson_id, newer.lesson_date == Req.lesson_date, newer.status == "cancelled",
+                                              newer.created_at > Req.created_at).correlate(Req).exists())
+            given_back = select(LessonSubstitutionEvent.id).where(LessonSubstitutionEvent.request_id == Req.id, LessonSubstitutionEvent.action == "lesson_restored").correlate(Req).exists()
+            q = q.filter(~and_(Req.status == "cancelled", given_back))          # С11 п.17: a cancellation the lesson was GIVEN BACK from is not a line of the history - the record of the return is (who gave it back, when)
+            q = q.filter(~and_(Req.status == "cancelled", waiting, newest))          # the cancellation that has no outcome yet is not history - ONLY that record (the earlier records of the lesson stay)
         activity = self._activity()
         since = None
         if status != "pending" and date_from is None and date_to is None:          # #157 A8: «за 30 дней» = what HAPPENED in the last 30 days (the time of the newest event), not the date of the lesson
@@ -912,23 +920,26 @@ class SubstitutionsBase:
         counts = self.summary(org_id, revalidate=False, money_right=money_right)
         waiting_rows = [r for r in rows if r.kind != L.REQUEST]          # the waiting cancellations AND the entries of the journal: both show the time of their lesson (one preload of the schedule for the page)
         ctx = self.ctx_for(reqs, MANAGER, extra=[(r.group_id, r.lesson_date) for r in waiting_rows])
+        window = WindowMarks(self.db, org_id, manager=True, actor=None) if any(r.kind == L.UNCONFIRMED for r in waiting_rows) else None          # the window and the closed months: read once, only when a waiting row is on the page
         now2 = self.now()
+        returnable = self._returnable(org_id, [r for r in rows if r.kind in (L.BACKDATED, L.CORRECTED)], money_right)
         by_id = {r.id: self.item(r, ctx, now2) for r in reqs}
         items: List[Dict[str, Any]] = []
         for row in rows:
             if row.kind == L.REQUEST:
                 if row.req_id in by_id:
-                    items.append(by_id[row.req_id])
+                    items.append({**by_id[row.req_id], "source": "request"})          # С11: the row says what it is (the three rows of the list: request / unconfirmed / audit)
             elif row.kind == L.UNCONFIRMED:
-                items.append(self._waiting_item(row, ctx, money_right))
+                items.append(self._waiting_item(row, ctx, money_right, window, _uuid(actor_id) if actor_id else None, org_role))
             else:
                 entry = L.audit_item(row, ctx.occ.get((row.group_id, row.lesson_id, row.lesson_date)))
                 entry["group"]["studentCount"] = int(ctx.counts.get(row.group_id, 0))          # the same group block as the entries of the requests
+                entry["canReturn"] = returnable.get((str(row.group_id), row.lesson_id, row.lesson_date)) if row.kind in (L.BACKDATED, L.CORRECTED) else None
                 items.append(entry)
         return {"items": items, "total": total, "pendingTotal": counts["pendingTotal"], "urgentTotal": counts["urgentTotal"], "expiringTotal": counts["expiringTotal"],
                 "unconfirmedTotal": counts["unconfirmedTotal"], "waitingTotal": counts["waitingTotal"]}          # LESSON-RULES С10.6: ``waitingTotal`` - what the CALLER has to decide (the number of the tab): the waiting cancellations and the money rows only with the money right
 
-    def _waiting_item(self, row: Any, ctx: Ctx, money_right: bool) -> Dict[str, Any]:
+    def _waiting_item(self, row: Any, ctx: Ctx, money_right: bool, window: Optional[WindowMarks] = None, actor: Any = None, org_role: Optional[str] = None) -> Dict[str, Any]:
         """A cancellation that waits for the owner as a row of «Ждут решения» (``source: unconfirmed``): the group, the lesson with its time, the teacher, WHO cancelled, the words of the cancelling person,
         how long it has waited and how old the lesson is.  ``canDecide``: the money right - the others read it as «решает владелец» (no sum anywhere: the sums are the dry run of the decision)."""
         from . import substitution_lists as L
@@ -940,8 +951,33 @@ class SubstitutionsBase:
                                                                                                  "studentCount": int(ctx.counts.get(row.group_id, 0))},
                 "lesson": {"lessonId": row.lesson_id, "date": row.lesson_date, "startTime": occ["startTime"] if occ else None, "endTime": occ["endTime"] if occ else None},
                 "teacher": L.person(row, "teacher", "teacher_id"), "cancelledBy": L.person(row, "actor", "actor_id"), "reason": row.reason,
-                "cancelledAt": row.at.isoformat(), "waitingDays": max(0, (today - bc.utc_to_business_date(row.at)).days), "ageDays": (today - date.fromisoformat(row.lesson_date)).days,
-                "canDecide": bool(money_right)}
+                "reportedBy": (L.person(row, "actor", "actor_id") or {}).get("name"), "reportedByRole": reported_by_role(row.actor_role) if row.actor_id else None, "cancelledAt": row.at.isoformat(), "waitingDays": max(0, (today - bc.utc_to_business_date(row.at)).days), "ageDays": (today - date.fromisoformat(row.lesson_date)).days,
+                "canDecide": bool(money_right), "canWithdraw": self._can_withdraw_waiting(row, ctx, window, actor, org_role)}
+
+    def _returnable(self, org_id: Any, entries: Sequence[Any], money_right: bool) -> Dict[Tuple[str, str, str], bool]:
+        """C13.7 ``canReturn`` of an entry of the history: «Вернуть урок на отметку» is offered when the lesson is HELD now, its group is active, its month is open and the caller has the right of money
+        (the conditions of the road ``attendance/return`` - nobody keeps a copy on the screen).  One query for the lessons, one for the groups."""
+        if not entries:
+            return {}
+        gids = {e.group_id for e in entries}
+        days = [e.lesson_date for e in entries]
+        held = {(str(g), lid, d): t for g, lid, d, t in self.db.query(GroupAttendance.group_id, GroupAttendance.lesson_id, GroupAttendance.lesson_date, GroupAttendance.teacher_id).filter(
+            GroupAttendance.org_id == org_id, GroupAttendance.group_id.in_(gids), GroupAttendance.lesson_date >= min(days), GroupAttendance.lesson_date <= max(days),
+            GroupAttendance.status == "completed")}
+        active = {str(g) for (g,) in self.db.query(Group.id).filter(Group.id.in_(gids), Group.status == "active")}
+        window = WindowMarks(self.db, org_id, manager=True, actor=None)
+        return {(str(e.group_id), e.lesson_id, e.lesson_date): bool(money_right and (str(e.group_id), e.lesson_id, e.lesson_date) in held and str(e.group_id) in active
+                                                                   and not window.of(held[(str(e.group_id), e.lesson_id, e.lesson_date)], e.lesson_date)["monthClosed"])
+                for e in entries}
+
+    @staticmethod
+    def _can_withdraw_waiting(row: Any, ctx: Ctx, window: Optional[WindowMarks], actor: Any, org_role: Optional[str]) -> bool:
+        """«Отозвать» on a row of «Ждут решения»: ONE rule with the road (``withdraw_refusal``: the author; a teacher inside the window), and - as on the road - an open month and an active group."""
+        if window is None or actor is None:
+            return False
+        group = ctx.groups.get(row.group_id)
+        return bool(withdraw_refusal(author=row.actor_id == actor, role=org_role, in_window=window.within_window(row.lesson_date)) is None
+                    and not window.of(row.teacher_id, row.lesson_date)["monthClosed"] and group is not None and group.status == "active")
 
     def detail(self, org_id: Any, actor_id: Any, is_manager: bool, request_id: Any) -> Dict[str, Any]:
         """The record with its WHOLE history (#157 A5): ``chain`` (before), ``next`` (after), ``events`` of all of them, each with ``requestId``.  A GET writes nothing (A6: no revalidate - the
@@ -1233,7 +1269,8 @@ class Substitutions(LessonCancelMixin, SubstitutionsBase):
                     "attendanceUpdated": False, "payrollSheetsAffected": []}
         if r.status == "cancelled":
             row = self._row(r)           # the REAL version and kind of the cancellation (a repeat of the decision answers what was written)
-            return {"kind": "cancel", "version": int(row.version or 1) if row is not None else 1, "cancellationKind": row.cancellation_kind if row is not None else None, "warnings": []}
+            return {"kind": "cancel", "version": int(row.version or 1) if row is not None else 1, "cancellationKind": row.cancellation_kind if row is not None else None, "warnings": [],
+                    **self._waiting_words(row.cancellation_kind if row is not None else None)}
         if r.status == "rescheduled":
             return {"kind": "reschedule", "cancelledVersion": 1, "warnings": [],
                     "newLesson": {"id": r.moved_to_lesson_id, "groupId": str(r.group_id), "date": r.moved_to_date, "startTime": r.moved_to_start,
@@ -1358,7 +1395,14 @@ class Substitutions(LessonCancelMixin, SubstitutionsBase):
             self._assert_period_open(group, r.lesson_id, day)      # Money-1 A1: a lesson of a closed month cannot be cancelled - only the request can be declined
         out = self.cancel_lesson(r.org_id, actor, group.id, r.lesson_id, day, reason=reason, kind=getattr(body, "cancellationKind", None) or DEFAULT_CANCELLATION_KIND,
                                  request=r, via="request", money_right=money_right)
-        return {"kind": "cancel", "version": out["version"], "cancellationKind": out["kind"], "warnings": out["warnings"]}
+        return {"kind": "cancel", "version": out["version"], "cancellationKind": out["kind"], "warnings": out["warnings"], **self._waiting_words(out["kind"])}
+
+    @staticmethod
+    def _waiting_words(kind: Optional[str]) -> Dict[str, Any]:
+        """C13.2: the decision «Отменить урок» of an administrator WITHOUT the right of money waits for the owner: ``waiting`` and the sentence of it (the same words as the dialog of the journal)."""
+        from . import money_effects as me
+
+        return {"waiting": True, "consequence": me.waiting_consequence(manager=True)} if kind == "unconfirmed" else {}
 
     # ------------------------------------------------------------------------------------------- reschedule
     def _new_slot(self, group: Group, r: Req, body) -> Tuple[date, str, str, int, int]:
@@ -1813,7 +1857,8 @@ class Substitutions(LessonCancelMixin, SubstitutionsBase):
                 updated += 1
                 items.append(out["item"])
                 res = out["result"]
-                results.append({"id": str(rid), "kind": res["kind"], "cancellationKind": res.get("cancellationKind"), "warnings": list(res.get("warnings") or [])})        # W1 R3 (D)
+                results.append({"id": str(rid), "kind": res["kind"], "cancellationKind": res.get("cancellationKind"), "warnings": list(res.get("warnings") or []),
+                                **({"waiting": True} if res.get("waiting") else {})})        # W1 R3 (D)
             except OpsError as exc:
                 self.db.rollback()
                 entry = {"id": str(rid), "code": exc.code, "message": exc.message}
@@ -2205,8 +2250,10 @@ def annotate_occurrences(svc, user: Dict[str, Any], items: Sequence[Any]) -> Seq
         apply_marks(item, purposes.get((str(item.groupId), item.id, item.occurrenceDate)))
     org_id = user.get("org_id") or svc.db.query(Group.org_id).filter(Group.id.in_(gids)).limit(1).scalar()          # the dashboard of a teacher passes no org in its stand-in user: the groups say it
     window = WindowMarks(svc.db, org_id, manager=manager, actor=actor)
+    waiting = WaitingMarks(svc.db, org_id, window, actor=actor, org_role=user.get("org_role")).load(gids, min(i.occurrenceDate for i in items), max(i.occurrenceDate for i in items))
     for item in items:                                   # LESSON-RULES С10.1: the window marks of EVERY lesson (the same function as the refusal)
         apply_window(item, window.of(item.teacherId, item.occurrenceDate))
+        apply_window(item, waiting.of(item.groupId, item.id, item.occurrenceDate))          # C13.4 / C13.6: a waiting cancellation: who reported it, may the viewer withdraw it
     days = [i.occurrenceDate for i in items]
     reqs = (
         svc.db.query(Req).filter(Req.group_id.in_(gids), Req.lesson_date >= min(days), Req.lesson_date <= max(days)).order_by(Req.created_at, Req.id).all()
@@ -2214,6 +2261,8 @@ def annotate_occurrences(svc, user: Dict[str, Any], items: Sequence[Any]) -> Seq
     by_key: Dict[Tuple[str, str, str], List[Req]] = {}
     for r in reqs:
         by_key.setdefault((str(r.group_id), r.lesson_id, r.lesson_date), []).append(r)
+    row_state = {(str(g), lid, d): st for g, lid, d, st in svc.db.query(GroupAttendance.group_id, GroupAttendance.lesson_id, GroupAttendance.lesson_date, GroupAttendance.status).filter(
+        GroupAttendance.group_id.in_(gids), GroupAttendance.lesson_date >= min(days), GroupAttendance.lesson_date <= max(days))}          # the state of the row of each lesson NOW: the truth for «the last event»
     for item in items:
         group = by_key.get((str(item.groupId), item.id, item.occurrenceDate), [])
         if not group:
@@ -2223,7 +2272,7 @@ def annotate_occurrences(svc, user: Dict[str, Any], items: Sequence[Any]) -> Seq
             (r for r in reversed(visible) if r.status in ("substituted", "rescheduled", "cancelled", "rejected")), None)
         if shown is not None:
             item.substitutionRequest = {"id": str(shown.id), "status": shown.status, "reasonCode": shown.reason_code}
-        done = lesson_outcomes(group)                    # W1 S5: the newest of a cancellation / a move and a restore (a restored lesson has no outcome)
+        done = lesson_outcomes(group, row_state.get((str(item.groupId), item.id, item.occurrenceDate)))                    # W1 S5: the newest of a cancellation / a move and a restore (a restored lesson has no outcome)
         if done is not None:
             item.substitutionOutcome = {"kind": "rescheduled" if done.status == "rescheduled" else "cancelled", "movedTo": _moved(done)}
     return items
@@ -2250,10 +2299,13 @@ def annotate_journal(svc, user: Dict[str, Any], group: Group, resp) -> Any:
         apply_marks(lesson, purposes.get((str(group.id), lesson.get("id"), lesson.get("date"))))
     window = WindowMarks(svc.db, group.org_id, manager=manager, actor=actor)
     teachers = resp.lessonTeachers or {}
+    dates_of = sorted(l["date"] for l in keys.values() if l.get("date"))
+    waiting = WaitingMarks(svc.db, group.org_id, window, actor=actor, org_role=user.get("org_role")).load([group.id], dates_of[0], dates_of[-1]) if dates_of else WaitingMarks(svc.db, group.org_id, window, actor=actor, org_role=None)
     for key, lesson in keys.items():                      # LESSON-RULES С10.1: the window marks of EVERY lesson of the journal (the same function as the refusal)
         info = teachers.get(key)
         teacher = info.get("teacherId") if isinstance(info, dict) else getattr(info, "teacherId", None)
         apply_window(lesson, window.of(teacher, lesson.get("date")))
+        apply_window(lesson, waiting.of(group.id, lesson.get("id"), lesson.get("date")))          # C13.4 / C13.6
     dates = sorted({l["date"] for l in keys.values()})
     reqs = svc.db.query(Req).filter(Req.group_id == group.id, Req.lesson_date >= dates[0], Req.lesson_date <= dates[-1]).order_by(Req.created_at, Req.id).all()
     marks: Dict[str, Dict[str, Any]] = {}
@@ -2273,7 +2325,9 @@ def annotate_journal(svc, user: Dict[str, Any], group: Group, resp) -> Any:
     by_lesson: Dict[str, List[Req]] = {}
     for r in reqs:
         by_lesson.setdefault(f"{r.lesson_date}_{r.lesson_id}", []).append(r)
-    done = {key: out for key, out in ((key, lesson_outcomes(group_reqs)) for key, group_reqs in by_lesson.items()) if out is not None}
+    row_state = {f"{d}_{lid}": st for lid, d, st in svc.db.query(GroupAttendance.lesson_id, GroupAttendance.lesson_date, GroupAttendance.status).filter(
+        GroupAttendance.group_id == group.id, GroupAttendance.lesson_date >= dates[0], GroupAttendance.lesson_date <= dates[-1])}
+    done = {key: out for key, out in ((key, lesson_outcomes(group_reqs, row_state.get(key))) for key, group_reqs in by_lesson.items()) if out is not None}
     for key, lesson in keys.items():
         r = done.get(key)
         if r is not None:
@@ -2315,10 +2369,10 @@ def annotate_student_attendance(svc, org_id: Any, student_id: Any, summary: Dict
     by_lesson: Dict[Tuple[Any, str, str], List[Req]] = {}
     for r in every:
         by_lesson.setdefault((r.group_id, r.lesson_id, r.lesson_date), []).append(r)
-    reqs = sorted((out for out in (lesson_outcomes(group_reqs) for group_reqs in by_lesson.values()) if out is not None), key=lambda r: (r.lesson_date, str(r.id)))   # W1 S5: the newest outcome only
+    row_of = {(x.group_id, x.lesson_id, x.lesson_date): x for x in db.query(GroupAttendance).filter(
+        GroupAttendance.group_id.in_({k[0] for k in by_lesson}), GroupAttendance.lesson_date >= d_from, GroupAttendance.lesson_date <= d_to)} if by_lesson else {}
+    reqs = sorted((out for out in (lesson_outcomes(group_reqs, row_of[k].status if k in row_of else None) for k, group_reqs in by_lesson.items()) if out is not None), key=lambda r: (r.lesson_date, str(r.id)))   # W1 S5: the newest outcome only
     if reqs:
-        row_of = {(x.group_id, x.lesson_id, x.lesson_date): x for x in db.query(GroupAttendance).filter(
-            GroupAttendance.group_id.in_({r.group_id for r in reqs}), GroupAttendance.lesson_date >= d_from, GroupAttendance.lesson_date <= d_to)}
         group_of = {g.id: g for g in db.query(Group).filter(Group.id.in_({r.group_id for r in reqs})).all()}
         for r in reqs:
             row = row_of.get((r.group_id, r.lesson_id, r.lesson_date))
