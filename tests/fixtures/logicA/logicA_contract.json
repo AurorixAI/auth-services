@@ -6519,6 +6519,10 @@
             "title": "Change From Text",
             "type": "string"
           },
+          "change_immediate": {
+            "title": "Change Immediate",
+            "type": "boolean"
+          },
           "change_text": {
             "title": "Change Text",
             "type": "string"
@@ -6592,7 +6596,8 @@
           "current_month",
           "change_from",
           "change_from_text",
-          "change_text"
+          "change_text",
+          "change_immediate"
         ],
         "title": "PayrollBasis",
         "type": "object"
