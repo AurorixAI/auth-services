@@ -601,10 +601,6 @@
           "basis": {
             "anyOf": [
               {
-                "enum": [
-                  "paid",
-                  "held"
-                ],
                 "type": "string"
               },
               {

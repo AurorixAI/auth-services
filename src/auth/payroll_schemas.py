@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from . import payroll_engine as engine
+from . import centre_policy, payroll_engine as engine
 
 MAX_MONEY = engine.MAX_FEE
 MAX_NOTE = 300
@@ -85,9 +85,16 @@ class BasisSeen(BaseModel):
     """What the owner SAW on the screen when he chose (B1 pack 2): the value in force, the month of the waiting change, and whether a change acts at once.  The server writes only if it is still so."""
 
     model_config = ConfigDict(extra="forbid")
-    basis: Optional[Literal["paid", "held"]] = None            # what was in force on the screen; a value the setting cannot have is a body error: 422
+    basis: Optional[str] = None            # what was in force on the screen; a value the setting cannot have is a body error: 422 (the values are the rule's, ``centre_policy``)
     pending_from: Optional[str] = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     change_immediate: bool
+
+    @field_validator("basis")
+    @classmethod
+    def _basis_is_a_value_of_the_setting(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in centre_policy.KEYS[centre_policy.PAYROLL_BASIS].allowed:
+            raise ValueError("expected.basis: not a value of the setting")
+        return value
 
 
 class PayrollBasisUpdate(BaseModel):
