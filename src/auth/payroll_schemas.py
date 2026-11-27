@@ -92,7 +92,7 @@ class BasisSeen(BaseModel):
     @field_validator("basis")
     @classmethod
     def _basis_is_a_value_of_the_setting(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in centre_policy.KEYS[centre_policy.PAYROLL_BASIS].allowed:
+        if value is not None and not centre_policy.is_basis(value):
             raise ValueError("expected.basis: not a value of the setting")
         return value
 

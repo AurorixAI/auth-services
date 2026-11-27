@@ -220,6 +220,11 @@ def _from_date(version: Dict[str, Any]) -> date:
     return date(y, m, d)
 
 
+def is_basis(value: Any) -> bool:
+    """Whether ``value`` is a value of the basis of the payroll (``paid`` | ``held``); the schemas ask it, the strings stay here."""
+    return value in KEYS[PAYROLL_BASIS].allowed
+
+
 def check_value(name: str, value: Any) -> None:
     """422 ``POLICY_KEY_UNKNOWN`` / ``POLICY_VALUE_INVALID`` when ``name`` is not a rule or ``value`` is not one the rule allows."""
     key = KEYS.get(name)
