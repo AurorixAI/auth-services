@@ -18,7 +18,7 @@ from uuid import UUID
 from src.models.auth import PayrollRate, StudentGroup
 
 from . import business_clock as bc
-from . import lesson_types, payroll_engine as engine, pricing
+from . import centre_policy, lesson_types, payroll_engine as engine, pricing
 from .payments_service import PaymentService
 from .payroll_rates import RateBook
 from .payroll_service import PayrollService
@@ -41,7 +41,7 @@ def substitute_pay_estimates(svc, org_id: Any, group, lesson_id: str, lesson_dat
     basis = PayrollService(db).basis_at(str(org_id), month)
     if basis is None:
         return {t: {"amount": None, "reason": BASIS_MISSING} for t in ids}
-    held = basis == "held"          # B4: «за все проведённые уроки» - the lesson of a student who has not paid is paid too, and no «a package is left» is asked
+    held = basis == centre_policy.BASIS_HELD          # B4: «за все проведённые уроки» - the lesson of a student who has not paid is paid too, and no «a package is left» is asked
     roster = {r["student_id"] for r in svc._attendance_roster_at(group.id, bc.lesson_instant_utc(day, start_minutes))}
     memberships = [m for m in db.query(StudentGroup).filter(StudentGroup.group_id == group.id, StudentGroup.is_active.is_(True)).all() if str(m.student_id) in roster]
     if not memberships:
@@ -69,7 +69,7 @@ def substitute_pay_estimates(svc, org_id: Any, group, lesson_id: str, lesson_dat
                 price, size = packages[-1].price.amount, packages[-1].nominal_days
         else:
             info = ledger.lesson_cover(day, lesson_id)
-            if not info.paid and not held:
+            if not centre_policy.lesson_counts(basis, info.paid):
                 continue                                                          # UNPAID: out of the sum, as in the payroll sheet
             price = info.price.amount if info.price is not None else books.price(m.id, group.id, day).amount      # a day before the first charged day: the price of the day
             size = None

@@ -38,12 +38,12 @@ GRANT_PAID = """
 WITH history AS (
     SELECT o.id AS org_id FROM organizations o
     WHERE (EXISTS (SELECT 1 FROM payroll_sheets s WHERE s.org_id = o.id) OR EXISTS (SELECT 1 FROM payroll_payouts p WHERE p.org_id = o.id))
-      AND NOT (COALESCE(o.settings -> 'policy', '{}'::jsonb) ? 'payroll_basis')
+      AND NOT ((CASE jsonb_typeof(o.settings -> 'policy') WHEN 'object' THEN o.settings -> 'policy' ELSE '{}'::jsonb END) ? 'payroll_basis')
 ), changed AS (
     UPDATE organizations o
        SET settings = jsonb_set(
-               COALESCE(o.settings, '{}'::jsonb), '{policy}',
-               COALESCE(o.settings -> 'policy', '{}'::jsonb) || jsonb_build_object('payroll_basis', jsonb_build_array(
+               CASE jsonb_typeof(o.settings) WHEN 'object' THEN o.settings ELSE '{}'::jsonb END, '{policy}',
+               (CASE jsonb_typeof(o.settings -> 'policy') WHEN 'object' THEN o.settings -> 'policy' ELSE '{}'::jsonb END) || jsonb_build_object('payroll_basis', jsonb_build_array(
                    jsonb_build_object('from', 'min', 'value', 'paid', 'at', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US')))), true)
       FROM history WHERE o.id = history.org_id
     RETURNING o.id

@@ -35,6 +35,12 @@ PAYROLL_BASIS = "payroll_basis"
 PAYROLL_SECTION = "payroll"
 BASIS_PAID, BASIS_HELD = "paid", "held"
 
+
+def lesson_counts(basis: str, paid: bool) -> bool:
+    """THE rule «засчитано для зарплаты» (the sheet, the estimate of a substitute, the Excel ask it, nobody compares the basis with a string): a lesson of a student who has paid counts in both bases;
+    a lesson of a student who has not paid counts only when the centre pays «за все проведённые уроки»."""
+    return paid or basis == BASIS_HELD
+
 TEACHER_ACCESS_DAYS = 7           # the days a substitute / a former teacher keeps the access to a group and to his lesson in the journal (NOT the window of the actions: ``access_days``)
 
 
@@ -69,7 +75,7 @@ KEYS: Dict[str, PolicyKey] = {k.name: k for k in (
               "Пока отмена не подтверждена, перерасчёта ученикам нет."),
     PolicyKey(PAYROLL_BASIS, PAYROLL_SECTION, None, (BASIS_PAID, BASIS_HELD),
               "За что платим преподавателю",
-              "Новое правило начнёт действовать со следующего месяца: текущий и закрытые месяцы считаются по прежнему.",
+              "Новое правило начнёт действовать со следующего месяца: текущий и закрытые месяцы считаются по прежнему правилу.",
               by_month=True, labels=((BASIS_PAID, "за оплаченные уроки"), (BASIS_HELD, "за все проведённые уроки"))),
 )}
 

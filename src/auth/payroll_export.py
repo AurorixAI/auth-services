@@ -23,6 +23,7 @@ from openpyxl import Workbook
 from openpyxl.comments import Comment
 
 from . import business_clock as bc
+from . import centre_policy
 from . import payroll_engine as engine
 from . import xlsx_style as xs
 from .payments_statement_texts import method_label
@@ -47,18 +48,22 @@ BLOCK_HEADERS = ("Заработано", "Выплачено", "К выплат�
 WORD_AHEAD, WORD_MORE = "Выплачено вперёд", "Выплачено больше на"      # the dictionary (LESSONS 109): an OPEN month has been paid ahead, a CLOSED one has been paid more
 OVER_WORDS = (WORD_AHEAD, WORD_MORE)
 LEGEND_HEAD = "Обозначения: 1 — урок засчитан · 0 — не засчитан (уважительная причина подтверждена) · Ув.? — уважительная причина, ждёт решения владельца · ждёт решения — дополнительный урок: включать ли его в зарплату, ещё не решено (в «Заработано» не входит) · не включён — дополнительный урок не входит в зарплату · "
-LEGEND_TAIL = " · пусто — ученика в группе не было"
+LEGEND_TAIL_ALONE = "пусто — ученика в группе не было"                   # the end of the legend of a sheet that has no grey cell (nothing before it)
+LEGEND_TAIL = " · " + LEGEND_TAIL_ALONE
 LEGEND_GREY = "серая 1 — засчитан, но ученик не заплатил (в «Заработано» не входит)"          # the column «Включено в расчёт» is not in the file
 LEGEND_GREY_INCLUDED = "серая 1 — засчитан, но ученик не заплатил (в «Заработано» входит только с «да» в колонке «Включено в расчёт»)"
 
 
-HELD_NOTE = "Основа: за все проведённые уроки"          # B1 (Б6): the caption of a sheet of a month paid «за все проведённые уроки» (the words of the basis, ``payroll_service.basis_words``)
+def basis_caption(words: Sequence[str]) -> str:
+    """«Основа: за оплаченные уроки» - the caption of a sheet and of a month in BOTH modes (the months of one centre may be on different bases); ``words`` = ``pay_basis_words`` of the sheets, the words
+    of the server (``payroll_service.basis_words``), never made here."""
+    return "Основа: " + " / ".join(dict.fromkeys(words))
 
 
 def legend_line(show_included: bool, show_unpaid: bool = True) -> str:
     """The legend names the column «Включено в расчёт» only when the file has it; a sheet of a month paid «за все проведённые уроки» has no grey cell and no column «Не оплачено уроков» - no word about them."""
     if not show_unpaid:
-        return LEGEND_HEAD + LEGEND_TAIL[3:]
+        return LEGEND_HEAD + LEGEND_TAIL_ALONE
     return LEGEND_HEAD + (LEGEND_GREY_INCLUDED if show_included else LEGEND_GREY) + LEGEND_TAIL
 
 
@@ -193,8 +198,7 @@ def sheet_status(sheet: Mapping[str, Any]) -> str:
                    + (" (месяц открыт)" if payout.get("basis") == "fresh" else " — сохраните новую сумму"))
     if sheet.get("note"):
         status += f" · Примечание: {sheet['note']}"
-    if sheet.get("pay_basis") == "held":
-        status += f" · {HELD_NOTE}"
+    status += f" · {basis_caption([sheet['pay_basis_words']])}"                     # Б9.5: in both modes
     return status
 
 
@@ -202,7 +206,7 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     """One teacher's sheet (``SheetOut.model_dump()``)."""
     columns, column_of = _columns(sheet)
     lines = sheet["lines"]
-    show_unpaid = sheet.get("pay_basis") != "held"                                # B1 (Б6): a month paid «за все проведённые уроки» has no «не оплачено» - no column, no grey cell
+    show_unpaid = not centre_policy.lesson_counts(sheet["pay_basis"], False)                                # B1 (Б6): a month paid «за все проведённые уроки» has no «не оплачено» - no column, no grey cell
     show_included = show_unpaid and any(line.get("include_unpaid") for line in lines)        # empty in the normal case: only when the owner used it
     first_date_col = len(HEADERS_LEFT) + 1
     last_date_col = first_date_col + len(columns) - 1
@@ -374,7 +378,7 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
         rows.append((item.get("teacher_name") or "Преподаватель", None, item.get("note") or UNSAVED_NOTE))
     status = xs.words_join([f"По состоянию на {xs.date_ru(as_of)}" if as_of else None, f"Учителей: {len(rows)}",
                             f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None,
-                            HELD_NOTE if any(s.get("pay_basis") == "held" for s in sheets) else None])
+                            basis_caption([s["pay_basis_words"] for s in sheets]) if sheets else None])
     title = f"Зарплата — {xs.month_title(month)}" + (f" · {org_name}" if org_name else "")
     header_row = xs.title_block(ws, [clean_text(title), status,
                                      f"Заработано {_sum(totals[2])} · Выплачено {_sum(totals[3])} · К выплате {_sum(totals[4])}"], width)

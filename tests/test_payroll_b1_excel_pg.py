@@ -30,10 +30,11 @@ def test_the_excel_of_a_month_paid_for_all_held_lessons_has_no_unpaid_column_no_
     assert nov.status_code == dec.status_code == 200
     (nov_cells,), (dec_cells,) = list(strings(nov.content).values()), list(strings(dec.content).values())
     nov_text, dec_text = [c for c in nov_cells if isinstance(c, str)], [c for c in dec_cells if isinstance(c, str)]
-    assert "Не оплачено уроков" in nov_text and any("серая 1" in t for t in nov_text) and not any("Основа:" in t for t in nov_text)
+    assert "Не оплачено уроков" in nov_text and any("серая 1" in t for t in nov_text) and any("Основа: за оплаченные уроки" in t for t in nov_text) and not any("Основа: за все проведённые" in t for t in nov_text)      # Б9.5: the caption is in BOTH modes (a centre has months of both)
     assert "Не оплачено уроков" not in dec_text and not any("серая" in t or "не заплатил" in t for t in dec_text)
     assert any("Основа: за все проведённые уроки" in t for t in dec_text) and 168_750 in dec_cells                    # the same total as the screen: 9 x 18 750
     month = owner.get(f"{ORG}/payroll/months/2026-12/export.xlsx")
     assert month.status_code == 200 and any("Основа: за все проведённые уроки" in t for cells in strings(month.content).values() for t in cells if isinstance(t, str))
     nov_month = owner.get(f"{ORG}/payroll/months/2026-11/export.xlsx")
-    assert not any("Основа:" in t for cells in strings(nov_month.content).values() for t in cells if isinstance(t, str))
+    nov_texts = [t for cells in strings(nov_month.content).values() for t in cells if isinstance(t, str)]
+    assert any("Основа: за оплаченные уроки" in t for t in nov_texts) and not any("Основа: за все проведённые" in t for t in nov_texts)

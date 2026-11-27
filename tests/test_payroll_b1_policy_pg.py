@@ -137,16 +137,17 @@ def test_the_boundary_of_the_day_is_the_one_of_tashkent(w, clock, now, starts):
 
 def test_the_two_owners_at_once_leave_one_consistent_history(w):
     """Hand: two owners choose at the same moment, one ``held`` and one ``paid`` (nothing chosen yet).  The row of the centre is locked: the first writes ``min`` and the second sees it - so the
-    result is ONE version from ``min`` and at most ONE pending change, never two ``min`` and never a lost line: lines = versions written; the first line has before ``None`` and no other has."""
+    result is ONE version from ``min`` and at most ONE pending change, never two ``min`` and never a lost line: lines = versions written; the first line has before ``None`` and no other has.  (Б9.6: the two values differ - EXACTLY two versions, the winner from ``min``, the loser from 01.12.)"""
     w.db.commit()
     results = run_parallel(w, lambda svc: put(w, "held", svc.db, step=False), lambda svc: put(w, "paid", svc.db, step=False))
     assert [e for _, e in results] == [None, None], results
     stored = versions(w)
-    assert [v["from"] for v in stored].count("min") == 1 and len(stored) <= 2
-    lines = journal(w)
-    assert [l["details"]["before"] for l in lines].count(None) == 1 and len(lines) == len(stored)
-    if len(stored) == 2:                                    # the loser was a different value: it is the pending change from 01.12 and says what was in force
-        assert stored[1]["from"] == "2026-12-01" and sorted(l["details"]["before"] or "" for l in lines) == sorted(["", stored[0]["value"]])
+    # Б9.6: the values differ, so there are EXACTLY two versions: the winner of the lock is in force from ``min``, the loser is the pending change from 01.12 with the OTHER value
+    assert [v["from"] for v in stored] == ["min", "2026-12-01"] and {v["value"] for v in stored} == {"held", "paid"} and stored[0]["value"] != stored[1]["value"]
+    lines = sorted(journal(w), key=lambda l: l["details"]["before"] is not None)             # the first line (before None) then the change
+    assert len(lines) == 2 and (lines[0]["details"]["before"], lines[0]["details"]["after"], lines[0]["details"]["kind"]) == (None, stored[0]["value"], "first")
+    assert (lines[1]["details"]["before"], lines[1]["details"]["after"], lines[1]["details"]["kind"], lines[1]["details"]["from"]) == (stored[0]["value"], stored[1]["value"], "change", "2026-12-01")
+    assert month_value(w, date(2026, 11, 1)) == stored[0]["value"] and month_value(w, date(2026, 12, 1)) == stored[1]["value"]       # November is the winner's, December the loser's
 
 
 def test_the_lines_of_the_two_sections_do_not_mix_and_the_lessons_keys_are_as_before(w):

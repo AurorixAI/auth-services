@@ -1171,7 +1171,7 @@ def test_excel_cells_from_names_are_never_formulas(world):
     assert all(c.data_type == "s" and c.quotePrefix is True and not c.value.startswith("'") for c in dangerous)
     assert ws.title == "=1+1 x"                                                   # a worksheet name is not evaluated
     note = [c.value for c in cells(ws) if isinstance(c.value, str) and "2+2" in c.value]
-    assert len(note) == 1 and note[0].startswith("Редакция 1") and note[0].endswith("Примечание: =2+2")
+    assert len(note) == 1 and note[0].startswith("Редакция 1") and note[0].endswith("Примечание: =2+2 · Основа: за оплаченные уроки")
 
 
 def test_excel_helpers():
@@ -1432,7 +1432,7 @@ def test_text_xml_cannot_hold_never_breaks_the_workbook(world):
     texts = [c.value for c in cells(ws) if isinstance(c.value, str)]
     assert "Группа  A" in texts                                                    # \x0c dropped, CR LF -> two spaces
     assert not any(ch in t for t in texts for ch in "\x00\x0b\x0c\x01\x1f\ufffe\uffff")
-    assert any(t.endswith(" · Примечание: Примечание 2") for t in texts)           # the note rides on the status line of the title block
+    assert any(t.endswith(" · Примечание: Примечание 2 · Основа: за оплаченные уроки") for t in texts)           # the note rides on the status line of the title block
     # the single-sheet export and the file name survive the same names
     one = owner(world).get(f"{API}/org/payroll/sheets/{world.db.query(PayrollSheet).filter_by(org_id=world.org.id).one().id}/export.xlsx")
     assert workbook(one).sheetnames == ["Пётр Te ach er"] and "\x0b" not in one.headers["content-disposition"]
@@ -1481,7 +1481,7 @@ def test_the_export_shows_the_save_time_in_tashkent(world):
     world.db.query(PayrollSheet).filter_by(id=saved["id"]).update({"updated_at": datetime(2026, 9, 30, 20, 30)})   # UTC
     world.db.commit()
     ws = workbook(owner(world).get(f"{API}/org/payroll/sheets/{saved['id']}/export.xlsx")).active
-    assert ws["A2"].value == "Редакция 1 · сохранено 01.10.2026 01:30"                         # UTC+5, next day
+    assert ws["A2"].value == "Редакция 1 · сохранено 01.10.2026 01:30 · Основа: за оплаченные уроки"                         # UTC+5, next day
     from src.auth import payroll_export as px
     assert px.local_time("2026-01-15T22:05:59") == "16.01.2026 03:05" and px.local_time(None) == ""
 

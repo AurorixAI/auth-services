@@ -771,7 +771,7 @@ class PayrollService:
                     if excuse == "pending":
                         pending += 1
                         pending_by_type[types.type_at(group.id, lesson.day)] = pending_by_type.get(types.type_at(group.id, lesson.day), 0) + 1
-                    if not cover.paid and not held:          # B4: «за все проведённые уроки» does not divide the lessons into paid and not paid: the lesson of a student who did not pay counts like any other
+                    if not centre_policy.lesson_counts(basis, cover.paid):          # B4 / Б9.4 (the one rule): «за все проведённые уроки» does not divide the lessons into paid and not paid: the lesson of a student who did not pay counts like any other
                         state = engine.UNPAID
                     elif excuse == "pending":
                         state = engine.EXCUSED_PENDING
@@ -1554,10 +1554,9 @@ class PayrollService:
         return out
 
     @staticmethod
-    @staticmethod
     def _refuse_unpaid_tick(basis: str, given: Dict[str, Any]) -> None:
         """B4: a tick «начислить за неоплаченного» (``include_unpaid`` true) in a month paid «за все проведённые уроки» is 409 ``INCLUDE_UNPAID_UNAVAILABLE`` - nothing is saved; ``false`` is no tick and passes."""
-        if basis == centre_policy.BASIS_HELD and any(item.include_unpaid for item in given.values()):
+        if centre_policy.lesson_counts(basis, False) and any(item.include_unpaid for item in given.values()):
             raise IncludeUnpaidUnavailable("В этом месяце платят за все проведённые уроки: отметка «начислить» не нужна")
 
     @staticmethod

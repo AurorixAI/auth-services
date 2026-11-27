@@ -4,7 +4,8 @@ from src.auth.payroll_export import sheet_status
 
 
 def sheet(**payout) -> dict:
-    return {"revision": 6, "saved": True, "updated_at": None, "month_open": False, "note": None, "payout": payout or None}
+    return {"revision": 6, "saved": True, "updated_at": None, "month_open": False, "note": None, "payout": payout or None,
+            "pay_basis": "paid", "pay_basis_words": "за оплаченные уроки"}          # a real answer has the basis of the month (required): the caption is in both modes
 
 
 def test_an_open_month_that_moved_names_the_current_total():
@@ -20,4 +21,4 @@ def test_a_closed_month_that_moved_asks_to_save_again():
 def test_a_sheet_as_saved_or_without_a_payout_says_nothing_more():
     assert "начислено на сегодня" not in sheet_status(sheet(saved_total=120_834, fresh_total=120_834, basis="fresh"))
     assert "начислено на сегодня" not in sheet_status(sheet())
-    assert sheet_status({"saved": False, "payout": None}) == "Предварительный расчёт — не сохранён"
+    assert sheet_status({"saved": False, "payout": None, "pay_basis": "paid", "pay_basis_words": "за оплаченные уроки"}) == "Предварительный расчёт — не сохранён · Основа: за оплаченные уроки"

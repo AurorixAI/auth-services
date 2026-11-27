@@ -119,3 +119,24 @@ def test_the_chain_ends_at_pb1():
 
     script = ScriptDirectory.from_config(config())
     assert script.get_heads() == [HEAD] and script.get_revision(HEAD).down_revision == BEFORE
+
+
+@pytest.mark.parametrize("settings", ['{"policy": null}', '{"policy": null, "payroll": {"divisor": 12}}', 'null'], ids=["policy-json-null", "policy-null-and-other-keys", "settings-json-null"])
+def test_a_json_null_in_the_settings_is_an_empty_block_not_an_array(engine, settings):
+    """Б9.6.  Hand: a centre D has a sheet and ``settings`` = ``{"policy": null}`` (a JSON ``null`` is NOT an SQL NULL: ``COALESCE`` keeps it and ``null || object`` makes an array).  After the update:
+    ``policy`` is an OBJECT with ONE key ``payroll_basis`` = ``[{from: min, value: paid}]`` (the other keys of the settings stay), ONE line of the journal; the code reads ``paid`` for every month."""
+    cfg = config()
+    command.upgrade(cfg, BEFORE)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO organizations (id, name, org_type, status) VALUES (:i, 'D', 'center', 'active')"), {"i": A})
+        c.execute(text("UPDATE organizations SET settings = CAST(:s AS jsonb) WHERE id = :i"), {"s": settings, "i": A})
+        c.execute(text("INSERT INTO users (id, email, password_hash, first_name, last_name, role, must_change_password) VALUES (:u, 'pb@m1.invalid', 'x', 'A', 'B', 'teacher', false)"), {"u": USER})
+        c.execute(text("INSERT INTO payroll_sheets (id, org_id, teacher_id, period_month, source_fingerprint, created_by, updated_by) VALUES (gen_random_uuid(), :o, :u, '2026-10-01', 'x', :u, :u)"), {"o": A, "u": USER})
+    command.upgrade(cfg, HEAD)
+    with engine.connect() as c:
+        block = c.execute(text("SELECT settings -> 'policy' FROM organizations WHERE id = :i"), {"i": A}).scalar()
+        assert isinstance(block, dict) and list(block) == ["payroll_basis"], block
+        assert [{k: v for k, v in x.items() if k != "at"} for x in block["payroll_basis"]] == [{"from": "min", "value": "paid"}] and len(journal(c, A)) == 1
+        if "payroll" in settings:
+            assert c.execute(text("SELECT settings -> 'payroll' ->> 'divisor' FROM organizations WHERE id = :i"), {"i": A}).scalar() == "12"
+        assert centre_policy.value_of(block["payroll_basis"], centre_policy.KEYS[centre_policy.PAYROLL_BASIS], date(2026, 11, 1)) == "paid"
