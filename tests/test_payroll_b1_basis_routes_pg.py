@@ -54,7 +54,7 @@ def test_nothing_chosen_the_answer_says_so_and_carries_the_words_of_the_window(w
     their words; nothing is written for the payroll, so a choice acts AT ONCE (``change_immediate``) and the window says «сразу» (the sentence of the next month: after the first sheet, below)."""
     d = get(w).json()
     assert (d["chosen"], d["basis"], d["words"], d["since"], d["since_text"], d["pending"]) == (False, None, None, None, None, None)
-    assert (d["current_month"], d["change_from"], d["change_from_text"], d["text"]) == ("2026-11", "2026-12", "декабря 2026", "За что платим преподавателю: не выбрано")
+    assert (d["current_month"], d["change_from"], d["change_from_text"], d["since_line"]) == ("2026-11", "2026-12", "декабря 2026", "Не выбрано")
     assert (d["change_immediate"], d["change_text"]) == (True, IMMEDIATE)
     assert d["options"] == [{"value": "paid", "words": "за оплаченные уроки"}, {"value": "held", "words": "за все проведённые уроки"}]
 
@@ -65,11 +65,11 @@ def test_the_first_choice_then_a_change_then_the_return_then_the_month_turns_ove
     w = wl
     d = put(w, "held").json()
     assert (d["chosen"], d["basis"], d["words"], d["since"], d["since_text"], d["pending"]) == (True, "held", "за все проведённые уроки", None, "с самого начала", None)
-    assert d["text"] == "За что платим преподавателю: за все проведённые уроки" and (d["change_immediate"], d["change_text"]) == (True, IMMEDIATE)
+    assert d["since_line"] == "За все проведённые уроки · действует с самого начала" and (d["change_immediate"], d["change_text"]) == (True, IMMEDIATE)
     w.written()
     assert (get(w).json()["change_immediate"], get(w).json()["change_text"]) == (False, CHANGE)                   # the window of the next month: December named, November the current month
     d = put(w, "paid").json()
-    assert d["basis"] == "held" and d["pending"] == {"basis": "paid", "words": "за оплаченные уроки", "from_month": "2026-12", "from_text": "декабря 2026", "text": "с декабря 2026: за оплаченные уроки"}
+    assert d["basis"] == "held" and d["pending"] == {"basis": "paid", "words": "за оплаченные уроки", "from_month": "2026-12", "from_text": "декабря 2026"} and d["pending_line"] == "С декабря 2026: за оплаченные уроки"
     assert get(w).json() == d
     assert put(w, "held").json()["pending"] == d["pending"]                      # the value in force again is NOT a withdrawal (B1 pack 2): the waiting change stays
     r = client(w, "owner").delete(f"{URL}/pending", params={"from": "2026-12"})   # the withdrawal has its own door
@@ -80,7 +80,7 @@ def test_the_first_choice_then_a_change_then_the_return_then_the_month_turns_ove
     w.clock.set("2026-12-01 00:01")
     d = get(w).json()
     assert (d["basis"], d["since"], d["since_text"], d["pending"], d["change_from"], d["current_month"]) == ("paid", "2026-12", "с декабря 2026", None, "2027-01", "2026-12")
-    assert d["text"] == "За что платим преподавателю: за оплаченные уроки · действует с декабря 2026"
+    assert d["since_line"] == "За оплаченные уроки · действует с декабря 2026"
     assert d["change_text"].startswith("Начнёт действовать с января 2027") and "Декабрь 2026 и закрытые" in d["change_text"]
 
 

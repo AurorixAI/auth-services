@@ -580,10 +580,6 @@
             "title": "From Text",
             "type": "string"
           },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
           "words": {
             "title": "Words",
             "type": "string"
@@ -593,8 +589,7 @@
           "basis",
           "words",
           "from_month",
-          "from_text",
-          "text"
+          "from_text"
         ],
         "title": "BasisPending",
         "type": "object"
@@ -606,6 +601,10 @@
           "basis": {
             "anyOf": [
               {
+                "enum": [
+                  "paid",
+                  "held"
+                ],
                 "type": "string"
               },
               {
@@ -6642,10 +6641,6 @@
             "title": "Step Hint",
             "type": "string"
           },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
           "words": {
             "anyOf": [
               {
@@ -6660,7 +6655,6 @@
         },
         "required": [
           "chosen",
-          "text",
           "current_month",
           "change_from",
           "change_from_text",

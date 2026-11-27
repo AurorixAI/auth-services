@@ -457,13 +457,11 @@ class PayrollService:
             "change_text": (IMMEDIATE_CHANGE_TEXT if immediate else
                             f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
                             "и закрытые месяцы считаются по прежнему правилу."),
-            "options": [{"value": v, "words": key.words(v)} for v in key.allowed],
-            "text": f"{key.title}: {key.words(value)}" + ("" if value is None or since is None else f" · действует с {centre_policy.month_words(since)}")}
+            "options": [{"value": v, "words": key.words(v)} for v in key.allowed]}
         row = "Не выбрано" if value is None else key.words(value)[:1].upper() + key.words(value)[1:]
         out.update(since_line=row if value is None else f"{row} · действует {out['since_text']}", pending_line=None, cancel_label=None, step_hint=BASIS_STEP_HINT)
         if pending is not None:
-            out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"]),
-                              "text": f"с {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"}
+            out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"])}
             out["pending_line"] = f"С {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"
             out["cancel_label"] = f"Отменить смену с {centre_policy.month_words(pending['from'])}"
         return out

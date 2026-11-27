@@ -55,7 +55,6 @@ class BasisPending(BaseModel):
     words: str
     from_month: str
     from_text: str
-    text: str
 
 
 class PayrollBasis(BaseModel):
@@ -66,7 +65,6 @@ class PayrollBasis(BaseModel):
     chosen: bool
     basis: Optional[str] = None
     words: Optional[str] = None
-    text: str
     since: Optional[str] = None
     since_text: Optional[str] = None
     pending: Optional[BasisPending] = None
@@ -87,7 +85,7 @@ class BasisSeen(BaseModel):
     """What the owner SAW on the screen when he chose (B1 pack 2): the value in force, the month of the waiting change, and whether a change acts at once.  The server writes only if it is still so."""
 
     model_config = ConfigDict(extra="forbid")
-    basis: Optional[str] = None            # what was in force on the screen; a value the setting cannot have is simply «not what is now»: 409
+    basis: Optional[Literal["paid", "held"]] = None            # what was in force on the screen; a value the setting cannot have is a body error: 422
     pending_from: Optional[str] = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     change_immediate: bool
 
