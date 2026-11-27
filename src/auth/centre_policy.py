@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -182,13 +182,18 @@ def _journal(org_id: Any, actor_id: Any, now: Any, key: PolicyKey, before: Any, 
         "section": key.section, "key": key.name, "before": before, "after": after, "text": text, **extra})
 
 
-def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any, today: date, now: Any) -> Tuple[List[Dict[str, Any]], Any, Optional[str], Dict[str, Any]]:
+def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any, today: date, now: Any, *, nothing_written: bool = False) -> Tuple[List[Dict[str, Any]], Any, Optional[str], Dict[str, Any]]:
     """A write of a key by months: ``(versions, before, text of the journal | None, extra of the journal)``.  ``before`` is the value in force NOW; ``text`` is ``None`` when nothing changes.
-    First choice (nothing in force): ONE version from ``min``.  Else: the pending version (the next month) is replaced / removed, or one is added from the 1st day of the next month."""
+    First choice (nothing in force): ONE version from ``min``.  A CORRECTION of the first choice (``nothing_written``: the rule has not been used for anything yet - the owner of the key says so):
+    a different value REWRITES the version ``min`` and acts at once, a waiting change goes away (the journal kind ``corrected``).  Else: the pending version (the next month) is replaced / removed,
+    or one is added from the 1st day of the next month."""
     current = value_of(versions, key, today)
     if current is None:                                                  # the first choice acts for all the time
         entry = {"from": "min", "value": value, "at": now.isoformat()}
         return [entry], None, f"{key.title}: {key.words(None)} → {key.words(value)}", {"from": "min", "kind": "first"}
+    if nothing_written and value != current:
+        entry = {"from": "min", "value": value, "at": now.isoformat()}
+        return [entry], current, f"{key.title}: {key.words(current)} → {key.words(value)} (исправлен первый выбор)", {"from": "min", "kind": "corrected"}
     start = next_month_start(today)
     pending = pending_of(versions, today)
     kept = [v for v in versions if v is not pending]
@@ -210,9 +215,10 @@ def _from_date(version: Dict[str, Any]) -> date:
     return date(y, m, d)
 
 
-def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any]) -> Dict[str, Any]:
+def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any], *, nothing_written: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Write the rules the owner changed (an absent key stays).  The row of the organisation is locked; only the ``policy`` block is replaced; one line of the journal per changed key.
-    A value the key does not allow is a 422 ``POLICY_VALUE_INVALID``; a key that is not a rule is a 422 ``POLICY_KEY_UNKNOWN``."""
+    A value the key does not allow is a 422 ``POLICY_VALUE_INVALID``; a key that is not a rule is a 422 ``POLICY_KEY_UNKNOWN``.
+    ``nothing_written`` (asked AFTER the row is locked, only for a key by months that is being changed): ``True`` makes the change a correction of the first choice (``_change_by_month``)."""
     for name, value in changes.items():
         key = KEYS.get(name)
         if key is None:
@@ -230,7 +236,7 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any]) -> 
         key = KEYS[name]
         versions = [dict(v) for v in (block.get(name) or []) if isinstance(v, dict)]
         if key.by_month:
-            versions, before, text, extra = _change_by_month(versions, key, value, today, now)
+            versions, before, text, extra = _change_by_month(versions, key, value, today, now, nothing_written=nothing_written is not None and value_of(versions, key, today) not in (None, value) and nothing_written())
             if text is None:
                 continue                                                  # the same value / the same pending change: nothing to write
             block[name] = versions

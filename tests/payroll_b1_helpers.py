@@ -61,6 +61,17 @@ def calc(w, month: str = "2026-11", teacher=None) -> dict:
     return r.json()["sheets"][0]
 
 
+def save_sheet(w, month: str = "2026-11", teacher=None):
+    """The owner saves the sheet of the teacher A for the month as the screen does: the preview he looked at (its fingerprint), and the revision he saw when a sheet is there already.  Returns the response."""
+    owner, teacher = client(w, "owner"), teacher or w.A
+    shown = calc(w, month, teacher)
+    body = {"month": month, "teacher_id": str(teacher.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True}
+    existing = owner.get(f"{ORG}/payroll/sheets", params={"month": month}).json()
+    if existing:
+        body["revision"] = existing[0]["revision"]
+    return owner.post(f"{ORG}/payroll/sheets", json=body)
+
+
 def month_row(w, month: str = "2026-11", teacher=None) -> dict:
     r = client(w, "owner").get(f"{ORG}/payroll/months/{month}")
     assert r.status_code == 200, r.text

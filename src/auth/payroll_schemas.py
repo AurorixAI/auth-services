@@ -74,6 +74,7 @@ class PayrollBasis(BaseModel):
     change_from: str
     change_from_text: str
     change_text: str
+    change_immediate: bool        # a change acts AT ONCE (nothing is written for the payroll yet: the first choice may be corrected) - ``change_text`` says which window the owner sees
     options: List[BasisOption] = Field(default_factory=list)
 
 

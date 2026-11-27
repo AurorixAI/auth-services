@@ -5,7 +5,7 @@ World W1 (``payroll_b1_helpers``).  The owner chooses ``paid`` on Thu 26.11.2026
 Wed 02.12 (December) are held and the owner looks at both months on Wed 02.12.  By hand: November is ``paid`` in every answer (also on 02.12), December ``held``."""
 import pytest
 
-from tests.payroll_b1_helpers import MON, WED, build, calc, choose, hold, ORG, clock, pg_session, needs_pg, client  # noqa: F401
+from tests.payroll_b1_helpers import MON, WED, build, calc, choose, hold, save_sheet, ORG, clock, pg_session, needs_pg, client  # noqa: F401
 
 pytestmark = [needs_pg, pytest.mark.payroll_basis_unset]
 PAID_WORDS, HELD_WORDS = "за оплаченные уроки", "за все проведённые уроки"
@@ -15,8 +15,9 @@ PAID_WORDS, HELD_WORDS = "за оплаченные уроки", "за все п
 def two_months(pg_session, clock):
     w, g, people, members = build(pg_session, clock, payers=range(8))
     choose(w, "paid")
-    choose(w, "held")                                                     # from 01.12
     hold(w, g, people, "2026-11-25", WED)
+    assert save_sheet(w, "2026-11").status_code == 201                    # the first sheet of the centre (a draft of November, 150 000): from now on a change acts «со следующего месяца» (before it, a new choice only corrects the first)
+    choose(w, "held")                                                     # from 01.12
     clock.set("2026-12-02 12:00")
     hold(w, g, people, "2026-11-30", MON)
     hold(w, g, people, "2026-12-02", WED)
@@ -44,9 +45,8 @@ def test_a_saved_sheet_keeps_the_basis_it_was_saved_with_and_the_list_of_sheets_
     owner = client(w, "owner")
     saved = {}
     for month, basis in (("2026-11", "paid"), ("2026-12", "held")):
-        shown = calc(w, month)
-        r = owner.post(f"{ORG}/payroll/sheets", json={"month": month, "teacher_id": str(w.A.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True})
-        assert r.status_code == 201 and r.json()["pay_basis"] == basis, r.text
+        r = save_sheet(w, month)                                         # November: the second revision of the draft of 26.11 (saved under ``paid``, saved again after the change took effect for December)
+        assert r.status_code == 201 and r.json()["revision"] == (2 if month == "2026-11" else 1) and r.json()["pay_basis"] == basis, r.text
         saved[month] = r.json()["id"]
         assert owner.get(f"{ORG}/payroll/sheets/{saved[month]}").json()["pay_basis"] == basis
     listed = {x["month"]: (x["pay_basis"], x["pay_basis_words"]) for x in owner.get(f"{ORG}/payroll/sheets").json()}
@@ -63,8 +63,7 @@ def test_my_payroll_of_the_teacher_says_the_basis_of_each_month(two_months):
     lessons of 150 000), December is a preview (168 750: nine students at 18 750).  A finished month that the owner has not saved is «не сохранена» without a sum (the rule before the pack)."""
     w, g, people, members = two_months
     owner, teacher = client(w, "owner"), client(w, "A")
-    shown = calc(w, "2026-11")
-    assert owner.post(f"{ORG}/payroll/sheets", json={"month": "2026-11", "teacher_id": str(w.A.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True}).status_code == 201
+    assert save_sheet(w, "2026-11").json()["revision"] == 2                      # the draft of 26.11 saved again with both lessons of November
     nov = teacher.get(f"{ORG}/me/payroll", params={"month": "2026-11"}).json()
     dec = teacher.get(f"{ORG}/me/payroll", params={"month": "2026-12"}).json()
     assert (nov["pay_basis"], nov["pay_basis_words"], dec["pay_basis"], dec["pay_basis_words"]) == ("paid", PAID_WORDS, "held", HELD_WORDS)

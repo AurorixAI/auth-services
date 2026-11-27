@@ -6,7 +6,7 @@ import pytest
 from openpyxl import load_workbook
 
 from tests.test_payroll_b1_answers_pg import two_months  # noqa: F401  (fixture)
-from tests.payroll_b1_helpers import ORG, calc, clock, pg_session, needs_pg, client  # noqa: F401
+from tests.payroll_b1_helpers import ORG, save_sheet, clock, pg_session, needs_pg, client  # noqa: F401
 
 pytestmark = [needs_pg, pytest.mark.payroll_basis_unset]
 
@@ -24,8 +24,7 @@ def test_the_excel_of_a_month_paid_for_all_held_lessons_has_no_unpaid_column_no_
     owner = client(w, "owner")
     ids = {}
     for month in ("2026-11", "2026-12"):
-        shown = calc(w, month)
-        ids[month] = owner.post(f"{ORG}/payroll/sheets", json={"month": month, "teacher_id": str(w.A.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True}).json()["id"]
+        ids[month] = save_sheet(w, month).json()["id"]
     nov = owner.get(f"{ORG}/payroll/sheets/{ids['2026-11']}/export.xlsx")
     dec = owner.get(f"{ORG}/payroll/sheets/{ids['2026-12']}/export.xlsx")
     assert nov.status_code == dec.status_code == 200

@@ -37,7 +37,7 @@ from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from uuid import UUID
 
-from sqlalchemy import func, tuple_
+from sqlalchemy import exists, func, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -161,6 +161,7 @@ def basis_words(basis: Optional[str]) -> str:
 
 
 BASIS_REQUIRED_TEXT = "Выберите, за что платите преподавателям"
+IMMEDIATE_CHANGE_TEXT = "Начнёт действовать сразу: по зарплате ещё ничего не записано."      # the window of the owner while the first choice may still be corrected
 BASIS_REQUIRED_TEACHER_TEXT = "Центр ещё не настроил расчёт зарплаты"
 
 
@@ -444,11 +445,14 @@ class PayrollService:
         view = centre_policy.CentrePolicy.of(self.db, org_id).month_view(centre_policy.PAYROLL_BASIS, today)
         current, start = today.replace(day=1), centre_policy.next_month_start(today)
         value, since, pending = view["value"], view["since"], view["pending"]
+        immediate = value is None or self._nothing_written(org_id)         # the first choice, or a correction while nothing is written: at once
         out: Dict[str, Any] = {
             "chosen": value is not None, "basis": value, "words": None if value is None else key.words(value), "since": None if since is None else month_label(since),
             "since_text": None if value is None else ("с самого начала" if since is None else f"с {centre_policy.month_words(since)}"), "pending": None,
             "current_month": month_label(current), "change_from": month_label(start), "change_from_text": centre_policy.month_words(start),
-            "change_text": (f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
+            "change_immediate": immediate,
+            "change_text": (IMMEDIATE_CHANGE_TEXT if immediate else
+                            f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
                             "и закрытые месяцы считаются по прежнему правилу."),
             "options": [{"value": v, "words": key.words(v)} for v in key.allowed],
             "text": f"{key.title}: {key.words(value)}" + ("" if value is None or since is None else f" · действует с {centre_policy.month_words(since)}")}
@@ -458,9 +462,20 @@ class PayrollService:
         return out
 
     def set_basis(self, org_id: str, actor_id: str, basis: str) -> Dict[str, Any]:
-        """``PUT /org/payroll/basis``: the first choice acts for all the time, a change from the next month (``centre_policy``); the owner's alone (the route)."""
-        centre_policy.update(self.db, org_id, actor_id, {centre_policy.PAYROLL_BASIS: basis})
+        """``PUT /org/payroll/basis``: the first choice acts for all the time; while nothing is written for the payroll (no sheet, no payout) a new choice CORRECTS it and acts at once; later a change acts
+        from the next month (``centre_policy``); the owner's alone (the route).  The lock of the basis is taken first (exclusive): the first sheet of the centre (a save holds it shared) is either
+        before the change - and the change sees it - or after it - and the sheet is saved under the new basis."""
+        self._lock_basis(org_id, shared=False)
+        centre_policy.update(self.db, org_id, actor_id, {centre_policy.PAYROLL_BASIS: basis}, nothing_written=lambda: self._nothing_written(org_id))
         return self.basis_view(org_id)
+
+    def _lock_basis(self, org_id: str, *, shared: bool) -> None:
+        """The lock of the basis of the centre for the length of the transaction: a change of the basis takes it exclusive, a save of a sheet shared (saves do not wait for each other)."""
+        self.db.execute(text(f"SELECT pg_advisory_xact_lock{'_shared' if shared else ''}(hashtextextended(:key, 0))"), {"key": f"payroll-basis:{org_id}"})
+
+    def _nothing_written(self, org_id: str) -> bool:
+        """``True`` while the centre has no sheet and no payout (a payout always belongs to a sheet; both are asked): the first choice of the basis may still be corrected."""
+        return not (self.db.query(exists().where(PayrollSheet.org_id == org_id)).scalar() or self.db.query(exists().where(PayrollPayout.org_id == org_id)).scalar())
 
     def update_settings(self, org_id: str, actor_id: str, divisor: int, valid_from: Optional[str] = None) -> PayrollSettings:
         """The divisor acts from the 1st day of ``valid_from`` (a month "YYYY-MM", default: this month); earlier months keep theirs."""
@@ -1407,6 +1422,7 @@ class PayrollService:
         # Money-1 Г-6 (N8): the saved sheet is locked BEFORE the month is collected - a correction of a lesson holds it ``FOR SHARE`` (``closed_period._hold_open``), so what is collected here
         # is what the sheet is saved with, and the fingerprint checked below is the one of the data after the lock, not of a moment before it
         lock_advance_chain(self.db, org_id, body.teacher_id)           # Р-8: the lock of the teacher's money first (a payout takes it too), then the sheet
+        self._lock_basis(org_id, shared=True)                          # Б9.3: the basis is read below under this lock: a change of the first choice (exclusive) is wholly before or wholly after this save
         self.db.query(PayrollSheet.id).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == body.teacher_id, PayrollSheet.period_month == first).with_for_update().all()
         seed = self._collect(org_id, first, last, teacher_ids={body.teacher_id})
         teacher = seed.teachers.get(body.teacher_id) or TeacherSeed(
