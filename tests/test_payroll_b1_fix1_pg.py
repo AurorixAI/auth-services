@@ -195,11 +195,7 @@ def _settings_writer(w, which, delay):
     return go
 
 
-@pytest.mark.parametrize("first", [
-    pytest.param("basis", marks=pytest.mark.xfail(strict=True, reason="С11.2 (populate_existing у писателей настроек центра, ветка lesson-rules): the writer of the divisor works on the row it already holds in the session and "
-                                                                       "writes the old ``policy`` back - the basis is lost; goes green with the merge of lesson-rules (the merge is a separate step; then remove this mark)")),
-    "divisor",
-])
+@pytest.mark.parametrize("first", ["basis", "divisor"])
 def test_the_basis_and_the_divisor_written_at_once_lose_neither(pg_session, clock, first):
     """Б9.9.  Hand: the owner (two tabs) chooses ``held`` and sets the divisor 10 from November at the same moment.  Both writers had read the row of the centre before either wrote (the order is
     made by a delay: ``first`` writes at once, the other 0.6 s later).  Result in both orders: the basis ``held`` is in force for November AND the divisor of November is 10 - no write is lost.

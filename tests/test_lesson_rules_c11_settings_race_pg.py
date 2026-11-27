@@ -58,6 +58,7 @@ WRITERS = {
     "payments": lambda c, body: c.put(f"{ORG}/settings/payments", json={"centre_cancel_recalc": True}),
     "payroll": lambda c, body: c.put(f"{ORG}/payroll/settings", json={"divisor": 26, "valid_from": "2026-10"}),
     "openings": lambda c, body: c.post(f"{ORG}/opening-balances/state", json={"state": "skipped"}),
+    "basis": lambda c, body: c.put(f"{ORG}/payroll/basis", json={"basis": "held"}),          # the basis of the payroll (PAYROLL-B1): the first choice, a version of the ``policy`` block
     "batch": lambda c, body: c.post(f"{ORG}/opening-balances/batch", json=body),          # the batch of the opening balances: the key of the answer goes in the same JSON
 }
 
@@ -67,10 +68,11 @@ def effects(w):
     w.db.expire_all()
     s = w.db.get(Organization, w.org.id).settings or {}
     return {"policy": ((s.get("policy") or {}).get("teacher_lesson_window_days") or [{}])[-1].get("value"), "payments": ((s.get("payments") or {}).get("recalc_history") or [{}])[-1].get("on"),
-            "payroll": (s.get("payroll") or {}).get("divisor"), "openings": (s.get("payments") or {}).get("openings_state"), "batch": len((s.get("payments") or {}).get("openings_batches") or [])}
+            "payroll": (s.get("payroll") or {}).get("divisor"), "openings": (s.get("payments") or {}).get("openings_state"), "batch": len((s.get("payments") or {}).get("openings_batches") or []),
+            "basis": ((s.get("policy") or {}).get("payroll_basis") or [{}])[-1].get("value")}
 
 
-WANT = {"policy": 14, "payments": True, "payroll": 26, "openings": "skipped", "batch": 1}
+WANT = {"policy": 14, "payments": True, "payroll": 26, "openings": "skipped", "batch": 1, "basis": "held"}
 
 
 def _waiting(engine, n, seconds=15):
