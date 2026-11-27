@@ -177,3 +177,37 @@ def test_race_the_save_holds_the_month_the_change_waits_and_finds_the_sheet(pg_s
     never «at once» over a sheet that was saved ``paid``."""
     w, error, (saved_with, in_force, view) = _race(pg_session, clock, monkeypatch, saw_before=True, slow_change=0.3, hold_save=1.2)
     assert error is None and (saved_with, in_force, view["pending"]["from_month"]) == ("paid", "paid", "2026-12")
+
+
+# ---------------------------------------------------------------------------------------------- Б9.9
+def _settings_writer(w, which, delay):
+    """A writer of the settings of the centre in its OWN session, the way a request is: the auth check has already read the row of the centre into the session (the identity map) before the writer
+    runs; ``delay`` makes the order."""
+    from src.models.auth import Organization
+
+    def go(svc):
+        row = svc.db.query(Organization).filter(Organization.id == w.org.id).one()          # kept (a request holds it: the identity map keeps only what is referenced)
+        time.sleep(delay)
+        service = PayrollService(svc.db)
+        answer = service.set_basis(str(w.org.id), str(w.owner.id), "held") if which == "basis" else service.update_settings(str(w.org.id), str(w.owner.id), 10, "2026-11")
+        assert row is not None
+        return answer
+    return go
+
+
+@pytest.mark.parametrize("first", [
+    pytest.param("basis", marks=pytest.mark.xfail(strict=True, reason="С11.2 (populate_existing у писателей настроек центра, ветка lesson-rules): the writer of the divisor works on the row it already holds in the session and "
+                                                                       "writes the old ``policy`` back - the basis is lost; goes green with the merge of lesson-rules (the merge is a separate step; then remove this mark)")),
+    "divisor",
+])
+def test_the_basis_and_the_divisor_written_at_once_lose_neither(pg_session, clock, first):
+    """Б9.9.  Hand: the owner (two tabs) chooses ``held`` and sets the divisor 10 from November at the same moment.  Both writers had read the row of the centre before either wrote (the order is
+    made by a delay: ``first`` writes at once, the other 0.6 s later).  Result in both orders: the basis ``held`` is in force for November AND the divisor of November is 10 - no write is lost.
+    The writer of the basis already takes the row afresh (``populate_existing``); the writer of the divisor does not: when it is SECOND the first write is lost (the order ``basis`` first)."""
+    w, g, people, members = build(pg_session, clock, payers=range(8))
+    delays = {"basis": 0.0 if first == "basis" else 0.6, "divisor": 0.0 if first == "divisor" else 0.6}
+    out = run_parallel(w, _settings_writer(w, "basis", delays["basis"]), _settings_writer(w, "divisor", delays["divisor"]))
+    assert [err for _, err in out] == [None, None], out
+    pg_session.expire_all()
+    service = PayrollService(pg_session)
+    assert (service.basis_at(str(w.org.id), date(2026, 11, 1)), service.divisor_at(str(w.org.id), date(2026, 11, 1))) == ("held", 10)
