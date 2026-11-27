@@ -61,7 +61,7 @@ class BasisPending(BaseModel):
 class PayrollBasis(BaseModel):
     """PAYROLL-MONTH B1 (Б2): what the centre pays the teacher for.  ``chosen`` false: nothing chosen, the payroll does not work (``basis`` / ``words`` null).  ``since``: the month the value in force acts
     from (null = from the beginning).  ``change_from``: the month a NEW choice would start from (the next month); ``change_text`` is the sentence of the window.  The basis of a MONTH is in the answers of
-    that month (``basis``), not here."""
+    that month (``pay_basis``), not here."""
 
     chosen: bool
     basis: Optional[str] = None
@@ -286,8 +286,8 @@ class SheetOut(BaseModel):
     warnings: SheetWarnings = Field(default_factory=SheetWarnings)
     source_fingerprint: str = ""
     # PAYROLL-MONTH B1: what THIS month is paid for: ``paid`` | ``held`` (a saved sheet: the basis it was saved with) and its words.  The screen and the Excel read it here, never from the settings of the centre.
-    basis: str = "paid"
-    basis_words: str = ""
+    pay_basis: str
+    pay_basis_words: str
     stale: Optional[bool] = None  # saved: the data changed after the sheet was saved
     note: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -306,8 +306,8 @@ class SheetBrief(BaseModel):
     month: str
     revision: int
     total_amount: int
-    basis: str = "paid"                       # B1: what the month of the sheet is paid for (``paid`` | ``held``) and its words
-    basis_words: str = ""
+    pay_basis: str                            # B1: what the month of the sheet is paid for (``paid`` | ``held``) and its words; REQUIRED - a forgotten pass fails in a test, not «за оплаченные» in silence
+    pay_basis_words: str
     stale: Optional[bool] = None
     updated_by_name: Optional[str] = None
     updated_at: Optional[str] = None
@@ -316,8 +316,8 @@ class SheetBrief(BaseModel):
 class CalculateResponse(BaseModel):
     month: str
     month_open: bool
-    basis: str = "paid"                       # B1: what the month is paid for (``paid`` | ``held``) and its words
-    basis_words: str = ""
+    pay_basis: str                            # B1: what the month is paid for (``paid`` | ``held``) and its words (required)
+    pay_basis_words: str
     sheets: List[SheetOut]
 
 
@@ -377,8 +377,8 @@ class MonthOverview(BaseModel):
     period_end: str
     month_open: bool
     divisor: int
-    basis: str = "paid"                       # B1: what the month is paid for (``paid`` | ``held``) and its words - the screen draws the list by it
-    basis_words: str = ""
+    pay_basis: str                            # B1: what the month is paid for (``paid`` | ``held``) and its words (required) - the screen draws the list by it
+    pay_basis_words: str
     teachers: List[MonthTeacher]
     lessons_without_teacher: int = 0  # completed lessons whose teacher snapshot is empty: nobody is paid for them
 

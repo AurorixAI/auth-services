@@ -73,7 +73,7 @@ class MyPayroll:
         today_first = month_first(ps.business_today())
         closed = ClosedPeriods.of(self.db, org_id).closed_for([teacher_id], first) is not None
         basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
-        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "basis": basis, "basis_words": basis_words(basis), "state": "not_saved", "preliminary": False, "lessons_counted": held, "total": None,
+        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "state": "not_saved", "preliminary": False, "lessons_counted": held, "total": None,
                "paid": 0, "balance": 0, "carry_in": 0, "text": NOT_SAVED_TEXT, "updated_at": None}
         if first < today_first and sheet is None:
             return out                                                    # the month is over and the owner has not saved a sheet at all

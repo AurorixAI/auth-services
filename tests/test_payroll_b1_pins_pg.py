@@ -41,4 +41,4 @@ def test_my_payroll_is_the_sum_of_the_owner_and_counts_held_lessons_not_attendan
     choose(w, basis)
     hold(w, g, people, "2026-11-25", WED)
     mine = client(w, "A").get(f"{ORG}/me/payroll", params={"month": "2026-11"}).json()
-    assert (mine["total"], mine["lessons_counted"], mine["basis"], mine["state"]) == (total, 1, basis, "open_preliminary") and mine["total"] == calc(w)["total_amount"]
+    assert (mine["total"], mine["lessons_counted"], mine["pay_basis"], mine["state"]) == (total, 1, basis, "open_preliminary") and mine["total"] == calc(w)["total_amount"]

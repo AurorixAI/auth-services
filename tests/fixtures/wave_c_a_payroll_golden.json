@@ -111,8 +111,6 @@
  "next_month_get": [
   200,
   {
-   "basis": "paid",
-   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -446,6 +444,8 @@
    "month": "2026-10",
    "month_open": true,
    "note": null,
+   "pay_basis": "paid",
+   "pay_basis_words": "за оплаченные уроки",
    "payout": {
     "advance_out": 0,
     "balance": 445000,
@@ -547,8 +547,6 @@
  "patch_recalculate": [
   200,
   {
-   "basis": "paid",
-   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -882,6 +880,8 @@
    "month": "2026-09",
    "month_open": false,
    "note": "пересчёт",
+   "pay_basis": "paid",
+   "pay_basis_words": "за оплаченные уроки",
    "payout": {
     "advance_out": 0,
     "balance": 375000,
@@ -952,8 +952,6 @@
  "patch_tick": [
   200,
   {
-   "basis": "paid",
-   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -1287,6 +1285,8 @@
    "month": "2026-09",
    "month_open": false,
    "note": null,
+   "pay_basis": "paid",
+   "pay_basis_words": "за оплаченные уроки",
    "payout": {
     "advance_out": 0,
     "balance": 375000,
@@ -1660,8 +1660,6 @@
   "Выплата уже внесена"
  ],
  "save": {
-  "basis": "paid",
-  "basis_words": "за оплаченные уроки",
   "counted_total": 19,
   "created_by_name": "Иван Owner",
   "divisor_default": 12,
@@ -1995,6 +1993,8 @@
   "month": "2026-09",
   "month_open": false,
   "note": null,
+  "pay_basis": "paid",
+  "pay_basis_words": "за оплаченные уроки",
   "payout": {
    "advance_out": 0,
    "balance": 475000,
@@ -2039,8 +2039,6 @@
   "written_off_total": 0
  },
  "save_next_revision": {
-  "basis": "paid",
-  "basis_words": "за оплаченные уроки",
   "counted_total": 19,
   "created_by_name": "Иван Owner",
   "divisor_default": 12,
@@ -2374,6 +2372,8 @@
   "month": "2026-09",
   "month_open": false,
   "note": null,
+  "pay_basis": "paid",
+  "pay_basis_words": "за оплаченные уроки",
   "payout": {
    "advance_out": 0,
    "balance": 325000,
@@ -2454,8 +2454,6 @@
  "stale_get": [
   200,
   {
-   "basis": "paid",
-   "basis_words": "за оплаченные уроки",
    "counted_total": 19,
    "created_by_name": "Иван Owner",
    "divisor_default": 12,
@@ -2789,6 +2787,8 @@
    "month": "2026-09",
    "month_open": false,
    "note": null,
+   "pay_basis": "paid",
+   "pay_basis_words": "за оплаченные уроки",
    "payout": {
     "advance_out": 0,
     "balance": 315000,

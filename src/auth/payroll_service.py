@@ -333,7 +333,7 @@ class MonthSeed:
     first: date
     last: date
     divisor: int
-    basis: str = centre_policy.BASIS_PAID           # PAYROLL-MONTH B1: what the month is paid for (``paid`` | ``held``), read ONCE in ``_collect`` (``basis_at``)
+    pay_basis: str                  # PAYROLL-MONTH B1: what the month is paid for (``paid`` | ``held``), read ONCE in ``_collect`` (``basis_at``); no default
     teachers: Dict[UUID, TeacherSeed] = field(default_factory=dict)
     lessons_without_teacher: int = 0
     open_unknown: bool = False          # Money-1 A6 (П7): the check of the unfinished lessons failed - «не удалось проверить», NOT «0»
@@ -963,7 +963,7 @@ class PayrollService:
         revision: Optional[int],
         fingerprint: str,
         stale: Optional[bool],
-        basis: str,
+        pay_basis: str,
         note: Optional[str] = None,
         open_lessons: Optional[int] = None,
         payout: Optional[PayoutState] = None,
@@ -972,8 +972,8 @@ class PayrollService:
     ) -> SheetOut:
         counters = engine.sheet_counters(lines)
         return SheetOut(
-            basis=basis,
-            basis_words=basis_words(basis),
+            pay_basis=pay_basis,
+            pay_basis_words=basis_words(pay_basis),
             id=str(sheet.id) if sheet is not None else None,
             saved=sheet is not None,
             month=month_label(first),
@@ -1051,7 +1051,7 @@ class PayrollService:
             revision=sheet.revision,
             fingerprint=sheet.source_fingerprint,
             stale=stale,
-            basis=sheet.basis or centre_policy.BASIS_PAID,
+            pay_basis=sheet.basis or centre_policy.BASIS_PAID,
             note=note,
             payout=payout,
         )
@@ -1222,8 +1222,8 @@ class PayrollService:
             period_end=last.isoformat(),
             month_open=ps.business_today() <= last,
             divisor=seed.divisor,
-            basis=seed.basis,
-            basis_words=basis_words(seed.basis),
+            pay_basis=seed.pay_basis,
+            pay_basis_words=basis_words(seed.pay_basis),
             teachers=out,
             lessons_without_teacher=seed.lessons_without_teacher,
         )
@@ -1323,13 +1323,13 @@ class PayrollService:
                     revision=None,
                     fingerprint=teacher.fingerprint,
                     stale=None,
-                    basis=seed.basis,
+                    pay_basis=seed.pay_basis,
                     open_lessons=None if seed.open_unknown else teacher.open_lessons,
                     open_lesson_items=seed.open_items.get(str(tid), []),
                     unconfirmed_items=seed.unconfirmed.get(str(tid), []),
                 )
             )
-        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, basis=seed.basis, basis_words=basis_words(seed.basis), sheets=sheets)
+        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), sheets=sheets)
 
     # ----------------------------------------------------------------- save
 
@@ -1424,7 +1424,7 @@ class PayrollService:
             )
         keys = self._line_keys(s.identity for s in teacher.lines)
         given = self._changes_from_body(body.line_overrides, keys)
-        self._refuse_unpaid_tick(seed.basis, given)
+        self._refuse_unpaid_tick(seed.pay_basis, given)
         self._check_expected(body.expected_fingerprint, teacher.fingerprint)
         before = self.db.query(PayrollSheet.confirmed_open_lessons).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == body.teacher_id, PayrollSheet.period_month == first).scalar()
         confirmed = self._open_lessons_answer(org_id, first, body.teacher_id, body.confirm_open_lessons, before)        # the unresolved lessons the owner said «save anyway» to
@@ -1463,7 +1463,7 @@ class PayrollService:
                 sheet.updated_by = actor
                 sheet.updated_at = now
                 sheet.confirmed_open_lessons = confirmed
-                sheet.basis = seed.basis
+                sheet.basis = seed.pay_basis
             else:
                 sheet = PayrollSheet(
                     org_id=UUID(str(org_id)),
@@ -1480,7 +1480,7 @@ class PayrollService:
                     updated_by=actor,
                     updated_at=now,
                     confirmed_open_lessons=confirmed,
-                    basis=seed.basis,
+                    basis=seed.pay_basis,
                 )
                 self.db.add(sheet)
                 self.db.flush()
@@ -1622,7 +1622,7 @@ class PayrollService:
                 changes = self._carried_changes(sheet)
                 keys = self._line_keys(s.identity for s in teacher.lines)
                 self._changes_from_body(body.line_overrides, keys)           # LINE_NOT_FOUND for a line (or line key) that is not on the fresh sheet
-                self._refuse_unpaid_tick(seed.basis, given)
+                self._refuse_unpaid_tick(seed.pay_basis, given)
                 self._check_expected(body.expected_fingerprint, teacher.fingerprint)
                 self._apply_overrides(changes, given, keys)
                 lines = self._render(teacher, percents, changes, seed.divisor)
@@ -1655,7 +1655,7 @@ class PayrollService:
             sheet.total_amount = engine.sheet_total(lines)
             sheet.source_fingerprint = fingerprint
             if seed is not None:
-                sheet.basis = seed.basis                      # a recalculation is by the basis of the month; a tick of a saved sheet (no collection) keeps the basis the sheet was saved with
+                sheet.basis = seed.pay_basis                      # a recalculation is by the basis of the month; a tick of a saved sheet (no collection) keeps the basis the sheet was saved with
             sheet.updated_by = actor
             sheet.updated_at = now
             if confirmed is not _KEEP:
@@ -1754,8 +1754,8 @@ class PayrollService:
                 month=month_label(r.period_month),
                 revision=r.revision,
                 total_amount=r.total_amount,
-                basis=r.basis or centre_policy.BASIS_PAID,
-                basis_words=basis_words(r.basis or centre_policy.BASIS_PAID),
+                pay_basis=r.basis or centre_policy.BASIS_PAID,
+                pay_basis_words=basis_words(r.basis or centre_policy.BASIS_PAID),
                 stale=(
                     fresh.get(r.teacher_id, fingerprint_of(first, r.teacher_id, [])) != r.source_fingerprint
                     or bool(r.manual_fee)

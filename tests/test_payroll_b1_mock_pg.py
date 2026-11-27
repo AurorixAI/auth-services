@@ -72,7 +72,7 @@ def test_the_world_of_the_mock_both_bases(pg_session, clock, basis, total, math,
     overview = client(w, "owner").get(f"{ORG}/payroll/months/2026-11").json()
     row = teacher_row(overview, "Эргашев")
     assert (row["warnings"]["open_lessons"], row["warnings"]["unconfirmed_cancellations"], row["undecided_lessons"]) == (1, 1, 1)
-    assert (overview["basis"], row["warnings"]["unpaid"], row["warnings"]["unpaid_students"]) == (basis, (2 if basis == "paid" else 0), (1 if basis == "paid" else 0))
+    assert (overview["pay_basis"], row["warnings"]["unpaid"], row["warnings"]["unpaid_students"]) == (basis, (2 if basis == "paid" else 0), (1 if basis == "paid" else 0))
 
 
 def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
@@ -109,7 +109,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
         ids = live_november(w, g_math, g_az, people, members, aziz)
         owner, teacher = client(w, "owner"), client(w, "A")
         month = dump.json(basis, "month_list.json", f"список месяца, ноябрь на {basis}", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
-        assert month["basis"] == basis
+        assert month["pay_basis"] == basis
         calculated = dump.json(basis, "calculate_kamol.json", "расчёт Камола", "POST /org/payroll/months/2026-11/calculate", owner.post(f"{P}/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id)]}))
         assert calculated["sheets"][0]["total_amount"] == (PAID_TOTAL if basis == "paid" else HELD_TOTAL)
         dump.json(basis, "calculate_li.json", "расчёт Ли С. (замена 16.11)", "POST /org/payroll/months/2026-11/calculate", owner.post(f"{P}/months/2026-11/calculate", json={"teacher_ids": [str(w.B.id)]}))
@@ -138,7 +138,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
             dump.json("change", "basis_after_change.json", "02.12: смена вступила в силу", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
             nov = dump.json("change", "month_list_2026-11_after_change.json", "ноябрь после смены: по-прежнему paid", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
             dec = dump.json("change", "month_list_2026-12.json", "декабрь: held", "GET /org/payroll/months/2026-12", owner.get(f"{P}/months/2026-12"))
-            assert (nov["basis"], dec["basis"]) == ("paid", "held")
+            assert (nov["pay_basis"], dec["pay_basis"]) == ("paid", "held")
             dump.json("change", "my_payroll_months_after_change.json", "«Моя зарплата» Камола после смены: ноябрь paid, декабрь held", "GET /org/me/payroll/months", teacher.get(f"{ORG}/me/payroll/months"))
             dump.json("change", "sheets_list_after_change.json", "ведомость ноября после смены остаётся paid", "GET /org/payroll/sheets", owner.get(f"{P}/sheets"))
             clock.set("2026-11-26 12:00")

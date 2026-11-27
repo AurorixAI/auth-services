@@ -19,8 +19,8 @@ router = APIRouter(prefix="/auth", tags=["Payroll"])
 class MyMonth(BaseModel):
     month: str
     month_label: str
-    basis: str = "paid"                     # B1: what THIS month is paid for (``paid`` | ``held``) and its words - the screen shows «оплачено N из M» only for ``paid``
-    basis_words: str = ""
+    pay_basis: str                          # B1: what THIS month is paid for (``paid`` | ``held``) and its words - the screen shows «оплачено N из M» only for ``paid``
+    pay_basis_words: str
     state: str  # saved | open_preliminary | not_saved
     preliminary: bool
     lessons_counted: int

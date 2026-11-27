@@ -650,16 +650,6 @@
       },
       "CalculateResponse": {
         "properties": {
-          "basis": {
-            "default": "paid",
-            "title": "Basis",
-            "type": "string"
-          },
-          "basis_words": {
-            "default": "",
-            "title": "Basis Words",
-            "type": "string"
-          },
           "month": {
             "title": "Month",
             "type": "string"
@@ -667,6 +657,14 @@
           "month_open": {
             "title": "Month Open",
             "type": "boolean"
+          },
+          "pay_basis": {
+            "title": "Pay Basis",
+            "type": "string"
+          },
+          "pay_basis_words": {
+            "title": "Pay Basis Words",
+            "type": "string"
           },
           "sheets": {
             "items": {
@@ -679,6 +677,8 @@
         "required": [
           "month",
           "month_open",
+          "pay_basis",
+          "pay_basis_words",
           "sheets"
         ],
         "title": "CalculateResponse",
@@ -3170,16 +3170,6 @@
       },
       "MonthOverview": {
         "properties": {
-          "basis": {
-            "default": "paid",
-            "title": "Basis",
-            "type": "string"
-          },
-          "basis_words": {
-            "default": "",
-            "title": "Basis Words",
-            "type": "string"
-          },
           "divisor": {
             "title": "Divisor",
             "type": "integer"
@@ -3196,6 +3186,14 @@
           "month_open": {
             "title": "Month Open",
             "type": "boolean"
+          },
+          "pay_basis": {
+            "title": "Pay Basis",
+            "type": "string"
+          },
+          "pay_basis_words": {
+            "title": "Pay Basis Words",
+            "type": "string"
           },
           "period_end": {
             "title": "Period End",
@@ -3219,6 +3217,8 @@
           "period_end",
           "month_open",
           "divisor",
+          "pay_basis",
+          "pay_basis_words",
           "teachers"
         ],
         "title": "MonthOverview",
@@ -6498,7 +6498,7 @@
         "type": "object"
       },
       "PayrollBasis": {
-        "description": "PAYROLL-MONTH B1 (Б2): what the centre pays the teacher for.  ``chosen`` false: nothing chosen, the payroll does not work (``basis`` / ``words`` null).  ``since``: the month the value in force acts\nfrom (null = from the beginning).  ``change_from``: the month a NEW choice would start from (the next month); ``change_text`` is the sentence of the window.  The basis of a MONTH is in the answers of\nthat month (``basis``), not here.",
+        "description": "PAYROLL-MONTH B1 (Б2): what the centre pays the teacher for.  ``chosen`` false: nothing chosen, the payroll does not work (``basis`` / ``words`` null).  ``since``: the month the value in force acts\nfrom (null = from the beginning).  ``change_from``: the month a NEW choice would start from (the next month); ``change_text`` is the sentence of the window.  The basis of a MONTH is in the answers of\nthat month (``pay_basis``), not here.",
         "properties": {
           "basis": {
             "anyOf": [
@@ -9151,16 +9151,6 @@
       "SheetOut": {
         "description": "A saved sheet (``id`` set) or a preview (``saved`` false, nothing is written).",
         "properties": {
-          "basis": {
-            "default": "paid",
-            "title": "Basis",
-            "type": "string"
-          },
-          "basis_words": {
-            "default": "",
-            "title": "Basis Words",
-            "type": "string"
-          },
           "counted_total": {
             "default": 0,
             "title": "Counted Total",
@@ -9236,6 +9226,14 @@
               }
             ],
             "title": "Note"
+          },
+          "pay_basis": {
+            "title": "Pay Basis",
+            "type": "string"
+          },
+          "pay_basis_words": {
+            "title": "Pay Basis Words",
+            "type": "string"
           },
           "payout": {
             "anyOf": [
@@ -9387,7 +9385,9 @@
           "period_start",
           "period_end",
           "month_open",
-          "teacher_id"
+          "teacher_id",
+          "pay_basis",
+          "pay_basis_words"
         ],
         "title": "SheetOut",
         "type": "object"

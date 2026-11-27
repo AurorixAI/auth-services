@@ -193,7 +193,7 @@ def sheet_status(sheet: Mapping[str, Any]) -> str:
                    + (" (месяц открыт)" if payout.get("basis") == "fresh" else " — сохраните новую сумму"))
     if sheet.get("note"):
         status += f" · Примечание: {sheet['note']}"
-    if sheet.get("basis") == "held":
+    if sheet.get("pay_basis") == "held":
         status += f" · {HELD_NOTE}"
     return status
 
@@ -202,7 +202,7 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     """One teacher's sheet (``SheetOut.model_dump()``)."""
     columns, column_of = _columns(sheet)
     lines = sheet["lines"]
-    show_unpaid = sheet.get("basis") != "held"                                # B1 (Б6): a month paid «за все проведённые уроки» has no «не оплачено» - no column, no grey cell
+    show_unpaid = sheet.get("pay_basis") != "held"                                # B1 (Б6): a month paid «за все проведённые уроки» has no «не оплачено» - no column, no grey cell
     show_included = show_unpaid and any(line.get("include_unpaid") for line in lines)        # empty in the normal case: only when the owner used it
     first_date_col = len(HEADERS_LEFT) + 1
     last_date_col = first_date_col + len(columns) - 1
@@ -374,7 +374,7 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
         rows.append((item.get("teacher_name") or "Преподаватель", None, item.get("note") or UNSAVED_NOTE))
     status = xs.words_join([f"По состоянию на {xs.date_ru(as_of)}" if as_of else None, f"Учителей: {len(rows)}",
                             f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None,
-                            HELD_NOTE if any(s.get("basis") == "held" for s in sheets) else None])
+                            HELD_NOTE if any(s.get("pay_basis") == "held" for s in sheets) else None])
     title = f"Зарплата — {xs.month_title(month)}" + (f" · {org_name}" if org_name else "")
     header_row = xs.title_block(ws, [clean_text(title), status,
                                      f"Заработано {_sum(totals[2])} · Выплачено {_sum(totals[3])} · К выплате {_sum(totals[4])}"], width)

@@ -592,7 +592,7 @@ def sheets(store):
             id=uid(500), saved=True, month="2026-10", period_start="2026-10-01", period_end="2026-10-31", month_open=False,
             teacher_id=uid(400), teacher_name="Каримова", revision=1, percents={"group": "50", "pair": "60"} if kind == "f14" else {"group": "50"},
             divisor_default=12, lines=ls, groups=[GroupBlockOut(**b) for b in _engine.group_blocks([l.model_dump() for l in ls])], total_amount=total, counted_total=sum(l.counted for l in ls),
-            source_fingerprint="0" * 64, stale=False, basis="paid", basis_words="за оплаченные уроки",          # PAYROLL-MONTH B1: the basis of the month is in the answer
+            source_fingerprint="0" * 64, stale=False, pay_basis="paid", pay_basis_words="за оплаченные уроки",          # PAYROLL-MONTH B1: the basis of the month is in the answer
             payout=state(total, total, 0, [])), store)
     # unpaid state: nothing paid yet
     write("A28_payout_state_unpaid.json", state(475_000, 475_000, 0, []), store)
