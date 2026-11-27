@@ -766,7 +766,7 @@ class PayrollService:
                     # a lesson before the first charged day (accounting start / "paid until" / transfer day) has the price of its day
                     if cover.price is not None:
                         price_amount, price_source = cover.price.amount, cover.price.source
-                    elif cover.cover_source == "before_start" or (held and not cover.paid):       # B4: no price of a period (an account without a segment for the day) - the price of the day, as for a lesson before the accounting
+                    elif cover.cover_source == "before_start" or (held and cover.price is None):       # B4 / Б9.2: no price of a period (an account without a segment for the day) - the price of the day, PAID OR NOT (the sum of ``held`` does not depend on a payment), as for a lesson before the accounting
                         day_price = books.price(membership.id, membership.group_id, lesson.day)
                         price_amount, price_source = day_price.amount, "day"
                     else:
