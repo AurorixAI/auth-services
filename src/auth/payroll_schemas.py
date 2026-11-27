@@ -75,14 +75,30 @@ class PayrollBasis(BaseModel):
     change_from_text: str
     change_text: str
     change_immediate: bool        # a change acts AT ONCE (nothing is written for the payroll yet: the first choice may be corrected) - ``change_text`` says which window the owner sees
+    # B1 pack 2 (Б10): the phrases of the row, ready - the screen draws them, it does not build them
+    since_line: str               # «За все проведённые уроки · действует с ноября 2026» / «Не выбрано»
+    pending_line: Optional[str] = None       # «С декабря 2026: за оплаченные уроки» (null: no waiting change)
+    cancel_label: Optional[str] = None       # «Отменить смену с декабря 2026» (null: no waiting change)
+    step_hint: str                # under the cards of the first choice: «Изменить можно позже в настройках.»
     options: List[BasisOption] = Field(default_factory=list)
 
 
+class BasisSeen(BaseModel):
+    """What the owner SAW on the screen when he chose (B1 pack 2): the value in force, the month of the waiting change, and whether a change acts at once.  The server writes only if it is still so."""
+
+    model_config = ConfigDict(extra="forbid")
+    basis: Optional[str] = None            # what was in force on the screen; a value the setting cannot have is simply «not what is now»: 409
+    pending_from: Optional[str] = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    change_immediate: bool
+
+
 class PayrollBasisUpdate(BaseModel):
-    """``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``."""
+    """``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``.  ``expected`` (required, 422 without it) is what the owner
+    saw: if the setting is different now - 409 ``PAYROLL_BASIS_CHANGED`` with the current state, nothing is written."""
 
     model_config = ConfigDict(extra="forbid")
     basis: str
+    expected: BasisSeen
 
 
 # ---- requests ---------------------------------------------------------------------

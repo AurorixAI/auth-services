@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from tests.ops_helpers import build_org, client, clock, grant_money_right, needs_pg, pg_session  # noqa: F401  (fixtures)
-from tests.payroll_b1_helpers import WED, build, hold, save_sheet
+from tests.payroll_b1_helpers import WED, basis_body, build, hold, save_sheet
 
 pytestmark = [needs_pg, pytest.mark.payroll_basis_unset]
 API = "/api/v1/auth"
@@ -43,7 +43,8 @@ def get(w, who="owner"):
 
 def put(w, basis, who="owner", expect=200):
     w.clock.state["now"] += timedelta(minutes=1)
-    r = client(w, who).put(URL, json={"basis": basis})
+    c = client(w, who)
+    r = c.put(URL, json=basis_body(c, basis) if who == "owner" else {"basis": basis})
     assert r.status_code == expect, r.text
     return r
 
@@ -70,7 +71,9 @@ def test_the_first_choice_then_a_change_then_the_return_then_the_month_turns_ove
     d = put(w, "paid").json()
     assert d["basis"] == "held" and d["pending"] == {"basis": "paid", "words": "за оплаченные уроки", "from_month": "2026-12", "from_text": "декабря 2026", "text": "с декабря 2026: за оплаченные уроки"}
     assert get(w).json() == d
-    assert put(w, "held").json()["pending"] is None
+    assert put(w, "held").json()["pending"] == d["pending"]                      # the value in force again is NOT a withdrawal (B1 pack 2): the waiting change stays
+    r = client(w, "owner").delete(f"{URL}/pending", params={"from": "2026-12"})   # the withdrawal has its own door
+    assert r.status_code == 200 and r.json()["pending"] is None and r.json()["basis"] == "held", r.text
     put(w, "paid")
     top = client(w, "owner").get(f"{URL}/history").json()["items"][0]
     assert top["text"] == "За что платим преподавателю: за все проведённые уроки → за оплаченные уроки (с декабря 2026)" and top["details"]["kind"] == "change"
@@ -82,11 +85,12 @@ def test_the_first_choice_then_a_change_then_the_return_then_the_month_turns_ove
 
 
 def test_a_wrong_value_is_422_and_nothing_is_written(w):
-    for body in ({"basis": "both"}, {"basis": ""}, {"basis": "PAID"}):
-        r = client(w, "owner").put(URL, json=body)
-        assert r.status_code == 422 and r.json()["detail"]["code"] == "POLICY_VALUE_INVALID", (body, r.text)
-    assert client(w, "owner").put(URL, json={"basis": "paid", "extra": 1}).status_code == 422
-    assert client(w, "owner").put(URL, json={}).status_code == 422
+    owner = client(w, "owner")
+    for value in ("both", "", "PAID"):
+        r = owner.put(URL, json=basis_body(owner, value))
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "POLICY_VALUE_INVALID", (value, r.text)
+    assert owner.put(URL, json={**basis_body(owner, "paid"), "extra": 1}).status_code == 422
+    assert owner.put(URL, json={}).status_code == 422
     assert get(w).json()["chosen"] is False and client(w, "owner").get(f"{URL}/history").json()["items"] == []
 
 

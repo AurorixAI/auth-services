@@ -125,7 +125,15 @@ def get_payroll_basis(user: dict = Depends(require_payroll_owner), db: Session =
 @router.put("/org/payroll/basis", response_model=PayrollBasis)
 def put_payroll_basis(request: PayrollBasisUpdate, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
     """Выбрать основу зарплаты (``paid`` — за оплаченные уроки, ``held`` — за все проведённые): первый выбор действует на все месяцы, смена — со следующего месяца. Только владелец."""
-    return PayrollService(db).set_basis(user["org_id"], user["user_id"], request.basis)
+    return PayrollService(db).set_basis(user["org_id"], user["user_id"], request.basis, request.expected.model_dump())
+
+
+@router.delete("/org/payroll/basis/pending", response_model=PayrollBasis)
+def cancel_payroll_basis_pending(
+    from_month: str = Query(..., alias="from", pattern=r"^\d{4}-(0[1-9]|1[0-2])$"), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)
+):
+    """Отменить ожидающую смену основы, которая начнётся с этого месяца (``from=ГГГГ-ММ``). Её уже нет (вступила в силу или отменена) — 409 ``PAYROLL_BASIS_CHANGED`` с текущим состоянием. Только владелец."""
+    return PayrollService(db).cancel_basis_pending(user["org_id"], user["user_id"], from_month)
 
 
 @router.get("/org/payroll/basis/history")

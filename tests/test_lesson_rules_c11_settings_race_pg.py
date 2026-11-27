@@ -19,6 +19,7 @@ from src.models.auth import Organization
 
 from tests.b2_helpers import API, build_d2, client, clock, needs_pg, pg_session  # noqa: F401  (fixtures)
 from tests.ops_helpers import grant_money_right
+from tests.payroll_b1_helpers import basis_body
 
 pytestmark = needs_pg
 ORG = f"{API}/org"
@@ -58,7 +59,7 @@ WRITERS = {
     "payments": lambda c, body: c.put(f"{ORG}/settings/payments", json={"centre_cancel_recalc": True}),
     "payroll": lambda c, body: c.put(f"{ORG}/payroll/settings", json={"divisor": 26, "valid_from": "2026-10"}),
     "openings": lambda c, body: c.post(f"{ORG}/opening-balances/state", json={"state": "skipped"}),
-    "basis": lambda c, body: c.put(f"{ORG}/payroll/basis", json={"basis": "held"}),          # the basis of the payroll (PAYROLL-B1): the first choice, a version of the ``policy`` block
+    "basis": lambda c, body: c.put(f"{ORG}/payroll/basis", json=basis_body(c, "held")),          # the basis of the payroll (PAYROLL-B1): the first choice, a version of the ``policy`` block
     "batch": lambda c, body: c.post(f"{ORG}/opening-balances/batch", json=body),          # the batch of the opening balances: the key of the answer goes in the same JSON
 }
 

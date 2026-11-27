@@ -12,6 +12,7 @@ import pytest
 
 from tests.lesson_rules_helpers import MON, WED, world, clock, pg_session, needs_pg, client, API  # noqa: F401
 from tests.payf_helpers import D, pay
+from tests.payroll_b1_helpers import choose
 
 pytestmark = [needs_pg, pytest.mark.payroll_basis_unset]
 ORG = f"{API}/org"
@@ -82,7 +83,7 @@ def test_a_sheet_and_a_payout_cannot_exist_before_the_choice_and_can_right_after
     from src.models.auth import PayrollPayout, PayrollSheet
 
     assert (w.db.query(PayrollSheet).filter_by(org_id=w.org.id).count(), w.db.query(PayrollPayout).filter_by(org_id=w.org.id).count()) == (0, 0)          # this centre's: the database is shared by the tests of a worker
-    assert client(w, "owner").put(f"{ORG}/payroll/basis", json={"basis": "paid"}).status_code == 200
+    assert choose(w, "paid") is not None
     from tests.lesson_rules_helpers import save_sheet
 
     sheet = save_sheet(w).json()

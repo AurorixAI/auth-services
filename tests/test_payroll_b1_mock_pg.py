@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.payroll_b1_helpers import calc
+from tests.payroll_b1_helpers import basis_body, calc
 from tests.payroll_b1_mock import HELD_TOTAL, ORG, PAID_TOTAL, build_mock, live_november
 from tests.ops_helpers import clock, client, needs_pg, pg_session  # noqa: F401  (fixtures)
 
@@ -51,6 +51,7 @@ class Dump:
                  "**Окно смены основы (`GET/PUT /org/payroll/basis`):** поле `change_immediate` и готовая фраза `change_text`. Пока по зарплате ничего не записано (нет ни ведомости, ни выплаты) выбор действует СРАЗУ и его можно исправить: "
                  "«Начнёт действовать сразу: по зарплате ещё ничего не записано.» (`unset/basis.json`, `unset/first_choice_corrected.json`; в журнале вид `corrected`: «исправлен первый выбор»). Как только есть ведомость или выплата — смена «со следующего месяца»: "
                  "«Начнёт действовать с декабря 2026 — со следующего месяца. Ноябрь 2026 и закрытые месяцы считаются по прежнему правилу.» (`change/basis_pending.json`, `paid/basis.json`).", "",
+                 "**Запись основы с ожиданием увиденного (пачка 2, Б10):** `PUT /org/payroll/basis` принимает `{basis, expected: {basis, pending_from, change_immediate}}` (то, что владелец видел; без `expected` — 422, `unset/put_without_expected_422.json`). Настройка уже другая — 409 `PAYROLL_BASIS_CHANGED` с фразой «Настройку уже изменили: проверьте и выберите ещё раз» и полным ответом чтения в `detail.current` (`unset/put_step_already_chosen_409.json`, `change/put_stale_immediate_409.json`). Отмена ожидающей смены — `DELETE /org/payroll/basis/pending?from=ГГГГ-ММ` (`change/basis_pending_cancelled.json`; смены уже нет — 409 с текущим состоянием, `change/cancel_after_change_409.json`). Значение основы, не из допустимых, — 422 `POLICY_VALUE_INVALID` (`unset/put_value_invalid_422.json`). Готовые фразы строки настройки в ответе чтения: `since_line`, `pending_line`, `cancel_label`, `step_hint` (экран их не собирает).", "",
                  "| Файл | Состояние | Ручка |", "|---|---|---|"]
         lines += [f"| `{f}` | {s} | `{r}` |" for f, s, r in self.rows]
         (self.root / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -114,9 +115,17 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
     dump.json("unset", "removal_impact.json", "увольнение преподавателя: зарплатной части нет", "GET /org/members/{id}/removal-impact", owner.get(f"{ORG}/members/{w.member('A').id}/removal-impact"))
     dump.json("unset", "refused_admin.json", "администратору зарплата закрыта (403, как раньше)", "GET /org/payroll/months/2026-11", client(w, "admin").get(f"{P}/months/2026-11"), 403)
     assert dump_basis_window(owner, P) == (True, "Начнёт действовать сразу: по зарплате ещё ничего не записано.")
-    first = dump.json("unset", "first_choice.json", "первый выбор: «за все проведённые уроки» (действует на все месяцы)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+    unset_seen = basis_body(owner, "paid")["expected"]                                                  # what the owner saw on the step: nothing chosen, «сразу»
+    dump.json("unset", "put_without_expected_422.json", "запись основы без `expected` (что владелец видел): отказ 422", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}), 422)
+    bad = dump.json("unset", "put_value_invalid_422.json", "запись недопустимого значения основы: отказ 422 POLICY_VALUE_INVALID", "PUT /org/payroll/basis",
+                    owner.put(f"{P}/basis", json={"basis": "both", "expected": unset_seen}), 422)
+    assert bad["detail"]["code"] == "POLICY_VALUE_INVALID"
+    first = dump.json("unset", "first_choice.json", "первый выбор: «за все проведённые уроки» (действует на все месяцы)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held", "expected": unset_seen}))
+    stale_step = dump.json("unset", "put_step_already_chosen_409.json", "шаг выбора, когда основу уже выбрал другой владелец (в `expected` «не выбрано»): отказ 409 PAYROLL_BASIS_CHANGED с текущим состоянием",
+                           "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "paid", "expected": unset_seen}), 409)
+    assert stale_step["detail"]["code"] == "PAYROLL_BASIS_CHANGED" and stale_step["detail"]["current"]["basis"] == "held"
     assert (first["basis"], first["since"], first["pending"], first["change_immediate"]) == ("held", None, None, True)
-    corrected = dump.json("unset", "first_choice_corrected.json", "исправление первого выбора, пока по зарплате ничего не записано: «за оплаченные уроки» действует СРАЗУ (смены «с декабря» нет)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "paid"}))
+    corrected = dump.json("unset", "first_choice_corrected.json", "исправление первого выбора, пока по зарплате ничего не записано: «за оплаченные уроки» действует СРАЗУ (смены «с декабря» нет)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json=basis_body(owner, "paid")))
     assert (corrected["basis"], corrected["pending"], corrected["change_immediate"], corrected["change_text"]) == ("paid", None, True, "Начнёт действовать сразу: по зарплате ещё ничего не записано.")
     dump.json("unset", "basis_history_after_correction.json", "журнал: первый выбор и его исправление (вид corrected)", "GET /org/payroll/basis/history", owner.get(f"{P}/basis/history"))
     # ---- the two bases on the same world
@@ -148,11 +157,21 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
         assert ids["extra_paid"] and ids["extra_waiting"]
         if basis == "paid":
             # ---- the choice «held from December»: November stays paid in every answer
-            pending = dump.json("change", "basis_pending.json", "выбрано «за все проведённые уроки» со следующего месяца: действует paid, ждёт смена с декабря 2026 (в центре уже есть ведомость и выплата: окно «со следующего месяца»)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held"}))
+            old_immediate = {"basis": "paid", "pending_from": None, "change_immediate": True}                  # what the window showed BEFORE the first sheet was saved: «сразу»
+            stale = dump.json("change", "put_stale_immediate_409.json", "запись под устаревшим «сразу» (после первой ведомости смена идёт со следующего месяца): отказ 409 PAYROLL_BASIS_CHANGED с текущим состоянием",
+                              "PUT /org/payroll/basis", owner.put(f"{P}/basis", json={"basis": "held", "expected": old_immediate}), 409)
+            assert stale["detail"]["code"] == "PAYROLL_BASIS_CHANGED" and stale["detail"]["current"]["change_immediate"] is False and stale["detail"]["current"]["pending"] is None
+            pending = dump.json("change", "basis_pending.json", "выбрано «за все проведённые уроки» со следующего месяца: действует paid, ждёт смена с декабря 2026 (в центре уже есть ведомость и выплата: окно «со следующего месяца»)", "PUT /org/payroll/basis", owner.put(f"{P}/basis", json=basis_body(owner, "held")))
             assert (pending["basis"], pending["pending"]["from_month"], pending["change_immediate"]) == ("paid", "2026-12", False) and pending["change_text"].startswith("Начнёт действовать с декабря 2026 — со следующего месяца.")
             dump.json("change", "basis_history.json", "журнал выбора основы", "GET /org/payroll/basis/history", owner.get(f"{P}/basis/history"))
+            cancelled = dump.json("change", "basis_pending_cancelled.json", "«Отменить смену с декабря 2026»: отдельная ручка, ожидающей смены нет", "DELETE /org/payroll/basis/pending?from=2026-12", owner.delete(f"{P}/basis/pending", params={"from": "2026-12"}))
+            assert (cancelled["pending"], cancelled["pending_line"], cancelled["cancel_label"]) == (None, None, None)
+            owner.put(f"{P}/basis", json=basis_body(owner, "held"))                                             # the change waits again (the next files are the month after it)
             clock.set("2026-12-02 12:00")
             dump.json("change", "basis_after_change.json", "02.12: смена вступила в силу", "GET /org/payroll/basis", owner.get(f"{P}/basis"))
+            stale_cancel = dump.json("change", "cancel_after_change_409.json", "«Отменить» после вступления смены в силу: отказ 409 PAYROLL_BASIS_CHANGED, новая смена не создаётся", "DELETE /org/payroll/basis/pending?from=2026-12",
+                                     owner.delete(f"{P}/basis/pending", params={"from": "2026-12"}), 409)
+            assert stale_cancel["detail"]["code"] == "PAYROLL_BASIS_CHANGED" and stale_cancel["detail"]["current"]["pending"] is None and stale_cancel["detail"]["current"]["basis"] == "held"
             nov = dump.json("change", "month_list_2026-11_after_change.json", "ноябрь после смены: по-прежнему paid", "GET /org/payroll/months/2026-11", owner.get(f"{P}/months/2026-11"))
             dec = dump.json("change", "month_list_2026-12.json", "декабрь: held", "GET /org/payroll/months/2026-12", owner.get(f"{P}/months/2026-12"))
             assert (nov["pay_basis"], dec["pay_basis"]) == ("paid", "held")

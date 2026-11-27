@@ -30,6 +30,7 @@ from src.models.auth import PayrollRate, StudentGroup
 
 from tests.lesson_rules_helpers import marks_of, reconcile, save, teacher_cancels
 from tests.ops_helpers import client, new_group, new_slot, new_student
+from tests.payroll_b1_helpers import basis_body
 from tests.payf_helpers import API, D, build_org, pay, set_payments
 from tests.pg_world import give_group_price
 
@@ -65,7 +66,7 @@ def build_mock(db, clock, basis: str):
     pay(w, aziz_member, 500_000, D(2026, 11, 1))
     r = client(w, "owner").put(f"{ORG}/groups/{azizov.id}/lesson-type", json={"lesson_type": "individual", "valid_from": "2026-11-01"})
     assert r.status_code == 200, r.text
-    r = client(w, "owner").put(f"{ORG}/payroll/basis", json={"basis": basis})
+    r = client(w, "owner").put(f"{ORG}/payroll/basis", json=basis_body(client(w, "owner"), basis))
     assert r.status_code == 200, r.text
     return w, math, azizov, people, members, aziz
 

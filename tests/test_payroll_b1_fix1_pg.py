@@ -106,10 +106,14 @@ def _saver(w, fingerprint, delay=0.0):
     return go
 
 
+SEEN_FIRST = {"basis": "paid", "pending_from": None, "change_immediate": True}          # what the owner saw before the race: ``paid`` in force, nothing waits, «сразу» (nothing is written yet)
+SEEN_UNCHOSEN = {"basis": None, "pending_from": None, "change_immediate": True}
+
+
 def _changer(w, value, delay=0.0):
     def go(svc):
         time.sleep(delay)
-        return PayrollService(svc.db).set_basis(str(w.org.id), str(w.owner.id), value)
+        return PayrollService(svc.db).set_basis(str(w.org.id), str(w.owner.id), value, SEEN_FIRST)
     return go
 
 
@@ -121,9 +125,10 @@ def _after_the_race(pg_session, w):
     return (sheet.basis if sheet is not None else None), service.basis_at(str(w.org.id), date(2026, 11, 1)), service.basis_view(str(w.org.id))
 
 
-def _race(pg_session, clock, monkeypatch, *, saw_before=False, slow_save=0.0, slow_change=0.0, hold_change=0.0, hold_save=0.0):
+def _race(pg_session, clock, monkeypatch, *, saw_before=False, slow_save=0.0, slow_change=0.0, hold_change=0.0, hold_save=0.0, change_refused=False):
     """The first sheet is saved (``paid``) while the owner changes ``paid -> held``; the delays make the order (``slow_*``: the start) or the overlap (``hold_*``: the call keeps what it has
-    taken for that long) the one the test names.  ``saw_before``: the owner pressed «сохранить» under the preview he saw BEFORE the race (``paid`` = 150 000).  Returns ``(w, outcome, the error of the save)``."""
+    taken for that long) the one the test names.  ``saw_before``: the owner pressed «сохранить» under the preview he saw BEFORE the race (``paid`` = 150 000).  The owner chose under the setting he saw BEFORE the race («сразу»): when the sheet is saved first that setting is stale and the change is refused 409 ``PAYROLL_BASIS_CHANGED`` (``change_refused``; B1 pack 2).
+    Returns ``(w, outcome, the error of the save)``."""
     w, g, people, members = _world_with_a_lesson(pg_session, clock)
     seen = calc(w)["source_fingerprint"] if saw_before else None
     with monkeypatch.context() as m:
@@ -134,7 +139,10 @@ def _race(pg_session, clock, monkeypatch, *, saw_before=False, slow_save=0.0, sl
             real_collect = PayrollService._collect
             m.setattr(PayrollService, "_collect", lambda self, *a, **k: (lambda got: (time.sleep(hold_save), got)[1])(real_collect(self, *a, **k)))
         out = run_parallel(w, _saver(w, seen, slow_save), _changer(w, "held", slow_change))
-    assert out[1][1] is None, out
+    if change_refused:
+        assert getattr(out[1][1], "code", None) == "PAYROLL_BASIS_CHANGED", out
+    else:
+        assert out[1][1] is None, out
     return w, out[0][1], _after_the_race(pg_session, w)
 
 
@@ -156,10 +164,11 @@ def test_race_the_change_wins_the_order_the_first_sheet_is_saved_under_the_new_b
     assert calc(w)["total_amount"] == 168_750
 
 
-def test_race_the_save_wins_the_order_the_change_waits_for_december(pg_session, clock, monkeypatch):
-    """Б9.3, order 2.  Hand: the sheet is saved first (``paid`` = 150 000), the change finds a sheet: from December (``pending`` 2026-12), the sheet and November stay ``paid``."""
-    w, error, (saved_with, in_force, view) = _race(pg_session, clock, monkeypatch, saw_before=True, slow_change=0.7)
-    assert error is None and (saved_with, in_force, view["pending"]["from_month"]) == ("paid", "paid", "2026-12")
+def test_race_the_save_wins_the_order_the_stale_change_is_refused(pg_session, clock, monkeypatch):
+    """Б9.3, order 2 (B1 pack 2).  Hand: the sheet is saved first (``paid`` = 150 000); the change was chosen under «сразу» that the owner saw before: the setting is «со следующего месяца» now, so the change is
+    refused 409 ``PAYROLL_BASIS_CHANGED`` and writes nothing - not «at once» over a saved sheet and not a December change the owner did not see: the sheet and November stay ``paid``, nothing waits."""
+    w, error, (saved_with, in_force, view) = _race(pg_session, clock, monkeypatch, saw_before=True, slow_change=0.7, change_refused=True)
+    assert error is None and (saved_with, in_force, view["pending"]) == ("paid", "paid", None)
 
 
 def test_race_the_change_holds_its_decision_the_save_waits_and_the_old_preview_is_refused(pg_session, clock, monkeypatch):
@@ -172,11 +181,11 @@ def test_race_the_change_holds_its_decision_the_save_waits_and_the_old_preview_i
     assert isinstance(error, DataChanged) and (saved_with, in_force, view["pending"]) == (None, "held", None)
 
 
-def test_race_the_save_holds_the_month_the_change_waits_and_finds_the_sheet(pg_session, clock, monkeypatch):
-    """Б9.3, overlap B.  Hand: the save has collected the month under ``paid`` and takes its time; the change starts meanwhile: it must wait for the save, find the sheet and go to December -
-    never «at once» over a sheet that was saved ``paid``."""
-    w, error, (saved_with, in_force, view) = _race(pg_session, clock, monkeypatch, saw_before=True, slow_change=0.3, hold_save=1.2)
-    assert error is None and (saved_with, in_force, view["pending"]["from_month"]) == ("paid", "paid", "2026-12")
+def test_race_the_save_holds_the_month_the_change_waits_and_is_refused(pg_session, clock, monkeypatch):
+    """Б9.3, overlap B (B1 pack 2).  Hand: the save has collected the month under ``paid`` and takes its time; the change starts meanwhile: it must wait for the save, find the sheet and - the setting it was
+    chosen under («сразу») being stale - be refused 409 ``PAYROLL_BASIS_CHANGED``; never «at once» over a sheet that was saved ``paid``."""
+    w, error, (saved_with, in_force, view) = _race(pg_session, clock, monkeypatch, saw_before=True, slow_change=0.3, hold_save=1.2, change_refused=True)
+    assert error is None and (saved_with, in_force, view["pending"]) == ("paid", "paid", None)
 
 
 # ---------------------------------------------------------------------------------------------- Б9.9
@@ -189,7 +198,7 @@ def _settings_writer(w, which, delay):
         row = svc.db.query(Organization).filter(Organization.id == w.org.id).one()          # kept (a request holds it: the identity map keeps only what is referenced)
         time.sleep(delay)
         service = PayrollService(svc.db)
-        answer = service.set_basis(str(w.org.id), str(w.owner.id), "held") if which == "basis" else service.update_settings(str(w.org.id), str(w.owner.id), 10, "2026-11")
+        answer = service.set_basis(str(w.org.id), str(w.owner.id), "held", SEEN_UNCHOSEN) if which == "basis" else service.update_settings(str(w.org.id), str(w.owner.id), 10, "2026-11")
         assert row is not None
         return answer
     return go

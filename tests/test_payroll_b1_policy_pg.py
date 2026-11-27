@@ -87,20 +87,25 @@ def test_a_change_acts_from_the_next_month_and_the_journal_says_what_is_in_force
     assert len(journal(w)) == 2
 
 
-def test_the_same_value_writes_nothing_and_a_return_removes_the_pending_change(w):
-    """Hand: paid (min); held (pending from 01.12) = 2 lines; held again - the pending one already says so: no line, versions as before; paid again - back to what is in force: the pending
-    version is REMOVED (versions = [min paid]), one more line (kind ``cancelled``, before = after = ``paid``); paid once more - nothing in force changes: no line.  Lines in all: 3."""
+def test_the_same_value_writes_nothing_and_only_the_withdrawal_removes_the_pending_change(w):
+    """Hand: paid (min); held (pending from 01.12) = 2 lines; held again - the pending one already says so: no line, versions as before; paid again (the value in force) - B1 pack 2: NOT a withdrawal,
+    nothing changes (versions as before, 2 lines); ``cancel_pending`` of 2026-12 REMOVES the version (versions = [min paid]) and writes one line (kind ``cancelled``, before = after = ``paid``); a second
+    withdrawal finds nothing: ``False``, no line.  Lines in all: 3."""
     put(w, "paid")
     put(w, "held")
     snapshot = versions(w)
     put(w, "held")
     assert versions(w) == snapshot and len(journal(w)) == 2
     put(w, "paid")
+    assert versions(w) == snapshot and len(journal(w)) == 2
+    tick(w)
+    assert cp.cancel_pending(w.db, w.org.id, w.owner.id, B, "2026-12") is True
     assert versions(w) == [{"from": "min", "value": "paid"}] and month_value(w, date(2026, 12, 1)) == "paid"
     last = journal(w)[0]
     assert (last["details"]["kind"], last["details"]["before"], last["details"]["after"]) == ("cancelled", "paid", "paid")
     assert last["text"] == "За что платим преподавателю: смена на «за все проведённые уроки» с декабря 2026 отменена, остаётся «за оплаченные уроки»"
     put(w, "paid")
+    assert cp.cancel_pending(w.db, w.org.id, w.owner.id, B, "2026-12") is False
     assert len(journal(w)) == 3
 
 

@@ -42,8 +42,15 @@ def build(db, clock, *, students: int = 9, price: int = 450_000, payers=None, bl
     return w, group, people, members
 
 
+def basis_body(c, basis: str) -> dict:
+    """The body of ``PUT /org/payroll/basis`` the way the screen sends it: the choice and what the owner SAW (``expected``: the answer of the reading ``GET`` - the value in force, the waiting month, «сразу»)."""
+    d = c.get(f"{ORG}/payroll/basis").json()
+    return {"basis": basis, "expected": {"basis": d["basis"], "pending_from": d["pending"]["from_month"] if d["pending"] else None, "change_immediate": d["change_immediate"]}}
+
+
 def choose(w, basis: str, expect: int = 200):
-    r = client(w, "owner").put(f"{ORG}/payroll/basis", json={"basis": basis})
+    owner = client(w, "owner")
+    r = owner.put(f"{ORG}/payroll/basis", json=basis_body(owner, basis))
     assert r.status_code == expect, r.text
     return r.json()
 

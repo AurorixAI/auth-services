@@ -8,8 +8,8 @@ write of the payment settings and of the rules of the lessons loses neither), an
 who, when, «было → стало»); the page of the payment settings does not show these lines, the page of the lessons does.
 
 A key «by months» (``by_month``: PAYROLL-MONTH B1, the basis of the payroll) acts from the 1st day of a month: the FIRST choice (nothing chosen yet) acts for ALL the time (``from = "min"``), a
-change acts from the 1st day of the NEXT month (Asia/Tashkent); a second change in the same month replaces the version that has not started yet (the one with the same ``from``), and a return to the
-value in force removes it; the journal (``section = "payroll"``) says «было» = the value in force NOW (never the future one); ``CentrePolicy.value(name, on=first of the month)`` reads the month.
+change acts from the 1st day of the NEXT month (Asia/Tashkent); a second change in the same month replaces the version that has not started yet (the one with the same ``from``), and a waiting version is withdrawn only by ``cancel_pending`` (a write of the
+value in force changes nothing); the journal (``section = "payroll"``) says «было» = the value in force NOW (never the future one); ``CentrePolicy.value(name, on=first of the month)`` reads the month.
 
 Not here: the dates of the money (``centre_cancel_recalc`` lives with the payments), a screen for a key."""
 from __future__ import annotations
@@ -191,7 +191,7 @@ def _journal(org_id: Any, actor_id: Any, now: Any, key: PolicyKey, before: Any, 
 def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any, today: date, now: Any, *, nothing_written: bool = False) -> Tuple[List[Dict[str, Any]], Any, Optional[str], Dict[str, Any]]:
     """A write of a key by months: ``(versions, before, text of the journal | None, extra of the journal)``.  ``before`` is the value in force NOW; ``text`` is ``None`` when nothing changes.
     First choice (nothing in force): ONE version from ``min``.  A CORRECTION of the first choice (``nothing_written``: the rule has not been used for anything yet - the owner of the key says so):
-    a different value REWRITES the version ``min`` and acts at once, a waiting change goes away (the journal kind ``corrected``).  Else: the pending version (the next month) is replaced / removed,
+    a different value REWRITES the version ``min`` and acts at once, a waiting change goes away (the journal kind ``corrected``).  Else: the pending version (the next month) is replaced,
     or one is added from the 1st day of the next month."""
     current = value_of(versions, key, today)
     if current is None:                                                  # the first choice acts for all the time
@@ -204,9 +204,8 @@ def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any,
     pending = pending_of(versions, today)
     kept = [v for v in versions if v is not pending]
     if pending is not None:
-        if value == current:                                             # back to what is in force: the pending change goes away
-            return kept, current, f"{key.title}: смена на «{key.words(pending['value'])}» с {month_words(_from_date(pending))} отменена, остаётся «{key.words(current)}»", {
-                "from": pending["from"], "kind": "cancelled", "cancelled": pending["value"]}
+        if value == current:                                             # the value in force again is NOT a withdrawal (that is ``cancel_pending``): nothing changes
+            return versions, current, None, {}
         if value == pending["value"]:
             return versions, current, None, {}
     elif value == current:
@@ -221,16 +220,46 @@ def _from_date(version: Dict[str, Any]) -> date:
     return date(y, m, d)
 
 
+def check_value(name: str, value: Any) -> None:
+    """422 ``POLICY_KEY_UNKNOWN`` / ``POLICY_VALUE_INVALID`` when ``name`` is not a rule or ``value`` is not one the rule allows."""
+    key = KEYS.get(name)
+    if key is None:
+        raise unprocessable("POLICY_KEY_UNKNOWN", "Такого правила нет")
+    if value not in key.allowed or isinstance(value, bool) != isinstance(key.allowed[0], bool):
+        raise unprocessable("POLICY_VALUE_INVALID", f"Значение правила «{key.title}» не из допустимых: {', '.join(key.words(a) for a in key.allowed)}", key=name)
+
+
+def cancel_pending(db: Session, org_id: Any, actor_id: Any, name: str, from_month: str) -> bool:
+    """Withdraw the waiting version of a key by months that begins in ``from_month`` ("YYYY-MM"); ``True`` and one line of the journal (kind ``cancelled``), or ``False`` when there is no such version
+    (it has started already or was withdrawn): nothing is written.  The row of the organisation is locked."""
+    key = KEYS[name]
+    org = db.query(Organization).filter(Organization.id == org_id).with_for_update().populate_existing().first()
+    if org is None:
+        raise not_found("ORG_NOT_FOUND", "Организация не найдена")
+    block = dict((org.settings or {}).get("policy") or {})
+    versions = [dict(v) for v in (block.get(name) or []) if isinstance(v, dict)]
+    now, today = bc.utc_now(), bc.business_today()
+    pending = pending_of(versions, today)
+    if pending is None or _from_date(pending).strftime("%Y-%m") != from_month:
+        db.rollback()
+        return False
+    current = value_of(versions, key, today)
+    block[name] = [v for v in versions if v is not pending]
+    block["updated_by"], block["updated_at"] = str(actor_id), now.isoformat()
+    org.settings = {**(org.settings or {}), "policy": block}
+    flag_modified(org, "settings")
+    db.add(_journal(org_id, actor_id, now, key, current, current, f"{key.title}: смена на «{key.words(pending['value'])}» с {month_words(_from_date(pending))} отменена, остаётся «{key.words(current)}»", **{
+        "from": pending["from"], "kind": "cancelled", "cancelled": pending["value"]}))
+    db.commit()
+    return True
+
+
 def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any], *, nothing_written: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Write the rules the owner changed (an absent key stays).  The row of the organisation is locked; only the ``policy`` block is replaced; one line of the journal per changed key.
     A value the key does not allow is a 422 ``POLICY_VALUE_INVALID``; a key that is not a rule is a 422 ``POLICY_KEY_UNKNOWN``.
     ``nothing_written`` (asked AFTER the row is locked, only for a key by months that is being changed): ``True`` makes the change a correction of the first choice (``_change_by_month``)."""
     for name, value in changes.items():
-        key = KEYS.get(name)
-        if key is None:
-            raise unprocessable("POLICY_KEY_UNKNOWN", "Такого правила нет")
-        if value not in key.allowed or isinstance(value, bool) != isinstance(key.allowed[0], bool):
-            raise unprocessable("POLICY_VALUE_INVALID", f"Значение правила «{key.title}» не из допустимых: {', '.join(key.words(a) for a in key.allowed)}", key=name)
+        check_value(name, value)
     org = db.query(Organization).filter(Organization.id == org_id).with_for_update().populate_existing().first()
     if org is None:
         raise not_found("ORG_NOT_FOUND", "Организация не найдена")

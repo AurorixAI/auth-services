@@ -599,6 +599,44 @@
         "title": "BasisPending",
         "type": "object"
       },
+      "BasisSeen": {
+        "additionalProperties": false,
+        "description": "What the owner SAW on the screen when he chose (B1 pack 2): the value in force, the month of the waiting change, and whether a change acts at once.  The server writes only if it is still so.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "change_immediate": {
+            "title": "Change Immediate",
+            "type": "boolean"
+          },
+          "pending_from": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending From"
+          }
+        },
+        "required": [
+          "change_immediate"
+        ],
+        "title": "BasisSeen",
+        "type": "object"
+      },
       "BlockDate": {
         "properties": {
           "date": {
@@ -6511,6 +6549,17 @@
             ],
             "title": "Basis"
           },
+          "cancel_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Label"
+          },
           "change_from": {
             "title": "Change From",
             "type": "string"
@@ -6552,6 +6601,17 @@
               }
             ]
           },
+          "pending_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Line"
+          },
           "since": {
             "anyOf": [
               {
@@ -6563,6 +6623,10 @@
             ],
             "title": "Since"
           },
+          "since_line": {
+            "title": "Since Line",
+            "type": "string"
+          },
           "since_text": {
             "anyOf": [
               {
@@ -6573,6 +6637,10 @@
               }
             ],
             "title": "Since Text"
+          },
+          "step_hint": {
+            "title": "Step Hint",
+            "type": "string"
           },
           "text": {
             "title": "Text",
@@ -6597,22 +6665,28 @@
           "change_from",
           "change_from_text",
           "change_text",
-          "change_immediate"
+          "change_immediate",
+          "since_line",
+          "step_hint"
         ],
         "title": "PayrollBasis",
         "type": "object"
       },
       "PayrollBasisUpdate": {
         "additionalProperties": false,
-        "description": "``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``.",
+        "description": "``PUT /org/payroll/basis``: ``paid`` (за оплаченные уроки) | ``held`` (за все проведённые уроки); anything else is 422 ``POLICY_VALUE_INVALID``.  ``expected`` (required, 422 without it) is what the owner\nsaw: if the setting is different now - 409 ``PAYROLL_BASIS_CHANGED`` with the current state, nothing is written.",
         "properties": {
           "basis": {
             "title": "Basis",
             "type": "string"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/BasisSeen"
           }
         },
         "required": [
-          "basis"
+          "basis",
+          "expected"
         ],
         "title": "PayrollBasisUpdate",
         "type": "object"

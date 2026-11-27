@@ -60,6 +60,7 @@ from src.models.auth import (
 
 from . import business_clock as bc
 from . import centre_policy
+from .ops_rules import conflict
 from .closed_period import open_lesson_key, unconfirmed_cancellations
 from . import lesson_types
 from . import payment_status as ps
@@ -162,6 +163,8 @@ def basis_words(basis: Optional[str]) -> str:
 
 BASIS_REQUIRED_TEXT = "Выберите, за что платите преподавателям"
 IMMEDIATE_CHANGE_TEXT = "Начнёт действовать сразу: по зарплате ещё ничего не записано."      # the window of the owner while the first choice may still be corrected
+BASIS_STEP_HINT = "Изменить можно позже в настройках."
+BASIS_CHANGED_TEXT = "Настройку уже изменили: проверьте и выберите ещё раз"
 BASIS_REQUIRED_TEACHER_TEXT = "Центр ещё не настроил расчёт зарплаты"
 
 
@@ -456,18 +459,45 @@ class PayrollService:
                             "и закрытые месяцы считаются по прежнему правилу."),
             "options": [{"value": v, "words": key.words(v)} for v in key.allowed],
             "text": f"{key.title}: {key.words(value)}" + ("" if value is None or since is None else f" · действует с {centre_policy.month_words(since)}")}
+        row = "Не выбрано" if value is None else key.words(value)[:1].upper() + key.words(value)[1:]
+        out.update(since_line=row if value is None else f"{row} · действует {out['since_text']}", pending_line=None, cancel_label=None, step_hint=BASIS_STEP_HINT)
         if pending is not None:
             out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"]),
                               "text": f"с {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"}
+            out["pending_line"] = f"С {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"
+            out["cancel_label"] = f"Отменить смену с {centre_policy.month_words(pending['from'])}"
         return out
 
-    def set_basis(self, org_id: str, actor_id: str, basis: str) -> Dict[str, Any]:
+    def set_basis(self, org_id: str, actor_id: str, basis: str, expected: Dict[str, Any]) -> Dict[str, Any]:
         """``PUT /org/payroll/basis``: the first choice acts for all the time; while nothing is written for the payroll (no sheet, no payout) a new choice CORRECTS it and acts at once; later a change acts
         from the next month (``centre_policy``); the owner's alone (the route).  The lock of the basis is taken first (exclusive): the first sheet of the centre (a save holds it shared) is either
-        before the change - and the change sees it - or after it - and the sheet is saved under the new basis."""
+        before the change - and the change sees it - or after it - and the sheet is saved under the new basis.  ``expected`` is what the owner saw (the value in force, the month of the waiting change,
+        «сразу / со следующего месяца»): if the setting is different now, 409 ``PAYROLL_BASIS_CHANGED`` with the current state and nothing is written (checked under both locks)."""
+        centre_policy.check_value(centre_policy.PAYROLL_BASIS, basis)
         self._lock_basis(org_id, shared=False)
+        self._lock_org_row(org_id)
+        view = self.basis_view(org_id)
+        if self._seen_of(view) != expected:
+            self.db.rollback()
+            raise conflict("PAYROLL_BASIS_CHANGED", BASIS_CHANGED_TEXT, current=view)
         centre_policy.update(self.db, org_id, actor_id, {centre_policy.PAYROLL_BASIS: basis}, nothing_written=lambda: self._nothing_written(org_id))
         return self.basis_view(org_id)
+
+    def cancel_basis_pending(self, org_id: str, actor_id: str, from_month: str) -> Dict[str, Any]:
+        """``DELETE /org/payroll/basis/pending?from=YYYY-MM``: withdraw the waiting change that starts in exactly this month; none (it has started or was withdrawn): 409 ``PAYROLL_BASIS_CHANGED`` with the
+        current state, nothing is created."""
+        self._lock_basis(org_id, shared=False)
+        if not centre_policy.cancel_pending(self.db, org_id, actor_id, centre_policy.PAYROLL_BASIS, from_month):
+            raise conflict("PAYROLL_BASIS_CHANGED", BASIS_CHANGED_TEXT, current=self.basis_view(org_id))
+        return self.basis_view(org_id)
+
+    @staticmethod
+    def _seen_of(view: Dict[str, Any]) -> Dict[str, Any]:
+        """The shape of ``expected`` of the state in ``view``."""
+        return {"basis": view["basis"], "pending_from": None if view["pending"] is None else view["pending"]["from_month"], "change_immediate": view["change_immediate"]}
+
+    def _lock_org_row(self, org_id: str) -> None:
+        self.db.query(Organization).filter(Organization.id == org_id).with_for_update().populate_existing().first()
 
     def _lock_basis(self, org_id: str, *, shared: bool) -> None:
         """The lock of the basis of the centre for the length of the transaction: a change of the basis takes it exclusive, a save of a sheet shared (saves do not wait for each other)."""
