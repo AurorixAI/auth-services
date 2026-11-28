@@ -45,6 +45,9 @@ PROPERTIES = ("P1c debt", "P1c advance", "P1c used", "P3u advance>=", "P3u advan
               "C1 chain", "C1 chain days", "C2 shorten-back", "C2 shorten-back days", "C3 reenter", "C3 reenter days", "C3 split", "C3 split days", "C4 leave free", "C4 leave free days", "C5 void", "C5 void days", "C5 tail void", "C5 tail void days", "C5 tail shorten", "C5 tail shorten days", "C7 void cancel", "C7 void cancel days", "C6 empty stay", "W now", "M3 piece", "Lines sum", "Layout", "Impact identity")
 
 
+SUITE_WORLDS = 1500             # worlds per mode in the suite (tests/test_pay_tails_property_b7_*.py); the full measure is 5 seeds x 20 000 (the tool, ``count``)
+
+
 @dataclass(frozen=True)
 class Cfg:
     """``mode``: "" = the old mix (60 % common month, 40 % personal period), "common", "personal", "packages", "all" (a third each); ``cancels``: "" = the old mix, "none", "with" (common month only)."""

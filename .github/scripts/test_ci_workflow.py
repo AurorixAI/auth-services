@@ -107,10 +107,19 @@ class HangGuard(unittest.TestCase):
         seconds = int(re.search(r"-o faulthandler_timeout=(\d+)", text).group(1))
         self.assertLess(seconds, limit * 60)                                      # the stacks come BEFORE the stop
 
-    def test_the_heaviest_file_has_its_own_measured_weight_so_that_it_stands_in_a_shard_alone(self):
+    def test_no_file_weighs_more_than_500_seconds_and_the_shards_are_even(self):
+        """28.11: one 1303 s file made one shard three times heavier than the others (49 minutes on GitHub). The random-world properties are five files now (one run of the generator each); a file that grows past 500 s must be cut,
+        and the greedy packing must leave the heaviest shard within 15 % of the mean."""
         import json
+        import sys
         known = json.loads((ROOT / ".github" / "ci_test_durations.json").read_text())
-        self.assertGreater(known["tests/test_pay_tails_property.py"], 1000)
+        self.assertLessEqual(max(known.values()), 500, max(known, key=known.get))
+        for name in ("common_plain", "personal_plain", "packages_plain", "common_cancels", "personal_cancels"):
+            self.assertIn(f"tests/test_pay_tails_property_b7_{name}.py", known)            # a measured weight of its own, not the median of the others
+        sys.path.insert(0, str(ROOT / ".github" / "scripts"))
+        import ci_shard
+        _, load = ci_shard.shards(8)
+        self.assertLessEqual(max(load), 1.15 * sum(load) / len(load), load)
 
 
 class ReuseWiring(unittest.TestCase):
