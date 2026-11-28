@@ -81,7 +81,7 @@ def _run_threads(jobs):
         except BaseException as exc:  # noqa: BLE001 - the test reports whatever the request would have died of
             errors[i] = exc
 
-    threads = [threading.Thread(target=wrap, args=(i, job)) for i, job in enumerate(jobs)]
+    threads = [threading.Thread(target=wrap, args=(i, job), daemon=True) for i, job in enumerate(jobs)]
     for t in threads:
         t.start()
     for t in threads:

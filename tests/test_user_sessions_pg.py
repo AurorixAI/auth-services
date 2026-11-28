@@ -165,7 +165,7 @@ def parallel_refresh(w, tokens, monkeypatch, hold=0.7):
                 results[i] = exc
         elapsed[i] = time.monotonic() - began
 
-    threads = [threading.Thread(target=run, args=(i, i > 0)) for i in range(len(tokens))]
+    threads = [threading.Thread(target=run, args=(i, i > 0), daemon=True) for i in range(len(tokens))]
     for t in threads:
         t.start()
     for t in threads:

@@ -210,7 +210,7 @@ def _hold_the_lock_until(w, n, fire):
     answers, threads = {}, []
     try:
         for i in range(n):
-            t = threading.Thread(target=lambda i=i: answers.__setitem__(i, fire(i)))
+            t = threading.Thread(target=lambda i=i: answers.__setitem__(i, fire(i)), daemon=True)
             t.start()
             threads.append(t)
         end = time.monotonic() + 15

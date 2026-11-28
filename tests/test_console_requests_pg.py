@@ -207,9 +207,9 @@ def test_two_clicks_at_the_same_moment_make_one_centre(cw):
     def click(client):
         results.append(client.post(f"{URL}/{row.id}/approve", json={}).status_code)
 
-    threads = [threading.Thread(target=click, args=(cl,)) for cl in clients]
+    threads = [threading.Thread(target=click, args=(cl,), daemon=True) for cl in clients]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert sorted(results) == [200, 409], results
     cw.db.expire_all()
     assert cw.db.query(Organization).filter_by(name=name).count() == 1

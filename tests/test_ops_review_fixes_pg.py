@@ -132,15 +132,18 @@ def test_removal_waits_for_a_substitute_who_starts_his_lesson(w, clock):
         finally:
             session.close()
 
-    t = threading.Thread(target=remover)
+    t = threading.Thread(target=remover, daemon=True)         # a daemon: whatever fails, the process can still end
     t.start()
     time.sleep(1.0)
-    assert t.is_alive(), "removal must wait for the group lock of the substitute's lesson"
-    s2.add(GroupAttendance(org_id=w.org.id, group_id=w.G1.id, teacher_id=w.D.id, lesson_date="2026-10-26", lesson_id="lesson-l1", status="in_progress",
-                           records={}, roster_snapshot=[], marked_by=w.D.id, started_at=__import__("datetime").datetime(2026, 10, 26, 5, 0), version=1))
-    s2.commit()
-    s2.close()
-    t.join(timeout=20)
+    try:
+        assert t.is_alive(), "removal must wait for the group lock of the substitute's lesson"
+        s2.add(GroupAttendance(org_id=w.org.id, group_id=w.G1.id, teacher_id=w.D.id, lesson_date="2026-10-26", lesson_id="lesson-l1", status="in_progress",
+                               records={}, roster_snapshot=[], marked_by=w.D.id, started_at=__import__("datetime").datetime(2026, 10, 26, 5, 0), version=1))
+        s2.commit()
+    finally:
+        s2.rollback()                         # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        s2.close()
+        t.join(timeout=20)
     assert not t.is_alive()
     err = outcome.get("e")
     assert err is not None and "MEMBER_HAS_ASSIGNMENTS" in str(getattr(err, "detail", err)), outcome

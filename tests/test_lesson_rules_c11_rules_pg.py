@@ -415,7 +415,7 @@ def test_withdraw_against_confirmation_two_threads_both_orders(pg_session, clock
     threads = []
     try:
         for i, name in enumerate(order):
-            t = threading.Thread(target=lambda n=name: answers.__setitem__(n, calls[n]()))
+            t = threading.Thread(target=lambda n=name: answers.__setitem__(n, calls[n]()), daemon=True)
             t.start()
             threads.append(t)
             assert _waiting(engine, i + 1), f"{name} did not reach the lock of the group"

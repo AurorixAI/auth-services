@@ -386,13 +386,15 @@ def test_r3_5_the_move_waits_for_the_row_lock_of_the_target_teacher(w, sync):
         done["r"] = http.post(f"{API}/org/groups/{group_id}/lesson-move", json=body)
         done["end"] = time.monotonic()
 
-    thread = threading.Thread(target=call)
+    thread = threading.Thread(target=call, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
-    time.sleep(1.0)
-    waiting = "r" not in done
-    trans.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        time.sleep(1.0)
+        waiting = "r" not in done
+    finally:                                                     # the holder lets go first, then the waiter is awaited with a limit
+        trans.commit()
+        holder.close()
+        thread.join(timeout=20)
     assert waiting, "the move did not wait for the lock of the target teacher"
     assert done["r"].status_code == 200 and done["end"] - done["start"] >= 0.9
 

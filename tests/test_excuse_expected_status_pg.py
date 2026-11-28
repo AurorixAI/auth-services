@@ -188,11 +188,12 @@ def test_a_decision_waiting_for_the_row_lock_sees_what_the_other_administrator_c
     client = make_client(world)
     client.app.dependency_overrides[get_db] = own_session
     answer = {}
+    worker = None
     try:
         # the "other administrator" holds the row ...
         world.db.execute(text("SELECT id FROM attendance_excuses WHERE id = :i FOR UPDATE"), {"i": item_id})
         worker = threading.Thread(target=lambda: answer.update(
-            r=client.post(f"{BASE}/{item_id}/review", json={"decision": "rejected", "expected_status": "pending"})))
+            r=client.post(f"{BASE}/{item_id}/review", json={"decision": "rejected", "expected_status": "pending"})), daemon=True)
         worker.start()
         for _ in range(100):                            # ... until the stale review is really waiting for it
             world.db.execute(text("SELECT pg_stat_clear_snapshot()"))      # the activity view is cached per transaction
@@ -206,7 +207,9 @@ def test_a_decision_waiting_for_the_row_lock_sees_what_the_other_administrator_c
         worker.join(10)
         assert not worker.is_alive()
     finally:
-        world.db.rollback()
+        world.db.rollback()                             # the holder lets go FIRST, then the waiter is awaited with a limit, only then its engine goes
+        if worker is not None:
+            worker.join(30)
         engine.dispose()
     assert_changed(answer["r"], item_id, "confirmed")
     assert excuse_of(world).status == "confirmed" and excuse_of(world).reviewed_by is None

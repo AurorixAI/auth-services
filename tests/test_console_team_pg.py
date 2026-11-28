@@ -229,9 +229,9 @@ def test_two_owners_demoting_each_other_at_once_leave_one_owner(cw):
         gate.wait()
         results[name] = client.patch(f"{API}/staff/{target}", json={"role_id": role_id(cw, "Контент")})
 
-    threads = [threading.Thread(target=demote, args=("a", a, other.user.id)), threading.Thread(target=demote, args=("b", b, cw.owner.user.id))]
+    threads = [threading.Thread(target=demote, args=("a", a, other.user.id), daemon=True), threading.Thread(target=demote, args=("b", b, cw.owner.user.id), daemon=True)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     codes = sorted(r.status_code for r in results.values())
     assert codes.count(200) == 1, [(k, r.status_code, r.text) for k, r in results.items()]      # exactly one wins
     cw.db.expire_all()

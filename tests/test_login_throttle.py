@@ -241,9 +241,9 @@ def test_parallel_guesses_cannot_all_slip_through_a_check_then_count_gap(clock):
         except lt.TooManyAttempts:
             outcomes.append("refused")
 
-    threads = [threading.Thread(target=guess) for _ in range(40)]
+    threads = [threading.Thread(target=guess, daemon=True) for _ in range(40)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert outcomes.count("evaluated") == 5 and outcomes.count("refused") == 35
 
 
@@ -1187,9 +1187,9 @@ def test_live_redis_sixty_parallel_guesses_from_one_address_evaluate_exactly_fiv
         except lt.TooManyAttempts:
             outcomes.append("refused")
 
-    threads = [threading.Thread(target=guess) for _ in range(60)]
+    threads = [threading.Thread(target=guess, daemon=True) for _ in range(60)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert outcomes.count("evaluated") == 5 and outcomes.count("refused") == 55
 
 
@@ -1206,9 +1206,9 @@ def test_live_redis_sixty_parallel_guesses_from_sixty_addresses_evaluate_exactly
         except lt.TooManyAttempts:
             outcomes.append("refused")
 
-    threads = [threading.Thread(target=guess, args=(ip,)) for ip in addresses(60)]
+    threads = [threading.Thread(target=guess, args=(ip,), daemon=True) for ip in addresses(60)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert outcomes.count("evaluated") == 20 and outcomes.count("refused") == 40
 
 
@@ -1336,9 +1336,9 @@ def test_live_redis_sixty_parallel_guesses_from_the_known_address_evaluate_exact
         except lt.TooManyAttempts:
             outcomes.append("refused")
 
-    threads = [threading.Thread(target=guess) for _ in range(60)]
+    threads = [threading.Thread(target=guess, daemon=True) for _ in range(60)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert outcomes.count("evaluated") == 5 and outcomes.count("refused") == 55
     assert live.exists(f"{account}:n") == 0  # the ceiling never saw them
 
@@ -1357,9 +1357,9 @@ def test_live_redis_parallel_guesses_from_new_addresses_still_stop_at_twenty_bes
         except lt.TooManyAttempts:
             outcomes.append(("new" if ip != SCHOOL else "known", "refused"))
 
-    threads = [threading.Thread(target=guess, args=(ip,)) for ip in [*addresses(60), SCHOOL]]
+    threads = [threading.Thread(target=guess, args=(ip,), daemon=True) for ip in [*addresses(60), SCHOOL]]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert outcomes.count(("new", "evaluated")) == 20 and outcomes.count(("new", "refused")) == 40
     assert outcomes.count(("known", "evaluated")) == 1  # the known address got its turn whatever the others did
 

@@ -287,7 +287,7 @@ def test_concurrent_payments_of_one_centre_get_distinct_numbers(world, engine, m
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
-    threads = [threading.Thread(target=worker, args=(m,)) for m in memberships]
+    threads = [threading.Thread(target=worker, args=(m,), daemon=True) for m in memberships]
     for t in threads:
         t.start()
     for t in threads:
@@ -460,7 +460,7 @@ def test_concurrent_uploads_cannot_exceed_the_limit(world, engine):
             except PaymentConflict as exc:
                 outcomes.append("full" if "не более" in exc.message else exc.message)
 
-    threads = [threading.Thread(target=worker) for _ in range(6)]
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(6)]
     for t in threads:
         t.start()
     for t in threads:

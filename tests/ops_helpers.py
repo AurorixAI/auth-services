@@ -332,7 +332,7 @@ def run_parallel(w, *calls):
         finally:
             session.close()
 
-    threads = [threading.Thread(target=worker, args=(i, fn)) for i, fn in enumerate(calls)]
+    threads = [threading.Thread(target=worker, args=(i, fn), daemon=True) for i, fn in enumerate(calls)]
     for t in threads:
         t.start()
     for t in threads:

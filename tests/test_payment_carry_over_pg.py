@@ -376,7 +376,7 @@ def run_in_thread(engine, fn):
             except BaseException as exc:  # noqa: BLE001  (reported to the test)
                 outcome["error"] = exc
 
-    thread = threading.Thread(target=target)
+    thread = threading.Thread(target=target, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
     return thread, outcome
 
@@ -642,11 +642,13 @@ def test_replace_takes_the_family_before_the_payment(two, engine):
     body = PaymentReplace(amount=777_000, paid_on=day(-10), method="cash")
     thread, outcome = run_in_thread(engine, lambda session: PaymentService(session).replace_payment(
         str(two.org.id), original["id"], str(two.owner.id), body, "исправление", actor_role="owner"))      # Money-1 V6: the reason of a correction is mandatory
-    wait_until_blocked(engine)
-    assert row_is_free(engine, "student_payments", original["id"])       # waiting for the membership, payment untouched
-    holder.rollback()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)
+        assert row_is_free(engine, "student_payments", original["id"])       # waiting for the membership, payment untouched
+    finally:
+        holder.rollback()                                     # the holder lets go FIRST, then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert "error" not in outcome, outcome.get("error")
     assert outcome["value"].payment.amount == 777_000
 

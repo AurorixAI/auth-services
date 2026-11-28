@@ -232,15 +232,18 @@ def test_r3_12_a_save_of_the_sheet_that_waited_for_the_lock_is_stamped_after_the
         with Session(engine) as db:
             result["sheet"] = PayrollService(db).save_sheet(str(world.org.id), str(world.owner.id), body)
 
-    thread = threading.Thread(target=save)
+    thread = threading.Thread(target=save, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
-    time.sleep(1.0)                                                                                   # the save is waiting for the lock now
-    assert thread.is_alive()
-    holder.add(PayrollPeriodReopening(org_id=world.org.id, teacher_id=world.teacher.id, period_month=m.first, sheet_id=saved["id"], sheet_revision=1, reopened_by=world.owner.id,
-                                      reason="Правим ведомость", created_at=bc.utc_now()))
-    holder.commit()                                                                                   # the reopening is committed, the lock is let go
-    holder.close()
-    thread.join(timeout=30)
+    try:
+        time.sleep(1.0)                                                                                   # the save is waiting for the lock now
+        assert thread.is_alive()
+        holder.add(PayrollPeriodReopening(org_id=world.org.id, teacher_id=world.teacher.id, period_month=m.first, sheet_id=saved["id"], sheet_revision=1, reopened_by=world.owner.id,
+                                          reason="Правим ведомость", created_at=bc.utc_now()))
+        holder.commit()                                                                                   # the reopening is committed, the lock is let go
+    finally:
+        holder.rollback()                         # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=30)
     assert not thread.is_alive() and "sheet" in result
     world.db.expire_all()
     row = world.db.query(PayrollSheet).filter_by(id=saved["id"]).one()

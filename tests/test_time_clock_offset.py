@@ -115,12 +115,12 @@ def test_parallel_readers_and_writers_do_not_break_the_cache(stand_clock):
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 
-    threads = [threading.Thread(target=reader) for _ in range(6)]
+    threads = [threading.Thread(target=reader, daemon=True) for _ in range(6)]
     for t in threads:
         t.start()
     for step in range(1, 30):
         bc.set_offset(step * 60)
     for t in threads:
-        t.join()
+        t.join(60)
     assert not errors and bc.current_offset_seconds() == 29 * 60
     assert all(0 <= v <= 29 * 60 for v in seen)

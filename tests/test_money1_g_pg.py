@@ -235,17 +235,20 @@ def test_g5_a_payout_waits_for_the_advance_that_is_being_written_in_another_tab(
         finally:
             session.close()
 
-    thread = threading.Thread(target=tab_b)
+    thread = threading.Thread(target=tab_b, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
-    thread.join(timeout=2)
-    assert thread.is_alive(), "tab B did not wait for the advance chain of the teacher"
-    tab_a.add(payout_row(w, sept, 1_200_000))
-    tab_a.commit()                                                                                    # the advance is there, the lock is released
-    thread.join(timeout=20)
+    try:
+        thread.join(timeout=2)
+        assert thread.is_alive(), "tab B did not wait for the advance chain of the teacher"
+        tab_a.add(payout_row(w, sept, 1_200_000))
+        tab_a.commit()                                                                                    # the advance is there, the lock is released
+    finally:
+        tab_a.rollback()                      # tab A lets go FIRST (a no-op after the commit), then tab B is awaited with a limit, only then tab A is closed
+        tab_a.close()
+        thread.join(timeout=20)
     assert not thread.is_alive()
     assert isinstance(outcome.get("error"), OverpayConfirmRequired), outcome       # 800 000 against 600 000 left: the owner is asked, not silently overpaid by 200 000
     assert outcome["error"].extra["balance"] == 600_000 and outcome["error"].extra["overpay"] == 200_000
-    tab_a.close()
 
 
 # ---- Г-6 (N7, N8): a re-save of a month that is over never closes it with stale data -------------------------------------------------------------------------
@@ -300,16 +303,19 @@ def test_g6_a_save_waits_for_a_correction_that_holds_the_sheet_and_then_sees_its
         finally:
             session.close()
 
-    thread = threading.Thread(target=tab_b)
+    thread = threading.Thread(target=tab_b, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
-    thread.join(timeout=3)
-    assert thread.is_alive(), "the save did not wait for the sheet"
-    tab_a.add(StudentPayment(org_id=world.org.id, membership_id=mem2.id, student_id=mem2.student_id, group_id=mem2.group_id, amount=300_000, paid_on=date(2026, 11, 20), created_by=world.owner.id, method="cash"))
-    tab_a.commit()
-    thread.join(timeout=30)
+    try:
+        thread.join(timeout=3)
+        assert thread.is_alive(), "the save did not wait for the sheet"
+        tab_a.add(StudentPayment(org_id=world.org.id, membership_id=mem2.id, student_id=mem2.student_id, group_id=mem2.group_id, amount=300_000, paid_on=date(2026, 11, 20), created_by=world.owner.id, method="cash"))
+        tab_a.commit()
+    finally:
+        tab_a.rollback()                      # tab A lets go FIRST (a no-op after the commit), then tab B is awaited with a limit, only then tab A is closed
+        tab_a.close()
+        thread.join(timeout=30)
     assert not thread.is_alive()
     assert isinstance(outcome.get("error"), DataChanged), outcome
-    tab_a.close()
 
 
 # ---- Г-3 (N4): «кто провёл» of a PAST lesson without a journal row is for the money right too --------------------------------------------------------------
@@ -1085,14 +1091,16 @@ def test_r8_a_save_and_a_recalculation_of_a_sheet_wait_for_the_advance_chain_of_
             finally:
                 session.close()
 
-        thread = threading.Thread(target=tab_b)
+        thread = threading.Thread(target=tab_b, daemon=True)
         thread.start()
-        thread.join(timeout=3)
-        assert thread.is_alive(), f"the {name} of the sheet did not wait for the advance chain of the teacher"       # before: it went through at once
-        tab_a.rollback()
-        thread.join(timeout=30)
+        try:
+            thread.join(timeout=3)
+            assert thread.is_alive(), f"the {name} of the sheet did not wait for the advance chain of the teacher"       # before: it went through at once
+        finally:
+            tab_a.rollback()                      # tab A lets go FIRST (a no-op after the commit), then tab B is awaited with a limit, only then tab A is closed
+            tab_a.close()
+            thread.join(timeout=30)
         assert not thread.is_alive() and "done" in outcome, outcome
-        tab_a.close()
 
 
 # ---- Р-15 (R3 §3): the version the screen READ stays good after an action of a neighbouring road that does not touch the marks ------------------------------------

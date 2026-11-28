@@ -729,7 +729,7 @@ def test_s12_two_parallel_sends_with_the_same_key_make_one_ticket(cw, centre):
         finally:
             db.close()
 
-    threads = [threading.Thread(target=go) for _ in range(2)]
+    threads = [threading.Thread(target=go, daemon=True) for _ in range(2)]
     [t.start() for t in threads]
     [t.join(30) for t in threads]
     assert not errors, errors
@@ -758,7 +758,7 @@ def test_s12_parallel_sends_without_a_key_cannot_pass_the_daily_limit_together(c
         finally:
             db.close()
 
-    threads = [threading.Thread(target=go) for _ in range(8)]
+    threads = [threading.Thread(target=go, daemon=True) for _ in range(8)]
     [t.start() for t in threads]
     [t.join(30) for t in threads]
     assert sorted(outcome) == ["ok"] * 5 + ["rate_limited"] * 3, outcome                                            # the lock counts them one by one (LESSONS 69)
@@ -786,7 +786,7 @@ def test_s12_parallel_sends_of_several_people_of_one_centre_cannot_pass_the_limi
         finally:
             db.close()
 
-    threads = [threading.Thread(target=go, args=(p,)) for p in people for _ in range(5)]          # 5 people x 5 = 25 requests, each within his own 5, over the 20 of the centre
+    threads = [threading.Thread(target=go, args=(p,), daemon=True) for p in people for _ in range(5)]          # 5 people x 5 = 25 requests, each within his own 5, over the 20 of the centre
     [t.start() for t in threads]
     [t.join(60) for t in threads]
     assert sorted(outcome) == ["ok"] * 20 + ["rate_limited"] * 5, outcome

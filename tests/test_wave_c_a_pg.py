@@ -656,9 +656,9 @@ def test_ld16_memory_rate_limit_is_exact_under_threads_and_does_not_grow_without
         for _ in range(50):
             allowed.append(rate_limit._check_memory("ip:one", 100, 60))
 
-    threads = [threading.Thread(target=hammer) for _ in range(8)]
+    threads = [threading.Thread(target=hammer, daemon=True) for _ in range(8)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
+    [t.join(60) for t in threads]
     assert allowed.count(True) == 100 and allowed.count(False) == 300       # 400 calls, a limit of 100: exactly 100 pass, whatever the interleaving
     old = time.time() - rate_limit._MEMORY_LONGEST_WINDOW - 10
     for i in range(rate_limit._MEMORY_STORE_SOFT_LIMIT + 50):

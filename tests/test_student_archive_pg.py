@@ -702,7 +702,7 @@ def run_in_thread(engine, fn):
             except BaseException as exc:  # noqa: BLE001  (reported to the test)
                 outcome["error"] = exc
 
-    thread = threading.Thread(target=target)
+    thread = threading.Thread(target=target, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
     return thread, outcome
 
@@ -743,15 +743,18 @@ def test_archive_does_not_deadlock_with_a_payment_being_recorded(two, engine):
     holder.execute(text("SET LOCAL lock_timeout = '5s'"))
     holder.execute(text("SELECT id FROM student_groups WHERE id = :m FOR NO KEY UPDATE"), {"m": m})   # create_payment's lock
     thread, outcome = run_in_thread(engine, archive_call(two, s))
-    wait_until_blocked(engine)                                    # the archive has the student and waits for the membership
-    holder.execute(text(                                          # ... and the payment insert still goes through
-        "INSERT INTO student_payments (id, org_id, membership_id, student_id, group_id, amount, paid_on, valid_from, "
-        "valid_to, created_by, receipt_no) VALUES (gen_random_uuid(), :o, :m, :s, :g, 450000, current_date, current_date, "
-        "current_date + 30, :u, 999001)"),
-        {"o": two.org.id, "m": m, "s": s.id, "g": two.group.id, "u": two.owner.id})
-    holder.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)                                    # the archive has the student and waits for the membership
+        holder.execute(text(                                          # ... and the payment insert still goes through
+            "INSERT INTO student_payments (id, org_id, membership_id, student_id, group_id, amount, paid_on, valid_from, "
+            "valid_to, created_by, receipt_no) VALUES (gen_random_uuid(), :o, :m, :s, :g, 450000, current_date, current_date, "
+            "current_date + 30, :u, 999001)"),
+            {"o": two.org.id, "m": m, "s": s.id, "g": two.group.id, "u": two.owner.id})
+        holder.commit()
+    finally:
+        holder.rollback()                                            # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert "error" not in outcome, outcome.get("error")
     two.db.expire_all()
     after = two.db.get(Student, s.id)
@@ -770,18 +773,21 @@ def test_archive_waits_for_a_transfer_and_closes_the_membership_it_made(two, eng
     holder = Session(engine)                                      # add_student_to_group has locked the student ...
     holder.execute(text("SELECT id FROM students WHERE id = :s FOR UPDATE"), {"s": s.id})
     thread, outcome = run_in_thread(engine, archive_call(two, s))
-    wait_until_blocked(engine)
-    # ... and now adds a second membership - as add_student_to_group does: the row AND its open period
-    holder.execute(text(
-        "INSERT INTO student_groups (id, student_id, group_id, is_active, joined_at) "
-        "VALUES ('00000000-0000-4000-8000-0000000a1c01', :s, :g, true, now())"),
-        {"s": s.id, "g": third.id})
-    holder.execute(text(
-        "INSERT INTO student_group_periods (id, membership_id, joined_at) "
-        "VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000a1c01', now())"))
-    holder.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)
+        # ... and now adds a second membership - as add_student_to_group does: the row AND its open period
+        holder.execute(text(
+            "INSERT INTO student_groups (id, student_id, group_id, is_active, joined_at) "
+            "VALUES ('00000000-0000-4000-8000-0000000a1c01', :s, :g, true, now())"),
+            {"s": s.id, "g": third.id})
+        holder.execute(text(
+            "INSERT INTO student_group_periods (id, membership_id, joined_at) "
+            "VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000a1c01', now())"))
+        holder.commit()
+    finally:
+        holder.rollback()                                            # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert "error" not in outcome, outcome.get("error")
     assert not [r for r in caplog.records if "close_period" in r.getMessage()], "no membership needed the self-heal"
     assert sorted(g.group_name for g in outcome["value"].closed_groups) == ["Группа", "Третья"]   # the new one is closed too
@@ -803,13 +809,16 @@ def test_a_transfer_waits_for_an_archiving_and_is_then_refused(two, engine):
     holder_student = holder.query(Student).filter_by(id=s.id).with_for_update(key_share=True).one()   # the archive's lock
     thread, outcome = run_in_thread(engine, lambda session: AuthService(session).add_student_to_group(
         str(two.org.id), str(third.id), str(s.id), actor_id=str(two.owner.id), money_right=True))
-    wait_until_blocked(engine)
-    for m in holder.query(StudentGroup).filter_by(student_id=s.id):
-        m.is_active, m.left_at = False, datetime.utcnow()
-    holder_student.status, holder_student.group_id = "archived", None
-    holder.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)
+        for m in holder.query(StudentGroup).filter_by(student_id=s.id):
+            m.is_active, m.left_at = False, datetime.utcnow()
+        holder_student.status, holder_student.group_id = "archived", None
+        holder.commit()
+    finally:
+        holder.rollback()                                            # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert isinstance(outcome.get("error"), ValueError) and "Архивного ученика" in str(outcome["error"])
     two.db.expire_all()
     assert not any(x.is_active for x in two.db.query(StudentGroup).filter_by(student_id=s.id))
@@ -851,11 +860,14 @@ def test_a_second_session_editing_the_student_waits_and_cannot_unarchive_him(two
     held = holder.query(Student).filter_by(id=s.id).with_for_update(key_share=True).one()
     thread, outcome = run_in_thread(engine, lambda session: AuthService(session).update_student(
         str(two.org.id), str(s.id), StudentUpdateRequest(status="diagnosed")))
-    wait_until_blocked(engine)
-    held.status, held.group_id = "archived", None
-    holder.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)
+        held.status, held.group_id = "archived", None
+        holder.commit()
+    finally:
+        holder.rollback()                                            # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert isinstance(outcome.get("error"), ArchiveStatusViolation)
     assert fresh(two, s).status == "archived"
 
@@ -972,13 +984,16 @@ def test_a_payment_that_waits_for_an_archiving_is_refused_when_it_gets_the_lock(
     held_memberships = holder.query(StudentGroup).filter_by(student_id=s.id).with_for_update(key_share=True).all()
     thread, outcome = run_in_thread(engine, lambda session: PaymentService(session).create_payment(
         str(two.org.id), m, str(two.owner.id), PaymentCreate(amount=450000, paid_on=business_today(), method="cash"), actor_role="owner"))
-    wait_until_blocked(engine)
-    for membership in held_memberships:
-        membership.is_active, membership.left_at = False, datetime.utcnow()
-    held_student.status, held_student.group_id = "archived", None
-    holder.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        wait_until_blocked(engine)
+        for membership in held_memberships:
+            membership.is_active, membership.left_at = False, datetime.utcnow()
+        held_student.status, held_student.group_id = "archived", None
+        holder.commit()
+    finally:
+        holder.rollback()                                            # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        holder.close()
+        thread.join(timeout=20)
     assert isinstance(outcome.get("error"), NothingToPay)                    # S-5: nothing owed by a student who left: no payment slips in
     two.db.expire_all()
     assert two.db.query(StudentPayment).filter_by(student_id=s.id).count() == 0

@@ -483,7 +483,7 @@ def test_t10_inv3_two_posts_at_once_set_the_password_exactly_once(cw, centre):
         finally:
             db.close()
 
-    threads = [threading.Thread(target=go, args=(i,)) for i in range(2)]
+    threads = [threading.Thread(target=go, args=(i,), daemon=True) for i in range(2)]
     [t.start() for t in threads]
     [t.join(30) for t in threads]
     assert sorted(results) == [("err", 410), ("ok", 200)], results
@@ -509,7 +509,7 @@ def test_inv2_after_many_parallel_issues_exactly_one_live_reset_link_remains_and
         finally:
             db.close()
 
-    threads = [threading.Thread(target=go) for _ in range(6)]
+    threads = [threading.Thread(target=go, daemon=True) for _ in range(6)]
     [t.start() for t in threads]
     [t.join(30) for t in threads]
     assert not errors, errors
@@ -576,7 +576,7 @@ def test_b_the_link_lock_order_does_not_deadlock_a_sign_in_a_set_password_and_a_
         finally:
             db.close()
 
-    threads = [threading.Thread(target=f) for f in (sign_in, consume, issue_new)]
+    threads = [threading.Thread(target=f, daemon=True) for f in (sign_in, consume, issue_new)]
     [t.start() for t in threads]
     [t.join(60) for t in threads]
     assert outcome.get("issue") == "ok", outcome
@@ -945,7 +945,7 @@ def _parallel(maker, jobs, barrier_size=None):
         finally:
             db.close()
 
-    threads = [threading.Thread(target=run, args=item) for item in jobs.items()]
+    threads = [threading.Thread(target=run, args=item, daemon=True) for item in jobs.items()]
     [t.start() for t in threads]
     [t.join(60) for t in threads]
     return outcome
@@ -1064,7 +1064,7 @@ def _against_a_holder_of_the_user_lock(cw, user_id, job, *, pause=0.8, autoflush
         finally:
             db.close()
 
-    threads = [threading.Thread(target=holder), threading.Thread(target=other)]
+    threads = [threading.Thread(target=holder, daemon=True), threading.Thread(target=other, daemon=True)]
     [t.start() for t in threads]
     [t.join(60) for t in threads]
     return result

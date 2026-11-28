@@ -215,6 +215,7 @@ def test_m8_an_accept_in_flight_wins_over_a_resend_and_no_new_invitation_is_made
     # B = the accept, held open: it has locked the invitation row and made the account, but has not committed
     db_b = new_session(cw)
     result = {}
+    thread = None
     try:
         row = db_b.query(Invitation).filter(Invitation.id == first["id"]).with_for_update().one()
         user = User(email=address, password_hash="x", first_name="Н", last_name="Н", role="teacher", default_org_id=centre.org.id, is_verified=True)
@@ -234,14 +235,17 @@ def test_m8_an_accept_in_flight_wins_over_a_resend_and_no_new_invitation_is_made
             finally:
                 db_a.close()
 
-        thread = threading.Thread(target=resend)
+        thread = threading.Thread(target=resend, daemon=True)
         thread.start()
         time.sleep(0.6)
         assert thread.is_alive(), "the resend should wait for the accept that holds the invitation"
         db_b.commit()
         thread.join(30)
     finally:
+        db_b.rollback()                                                       # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
         db_b.close()
+        if thread is not None:
+            thread.join(30)
     assert result["outcome"] == "ALREADY_MEMBER", result
     cw.db.expire_all()
     assert cw.db.query(Invitation).filter(Invitation.email == address, Invitation.status == "pending").count() == 0
@@ -264,7 +268,7 @@ def test_m8_two_resends_at_once_leave_exactly_one_live_link_and_it_is_the_last_o
         finally:
             db.close()
 
-    threads = [threading.Thread(target=resend) for _ in range(2)]
+    threads = [threading.Thread(target=resend, daemon=True) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:

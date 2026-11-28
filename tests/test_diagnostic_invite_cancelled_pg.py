@@ -326,7 +326,7 @@ def test_an_invite_that_starts_during_the_archiving_is_left_in_progress(pack):
             finally:
                 session.close()
 
-        thread = Thread(target=run)
+        thread = Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=1.0)
         assert thread.is_alive(), "the archiving must wait for the row lock held by the start"
@@ -363,7 +363,7 @@ def test_a_confirm_that_waits_for_the_archiving_does_not_overwrite_the_cancellat
             finally:
                 session.close()
 
-        thread = Thread(target=run)
+        thread = Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=1.0)
         assert thread.is_alive(), "the confirm must wait for the row lock"
@@ -397,7 +397,7 @@ def test_creating_a_link_waits_for_a_running_archiving_and_is_then_refused(world
             finally:
                 session.close()
 
-        thread = Thread(target=run)
+        thread = Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=1.0)
         assert thread.is_alive(), "a new link must wait for the archiving of the student"
@@ -667,7 +667,7 @@ def test_the_archiving_instant_is_taken_after_the_locks_and_is_the_same_everywhe
             finally:
                 session.close()
 
-        thread = Thread(target=run)
+        thread = Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=1.0)
         assert thread.is_alive(), "the archiving must wait for the group lock"
@@ -729,7 +729,7 @@ def test_complete_takes_the_student_before_the_invite_so_it_cannot_deadlock_with
             finally:
                 session.close()
 
-        thread = Thread(target=run)
+        thread = Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=1.0)
         assert thread.is_alive(), "the completion must wait for the student lock"

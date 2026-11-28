@@ -63,13 +63,15 @@ def test_m1_an_assignment_waits_for_the_row_lock_of_its_target(w, clock):
                                            json={"lessonDate": "2026-10-26", "lessonId": "lesson-l1", "teacherId": str(w.D.id), "reason": "Болезнь"})
         done["end"] = time.monotonic()
 
-    thread = threading.Thread(target=call)
+    thread = threading.Thread(target=call, daemon=True)         # a daemon: whatever fails, the process can still end
     thread.start()
-    time.sleep(1.0)
-    assert "r" not in done                                   # still waiting for the lock
-    trans.commit()
-    holder.close()
-    thread.join(timeout=20)
+    try:
+        time.sleep(1.0)
+        assert "r" not in done                                   # still waiting for the lock
+    finally:                                                     # the holder lets go FIRST (also when the check above fails), then the waiter is awaited with a limit
+        trans.commit()
+        holder.close()
+        thread.join(timeout=20)
     assert done["r"].status_code == 200 and done["end"] - done["start"] >= 0.9
 
 

@@ -209,14 +209,17 @@ def test_r3_5_a_request_decided_meanwhile_is_not_closed_by_the_role_change(w):
         finally:
             s.close()
 
-    t = threading.Thread(target=run)
+    t = threading.Thread(target=run, daemon=True)         # a daemon: whatever fails, the process can still end
     t.start()
     t.join(timeout=1.0)
-    assert t.is_alive()                                                                          # it waits for the lock instead of closing a request that is being decided
-    other.query(Req).filter(Req.id == UUID(mine["id"])).update({"status": "rejected", "decided_at": datetime.utcnow(), "decided_via": "request"})
-    other.commit()
-    other.close()
-    t.join(timeout=10)
+    try:
+        assert t.is_alive()                                                                          # it waits for the lock instead of closing a request that is being decided
+        other.query(Req).filter(Req.id == UUID(mine["id"])).update({"status": "rejected", "decided_at": datetime.utcnow(), "decided_via": "request"})
+        other.commit()
+    finally:
+        other.rollback()                      # the holder lets go FIRST (a no-op after the commit), then the waiter is awaited with a limit
+        other.close()
+        t.join(timeout=10)
     assert result["closed"] == 0
     w.db.expire_all()
     assert [r.status for r in requests_of(w) if str(r.id) == mine["id"]] == ["rejected"]
