@@ -221,6 +221,16 @@ def utc_to_business_wall(moment: Optional[datetime]) -> Optional[datetime]:
     return moment.astimezone(BUSINESS_TIMEZONE).replace(tzinfo=None)
 
 
+def lesson_has_ended(day: date, end_minutes: Optional[int], now: Optional[datetime] = None) -> bool:
+    """THE rule «the lesson is over»: a past day, or today from the MINUTE the lesson ends (``end_minutes <= now``).  A lesson without a known end is over only on a past day.
+
+    One function for the missed-lesson list, its explicit reconcile and the payer of a past lesson (LESSON-TAILS S4): the start of a lesson is a different rule and is not here.
+    """
+    now = now or business_now()
+    today = now.date()
+    return day < today or (day == today and end_minutes is not None and end_minutes <= now.hour * 60 + now.minute)
+
+
 def lesson_instant_utc(day: date, minutes: int) -> datetime:
     """``day`` + ``minutes`` since midnight (Tashkent wall time of the schedule) as a naive UTC instant."""
     wall = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes)

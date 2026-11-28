@@ -4488,8 +4488,7 @@ class AuthService:
             occurrence.get("startTime"), occurrence.get("endTime")
         )
         if lesson_date == today:
-            current_minutes = current_business_time.hour * 60 + current_business_time.minute
-            if current_minutes <= end_minutes:
+            if not business_clock.lesson_has_ended(lesson_date, end_minutes, current_business_time):
                 raise ValueError("Разобрать можно только урок, время которого уже закончилось")
         return occurrence
 
@@ -4731,10 +4730,7 @@ class AuthService:
                         occurrence.get("id"),
                     )
                     continue
-                is_past = occurrence_date < today or (
-                    occurrence_date == today
-                    and (now.hour * 60 + now.minute) > end_minutes
-                )
+                is_past = business_clock.lesson_has_ended(date.fromisoformat(occurrence_date), end_minutes, now)
                 if not is_past:
                     continue
                 missed_res = book.resolve(group, occurrence["id"], occurrence_date, end_minutes)

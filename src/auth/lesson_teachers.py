@@ -74,8 +74,7 @@ IN_PROGRESS = "in_progress"
 
 def _has_ended(day: date, end_minutes: Optional[int]) -> bool:
     """The lesson of ``day`` is over (a lesson without a known end counts as over only on a past day)."""
-    today, now = bc.business_today(), bc.business_now_naive()
-    return day < today or (day == today and end_minutes is not None and end_minutes <= now.hour * 60 + now.minute)
+    return bc.lesson_has_ended(day, end_minutes)
 
 
 def _s(value: Any) -> Optional[str]:
