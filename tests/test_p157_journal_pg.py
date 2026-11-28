@@ -60,6 +60,10 @@ def test_a3_a_day_off_turns_a_cancellation_into_a_holiday_and_its_cancellation_t
     assert [x["lessonId"] for x in made["converted"]] == ["lesson-l1"]
     kinds = [i for i in of_lesson(decided(w), NEXT, w.G1) if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"]
     assert [i["trigger"] for i in kinds] == ["day_off"] and kinds[0]["decision"]["by"]["id"] == str(w.owner.id)         # the author is the owner who made the day off
+    # the teacher of the lesson does not read the kind nor the words about the deduction (Ц2): the one line he has now (centre -> holiday: the chain differs from its start)
+    mine = [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if i["id"] in {k["id"] for k in kinds}]
+    assert len(mine) == 1 and all(i["comment"] is None for i in mine)
+    assert "holiday" not in json.dumps([client(w, "A").get(f"{SUB}/{i['id']}").json() for i in mine])
     void(w, made)
     kinds = [i for i in of_lesson(decided(w), NEXT, w.G1) if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"]
     assert sorted(i["trigger"] for i in kinds) == ["day_off", "day_off_void"]                          # TWO records: «Вид отмены изменил выходной» - there and back
@@ -67,10 +71,8 @@ def test_a3_a_day_off_turns_a_cancellation_into_a_holiday_and_its_cancellation_t
     changes = sorted(((e["snapshot"]["cancellationKind"]["from"], e["snapshot"]["cancellationKind"]["to"]) for i, d in detail for e in d["events"] if e["action"] == "closed" and e["requestId"] == i["id"]))
     assert changes == [("centre", "holiday"), ("holiday", "centre")]
     assert all("Хайит" in i["comment"] for i in kinds)
-    # the teacher of the lesson does not read the kind nor the words about the deduction (Ц2)
-    mine = [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if i["id"] in {k["id"] for k in kinds}]
-    assert mine and all(i["comment"] is None for i in mine)
-    assert "holiday" not in json.dumps([client(w, "A").get(f"{SUB}/{i['id']}").json() for i in mine])
+    # LESSON-TAILS S1: there and back (centre -> holiday -> centre) is a chain that came back to its start: the teacher's list has none of the two lines (the owner's has both, above)
+    assert [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if i["id"] in {k["id"] for k in kinds}] == []
 
 
 # ============================================================================================================ A4

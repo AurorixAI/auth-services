@@ -35,6 +35,7 @@
           "studentCount": 3
         },
         "id": "9ea83ae8-862b-5cc9-9179-2a6bba2e1f81",
+        "kindChange": null,
         "lastActivityAt": "2026-10-21T09:01:00",
         "lesson": {
           "date": "2026-10-26",
