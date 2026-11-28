@@ -104,6 +104,7 @@ class DayOffPlan(BaseModel):
     groups: int = 0
     examServiceDown: bool = False
     text: str = ""
+    substitutesNote: Optional[str] = None   # LESSON-TAILS S8: «Замены на отменяемых уроках снимутся и при отмене выходного не вернутся: N (…)» - the lessons to cancel that have a live substitution; null when none
     title: str = ""                   # LESSON-TAILS S2: the head of ``text`` (before the names of the groups): the screen shows it as it is
     examsNote: str = EXAMS_NOTE
 
@@ -414,7 +415,24 @@ class DaysOffService:
             down = down or why == EXAM_DOWN
             (blocked if why else cancellable).append(self._item(group, occurrence, why))
         return DayOffPlan(dateFrom=req.dateFrom, dateTo=req.dateTo, cancellable=cancellable, blocked=blocked, convertible=convertible,
-                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, text=plan_text(cancellable, convertible), title=plan_head(cancellable, convertible))
+                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, text=plan_text(cancellable, convertible), title=plan_head(cancellable, convertible),
+                          substitutesNote=self._substitutes_note(cancellable))
+
+    def _substitutes_note(self, cancellable: List[DayOffLesson]) -> Optional[str]:
+        """LESSON-TAILS S8: a day off takes the substitution off the lesson it cancels and «Отменить выходной» does not give it back (``SUBSTITUTE_NOT_RESTORED`` says it after the void) - the dry run of the
+        day off says it BEFORE: «… не вернутся: 2 (23.11 · Г · 10:00–11:30 · Рахимов Т.; …)»."""
+        if not cancellable:
+            return None
+        live = (self.db.query(LessonTeacherAssignment).filter(LessonTeacherAssignment.cancelled_at.is_(None),
+                                                              LessonTeacherAssignment.group_id.in_({UUID(l.groupId) for l in cancellable}),
+                                                              LessonTeacherAssignment.lesson_date.in_({l.date.isoformat() for l in cancellable})).all())
+        by_key = {(str(a.group_id), a.lesson_id, a.lesson_date): a for a in live}
+        found = [(l, by_key[(l.groupId, l.lessonId, l.date.isoformat())]) for l in cancellable if (l.groupId, l.lessonId, l.date.isoformat()) in by_key]
+        if not found:
+            return None
+        names = {u.id: short_name(u) for u in self.db.query(User).filter(User.id.in_({a.teacher_id for _l, a in found})).all()}
+        lines = [f"{_dm(l.date)} · {l.groupName} · {l.startTime}–{l.endTime} · {names.get(a.teacher_id) or 'преподаватель'}" for l, a in found]
+        return f"Замены на отменяемых уроках снимутся и при отмене выходного не вернутся: {len(found)} ({'; '.join(lines)})"
 
     @staticmethod
     def _check_range(req: DayOffDates) -> None:

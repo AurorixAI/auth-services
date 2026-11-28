@@ -340,8 +340,52 @@ def test_export_of_the_real_answers_for_the_screens_of_the_tails(pg_session, clo
     at_(clock, "2026-11-25 12:00")
     teacher_cancels(w4, d, day="2026-11-25", lesson=WED)
     dump("teacher_dashboard_waiting_cancellation", client(w4, "A").get(f"{API}/org/teacher/dashboard/summary"))
+    # scene 5: the dry run of a day off over a lesson with a substitute (S8)
+    w5, e, _, _ = world(pg_session, clock)
+    assert client(w5, "admin").put(f"{API}/org/groups/{e.id}/lesson-teacher", json={"lessonDate": "2026-11-30", "lessonId": MON, "teacherId": str(w5.B.id), "reason": "Болезнь"}).status_code == 200
+    sub = dump("day_off_preview_with_substitute", client(w5, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-30", "dateTo": "2026-11-30", "reason": "Хайит"}))
+    assert sub["substitutesNote"].startswith("Замены на отменяемых уроках снимутся")
+    # scene 6: the outcome «Урок был» with a substitute who leads the lesson (S9)
+    w6, f6, _, _ = world(pg_session, clock)
+    at_(clock, "2026-11-20 12:00")
+    assert client(w6, "admin").put(f"{API}/org/groups/{f6.id}/lesson-teacher", json={"lessonDate": PAST_MON, "lessonId": MON, "teacherId": str(w6.B.id), "reason": "Болезнь"}).status_code == 200
+    at_(clock, "2026-11-26 12:00")
+    teacher_cancels(w6, f6, who="B")
+    dump("dry_run_confirm_substitute_leads", set_kind(w6, f6, "centre", dry_run=True))
     target = os.environ.get("LESSON_RULES_ANSWERS_DIR")
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)
         for name, content in out.items():
             Path(target, f"{name}.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# ============================================================================================ S8 + S9
+def short(user):
+    return f"{user.last_name} {user.first_name[0]}."
+
+
+def test_s8_the_dry_run_of_a_day_off_warns_about_the_substitutions_it_takes_off(pg_session, clock):
+    """Hand (today Thu 26.11): Mon 30.11 «Г» 10:00-11:30 is ahead; the administrator puts B as its substitute.  The dry run of the day off 30.11 cancels 1 lesson and takes 1 substitution off:
+    «Замены на отменяемых уроках снимутся и при отмене выходного не вернутся: 1 (30.11 · Г · 10:00–11:30 · <B>)».  The day off 07.12 (a lesson without a substitute): no line (null)."""
+    w, g, people, members = world(pg_session, clock)
+    r = client(w, "admin").put(f"{API}/org/groups/{g.id}/lesson-teacher", json={"lessonDate": "2026-11-30", "lessonId": MON, "teacherId": str(w.B.id), "reason": "Болезнь"})
+    assert r.status_code == 200, r.text
+    plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-30", "dateTo": "2026-11-30", "reason": "Хайит"}).json()
+    assert plan["substitutesNote"] == f"Замены на отменяемых уроках снимутся и при отмене выходного не вернутся: 1 (30.11 · Г · 10:00–11:30 · {short(w.B)})"
+    free = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-12-07", "dateTo": "2026-12-07", "reason": "Хайит"}).json()
+    assert len(free["cancellable"]) == 1 and free["substitutesNote"] is None
+
+
+def test_s9_the_outcome_held_names_who_will_mark_the_lesson(pg_session, clock):
+    """Hand: A cancels Mon 23.11 (waits), the group teacher is A: «Отмена снимается, урок отметит <A> Деньги считаются как за обычный урок.».  A second world: B is the substitute of Mon 23.11 (assigned
+    on 20.11) and B reports it: the one who leads the lesson is B: «… урок отметит <B> Деньги …» (the short name already ends with the dot: no second one)."""
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+    assert set_kind(w, g, "centre", dry_run=True).json()["held_text"] == f"Отмена снимается, урок отметит {short(w.A)} Деньги считаются как за обычный урок."
+    w2, g2, people2, members2 = world(pg_session, clock)
+    at_(clock, "2026-11-20 12:00")
+    r = client(w2, "admin").put(f"{API}/org/groups/{g2.id}/lesson-teacher", json={"lessonDate": PAST_MON, "lessonId": MON, "teacherId": str(w2.B.id), "reason": "Болезнь"})
+    assert r.status_code == 200, r.text
+    at_(clock, "2026-11-26 12:00")
+    teacher_cancels(w2, g2, who="B")
+    assert set_kind(w2, g2, "centre", dry_run=True).json()["held_text"] == f"Отмена снимается, урок отметит {short(w2.B)} Деньги считаются как за обычный урок."
