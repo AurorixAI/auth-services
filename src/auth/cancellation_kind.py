@@ -210,9 +210,11 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
     policy = CentrePolicy.of(db, org_id)
     window = policy.lesson_window_days
     restore_allowed = group.status == "active" and day >= open_lessons_since(db, org_id, today)
+    leader = None
     if restore_allowed:
         try:
-            Substitutions(AuthService(db))._lesson_ref(group, req.lessonId, day)
+            ref, _occ = Substitutions(AuthService(db))._lesson_ref(group, req.lessonId, day)
+            leader = _leader_name(db, group, row, req.lessonId, day, ref.end_time)
         except OpsError:                                                   # the schedule no longer has the lesson: it cannot be given back
             restore_allowed = False
         except Exception:                                                  # a broken database is not «нельзя вернуть»: it goes out, with its trace in the log
@@ -223,13 +225,23 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
             "per_student": amounts[0] if amounts and len(set(amounts)) == 1 else None, "total": sum(amounts), "deductions": added, "recalc_off": recalc_off, "zero_reason": why, "zero_text": ZERO_TEXTS.get(why),
             "restore_allowed": restore_allowed, "age_days": lesson_age_days(day, today), "window_days": window, "teacher_can_mark": can_mark,
             **outcome_texts(centre_added, recalc_off=recalc_off, zero_text=ZERO_TEXTS.get(zero_reason(block if isinstance(block, dict) else {}, req.lessonId, day)) if not centre_added and not recalc_off else None,
-                            window=window, teacher_can_mark=can_mark)}
+                            window=window, teacher_can_mark=can_mark, leader=leader)}
 
 
 TEACHER_NOT_PAID = "Преподавателю урок не оплачивается."
 
 
-def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool) -> Dict[str, str]:
+def _leader_name(db: Session, group: Group, row: GroupAttendance, lesson_id: str, day: date, end_time: str) -> Optional[str]:
+    """LESSON-TAILS S9: the short name of who LEADS the lesson (a substitute when the lesson has one, else the teacher of the group) - he is the one who marks it after «Урок был»; ``None`` when nobody."""
+    from .lesson_teachers import TeacherBook, effective_teacher
+    from .ops_rules import hhmm_to_minutes, short_name
+    from src.models.auth import User
+
+    teacher_id = effective_teacher(row, TeacherBook(db).resolve(group, lesson_id, day.isoformat(), hhmm_to_minutes(end_time)))
+    return short_name(db.query(User).filter(User.id == teacher_id).first()) if teacher_id else None
+
+
+def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool, leader: Optional[str] = None) -> Dict[str, str]:
     """C13.5: THE words of each outcome of the confirmation (the screen keeps no copy of the rules of the money): ``centre_text`` (the recalculation as counted for «по вине центра»), ``holiday_text``, ``held_text``
     («Урок был»: the lesson returns to the mark of its teacher, or - older than the window - of the administrator / the owner)."""
     from . import money_effects as me
@@ -245,6 +257,7 @@ def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], win
         who = f"{n} {plural(n, 'ученику', 'ученикам', 'ученикам')}"
         each = f" по {me.num(amounts[0])}{me.NBSP}сум" if len(set(amounts)) == 1 else ""
         centre = f"Перерасчёт {who}{each}, всего {me.num(sum(amounts))}{me.NBSP}сум. {TEACHER_NOT_PAID}"
-    held = ("Отмена снимается, преподаватель отметит посещаемость. Деньги считаются как за обычный урок." if teacher_can_mark
+    marks = f"урок отметит {leader}" if leader else "преподаватель отметит посещаемость"          # S9: the name of who leads the lesson (a substitute included)
+    held = (f"Отмена снимается, {marks}{'' if marks.endswith('.') else '.'} Деньги считаются как за обычный урок." if teacher_can_mark
             else f"Отмена снимается. Урок старше {window} дн.: отметит администратор или владелец.")
     return {"centre_text": centre, "holiday_text": f"Ученикам: без перерасчёта. {TEACHER_NOT_PAID}", "held_text": held}

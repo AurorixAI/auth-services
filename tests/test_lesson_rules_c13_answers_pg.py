@@ -115,7 +115,7 @@ def test_c13_5_the_preview_carries_the_words_of_every_outcome(pg_session, clock)
     teacher_cancels(w, g)
     centre = f"Перерасчёт 9 ученикам по 50{NBSP}000{NBSP}сум, всего 450{NBSP}000{NBSP}сум. Преподавателю урок не оплачивается."
     holiday = "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
-    held = "Отмена снимается, преподаватель отметит посещаемость. Деньги считаются как за обычный урок."
+    held = f"Отмена снимается, урок отметит {w.A.last_name} {w.A.first_name[0]}. Деньги считаются как за обычный урок."          # LESSON-TAILS S9: the name of who leads the lesson
     for asked in ("centre", "holiday"):
         p = set_kind(w, g, asked, dry_run=True).json()
         assert (p["centre_text"], p["holiday_text"], p["held_text"]) == (centre, holiday, held), (asked, p)
