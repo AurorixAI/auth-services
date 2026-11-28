@@ -366,10 +366,19 @@ class SubstitutionsBase:
             "comment": comment, "suggestedTeacher": sug, "createdAt": r.created_at.isoformat(),
             "minutesToStart": minutes, "urgent": bool(pending and R.is_urgent(minutes)), "overdue": bool(pending and R.is_overdue(minutes)),
             "decision": decision, "previous": prev, "trigger": ctx.triggers.get(r.id) if r.origin == "system" else None, **self._cleared(r, ctx),
-            "outcome": self.outcome_of(r, ctx), "needsDecision": ctx.needs_decision.get(r.id, False), "closedTrigger": ctx.closed_trigger.get(r.id) if r.status == "closed" else None,
+            "outcome": self.outcome_of(r, ctx), "kindChange": self._kind_change_phrase(ctx.kind_changes[r.id]) if r.closed_reason == "KIND_CHANGED" and ctx.viewer == MANAGER and r.id in ctx.kind_changes else None,
+            "needsDecision": ctx.needs_decision.get(r.id, False), "closedTrigger": ctx.closed_trigger.get(r.id) if r.status == "closed" else None,
             "lastActivityAt": max(t for t in (r.decided_at or r.created_at, ctx.last_event.get(r.id)) if t is not None).isoformat(),
             **self._lesson_rules_fields(r, ctx),
         }
+
+    @staticmethod
+    def _kind_change_phrase(snap: Dict[str, Any]) -> str:
+        """«по вине центра → праздник»: WHAT became of WHAT, in the words of the kinds - ONE function for the line of the history and its own field ``kindChange`` (LESSON-TAILS S6)."""
+        from .cancellation_kind import KIND_WORDS
+
+        kinds = snap.get("cancellationKind") or {}
+        return f"{KIND_WORDS.get(kinds.get('from'), kinds.get('from'))} → {KIND_WORDS.get(kinds.get('to'), kinds.get('to'))}"
 
     def _kind_changed_text(self, r: Req, ctx: Ctx, snap: Dict[str, Any]) -> str:
         """FIX4 А4: «Вид отмены изменён» of the history says WHICH lesson (group, date, time), WHAT became of WHAT («по вине центра → праздник»), WHY («выходной день 23.11»; the words of the owner for a change
@@ -386,12 +395,12 @@ class SubstitutionsBase:
         why = (label if trigger == "day_off" else f"{label} отменён" if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
         by = self._author(ctx, r.decided_by) or {}
         who = by.get("name") or ROLE_WORDS.get(by.get("role") or "")
-        parts = [f"Вид отмены изменён: {group.name + ', ' if group else ''}{day} {r.start_time}–{r.end_time}: {KIND_WORDS.get(kinds.get('from'), kinds.get('from'))} → {KIND_WORDS.get(kinds.get('to'), kinds.get('to'))}"]
+        parts = [f"Вид отмены изменён: {group.name + ', ' if group else ''}{day} {r.start_time}–{r.end_time}: {self._kind_change_phrase(snap)}"]
         if why:
             parts.append(f"причина: {why}")
         if who:
             parts.append(f"изменил: {who}")
-        return ". ".join(p[0].upper() + p[1:] if i else p for i, p in enumerate(parts)) + "."
+        return " ".join(p if p.endswith(".") else p + "." for p in (q[0].upper() + q[1:] if i else q for i, q in enumerate(parts)))          # S5: no second dot after a part that already ends with one («Изменил: Валиев Р.»)
 
     def _lesson_rules_fields(self, r: Req, ctx: Ctx) -> Dict[str, Any]:
         """LESSON-RULES: who confirmed a waiting cancellation and when (the manager's eyes), how long it has waited, whether the teacher could still mark a lesson that was given back (the window of the centre)."""
@@ -729,7 +738,28 @@ class SubstitutionsBase:
         if reqs:        # wave C DM-009: the same re-read as a refresh of each request, in one query
             self.db.query(Req).filter(Req.id.in_([r.id for r in reqs])).populate_existing().all()
         pending_total = sum(1 for r in reqs if r.status == PENDING)
-        return {"items": self._one_row_per_returned_lesson(self.items(reqs, actor)), "pendingTotal": pending_total, "assignedToMe": self._assigned_to(org_id, actor, past_days), "clearedForMe": self._cleared_for(org_id, actor)}
+        ctx = self.ctx_for(reqs, actor)
+        now = self.now()
+        shown = self._fold_kind_chains(reqs, ctx)
+        return {"items": self._one_row_per_returned_lesson([self.item(r, ctx, now) for r in shown]), "pendingTotal": pending_total, "assignedToMe": self._assigned_to(org_id, actor, past_days), "clearedForMe": self._cleared_for(org_id, actor)}
+
+    @staticmethod
+    def _fold_kind_chains(reqs: Sequence[Req], ctx: Ctx) -> List[Req]:
+        """LESSON-TAILS S1: the records «Вид отмены изменён» of ONE lesson (group, date, lessonId) are one line for the teacher: the LAST record (``created_at``, ``id``), and only when the final kind differs
+        from the kind BEFORE the first record of the chain; a chain that came back to where it started (a day off given and voided) shows nothing.  Folded on the records and their snapshots, not on the
+        finished lines.  The list of the owner / administrator does not come here: it keeps every record."""
+        chains: Dict[Tuple[Any, str, str], List[Req]] = {}
+        for r in reqs:
+            if r.closed_reason == "KIND_CHANGED" and r.id in ctx.kind_changes:
+                chains.setdefault((r.group_id, r.lesson_id, r.lesson_date), []).append(r)
+        hidden: Set[Any] = set()
+        for chain in chains.values():
+            chain.sort(key=lambda r: (r.created_at, str(r.id)))
+            kind = lambda r: ctx.kind_changes[r.id].get("cancellationKind") or {}
+            last = chain[-1]
+            keep = last.id if kind(last).get("to") != kind(chain[0]).get("from") else None
+            hidden.update(r.id for r in chain if r.id != keep)
+        return [r for r in reqs if r.id not in hidden]
 
     @staticmethod
     def _one_row_per_returned_lesson(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

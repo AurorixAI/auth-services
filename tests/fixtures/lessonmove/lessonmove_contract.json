@@ -976,6 +976,17 @@
             "title": "Id",
             "type": "string"
           },
+          "kindChange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kindchange"
+          },
           "lastActivityAt": {
             "anyOf": [
               {

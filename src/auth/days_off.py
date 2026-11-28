@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -46,6 +46,7 @@ UNCONFIRMED = "unconfirmed"          # LESSON-RULES: a PAST lesson cancelled by 
 DAY_OFF_KIND = "day_off"                 # ``trigger`` of the record of the journal «Замены» a day off made when it turned a hand cancellation «по вине центра» into a holiday (#157 A3) ...
 DAY_OFF_VOID_KIND = "day_off_void"       # ... and when its cancellation gave the kind back
 EXAM_DOWN = "сервис экзаменов недоступен, повторите"
+KEPT_WAITING_AGAIN, KEPT_CENTRE_AGAIN, KEPT_OTHER_DAY_OFF, KEPT_STARTED, KEPT_NOT_RESTORABLE = "waiting_again", "centre_again", "other_day_off", "started", "not_restorable"          # LESSON-TAILS S3: ``kept[].code``
 EXAMS_NOTE = "Экзамены, снятые с уроков, при отмене выходного не вернутся — назначьте заново"
 EXAMS_NOTE_VOID = "Если с этих уроков снимались экзамены — назначьте их заново"          # «Отменить выходной»: the server does not know whether the day off took exams off, so the sentence is conditional
 
@@ -88,6 +89,7 @@ class DayOffLesson(BaseModel):
     startTime: Optional[str] = None
     endTime: Optional[str] = None
     reason: Optional[str] = None      # why it is not cancelled / not given back (blocked and kept lessons only)
+    code: Optional[str] = None        # LESSON-TAILS S3: the reason of a KEPT lesson as a code (``KEPT_*``), for the screen to group by - the text above is for a person
 
 
 class DayOffPlan(BaseModel):
@@ -102,6 +104,7 @@ class DayOffPlan(BaseModel):
     groups: int = 0
     examServiceDown: bool = False
     text: str = ""
+    title: str = ""                   # LESSON-TAILS S2: the head of ``text`` (before the names of the groups): the screen shows it as it is
     examsNote: str = EXAMS_NOTE
 
 
@@ -124,6 +127,7 @@ class DayOffApplied(BaseModel):
     converted: List[DayOffLesson] = Field(default_factory=list)       # «отмена переведена в праздник»
     alreadyCancelled: int = 0
     complete: bool = True                                             # False: the exam-service stopped the loop - ``apply`` finishes it
+    summary: str = ""                                                 # LESSON-TAILS S2: the sentence of the result, ready («Выходной назначен: отменено уроков 3, …»)
 
 
 _Date = date
@@ -146,6 +150,7 @@ class DayOffVoided(BaseModel):
     restored: List[DayOffLesson] = Field(default_factory=list)
     kept: List[DayOffLesson] = Field(default_factory=list)
     dryRun: bool = False
+    summary: str = ""                 # LESSON-TAILS S3: «Вернём в расписание: …» (the dry run) / «Выходной отменён. В расписание вернулось: …» (the result); a part with a zero is left out
     examsNote: str = EXAMS_NOTE_VOID
     warnings: List[DayOffWarning] = Field(default_factory=list)      # W1: ``SUBSTITUTE_NOT_RESTORED`` - a lesson that came back without the substitute the day off took off it
 
@@ -188,14 +193,41 @@ def _one(count: int) -> bool:
     return count % 10 == 1 and count % 100 != 11
 
 
-def plan_text(cancellable: List[DayOffLesson]) -> str:
-    """«Будет отменён 1 урок в 1 группе: …» / «Будут отменены 5 уроков в 2 группах: …» (one place for the plurals)."""
+def plan_head(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesson] = ()) -> str:
+    """LESSON-TAILS S2: the title of the dry run - «Будет отменён 1 урок в 1 группе» / «Будут отменены 5 уроков в 2 группах»; no lesson to cancel but a hand cancellation that becomes a holiday:
+    «Новых отмен не будет» (the lessons are listed under it); nothing to do at all: «Уроков для отмены нет»."""
     if not cancellable:
-        return "Уроков для отмены нет"
+        return "Новых отмен не будет" if convertible else "Уроков для отмены нет"
     names = list(dict.fromkeys(l.groupName for l in cancellable))
     n, m = len(cancellable), len(names)
     verb = "Будет отменён" if _one(n) else "Будут отменены"
-    return f"{verb} {n} {tx.lessons_word(n)} в {m} {tx.plural(m, 'группе', 'группах', 'группах')}: " + ", ".join(names)
+    return f"{verb} {n} {tx.lessons_word(n)} в {m} {tx.plural(m, 'группе', 'группах', 'группах')}"
+
+
+def plan_text(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesson] = ()) -> str:
+    """The title and, after the colon, the groups: «Будут отменены 5 уроков в 2 группах: …» (one place for the plurals)."""
+    head = plan_head(cancellable, convertible)
+    return f"{head}: " + ", ".join(dict.fromkeys(l.groupName for l in cancellable)) if cancellable else head
+
+
+def _lessons_part(count: int) -> str:
+    return f"{count} {tx.lessons_word(count)}"
+
+
+def void_summary(restored: int, waiting: int, kept: int, *, dry_run: bool) -> str:
+    """LESSON-TAILS S3: the sentence of «Отменить выходной» - «Выходной отменён. В расписание вернулось: 1 урок; снова ждут решения: 2 урока; остались отменёнными: 1 урок.» and, for the dry run,
+    «Вернём в расписание: …; снова будут ждать решения: …; останутся отменёнными: …».  A part with a zero is left out; nothing at all: «В расписание не вернётся ни один урок» / «Выходной отменён.»."""
+    labels = ("Вернём в расписание", "снова будут ждать решения", "останутся отменёнными") if dry_run else ("В расписание вернулось", "снова ждут решения", "остались отменёнными")
+    parts = [f"{label}: {_lessons_part(count)}" for label, count in zip(labels, (restored, waiting, kept)) if count > 0]
+    parts = [p[0].upper() + p[1:] if i == 0 else p for i, p in enumerate(parts)]          # the first part opens the sentence: «Снова ждут решения: …» when nothing came back
+    if dry_run:
+        return "; ".join(parts) if parts else "В расписание не вернётся ни один урок"
+    return "Выходной отменён." + (f" {'; '.join(parts)}." if parts else "")
+
+
+def applied_summary(cancelled: int, converted: int, blocked: int) -> str:
+    """LESSON-TAILS S2: «Выходной назначен: отменено уроков 3, отмена переведена в праздник: 1, не отменены 2.» (the words the panel built itself)."""
+    return f"Выходной назначен: отменено уроков {cancelled}" + (f", отмена переведена в праздник: {converted}" if converted else "") + (f", не отменены {blocked}" if blocked else "") + "."
 
 
 # ================================================================================================================
@@ -382,7 +414,7 @@ class DaysOffService:
             down = down or why == EXAM_DOWN
             (blocked if why else cancellable).append(self._item(group, occurrence, why))
         return DayOffPlan(dateFrom=req.dateFrom, dateTo=req.dateTo, cancellable=cancellable, blocked=blocked, convertible=convertible,
-                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, text=plan_text(cancellable))
+                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, text=plan_text(cancellable, convertible), title=plan_head(cancellable, convertible))
 
     @staticmethod
     def _check_range(req: DayOffDates) -> None:
@@ -447,7 +479,8 @@ class DaysOffService:
         if bool(row.incomplete) != down:                                  # W1 S10 (Д6): «не завершён» lives on the server, a reloaded panel still shows «Продолжить»
             row.incomplete = down
             self.db.commit()
-        return DayOffApplied(dayOff=self._out(row), cancelled=cancelled, blocked=blocked, converted=converted, alreadyCancelled=already, complete=not down)
+        return DayOffApplied(dayOff=self._out(row), cancelled=cancelled, blocked=blocked, converted=converted, alreadyCancelled=already, complete=not down,
+                           summary=applied_summary(len(cancelled), len(converted), len(blocked)))
 
     def _run(self, org_id: str, actor_id: str, day_off_id: UUID, reason: str, found, rows):
         """THE step of a day off over ``found`` lessons: a hand-cancelled «по вине центра» one is turned into a holiday, a cancelled one is skipped, the others go through the usual
@@ -646,26 +679,28 @@ class DaysOffService:
             if att.converted_from_kind is not None and att.status == LessonAttendanceStatus.CANCELLED.value:
                 covering = next((o for o in others if o.date_from <= day <= o.date_to), None)
                 if covering is not None:
-                    item.reason = "Дата входит в другой выходной"
+                    item.reason, item.code = "Дата входит в другой выходной", KEPT_OTHER_DAY_OFF
                     if not dry_run:
                         att.day_off_id = covering.id           # the covering day off wins: holiday under THAT one (the marker stays: voiding it gives the kind back); the reason is the author's own
                 else:
-                    item.reason = "Ручная отмена: вернулась в «Ждут решения»" if att.converted_from_kind == UNCONFIRMED else "Ручная отмена: вид «по вине центра» возвращён"
+                    item.reason, item.code = (("Ручная отмена: вернулась в «Ждут решения»", KEPT_WAITING_AGAIN) if att.converted_from_kind == UNCONFIRMED
+                                              else ("Ручная отмена: вид «по вине центра» возвращён", KEPT_CENTRE_AGAIN))
                     if not dry_run:
                         self._revert_conversion(att, row, actor_id, group)
                 kept.append(item)
                 continue
             why = self._not_restorable(att, today, group)
+            code = KEPT_NOT_RESTORABLE
             if why is None and day == today and self._started_today(group, att, lines):
-                why = "Урок сегодня уже начался: остаётся отменённым"          # W1 S10+ (Д17): a lesson of today whose time has passed does not come back as a «пропущенный»
+                why, code = "Урок сегодня уже начался: остаётся отменённым", KEPT_STARTED          # W1 S10+ (Д17): a lesson of today whose time has passed does not come back as a «пропущенный»
             covering = next((o for o in others if o.date_from <= day <= o.date_to), None) if why is None else None
             if covering is not None:
-                why = "Дата входит в другой выходной"
+                why, code = "Дата входит в другой выходной", KEPT_OTHER_DAY_OFF
                 if not dry_run:
                     att.cancellation_reason = lesson_reason_text(covering.reason)          # the reason the students read is the one of the day off that holds the date now (R3 17)
                     att.day_off_id = covering.id            # W1 S10 (Д4): the lesson stays cancelled and now belongs to the day off that still holds the date (cancelling THAT one gives it back)
             if why:
-                item.reason = why
+                item.reason, item.code = why, code
                 kept.append(item)
                 continue
             restored.append(item)
@@ -698,7 +733,9 @@ class DaysOffService:
             row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
         else:
             warnings = self._substitutes_not_restored(doomed, groups, lines)
+        waiting = sum(1 for k in kept if k.code == KEPT_WAITING_AGAIN)
         return DayOffVoided(dayOff=self._out(row), restored=restored, kept=kept, dryRun=dry_run, warnings=warnings,
+                            summary=void_summary(len(restored), waiting, len(kept) - waiting, dry_run=dry_run),
                             examsNote=EXAMS_NOTE_VOID if restored else "")
 
     def _revert_conversion(self, att: GroupAttendance, day_off: OrgDayOff, actor_id: str, group: Optional[Group] = None) -> None:

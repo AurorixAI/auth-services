@@ -4875,12 +4875,15 @@ class AuthService:
         attendance_states = []
         for lesson in today_lessons:
             attendance = attendance_by_instance.get((lesson.groupId, lesson.id))
+            cancelled_kind = attendance.cancellation_kind if attendance and attendance.status == LessonAttendanceStatus.CANCELLED.value else None
             attendance_states.append(
                 TeacherDashboardLessonAttendanceStateResponse(
                     lessonId=lesson.id,
                     groupId=lesson.groupId,
                     status=attendance.status if attendance else None,
                     hasSavedRecords=bool(attendance and attendance.records),
+                    cancellationKind=cancelled_kind,
+                    stateLabel=ops_rules.WAITING_CANCEL_LABEL if cancelled_kind == "unconfirmed" else None,
                 )
             )
 

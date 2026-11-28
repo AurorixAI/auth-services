@@ -5052,6 +5052,17 @@
       "TeacherDashboardLessonAttendanceStateResponse": {
         "description": "Attendance state for one concrete lesson in the teacher dashboard.\n\n``status`` is intentionally nullable: a planned lesson has no attendance\nrow yet.  This lets the client distinguish it from an unavailable request\ninstead of guessing that the lesson was never started.",
         "properties": {
+          "cancellationKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancellationkind"
+          },
           "groupId": {
             "title": "Groupid",
             "type": "string"
@@ -5064,6 +5075,17 @@
           "lessonId": {
             "title": "Lessonid",
             "type": "string"
+          },
+          "stateLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statelabel"
           },
           "status": {
             "anyOf": [

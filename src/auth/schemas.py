@@ -630,6 +630,8 @@ class TeacherDashboardLessonAttendanceStateResponse(BaseModel):
     groupId: str
     status: Optional[str] = None
     hasSavedRecords: bool = False
+    cancellationKind: Optional[str] = None   # LESSON-TAILS S7: the kind of a cancelled lesson (unconfirmed | centre | holiday); null for a lesson that is not cancelled
+    stateLabel: Optional[str] = None         # LESSON-TAILS S7: the words for a cancellation that waits for the owner (Отмена ждёт подтверждения); null otherwise
 
 
 class TeacherDashboardSummaryResponse(BaseModel):

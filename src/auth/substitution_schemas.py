@@ -125,6 +125,7 @@ class SubstitutionItem(BaseModel):
     waitingDays: Optional[int] = None  # a cancellation that waits for the owner: the days it has waited
     teacherCanMark: Optional[bool] = None  # a lesson that was given back: may its teacher still mark it (the window of the centre)? false = the administrator marks it
     canWithdraw: Optional[bool] = None  # LESSON-RULES С10.2: a cancellation that waits (the teacher's eyes): may he give it back himself - his own, inside the window, the month open (the rule of ``withdraw``)
+    kindChange: Optional[str] = None  # LESSON-TAILS S6: «по вине центра → праздник» of a ``kind_changed`` record - the manager's eyes only (the teacher reads the line, not the field)
     closedTrigger: Optional[str] = None  # #157 A9: the trigger of the ``closed`` event (day_off, journal_row, window_expired, role_changed, ...); null for a record that is not closed
 
 
