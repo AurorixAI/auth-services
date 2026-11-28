@@ -373,11 +373,14 @@ class SubstitutionsBase:
         }
 
     @staticmethod
-    def _kind_change_phrase(snap: Dict[str, Any]) -> str:
-        """«по вине центра → праздник»: WHAT became of WHAT, in the words of the kinds - ONE function for the line of the history and its own field ``kindChange`` (LESSON-TAILS S6)."""
+    def _kind_change_phrase(snap: Dict[str, Any]) -> Optional[str]:
+        """«по вине центра → праздник»: WHAT became of WHAT, in the words of the kinds - ONE function for the line of the history and its own field ``kindChange`` (LESSON-TAILS S6); ``None`` when the
+        snapshot does not say one of the two kinds (the screen shows the line without the words, never «None → None»)."""
         from .cancellation_kind import KIND_WORDS
 
         kinds = snap.get("cancellationKind") or {}
+        if not kinds.get("from") or not kinds.get("to"):
+            return None
         return f"{KIND_WORDS.get(kinds.get('from'), kinds.get('from'))} → {KIND_WORDS.get(kinds.get('to'), kinds.get('to'))}"
 
     def _kind_changed_text(self, r: Req, ctx: Ctx, snap: Dict[str, Any]) -> str:
@@ -395,7 +398,8 @@ class SubstitutionsBase:
         why = (label if trigger == "day_off" else f"{label} отменён" if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
         by = self._author(ctx, r.decided_by) or {}
         who = by.get("name") or ROLE_WORDS.get(by.get("role") or "")
-        parts = [f"Вид отмены изменён: {group.name + ', ' if group else ''}{day} {r.start_time}–{r.end_time}: {self._kind_change_phrase(snap)}"]
+        phrase = self._kind_change_phrase(snap)
+        parts = [f"Вид отмены изменён: {group.name + ', ' if group else ''}{day} {r.start_time}–{r.end_time}" + (f": {phrase}" if phrase else "")]
         if why:
             parts.append(f"причина: {why}")
         if who:

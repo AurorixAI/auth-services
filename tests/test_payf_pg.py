@@ -125,7 +125,8 @@ def test_4_five_groups_one_with_a_running_exam(five_groups):
     plan = plan.json()
     assert len(plan["cancellable"]) == 4 and plan["groups"] == 4 and [b["groupName"] for b in plan["blocked"]] == ["Группа 5"]
     assert plan["blocked"][0]["reason"] == "У урока идёт экзамен"
-    assert plan["text"].startswith("Будут отменены 4 урока в 4 группах: Группа 1")
+    assert plan["title"] == "Будут отменены 4 урока в 4 группах" and "text" not in plan
+    assert [l["groupName"] for l in plan["cancellable"]][:1] == ["Группа 1"]
     assert lessons_on(w) == [] and w.db.query(OrgDayOff).filter_by(org_id=w.org.id).count() == 0               # the dry run wrote nothing
     out = c.post(f"{API}/org/days-off", json=DAY_OFF)
     assert out.status_code == 201, out.text

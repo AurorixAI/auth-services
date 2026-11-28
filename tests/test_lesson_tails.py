@@ -2,7 +2,8 @@
 from datetime import date, datetime, timezone
 
 from src.auth import business_clock as bc
-from src.auth.days_off import DayOffLesson, applied_summary, plan_head, plan_text, void_summary
+from src.auth.days_off import DayOffLesson, applied_summary, plan_head, void_summary
+from src.auth.lesson_substitutions import SubstitutionsBase
 from src.auth.lesson_teachers import _has_ended
 
 
@@ -33,10 +34,18 @@ def lessons(n, groups=1):
 
 def test_the_title_of_the_dry_run_of_a_day_off():
     """Hand: nothing to cancel, one hand cancellation to turn into a holiday -> «Новых отмен не будет»; nothing at all -> «Уроков для отмены нет»; 2 lessons in 1 group -> «Будут отменены 2 урока в 1 группе»
-    (the groups follow the colon in ``text`` only); lessons to cancel AND to convert: the cancel title."""
-    assert plan_head([], lessons(1)) == plan_text([], lessons(1)) == "Новых отмен не будет"
-    assert plan_head([], []) == plan_text([]) == "Уроков для отмены нет"
-    assert plan_head(lessons(2), lessons(1)) == "Будут отменены 2 урока в 1 группе" and plan_text(lessons(2), lessons(1)) == "Будут отменены 2 урока в 1 группе: Г0"
+    (the names of the groups are not in the title: the screen takes them from the list of lessons); lessons to cancel AND to convert: the cancel title."""
+    assert plan_head([], lessons(1)) == "Новых отмен не будет"
+    assert plan_head([], []) == "Уроков для отмены нет"
+    assert plan_head(lessons(2), lessons(1)) == "Будут отменены 2 урока в 1 группе"
+    assert plan_head(lessons(3, groups=2)) == "Будут отменены 3 урока в 2 группах"
+
+
+def test_the_kind_change_phrase_never_says_none():
+    """СФ1. Hand: a snapshot with both kinds -> «по вине центра → праздник»; a snapshot without the kinds, or with one side only -> ``None`` (the screen shows the line without the words, never «None → None»)."""
+    phrase = SubstitutionsBase._kind_change_phrase
+    assert phrase({"cancellationKind": {"from": "centre", "to": "holiday"}}) == "по вине центра → праздник"
+    assert phrase({}) is None and phrase({"cancellationKind": None}) is None and phrase({"cancellationKind": {"from": "centre"}}) is None and phrase({"cancellationKind": {"to": "holiday"}}) is None
 
 
 def test_the_sentences_of_the_void_and_of_the_apply():

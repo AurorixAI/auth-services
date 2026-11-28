@@ -39,9 +39,6 @@ def not_found(code: str, message: str, **extra: Any) -> OpsError:
     return OpsError(404, code, message, **extra)
 
 
-WAITING_CANCEL_LABEL = "Отмена ждёт подтверждения"          # LESSON-TAILS S7: the state label of a lesson whose cancellation waits for the owner (the teacher dashboard shows it as it is)
-
-
 def conflict(code: str, message: str, **extra: Any) -> OpsError:
     return OpsError(409, code, message, **extra)
 
@@ -92,6 +89,7 @@ class LessonInProgressForRoster(EnrolmentRefused):
 
 
 LESSON_WINDOW_DEFAULT_DAYS = 7          # the default of the rule of the centre «сколько дней преподаватель сам оформляет прошедший урок» (``centre_policy`` takes it from here: one number)
+WAITING_CANCEL_LABEL = "Отмена ждёт подтверждения"          # LESSON-TAILS S7: the state label of a lesson whose cancellation waits for the owner (the teacher dashboard shows it as it is)
 
 
 def lesson_too_old_text(window_days: int) -> str:

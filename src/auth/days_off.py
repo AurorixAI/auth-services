@@ -103,9 +103,8 @@ class DayOffPlan(BaseModel):
     alreadyCancelled: int = 0
     groups: int = 0
     examServiceDown: bool = False
-    text: str = ""
     substitutesNote: Optional[str] = None   # LESSON-TAILS S8: «Замены на отменяемых уроках снимутся и при отмене выходного не вернутся: N (…)» - the lessons to cancel that have a live substitution; null when none
-    title: str = ""                   # LESSON-TAILS S2: the head of ``text`` (before the names of the groups): the screen shows it as it is
+    title: str = ""                   # LESSON-TAILS S2: «Будут отменены 5 уроков в 2 группах» - the server says it, the screen shows it as it is
     examsNote: str = EXAMS_NOTE
 
 
@@ -203,12 +202,6 @@ def plan_head(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesso
     n, m = len(cancellable), len(names)
     verb = "Будет отменён" if _one(n) else "Будут отменены"
     return f"{verb} {n} {tx.lessons_word(n)} в {m} {tx.plural(m, 'группе', 'группах', 'группах')}"
-
-
-def plan_text(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesson] = ()) -> str:
-    """The title and, after the colon, the groups: «Будут отменены 5 уроков в 2 группах: …» (one place for the plurals)."""
-    head = plan_head(cancellable, convertible)
-    return f"{head}: " + ", ".join(dict.fromkeys(l.groupName for l in cancellable)) if cancellable else head
 
 
 def _lessons_part(count: int) -> str:
@@ -415,7 +408,7 @@ class DaysOffService:
             down = down or why == EXAM_DOWN
             (blocked if why else cancellable).append(self._item(group, occurrence, why))
         return DayOffPlan(dateFrom=req.dateFrom, dateTo=req.dateTo, cancellable=cancellable, blocked=blocked, convertible=convertible,
-                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, text=plan_text(cancellable, convertible), title=plan_head(cancellable, convertible),
+                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, title=plan_head(cancellable, convertible),
                           substitutesNote=self._substitutes_note(cancellable))
 
     def _substitutes_note(self, cancellable: List[DayOffLesson]) -> Optional[str]:

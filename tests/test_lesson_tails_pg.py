@@ -155,14 +155,14 @@ def test_s2_the_title_of_the_dry_run_has_three_states_and_the_result_has_its_sen
     p = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"})
     assert p.status_code == 200, p.text
     plan = p.json()
-    assert (len(plan["cancellable"]), len(plan["convertible"]), plan["title"]) == (0, 1, "Новых отмен не будет") and plan["text"] == "Новых отмен не будет"
+    assert (len(plan["cancellable"]), len(plan["convertible"]), plan["title"]) == (0, 1, "Новых отмен не будет") and "text" not in plan
     reconcile(w, g, "2026-11-25")
     from tests.lesson_rules_helpers import save
     save(w, g, people, "2026-11-25", marks=marks_of(people, first_present=2))
     held = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-25", "dateTo": "2026-11-25", "reason": "Хайит"}).json()
     assert (len(held["cancellable"]), len(held["convertible"]), held["title"]) == (0, 0, "Уроков для отмены нет")
     ahead = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-30", "dateTo": "2026-11-30", "reason": "Хайит"}).json()
-    assert ahead["title"] == "Будет отменён 1 урок в 1 группе" and ahead["text"] == "Будет отменён 1 урок в 1 группе: Г"
+    assert ahead["title"] == "Будет отменён 1 урок в 1 группе" and "text" not in ahead and [l["groupName"] for l in ahead["cancellable"]] == ["Г"]
     done = client(w, "owner").post(DAYS, json={"dateFrom": "2026-11-30", "dateTo": "2026-11-30", "reason": "Хайит"})
     assert done.status_code == 201 and done.json()["summary"] == "Выходной назначен: отменено уроков 1."
 
