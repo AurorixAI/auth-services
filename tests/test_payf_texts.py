@@ -64,15 +64,15 @@ def test_4_the_names_are_the_frozen_contract_with_the_front():
 
 
 def test_14_the_plurals_of_the_plan_agree_with_the_numbers():
-    from src.auth.days_off import DayOffLesson, plan_text
+    from src.auth.days_off import DayOffLesson, plan_head
 
     def lessons(n, groups):
         return [DayOffLesson(groupId=str(i % groups), groupName=f"Г{i % groups}", lessonId="l", date=D(2026, 10, 21)) for i in range(n)]
 
-    assert plan_text(lessons(1, 1)) == "Будет отменён 1 урок в 1 группе: Г0"
-    assert plan_text(lessons(2, 2)) == "Будут отменены 2 урока в 2 группах: Г0, Г1"
-    assert plan_text(lessons(5, 2)) == "Будут отменены 5 уроков в 2 группах: Г0, Г1"
-    assert plan_text(lessons(11, 1)).startswith("Будут отменены 11 уроков в 1 группе")
-    assert plan_text(lessons(21, 1)).startswith("Будет отменён 21 урок в 1 группе")
-    assert plan_text(lessons(22, 21)).startswith("Будут отменены 22 урока в 21 группе")
-    assert plan_text([]) == "Уроков для отмены нет"
+    assert plan_head(lessons(1, 1)) == "Будет отменён 1 урок в 1 группе"
+    assert plan_head(lessons(2, 2)) == "Будут отменены 2 урока в 2 группах"
+    assert plan_head(lessons(5, 2)) == "Будут отменены 5 уроков в 2 группах"
+    assert plan_head(lessons(11, 1)).startswith("Будут отменены 11 уроков в 1 группе")
+    assert plan_head(lessons(21, 1)).startswith("Будет отменён 21 урок в 1 группе")
+    assert plan_head(lessons(22, 21)).startswith("Будут отменены 22 урока в 21 группе")
+    assert plan_head([]) == "Уроков для отмены нет"
