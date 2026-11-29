@@ -101,8 +101,8 @@ def test_a_lesson_that_was_started_is_never_cancelled_by_the_cancellation_itself
     row = row_of(w, w.G1, "lesson-l1", "2026-10-26")
     assert (row.status, row.version, row.cancellation_kind) == ("in_progress", 1, None)
     # and the step of the apply itself lists it (the lesson began: past or going on)
-    cancelled, blocked, _, _, _, down = svc._run(str(w.org.id), str(w.owner.id), UUID(made["dayOff"]["id"]), "Праздник", found, {})
-    assert cancelled == [] and [b.lessonId for b in blocked] == ["lesson-l1"] and not down
+    step = svc._run(str(w.org.id), str(w.owner.id), UUID(made["dayOff"]["id"]), "Праздник", found, {})
+    assert step.cancelled == [] and [b.lessonId for b in step.blocked] == ["lesson-l1"] and not step.down
 
 
 # ============================================================================================ Д23 / Д11: the past only warns

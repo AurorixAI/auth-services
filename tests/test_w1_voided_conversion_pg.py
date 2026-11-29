@@ -32,7 +32,7 @@ def test_a_day_off_and_its_void_leave_the_centre_cancellation_and_the_deduction_
     plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": DAY, "dateTo": DAY, "reason": "Хайит"}).json()
     assert [x["lessonId"] for x in plan["keptCentre"]] == ["lesson-wed"] and plan["convertible"] == [] and plan["blocked"] == []
     made = client(w, "owner").post(DAYS, json={"dateFrom": DAY, "dateTo": DAY, "reason": "Хайит"}).json()
-    assert made["converted"] == [] and [x["lessonId"] for x in made["keptCentre"]] == ["lesson-wed"]
+    assert made["converted"] == [] and "keptCentre" not in made          # named by the preview above (FIX1 СФ6)
     assert kind_of(w, g, DAY, "lesson-wed") == "centre" and recalc_days(w, m) == [DAY] and row_of(w, s)["unpaid"] == debt_cancelled       # nothing moved
     out = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void").json()
     assert [x for x in out["kept"] + out["restored"] if x["lessonId"] == "lesson-wed"] == []     # not the day off's: not in its void at all
@@ -47,8 +47,10 @@ def test_with_a_second_covering_day_off_the_centre_cancellation_and_its_deductio
     cancel(w, g, "lesson-wed", DAY, reason="Свой повод")
     debt_cancelled = row_of(w, s)["unpaid"]
     first = client(w, "owner").post(DAYS, json={"dateFrom": DAY, "dateTo": DAY, "reason": "Первый"}).json()
+    plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": DAY, "dateTo": "2026-10-29", "reason": "Второй"}).json()
+    assert [x["lessonId"] for x in plan["keptCentre"]] == ["lesson-wed"]          # the preview names the kept one (FIX1 СФ6: the result has no ``keptCentre``)
     second = client(w, "owner").post(DAYS, json={"dateFrom": DAY, "dateTo": "2026-10-29", "reason": "Второй"}).json()
-    assert [x["lessonId"] for x in second["keptCentre"]] == ["lesson-wed"]
+    assert "keptCentre" not in second
     for made in (first, second):
         assert kind_of(w, g, DAY, "lesson-wed") == "centre" and recalc_days(w, m) == [DAY] and row_of(w, s)["unpaid"] == debt_cancelled
         out = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void").json()

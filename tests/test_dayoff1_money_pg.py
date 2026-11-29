@@ -8,6 +8,9 @@ in the basis of the world).  NOT ``money_effects.centre_deductions`` (it answers
 A world cannot be green by accident (R2-8): BEFORE the day off the test checks that the deduction is above zero and - in the basis «за оплаченные» - that the pay DEPENDS on it (a manual change
 «по вине центра -> праздник» in the same world CHANGES the number; it is changed back).  The packages have no deduction by the rule of the product: there the test checks that it is zero (named).
 Two rounds «назначить -> отменить» in every world (LESSONS 202), both bases of the payroll.
+FIX1 СФ3 adds three worlds: W11 a WAITING cancellation of a regular lesson (day off -> holiday -> its cancellation: waits again), W12 the same with the month CLOSED by a saved sheet before the cancellation of the day off,
+W13 a day off that cancels a FUTURE lesson (shared month, month from the date of payment, packages).  Each of them first proves it can fail: a twin world where the owner decides the waiting cancellation «по вине
+центра» (W11, W12) / the cancellation of the centre is flipped to a holiday (W13) - the deduction is above zero, the account moves and, in the basis «за оплаченные», so does the pay.
 
 World: ``payroll_b1_helpers.build`` (the group «Г» Mon / Wed / Fri 10:00-11:30, price 450 000, the shared month; today Thu 26.11.2026 12:00), four students, the setting of the recalculation is switched on on 01.11;
 the lessons of 02, 04, 06 and 09.11 are held; Mon 23.11 is cancelled «по вине центра» by the owner: 450 000 / 13 lessons = 34 615 -> 35 000 deducted from each student."""
@@ -23,7 +26,7 @@ from src.auth import payment_status as ps
 from src.models.auth import GroupAttendance
 from tests.lesson_rules_helpers import client, set_kind, teacher_cancels
 from tests.payf_helpers import API, statement
-from tests.payroll_b1_helpers import FRI, MON, WED, build, calc, choose, hold
+from tests.payroll_b1_helpers import FRI, MON, WED, build, calc, choose, hold, save_sheet
 from tests.ops_helpers import clock, needs_pg, pg_session  # noqa: F401  (fixtures)
 
 pytestmark = needs_pg
@@ -57,19 +60,31 @@ def loader_money(w) -> dict:
     return out
 
 
-def payroll_of(w) -> dict:
+WAITING_WARNINGS = ("unconfirmed_cancellations", "unconfirmed_items")
+
+
+def payroll_of(w, ignore_waiting: bool = False) -> dict:
+    """The calculation of the teacher A.  ``ignore_waiting``: WITHOUT the warning «отмена ждёт решения» of the sheet (a waiting cancellation that becomes a holiday stops being waiting: the warning goes, it is not money;
+    the tests of the waiting worlds assert that change by name, ``waiting_warning``)."""
     sheet = calc(w)
-    return {"total": sheet["total_amount"], "sheet": {k: v for k, v in sheet.items() if k not in REPORT_KEYS_NOT_COMPARED}}
+    body = {k: v for k, v in sheet.items() if k not in REPORT_KEYS_NOT_COMPARED}
+    if ignore_waiting:
+        body["warnings"] = {k: v for k, v in body["warnings"].items() if k not in WAITING_WARNINGS}
+    return {"total": sheet["total_amount"], "sheet": body}
 
 
-def money(w, members) -> dict:
+def waiting_warning(w) -> int:
+    return calc(w)["warnings"]["unconfirmed_cancellations"]
+
+
+def money(w, members, ignore_waiting: bool = False) -> dict:
     """Everything the money of the centre says: the ledger (both ways), the statements, the income report, the payroll of the teacher."""
     out = loader_money(w)
     out["statements"] = [json.dumps(statement(w, m), sort_keys=True, ensure_ascii=False, default=str) for m in members]
     r = client(w, "owner").get(f"{API}/org/payments/income", params={"from": "2026-11-01", "to": "2026-11-30", "period": "month"})
     assert r.status_code == 200, r.text
     out["income"] = json.dumps(r.json(), sort_keys=True, ensure_ascii=False, default=str)
-    out["payroll"] = payroll_of(w)
+    out["payroll"] = payroll_of(w, ignore_waiting)
     return out
 
 
@@ -139,7 +154,9 @@ def two_rounds(w, g, members, first: str, last: str, *, between=None, reason: st
     """«Назначить -> отменить» twice over ``first..last``; the money and the cancellations are the same after every step.  ``between``: a legitimate event of the money (a refund, a forgiveness) done once
     between the day off and its cancellation - the baseline moves by it, not by the day off.  Returns the answers of the last round."""
     base, rows = money(w, members), cancelled_rows(w)
-    answers = {}
+    plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": first, "dateTo": last, "reason": reason})
+    assert plan.status_code == 200, plan.text
+    answers = {"plan": plan.json()}
     for round_ in (1, 2):
         made = client(w, "owner").post(DAYS, json={"dateFrom": first, "dateTo": last, "reason": reason})
         assert made.status_code == 201, made.text
@@ -152,7 +169,7 @@ def two_rounds(w, g, members, first: str, last: str, *, between=None, reason: st
         assert voided.status_code == 200, voided.text
         assert money(w, members) == base, f"round {round_}: the money moved by the cancellation of the day off"
         assert cancelled_rows(w) == rows, f"round {round_}: the cancellation of the day off touched a cancellation of the centre"
-        answers = {"made": made.json(), "voided": voided.json()}
+        answers = {"plan": answers["plan"], "made": made.json(), "voided": voided.json()}
     return answers
 
 
@@ -165,7 +182,7 @@ def test_w1_the_shared_month_a_confirmed_cancellation_of_the_centre_a_day_off_on
     cancel_by_centre(w, g)
     prove_the_world_can_fail(w, g, members, basis)
     answers = two_rounds(w, g, members, CANCELLED_DAY, CANCELLED_DAY)
-    assert [x["lessonId"] for x in answers["made"]["keptCentre"]] == [MON]
+    assert [x["lessonId"] for x in answers["plan"]["keptCentre"]] == [MON] and "keptCentre" not in answers["made"]          # the preview names it; the result has no such list (FIX1 СФ6)
 
 
 @BASES
@@ -289,4 +306,98 @@ def test_w10_a_waiting_cancellation_of_todays_make_up_stays_waiting_and_the_dedu
     teacher_cancels(w, g, day="2026-11-26", lesson=makeup_id, who="A")
     assert ("2026-11-26", makeup_id, "unconfirmed") == next((r[0], r[1], r[2]) for r in cancelled_rows(w) if r[1] == makeup_id)
     answers = two_rounds(w, g, members, "2026-11-26", "2026-11-26")
-    assert [(x["lessonId"], x["code"]) for x in answers["made"]["blocked"] if x["lessonId"] == makeup_id] == [(makeup_id, "one_off_waiting")] and answers["made"]["converted"] == []
+    assert [(x["lessonId"], x["code"]) for x in answers["made"]["keptWaiting"]] == [(makeup_id, "one_off_waiting")] and answers["made"]["converted"] == [] and answers["made"]["blocked"] == []          # FIX1 СФ5
+
+
+# ====================================================================================== FIX1 СФ3: three more worlds
+def waiting_cancel(w, g, day=CANCELLED_DAY, lesson=MON):
+    """The teacher A reports «Урока не было» for a lesson of the past: the cancellation of a REGULAR lesson WAITS for the owner (``unconfirmed``) and carries no deduction."""
+    teacher_cancels(w, g, day=day, lesson=lesson, who="A")
+    assert [r[2] for r in cancelled_rows(w) if r[0] == day and r[1] == lesson] == ["unconfirmed"]
+
+
+def row_state(w, g, day=CANCELLED_DAY, lesson=MON):
+    w.db.expire_all()
+    r = w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date=day, lesson_id=lesson).first()
+    return None if r is None else (r.status, r.cancellation_kind, r.day_off_id is not None, r.converted_from_kind)
+
+
+def prove_waiting_world_can_fail(db, clock, basis, **kw):
+    """(R2-8 for the worlds of a WAITING cancellation) a twin of the world: the waiting cancellation carries no deduction; when the owner decides it «по вине центра» the deduction is above zero, the account MOVES and
+    - in the basis «за оплаченные» - so does the pay.  So the kind of that row matters to the money, and a day off that touched it would show."""
+    w, g, people, members = world(db, clock, basis, **kw)
+    waiting_cancel(w, g)
+    assert deduction_of(w) == 0
+    before = money(w, members)
+    set_kind(w, g, "centre", day=CANCELLED_DAY, lesson=MON, expected="unconfirmed", reason="Проба мира")
+    assert deduction_of(w) > 0, "the world has no deduction: «nothing changed» would be green by accident"
+    assert money(w, members)["ledger.recalc=True"] != before["ledger.recalc=True"]
+    if basis == "paid":
+        assert payroll_of(w)["total"] != before["payroll"]["total"], "the pay in the basis «за оплаченные» does not depend on the deduction: the world proves nothing"
+
+
+@BASES
+def test_w11_a_waiting_cancellation_of_a_regular_lesson_a_day_off_and_its_cancellation_move_no_money(pg_session, clock, basis):
+    """FIX1 СФ3 (а).  Hand: the teacher A reports Mon 23.11 «Урока не было» (it WAITS: no deduction).  The day off 23.11 turns it into a holiday (no confirmation, no money either way); «Отменить выходной» makes it
+    wait again.  Two rounds: every account, the statements, the income and the pay of both bases are the same before, after the day off and after its cancellation; the row is waiting / holiday / waiting."""
+    prove_waiting_world_can_fail(pg_session, clock, basis)
+    w, g, people, members = world(pg_session, clock, basis)
+    waiting_cancel(w, g)
+    base = money(w, members, ignore_waiting=True)
+    assert row_state(w, g) == ("cancelled", "unconfirmed", False, None) and waiting_warning(w) == 1
+    for round_ in (1, 2):
+        made = client(w, "owner").post(DAYS, json={"dateFrom": CANCELLED_DAY, "dateTo": CANCELLED_DAY, "reason": "Хайит"})
+        assert made.status_code == 201 and [x["lessonId"] for x in made.json()["converted"]] == [MON], made.text
+        assert row_state(w, g) == ("cancelled", "holiday", True, "unconfirmed") and waiting_warning(w) == 0          # the warning «ждёт решения» of the sheet goes with the waiting - it is no money
+        assert money(w, members, ignore_waiting=True) == base, f"round {round_}: the money moved by the day off"
+        voided = client(w, "owner").post(f"{DAYS}/{made.json()['dayOff']['id']}/void")
+        assert voided.status_code == 200 and [x["code"] for x in voided.json()["kept"]] == ["waiting_again"], voided.text
+        assert row_state(w, g) == ("cancelled", "unconfirmed", False, None) and waiting_warning(w) == 1
+        assert money(w, members, ignore_waiting=True) == base, f"round {round_}: the money moved by the cancellation of the day off"
+
+
+@BASES
+def test_w12_a_closed_month_with_the_holiday_row_that_stays(pg_session, clock, basis):
+    """FIX1 СФ3 (б).  Hand: as W11, then the sheet of A for November is SAVED (the month is closed) and only then the day off is cancelled: the row that the day off turned into a holiday stays a holiday (code
+    ``period_closed``, it is let go: no day off, no marker) - it does not go back to waiting inside a closed month.  The money is the same before the day off, after it, and the money after the sheet is the same
+    after the cancellation of the day off (the day of the check moves with the sheet: 02.12 - the comparison is made at ONE day)."""
+    prove_waiting_world_can_fail(pg_session, clock, basis)
+    w, g, people, members = world(pg_session, clock, basis)
+    waiting_cancel(w, g)
+    base = money(w, members, ignore_waiting=True)
+    made = client(w, "owner").post(DAYS, json={"dateFrom": CANCELLED_DAY, "dateTo": CANCELLED_DAY, "reason": "Хайит"})
+    assert made.status_code == 201 and [x["lessonId"] for x in made.json()["converted"]] == [MON], made.text
+    assert money(w, members, ignore_waiting=True) == base
+    clock.set("2026-12-02 12:00")
+    closed_sheet = save_sheet(w)
+    assert closed_sheet.status_code in (200, 201), closed_sheet.text
+    closed = money(w, members)
+    voided = client(w, "owner").post(f"{DAYS}/{made.json()['dayOff']['id']}/void")
+    assert voided.status_code == 200 and [(x["code"], x["reason"]) for x in voided.json()["kept"]] == [("period_closed", "Месяц зарплаты закрыт: отмена остаётся праздником, решения не ждёт")], voided.text
+    assert row_state(w, g) == ("cancelled", "holiday", False, None) and waiting_warning(w) == 0
+    assert money(w, members) == closed, "the money moved by the cancellation of the day off in a closed month"
+
+
+MODES = {"shared": {}, "payment_date": {"billing_anchor": "payment_date"}, "packages": {"period_mode": "lessons", "lessons_per_payment": 12}}
+
+
+@BASES
+@pytest.mark.parametrize("mode", list(MODES))
+def test_w13_a_day_off_that_cancels_a_FUTURE_lesson_moves_no_debt_and_no_advance(pg_session, clock, basis, mode):
+    """FIX1 СФ3 (в).  Hand: the cancellation of Mon 23.11 «по вине центра» is there (the deduction is above zero in the calendar modes; in the packages it is zero - named); the day off 27.11 (Fri, TOMORROW, no row yet)
+    cancels that lesson as a holiday and its cancellation gives it back.  Every account, the statements, the income and the pay are the same at every step - in the packages too: the ledger counts the HELD lessons of a
+    package, so a lesson that becomes a holiday ahead moves nothing in it (checked: the whole fingerprint, with «оплачено до», is equal).  The «хватит до» of a package on the screen is a projection of the
+    schedule (a holiday ahead moves that date legitimately): it is not a server number and the screens' own tests hold it."""
+    packages = mode == "packages"
+    w, g, people, members = world(pg_session, clock, basis, block=MODES[mode] or None, **({"amounts": (450_000,) * 4} if packages else {}))          # the packages: every student paid the whole package, so the coverage reaches the lesson of the day off
+    cancel_by_centre(w, g)
+    prove_the_world_can_fail(w, g, members, basis, deduction=not packages)
+    base = money(w, members)
+    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-11-27", "dateTo": "2026-11-27", "reason": "Хайит"})
+    assert made.status_code == 201 and [x["lessonId"] for x in made.json()["cancelled"]] == [FRI], made.text
+    assert row_state(w, g, "2026-11-27", FRI) == ("cancelled", "holiday", True, None)
+    assert money(w, members) == base, "the day off moved the money"
+    voided = client(w, "owner").post(f"{DAYS}/{made.json()['dayOff']['id']}/void")
+    assert voided.status_code == 200 and [x["lessonId"] for x in voided.json()["restored"]] == [FRI], voided.text
+    assert row_state(w, g, "2026-11-27", FRI) is None
+    assert money(w, members) == base

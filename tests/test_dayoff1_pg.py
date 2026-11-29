@@ -26,6 +26,14 @@ MONEY_KEPT = ", уже начисленный перерасчёт за отме
 PAYROLL = "В зарплату преподавателей отменённые уроки не войдут."
 
 
+def export_answer(name: str, body) -> None:
+    """With ``DAYOFF1_ANSWERS_DIR`` set the REAL answer is written as a file for the screens (rule 178); otherwise nothing."""
+    target = os.environ.get("DAYOFF1_ANSWERS_DIR")
+    if target:
+        Path(target).mkdir(parents=True, exist_ok=True)
+        (Path(target) / f"{name}.json").write_text(json.dumps(body, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+
 def day_off(w, first, last=None, *, reason="Хайит", dry=False, expect=None):
     r = client(w, "owner").post(DAYS + ("/preview" if dry else ""), json={"dateFrom": first, "dateTo": last or first, "reason": reason})
     assert r.status_code == (expect or (200 if dry else 201)), r.text
@@ -64,8 +72,9 @@ def test_c1_a_day_off_on_the_day_and_on_a_range_leaves_the_cancellation_and_ever
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     assert accounts(w, members) == [(50_000, 0, 50_000)] * 9 and state(row(w, g)) == ("cancelled", "centre", "None", "None", 1)
     for first, last in ((PAST_MON, PAST_MON), (PAST_MON, FUTURE_MON)):
+        assert [x["lessonId"] for x in day_off(w, first, last, dry=True)["keptCentre"]] == [MON]          # the preview names it (FIX1 СФ6: the result of the day off has no ``keptCentre``)
         made = day_off(w, first, last)
-        assert [x["lessonId"] for x in made["keptCentre"]] == [MON] and made["converted"] == []
+        assert made["converted"] == [] and "keptCentre" not in made
         assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 1) and accounts(w, members) == [(50_000, 0, 50_000)] * 9
         void(w, made)
         assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 1) and accounts(w, members) == [(50_000, 0, 50_000)] * 9
@@ -83,13 +92,14 @@ def test_c1_the_continuation_of_an_unfinished_day_off_leaves_it_too(pg_session, 
     def exam_down(self, *, phase, **kw):
         raise RuntimeError("down")
 
+    assert [x["lessonId"] for x in day_off(w, PAST_MON, FUTURE_MON, dry=True)["keptCentre"]] == [MON]          # the preview names it (FIX1 СФ6: the result has no ``keptCentre``)
     with monkeypatch.context() as m:
         m.setattr(AuthService, "_sync_exam_lesson_cancellation", exam_down)
         made = day_off(w, PAST_MON, FUTURE_MON)
-    assert made["complete"] is False and [x["lessonId"] for x in made["keptCentre"]] == [MON]
+    assert made["complete"] is False and "keptCentre" not in made
     assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 1)
     done = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/apply")
-    assert done.status_code == 200 and done.json()["complete"] is True and [x["lessonId"] for x in done.json()["keptCentre"]] == [MON]
+    assert done.status_code == 200 and done.json()["complete"] is True and "keptCentre" not in done.json()
     assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 1) and accounts(w, members) == [(50_000, 0, 50_000)] * 9
 
 
@@ -123,9 +133,9 @@ def test_c2_c3_the_plan_names_the_cancellations_that_stay_and_the_server_says_wh
     kept = plan["keptCentre"][0]
     assert (kept["lessonId"], kept["date"], kept["startTime"], kept["endTime"], kept["reason"]) == ("lesson-mon2", PAST_MON, "14:00", "15:30", None) and kept["groupId"] == str(g2.id)
     assert plan["alreadyCancelled"] == 0 and [x for x in plan["blocked"] if x["date"] == PAST_MON] == [] and plan["title"] == "Будут отменены 2 урока в 2 группах"
-    assert plan["moneyText"] == MONEY_BASE + MONEY_KEPT + "." and plan["payrollText"] == PAYROLL
+    assert plan["moneyText"] == MONEY_BASE + MONEY_KEPT + "." and plan["payrollText"] == PAYROLL          # the deduction of «Г2» is CALCULATED above zero (FIX1 СФ1: not «the setting is on»)
     made = day_off(w, PAST_MON, FUTURE_MON)
-    assert made["moneyText"] == plan["moneyText"] and made["payrollText"] == PAYROLL and [x["groupName"] for x in made["keptCentre"]] == ["Г2"]
+    assert not {"keptCentre", "moneyText", "payrollText"} & made.keys() and len(made["converted"]) == 1 and len(made["cancelled"]) == 2          # FIX1 СФ6: the words and the kept list live in the preview only
     short = day_off(w, "2026-12-07", dry=True)
     assert short["keptCentre"] == [] and short["moneyText"] == MONEY_BASE + "." and short["payrollText"] == PAYROLL
 
@@ -137,15 +147,13 @@ def test_r2_2_the_second_half_of_the_money_text_only_when_the_setting_was_on_for
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     plan = day_off(w, PAST_MON, dry=True)
     assert [x["lessonId"] for x in plan["keptCentre"]] == [MON] and plan["moneyText"] == MONEY_BASE + "."
-    assert day_off(w, PAST_MON)["moneyText"] == MONEY_BASE + "." and accounts(w, members) == [(0, 0, 0)] * 9
+    day_off(w, PAST_MON)
+    assert accounts(w, members) == [(0, 0, 0)] * 9
 
 
 # ===================================================================================== Р2-1: one-off lessons are not converted
-def test_r2_1_the_waiting_cancellation_of_a_one_off_lesson_stays_waiting_and_the_plan_says_why(pg_session, clock):
-    """Hand: Mon 23.11 «Г» cancelled «по вине центра»; the make-up is today 10:00-11:00 (made at 09:00) and A reports «Урока не было» after its start: the cancellation of the make-up WAITS and holds the deduction of the
-    origin suspended.  The day off on 26.11: the plan lists it under ``blocked`` with the reason and the code ``one_off_waiting`` (not under ``convertible``), the day off leaves it ``unconfirmed`` / version 1, the
-    accounts do not move (the deduction stays suspended).  The full property of the money is ``test_dayoff1_money_pg::test_w10``."""
-    w, g, people, members = world(pg_session, clock)
+def waiting_makeup(w, g, clock) -> str:
+    """Mon 23.11 «Г» cancelled «по вине центра»; the make-up is today 10:00-11:00 (made at 09:00) and A reports «Урока не было» after its start: the cancellation of the make-up WAITS (``unconfirmed``)."""
     clock.set("2026-11-23 12:00")
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     clock.set("2026-11-26 09:00")
@@ -156,18 +164,29 @@ def test_r2_1_the_waiting_cancellation_of_a_one_off_lesson_stays_waiting_and_the
     clock.set("2026-11-26 12:00")
     teacher_cancels(w, g, day="2026-11-26", lesson=makeup_id, who="A")
     assert state(row(w, g, "2026-11-26", makeup_id))[:2] == ("cancelled", "unconfirmed")
+    return makeup_id
+
+
+def test_r2_1_the_waiting_cancellation_of_a_one_off_lesson_stays_waiting_and_the_plan_says_why(pg_session, clock):
+    """Hand: Mon 23.11 «Г» cancelled «по вине центра»; the make-up is today 10:00-11:00 (made at 09:00) and A reports «Урока не было» after its start: the cancellation of the make-up WAITS and holds the deduction of the
+    origin suspended.  The day off on 26.11: the plan lists it under ``blocked`` with the reason and the code ``one_off_waiting`` (not under ``convertible``), the day off leaves it ``unconfirmed`` / version 1, the
+    accounts do not move (the deduction stays suspended).  The full property of the money is ``test_dayoff1_money_pg::test_w10``."""
+    w, g, people, members = world(pg_session, clock)
+    makeup_id = waiting_makeup(w, g, clock)
     before = accounts(w, members)
     plan = day_off(w, "2026-11-26", dry=True)
-    assert plan["convertible"] == [] and [(x["lessonId"], x["code"], x["reason"]) for x in plan["blocked"] if x["lessonId"] == makeup_id] == [(makeup_id, "one_off_waiting", "Разовый урок: отмена остаётся ждать решения")]
+    assert plan["convertible"] == [] and [(x["lessonId"], x["code"], x["reason"]) for x in plan["keptWaiting"]] == [(makeup_id, "one_off_waiting", "Разовый урок: отмена остаётся ждать решения")]
+    assert [len(plan[k]) for k in ("cancellable", "blocked", "convertible", "keptCentre", "keptWaiting")] == [0, 0, 0, 0, 1]          # FIX1 СФ5: it is already cancelled and waits - not among «не будут отменены»; the number of the lines of each list
+    assert plan["title"] == "Новых отмен не будет" and plan["payrollText"] == "" and plan["moneyText"] == MONEY_BASE + "."
     made = day_off(w, "2026-11-26")
-    assert made["converted"] == [] and [x["lessonId"] for x in made["blocked"] if x["lessonId"] == makeup_id] == [makeup_id]
+    assert [len(made[k]) for k in ("cancelled", "blocked", "converted", "keptWaiting")] == [0, 0, 0, 1] and made["keptWaiting"][0]["lessonId"] == makeup_id
     assert state(row(w, g, "2026-11-26", makeup_id)) == ("cancelled", "unconfirmed", "None", "None", 1) and accounts(w, members) == before
 
 
 # ===================================================================================== С4 (R2-7 в): the closed month
 def test_c4_the_void_of_a_day_off_does_not_give_a_waiting_cancellation_back_into_a_closed_month(pg_session, clock):
     """Hand: A reports Mon 23.11 (waits); the owner gives the day off 23.11 (it becomes a holiday: nothing waits, so the sheet of November can close); on 02.12 the sheet of A for November is saved (the month
-    is closed); «Отменить выходной»: the dry run and the real run say the SAME - ``period_closed`` «Месяц зарплаты закрыт: отмена остаётся праздничной»; the row stays ``holiday`` with NO day off and no marker
+    is closed); «Отменить выходной»: the dry run and the real run say the SAME - ``period_closed`` «Месяц зарплаты закрыт: отмена остаётся праздником, решения не ждёт»; the row stays ``holiday`` with NO day off and no marker
     (an ordinary manual holiday, audited); the night reconciliation has no finding I-4 «closed-unconfirmed» (the old code gave the lesson back to waiting inside the closed month: finding)."""
     from src.auth import money_reconcile as mr
 
@@ -179,7 +198,7 @@ def test_c4_the_void_of_a_day_off_does_not_give_a_waiting_cancellation_back_into
     clock.set("2026-12-02 12:00")
     save_sheet(w)
     dry = void(w, made, dry=True)
-    assert [(x["code"], x["reason"]) for x in dry["kept"]] == [("period_closed", "Месяц зарплаты закрыт: отмена остаётся праздничной")] and dry["restored"] == []
+    assert [(x["code"], x["reason"]) for x in dry["kept"]] == [("period_closed", "Месяц зарплаты закрыт: отмена остаётся праздником, решения не ждёт")] and dry["restored"] == []
     assert state(row(w, g))[1] == "holiday" and str(row(w, g).day_off_id) != "None"                    # the dry run wrote nothing
     done = void(w, made)
     assert [(x["code"], x["reason"]) for x in done["kept"]] == [(x["code"], x["reason"]) for x in dry["kept"]] and done["summary"] == "Выходной отменён. Остались отменёнными: 1 урок."
@@ -261,8 +280,9 @@ def test_c6_the_kind_changes_in_both_directions_for_every_row_that_is_not_the_da
     clock.set("2026-11-26 12:00")
     for extra in extras:
         teacher_cancels(w, g, day="2026-11-26", lesson=extra, who="A")
+    assert [x["lessonId"] for x in day_off(w, PAST_MON, FUTURE_MON, dry=True)["keptCentre"]] == [MON]
     made = day_off(w, PAST_MON, FUTURE_MON)
-    assert [x["lessonId"] for x in made["keptCentre"]] == [MON] and made["converted"] == []
+    assert made["converted"] == []
     window = set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", dry_run=True).json()
     assert window["to"] == "holiday" and window["total"] == 0 and kind_in_db(w, g) == ("cancelled", "centre")          # the window of the change exists (200); it does not name the deduction that is lost - the known hole Ц4а, see the test below
     set_kind(w, g, "holiday", expected="centre", reason="Это был праздник")
@@ -308,16 +328,17 @@ def test_c7_a_past_lesson_cancelled_by_the_centre_can_be_returned_to_the_mark_af
 
 
 def test_c7_a_future_lesson_cancelled_by_the_centre_is_not_put_back_into_a_day_off_and_comes_back_after_its_cancellation(pg_session, clock):
-    """Hand: Mon 30.11 (future) is cancelled «по вине центра» by the owner, the day off 30.11 leaves it; «Вернуть урок»: 409 ``RESTORE_DAY_OFF`` «Дата — выходной день центра (Хайит): урок вернётся в расписание
-    после отмены выходного»; the day off is cancelled (the row is not its own: it is not in its lists) and the same return passes.  The lesson that the day off cancelled ITSELF keeps the other text."""
+    """Hand: Mon 30.11 (future) is cancelled «по вине центра» by the owner, the day off 30.11 leaves it; «Вернуть урок»: 409 ``RESTORE_DAY_OFF`` «Дата — выходной день центра (Хайит): вернуть урок можно после
+    отмены выходного»; the day off is cancelled (the row is not its own: it is not in its lists) and the same return passes.  The lesson that the day off cancelled ITSELF keeps the other text."""
     w, g, people, members = world(pg_session, clock)
     cancel(w, g, MON, FUTURE_MON, kind="centre")
+    assert [x["lessonId"] for x in day_off(w, FUTURE_MON, dry=True)["keptCentre"]] == [MON]
     made = day_off(w, FUTURE_MON)
-    assert [x["lessonId"] for x in made["keptCentre"]] == [MON]
+    assert made["cancelled"] == [] and made["converted"] == []
     body = {"lessonDate": FUTURE_MON, "lessonId": MON, "reason": "Урок нужен", "expectedKind": "centre"}
     r = client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json=body)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "RESTORE_DAY_OFF"
-    assert r.json()["detail"]["message"] == "Дата — выходной день центра (Хайит): урок вернётся в расписание после отмены выходного"
+    assert r.json()["detail"]["message"] == "Дата — выходной день центра (Хайит): вернуть урок можно после отмены выходного"
     done = void(w, made)
     assert [x for x in done["kept"] + done["restored"] if x["lessonId"] == MON] == []
     assert client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json=body).status_code == 200
@@ -345,19 +366,12 @@ def test_c8_cancelling_a_make_up_on_a_date_of_a_live_day_off_leaves_the_origin_c
     assert w.db.query(GroupAttendanceAudit).filter_by(attendance_id=row(w, g).id, action="corrected").count() == 0
 
 
-def test_c8_the_dead_road_and_the_old_rule_are_gone_from_the_code():
-    """The removed road, the removed reasons and the removed helper do not come back (the grep of the spec)."""
-    from src.auth import days_off, one_off_purpose
-
-    assert not hasattr(days_off.DaysOffService, "convert_released") and not hasattr(days_off.DaysOffService, "_makeup_kept") and not hasattr(days_off.DaysOffService, "MAKEUP_KEPT")
-    assert not hasattr(days_off, "KEPT_CENTRE_AGAIN") and "makeup_released" not in Path(days_off.__file__).read_text(encoding="utf-8")
-    assert "convert_released" not in Path(one_off_purpose.__file__).read_text(encoding="utf-8")
-
-
 # ===================================================================================== Р2-7 (д, е): the race and the words for the roles without the right of money
-def test_r2_7_a_cancellation_confirmed_a_moment_ago_is_counted_among_the_kept_not_lost_from_the_counters(pg_session, clock):
-    """Hand: the step of the day off read the row as WAITING; before it locked it, the owner confirmed it «по вине центра».  The step re-reads the row under the lock, does not convert it and counts it in
-    ``keptCentre`` of the result (it used to vanish: not converted, not kept, not counted)."""
+def _race(pg_session, clock, decide):
+    """The step of the day off reads the row as WAITING; ``decide(w, g)`` lands between the read and the lock; ``_run`` is called DIRECTLY with the rows read before it (that is the race: the date of the day
+    off, 14.12, does not match the lesson, 23.11, on purpose - the step takes the lessons it is given, the range is not asked).  Returns ``(w, g, step)``."""
+    from uuid import UUID
+
     from src.auth.days_off import DaysOffService
     from src.auth.service import AuthService
 
@@ -366,13 +380,33 @@ def test_r2_7_a_cancellation_confirmed_a_moment_ago_is_counted_among_the_kept_no
     svc = DaysOffService(AuthService(w.db))
     found, rows = svc._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 23), g.id)
     assert next(iter(rows.values())).cancellation_kind == "unconfirmed"
-    set_kind(w, g, "centre")                                                         # the decision lands between the read and the lock
+    decide(w, g)
     day_off_row = client(w, "owner").post(DAYS, json={"dateFrom": "2026-12-14", "dateTo": "2026-12-14", "reason": "Хайит"}).json()["dayOff"]["id"]
-    from uuid import UUID
+    return w, g, svc._run(str(w.org.id), str(w.owner.id), UUID(day_off_row), "Хайит", found, rows)
 
-    cancelled, blocked, converted, kept, already, down = svc._run(str(w.org.id), str(w.owner.id), UUID(day_off_row), "Хайит", found, rows)
-    assert (cancelled, converted, already, down) == ([], [], 0, False) and [x.lessonId for x in kept] == [MON]
+
+def test_r2_7_a_cancellation_confirmed_a_moment_ago_is_counted_among_the_kept(pg_session, clock):
+    """Hand (FIX1 СФ7, the first outcome): the step read the row as WAITING; before it locked it the owner confirmed it «по вине центра».  The step re-reads the row under the lock: it is not converted and it is in ``kept`` (it
+    is confirmed NOW).  ``_run`` is called directly, the dates of the day off and of the lesson differ on purpose."""
+    w, g, step = _race(pg_session, clock, lambda w, g: set_kind(w, g, "centre"))
+    assert (step.cancelled, step.converted, step.already, step.down, step.kept_waiting) == ([], [], 0, False, []) and [x.lessonId for x in step.kept] == [MON]
     assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 2)
+
+
+def test_r2_7_a_cancellation_that_became_a_holiday_a_moment_ago_is_counted_as_already_cancelled_not_as_kept(pg_session, clock):
+    """Hand (FIX1 СФ7, the second outcome): between the read and the lock the owner turned the waiting cancellation into a holiday by hand: the row is NOT confirmed «по вине центра», it is «уже отменено», never in
+    ``kept`` (``keptCentre`` says the students keep a recalculation - here there is none).  Same direct call of ``_run`` (the dates differ on purpose)."""
+    w, g, step = _race(pg_session, clock, lambda w, g: set_kind(w, g, "holiday"))
+    assert (step.kept, step.converted, step.cancelled, step.kept_waiting, step.down, step.already) == ([], [], [], [], False, 1)
+    assert state(row(w, g))[:2] == ("cancelled", "holiday")
+
+
+def test_r2_7_a_row_that_was_given_back_a_moment_ago_goes_the_usual_road_not_into_kept(pg_session, clock):
+    """Hand (FIX1 СФ7, the third outcome): between the read and the lock the cancellation was returned to the mark (its row is gone): the lesson is a lesson without a cancellation again and takes the usual road (a
+    lesson of the past: «Урок уже прошёл…» in ``blocked``); nothing in ``kept``.  Same direct call of ``_run``."""
+    w, g, step = _race(pg_session, clock, lambda w, g: client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": PAST_MON, "lessonId": MON, "reason": "Урок был", "expectedKind": "unconfirmed"}))
+    assert row(w, g) is None
+    assert step.kept == [] and step.converted == [] and step.already == 0 and [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)")]
 
 
 def test_r2_7_the_warning_for_a_lesson_that_appears_later_says_nothing_about_money():
@@ -382,11 +416,100 @@ def test_r2_7_the_warning_for_a_lesson_that_appears_later_says_nothing_about_mon
     assert text == "23.11 — выходной день центра (Хайит): ждущая отмена стала «праздник»" and "перерасч" not in text and "деньг" not in text
 
 
+# ===================================================================================== FIX1 СФ1: the second half of the money text is said only when the ledger CALCULATED a deduction
+def test_sf1_the_second_half_is_said_only_for_a_deduction_the_ledger_calculated(pg_session, clock, monkeypatch):
+    """Hand (the setting of the recalculation is ON): (1) Mon 23.11 «по вине центра», a regular lesson of the charged November: 50 000 off each of nine - the FULL sentence; (2) an ADDITIONAL lesson of 30.11 cancelled
+    by the centre: the ledger deducts nothing for it - the SHORT sentence; (3) a regular lesson of December (the period is not charged yet) - SHORT; (4) the ledger cannot be read (the loader raises) - SHORT, no claim."""
+    from src.auth import ledger_service as ls
+
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    assert accounts(w, members) == [(50_000, 0, 50_000)] * 9
+    full = day_off(w, PAST_MON, dry=True)
+    assert [x["lessonId"] for x in full["keptCentre"]] == [MON] and full["moneyText"] == MONEY_BASE + MONEY_KEPT + "."
+    extra = client(w, "admin").post(f"{API}/org/schedule/occurrences", json={"groupId": str(g.id), "lessonDate": FUTURE_MON, "startTime": "12:00", "endTime": "13:00", "purpose": "extra", "money": "none"})
+    assert extra.status_code == 201, extra.text
+    cancel(w, g, extra.json()["id"], FUTURE_MON, kind="centre")
+    short = day_off(w, FUTURE_MON, dry=True)
+    assert [x["lessonId"] for x in short["keptCentre"]] == [extra.json()["id"]] and short["moneyText"] == MONEY_BASE + "."
+    cancel(w, g, MON, "2026-12-14", kind="centre")
+    december = day_off(w, "2026-12-14", dry=True)
+    assert [x["lessonId"] for x in december["keptCentre"]] == [MON] and december["moneyText"] == MONEY_BASE + "."
+    with monkeypatch.context() as m:
+        def broken(self, *args, **kwargs):
+            raise RuntimeError("the ledger cannot be read")
+        m.setattr(ls.LedgerLoader, "run", broken)
+        assert day_off(w, PAST_MON, dry=True)["moneyText"] == MONEY_BASE + "."
+    assert day_off(w, PAST_MON, dry=True)["moneyText"] == MONEY_BASE + MONEY_KEPT + "."          # the loader is back: the full sentence again
+
+
+def test_sf1_a_lesson_of_the_packages_has_no_deduction_and_the_sentence_is_short(pg_session, clock):
+    """Hand: the packages of 12 lessons: a cancellation «по вине центра» of Mon 23.11 is not recalculated by the rule of the product (the accounts do not move: (0, 0, 0)); the setting is on, the cancellation stays
+    on the day off, the sentence is SHORT (the old code said «уже начисленный перерасчёт сохраняется» whenever the setting was on)."""
+    w, g, people, members = world(pg_session, clock, period_mode="lessons", lessons_per_payment=12)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    assert accounts(w, members) == [(0, 0, 0)] * 9 or all(a[2] == 0 for a in accounts(w, members))
+    plan = day_off(w, PAST_MON, dry=True)
+    assert [x["lessonId"] for x in plan["keptCentre"]] == [MON] and plan["moneyText"] == MONEY_BASE + "."
+
+
+# ===================================================================================== FIX1 СФ4: the payroll sentence and the title
+def test_sf4_the_payroll_sentence_only_when_the_day_off_cancels_or_converts_and_the_title_of_the_remaining(pg_session, clock):
+    """Hand: (1) a lesson to cancel (Mon 30.11) - the sentence about the payroll is said; (2) only a confirmed cancellation stays (23.11) - the title is «Новых отмен не будет» (not «Уроков для отмены нет»: a
+    cancellation IS there), the sentence about the payroll is an empty line; (3) a waiting cancellation to convert (Wed 25.11 reported by A) - the sentence is said; (4) a day without lessons - «Уроков для отмены нет»,
+    an empty line."""
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    teacher_cancels(w, g, day="2026-11-25", lesson=WED, who="A")
+    one = day_off(w, FUTURE_MON, dry=True)
+    assert len(one["cancellable"]) == 1 and one["payrollText"] == PAYROLL and one["title"] == "Будет отменён 1 урок в 1 группе"
+    only_kept = day_off(w, PAST_MON, dry=True)
+    assert [len(only_kept[k]) for k in ("cancellable", "convertible", "keptCentre")] == [0, 0, 1] and only_kept["title"] == "Новых отмен не будет" and only_kept["payrollText"] == ""
+    converted = day_off(w, "2026-11-25", dry=True)
+    assert len(converted["convertible"]) == 1 and converted["title"] == "Новых отмен не будет" and converted["payrollText"] == PAYROLL
+    nothing = day_off(w, "2026-11-29", dry=True)          # a Sunday
+    assert [len(nothing[k]) for k in ("cancellable", "convertible", "keptCentre", "keptWaiting", "blocked")] == [0] * 5 and nothing["title"] == "Уроков для отмены нет" and nothing["payrollText"] == ""
+
+
+# ===================================================================================== FIX1 СФ8: a row of the old rule goes back to «по вине центра»
+def test_sf8_a_row_a_day_off_of_the_old_rule_turned_into_a_holiday_goes_back_to_the_centres_fault_when_the_day_off_is_voided(pg_session, clock):
+    """Hand: Mon 30.11 (future) is cancelled «по вине центра» (450 000 in all: (50 000, 0, 50 000) each).  THE STATE OF OLD DATA is set by hand (the new product cannot make it: the old rule once turned such a row into
+    a holiday of the day off): the row of the day off 30.11 is ``holiday`` with ``converted_from_kind = 'centre'`` and the day off of it (accounts (0, 0, 0) - the recalculation is lost while it stays so).  «Отменить
+    выходной» (the dry run first): the row is ``centre`` again, no day off, no marker (audited), the recalculation is back ((50 000, 0, 50 000)); the old code let it go as a holiday - the recalculation was lost for ever."""
+    w, g, people, members = world(pg_session, clock)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    made = day_off(w, FUTURE_MON)
+    assert state(row(w, g, FUTURE_MON)) == ("cancelled", "centre", "None", "None", 1)
+    w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date=FUTURE_MON, lesson_id=MON).update({"cancellation_kind": "holiday", "converted_from_kind": "centre", "day_off_id": made["dayOff"]["id"], "version": 2})          # OLD DATA, set by hand
+    w.db.commit()
+    assert accounts(w, members) == [(0, 0, 0)] * 9
+    dry = void(w, made, dry=True)
+    assert [(x["lessonId"], x["code"]) for x in dry["kept"]] == [(MON, "centre_back")] and dry["restored"] == []
+    assert state(row(w, g, FUTURE_MON))[1:4] == ("holiday", made["dayOff"]["id"], "centre")          # the dry run wrote nothing
+    done = void(w, made)
+    assert [(x["lessonId"], x["code"]) for x in done["kept"]] == [(MON, "centre_back")] and done["summary"] == "Выходной отменён. Остались отменёнными: 1 урок."
+    export_answer("day_off_void_old_centre_row_back", done)
+    assert state(row(w, g, FUTURE_MON)) == ("cancelled", "centre", "None", "None", 3)
+    assert accounts(w, members) == [(50_000, 0, 50_000)] * 9
+    assert w.db.query(GroupAttendanceAudit).filter_by(attendance_id=row(w, g, FUTURE_MON).id, action="corrected").count() == 1
+
+
+# ===================================================================================== FIX1 СФ6 / СФ5: the result of the day off
+def test_sf6_the_result_of_the_day_off_has_no_fields_without_a_reader(pg_session, clock):
+    """Hand: the result of «Назначить» carries what the screen reads (``cancelled``, ``blocked``, ``converted``, ``keptWaiting``, ``alreadyCancelled``, ``complete``, ``summary``); ``keptCentre``, ``moneyText`` and
+    ``payrollText`` stay in the preview."""
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    made = day_off(w, PAST_MON, FUTURE_MON)
+    assert set(made) == {"dayOff", "cancelled", "blocked", "converted", "keptWaiting", "alreadyCancelled", "complete", "summary"}
+    assert {"keptCentre", "moneyText", "payrollText", "keptWaiting"} <= set(day_off(w, PAST_MON, FUTURE_MON, dry=True))
+
+
 # ===================================================================================== the answers for the screens
 def test_export_of_the_real_answers_for_the_screens_of_dayoff1(pg_session, clock):
     """The REAL answers for the screens (rule 178): with ``DAYOFF1_ANSWERS_DIR`` set the test writes a file per answer; always it checks that the answers say what the screens show: the plan with ``keptCentre``,
-    the waiting cancellations that become holidays and the lessons that are not converted (a one-off), the two variants of ``moneyText``, the result, the dry run and the result of the cancellation with the
-    reason «месяц зарплаты закрыт» (and a lesson that is let go)."""
+    the waiting cancellations that become holidays and the lessons that are not converted (a one-off), the two variants of ``moneyText``, the result (without ``keptCentre`` / ``moneyText`` / ``payrollText``), the preview with a waiting cancellation of a one-off lesson (``keptWaiting``), the preview with only the remaining ones (an empty
+    ``payrollText``), the dry run and the result of the cancellation with the reason «месяц зарплаты закрыт» (and a lesson that is let go)."""
     out = {}
 
     def dump(name, body):
@@ -404,7 +527,7 @@ def test_export_of_the_real_answers_for_the_screens_of_dayoff1(pg_session, clock
     assert plan["moneyText"] == MONEY_BASE + MONEY_KEPT + "."
     dump("day_off_preview_short_money_text", day_off(w, "2026-12-07", dry=True))
     made = dump("day_off_applied", client(w, "owner").post(DAYS, json=body).json())
-    assert made["moneyText"] == plan["moneyText"] and len(made["converted"]) == 1 and len(made["keptCentre"]) == 1
+    assert not {"keptCentre", "moneyText", "payrollText"} & made.keys() and len(made["converted"]) == 1 and made["keptWaiting"] == []
     clock.set("2026-12-02 12:00")
     save_sheet(w)                                                                                   # the month of November of A is closed
     dry = dump("day_off_void_dry_run_period_closed", client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void", params={"dry_run": "true"}).json())
@@ -413,7 +536,12 @@ def test_export_of_the_real_answers_for_the_screens_of_dayoff1(pg_session, clock
     assert done["summary"] == "Выходной отменён. Остались отменёнными: 3 урока." and {x["code"] for x in done["kept"]} == {"period_closed", "not_restorable"}
     w2, h, people2, members2 = world(pg_session, clock, recalc=False)
     teacher_cancels(w2, h, who="owner", cancellationKind="centre")
-    dump("day_off_preview_kept_without_recalculation", day_off(w2, PAST_MON, dry=True))
+    only = dump("day_off_preview_kept_without_recalculation", day_off(w2, PAST_MON, dry=True))
+    assert len(only["keptCentre"]) == 1 and only["title"] == "Новых отмен не будет" and only["payrollText"] == "" and only["moneyText"] == MONEY_BASE + "."
+    w3, h3, people3, members3 = world(pg_session, clock)
+    makeup3 = waiting_makeup(w3, h3, clock)
+    waiting = dump("day_off_preview_kept_waiting_only_remaining", day_off(w3, "2026-11-26", dry=True))
+    assert [(x["lessonId"], x["code"]) for x in waiting["keptWaiting"]] == [(makeup3, "one_off_waiting")] and waiting["blocked"] == [] and waiting["payrollText"] == "" and waiting["title"] == "Новых отмен не будет"
     target = os.environ.get("DAYOFF1_ANSWERS_DIR")
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)

@@ -280,7 +280,7 @@ def test_8_a_manual_cancellation_of_the_centre_stays_the_centres_under_a_day_off
     plan = c.post(f"{API}/org/days-off/preview", json={k: v for k, v in DAY.items() if k != "reason"}).json()
     assert [l["groupName"] for l in plan["keptCentre"]] == ["Группа 1"] and plan["convertible"] == [] and len(plan["cancellable"]) == 2
     out = c.post(f"{API}/org/days-off", json=DAY).json()
-    assert [l["groupName"] for l in out["keptCentre"]] == ["Группа 1"] and out["converted"] == [] and len(out["cancelled"]) == 2
+    assert "keptCentre" not in out and out["converted"] == [] and len(out["cancelled"]) == 2          # the kept one is named by the preview above (FIX1 СФ6)
     assert kind_of(w, gs[0], "2026-10-21", "lesson-wed") == "centre"
     assert w.db.query(GroupAttendanceAudit).filter_by(group_id=gs[0].id, action="corrected").count() == 0
     voided = c.post(f"{API}/org/days-off/{out['dayOff']['id']}/void").json()

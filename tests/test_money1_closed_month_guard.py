@@ -375,6 +375,8 @@ def test_a_day_off_leaves_the_lessons_of_a_closed_month_alone_and_names_them(pg_
     """The class SKIPS: a day off on 26.10 (the lesson cancelled by the centre in the closed October) does not turn it into a holiday and does not touch a held lesson."""
     c = money_world(pg_session, clock)
     before = db_fingerprint(c.w.db)
+    plan = _rest(c.w, "owner", "POST", "/org/days-off/preview", json={"dateFrom": "2026-10-21", "dateTo": "2026-10-26", "reason": "Праздник"})
+    assert plan.status_code == 200 and [item["date"] for item in plan.json()["keptCentre"]] == ["2026-10-26"], plan.text          # the preview names the kept one (FIX1 СФ6: the result has no ``keptCentre``)
     r = _rest(c.w, "owner", "POST", "/org/days-off", json={"dateFrom": "2026-10-21", "dateTo": "2026-10-26", "reason": "Праздник"})
     assert r.status_code == 201, r.text
     changed = changed_tables(before, db_fingerprint(c.w.db))
@@ -385,7 +387,7 @@ def test_a_day_off_leaves_the_lessons_of_a_closed_month_alone_and_names_them(pg_
     assert body["cancelled"] == [] and body["converted"] == [], body                   # nothing of the closed October was cancelled or turned into a holiday
     assert reasons["2026-10-23"] == "Месяц закрыт: урок не меняется, пока месяц не переоткрыт"        # a lesson nobody started
     assert reasons["2026-10-21"] == "Урок уже проведён"
-    assert "2026-10-26" not in reasons and [item["date"] for item in body["keptCentre"]] == ["2026-10-26"]       # DAYOFF-1: the confirmed cancellation of the centre of the closed October is not touched in ANY month (was: blocked with «Отмена «по вине центра» в закрытом месяце…»)
+    assert "2026-10-26" not in reasons and "keptCentre" not in body       # DAYOFF-1: the confirmed cancellation of the centre of the closed October is not touched in ANY month (was: blocked with «Отмена «по вине центра» в закрытом месяце…»)
 
 
 @needs_pg

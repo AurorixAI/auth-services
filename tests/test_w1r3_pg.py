@@ -103,9 +103,10 @@ def test_r3_1_a_confirmed_centre_cancellation_stays_the_centres_and_a_waiting_on
     g = old_group(w)
     legacy_cancel(w, g, "2026-09-07", "unconfirmed")                                          # waits
     legacy_cancel(w, g, "2026-09-14", "centre")                                               # confirmed
+    plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-09-07", "dateTo": "2026-09-14", "reason": "Хайит"}).json()          # the preview names the kept one (FIX1 СФ6: the result has no ``keptCentre``)
+    assert [x["date"] for x in plan["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
     made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-09-07", "dateTo": "2026-09-14", "reason": "Хайит"}).json()
-    assert [x["date"] for x in made["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"]
-    assert [x["date"] for x in made["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
+    assert [x["date"] for x in made["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and "keptCentre" not in made
     row = row_of(w, g, "lesson-x", "2026-09-14")
     assert (row.cancellation_kind, row.day_off_id, row.converted_from_kind, row.version) == ("centre", None, None, 1)
     waiting = row_of(w, g, "lesson-x", "2026-09-07")
@@ -134,9 +135,9 @@ def test_r3_2_a_day_off_does_not_convert_waiting_cancellations_of_a_closed_month
     assert [x["date"] for x in plan["convertible"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and [x["date"] for x in plan["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
     made = client(w, "owner").post(DAYS, json={**closed_range, "reason": "Задним числом"}).json()
     assert made["converted"] == [] and [x["date"] for x in made["blocked"] if x["lessonId"] == "lesson-x"] == ["2026-08-31"]
-    assert [x["date"] for x in made["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-08-24"]
+    assert "keptCentre" not in made          # the kept one of the closed range was named by its preview above (``plan["keptCentre"]`` 2026-08-24)
     made2 = client(w, "owner").post(DAYS, json={**open_range, "reason": "Во вторник"}).json()
-    assert [x["date"] for x in made2["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and [x["date"] for x in made2["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
+    assert [x["date"] for x in made2["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and "keptCentre" not in made2          # 2026-09-14 was named by its preview above
     w.db.expire_all()
     rows = {r.lesson_date: r for r in w.db.query(GroupAttendance).filter_by(group_id=g.id)}
     assert (rows["2026-08-31"].cancellation_kind, rows["2026-08-31"].day_off_id, rows["2026-08-31"].version) == ("unconfirmed", None, 1)           # untouched

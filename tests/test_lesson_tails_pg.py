@@ -154,8 +154,8 @@ def day_off(w, g, reason="Хайит", day=PAST_MON, dry=False):
 
 def test_s2_the_title_of_the_dry_run_has_three_states_and_the_result_has_its_sentence(pg_session, clock):
     """Hand (today Thu 26.11 12:00; Mon 23.11 / Wed 25.11 are past, Mon 30.11 ahead): (1) on 23.11 «Г» WAITS (A reported) and «Г2» was cancelled «по вине центра» by the owner: nothing is cancelled, one waiting
-    cancellation is converted, one confirmed is left (``keptCentre`` 1): «Новых отмен не будет»; (1b) on 16.11 only a confirmed «по вине центра» (``keptCentre`` 1, nothing converted): «Уроков для отмены нет»
-    (DAYOFF-1: the confirmed one is not a new cancellation); (2) a day with only a held lesson (Wed 25.11 completed) -> «Уроков для отмены нет»; (3) the lessons ahead (Mon 30.11, «Г» and «Г2») -> «Будут отменены 2 урока в 2 группах» (the second group is new in this test).
+    cancellation is converted, one confirmed is left (``keptCentre`` 1): «Новых отмен не будет»; (1b) on 16.11 only a confirmed «по вине центра» (``keptCentre`` 1, nothing converted): «Новых отмен не будет»
+    (DAYOFF-1: the confirmed one is not a new cancellation; DAYOFF-1 FIX1 СФ4: a cancellation IS there, so not «Уроков для отмены нет»); (2) a day with only a held lesson (Wed 25.11 completed) -> «Уроков для отмены нет»; (3) the lessons ahead (Mon 30.11, «Г» and «Г2») -> «Будут отменены 2 урока в 2 группах» (the second group is new in this test).
     The applied day off 30.11 says its sentence: «Выходной назначен: отменено уроков 2.»"""
     w, g, people, members = world(pg_session, clock)
     g2 = second_group(pg_session, w)
@@ -167,7 +167,7 @@ def test_s2_the_title_of_the_dry_run_has_three_states_and_the_result_has_its_sen
     assert (len(plan["cancellable"]), len(plan["convertible"]), len(plan["keptCentre"]), plan["title"]) == (0, 1, 1, "Новых отмен не будет") and "text" not in plan
     teacher_cancels(w, g2, day="2026-11-16", lesson="lesson-mon2", who="owner", cancellationKind="centre")
     only_kept = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-16", "dateTo": "2026-11-16", "reason": "Хайит"}).json()
-    assert (len(only_kept["cancellable"]), len(only_kept["convertible"]), len(only_kept["keptCentre"]), only_kept["title"]) == (0, 0, 1, "Уроков для отмены нет")
+    assert (len(only_kept["cancellable"]), len(only_kept["convertible"]), len(only_kept["keptCentre"]), only_kept["title"]) == (0, 0, 1, "Новых отмен не будет")
     reconcile(w, g, "2026-11-25")
     from tests.lesson_rules_helpers import save
     save(w, g, people, "2026-11-25", marks=marks_of(people, first_present=2))
@@ -224,13 +224,15 @@ def test_s3_a_mixed_void_names_returned_waiting_and_still_cancelled(pg_session, 
     g2 = second_group(pg_session, w)
     teacher_cancels(w, g)
     teacher_cancels(w, g2, lesson="lesson-mon2", who="owner", cancellationKind="centre")
+    plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": PAST_MON, "dateTo": "2026-11-30", "reason": "Хайит"}).json()
+    assert [x["groupName"] for x in plan["keptCentre"]] == ["Г2"]          # the preview names the confirmed one (FIX1 СФ6: the result has no ``keptCentre``)
     made = client(w, "owner").post(DAYS, json={"dateFrom": PAST_MON, "dateTo": "2026-11-30", "reason": "Хайит"})
     assert made.status_code == 201, made.text
     did = made.json()["dayOff"]["id"]
     done = client(w, "owner").post(f"{DAYS}/{did}/void")
     assert done.status_code == 200, done.text
     assert [k["code"] for k in done.json()["kept"]] == ["waiting_again"] and len(done.json()["restored"]) == 2
-    assert [x["groupName"] for x in made.json()["keptCentre"]] == ["Г2"] and len(made.json()["converted"]) == 1
+    assert "keptCentre" not in made.json() and len(made.json()["converted"]) == 1          # FIX1 СФ6; «Г2» (confirmed) is named by the preview above
     assert done.json()["summary"] == "Выходной отменён. В расписание вернулось: 2 урока; снова ждут решения: 1 урок."
 
 

@@ -287,7 +287,7 @@ def test_c5_a_day_off_given_afterwards_leaves_the_row_as_it_is_and_the_preview_n
     assert plan["convertible"] == [] and plan["blocked"] == [] and plan["alreadyCancelled"] == 0
     assert [(x["lessonId"], x["date"], x["reason"]) for x in plan["keptCentre"]] == [(ORIGIN, ORIGIN_DAY, None)]
     made = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": ORIGIN_DAY, "dateTo": ORIGIN_DAY, "reason": "Хайит"})
-    assert made.status_code == 201 and made.json()["converted"] == [] and [x["lessonId"] for x in made.json()["keptCentre"]] == [ORIGIN]
+    assert made.status_code == 201 and made.json()["converted"] == [] and "keptCentre" not in made.json()          # named by the preview above (FIX1 СФ6)
     row = row_of(w, w.G1, ORIGIN, ORIGIN_DAY)
     assert (row.status, row.cancellation_kind, row.day_off_id, row.made_up_by) == ("cancelled", "centre", None, mk)
     # voiding the day off does not touch a row that was never the day off's

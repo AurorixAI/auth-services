@@ -59,8 +59,10 @@ def test_a3_a_day_off_over_a_cancellation_of_the_centre_writes_no_record_of_the_
     ``keptCentre`` names it, no record of the kind is written, the teacher reads nothing about the kind; the void does not touch it either.  The records of the kind for a WAITING cancellation (there and back) live in
     ``test_lesson_tails_pg::test_s1_a_day_off_given_and_voided_leaves_no_line_of_the_kind_to_the_teacher_the_owner_keeps_both`` (the world with a past lesson)."""
     sheet(w, "admin", w.G1, "lesson-l1", NEXT, reason="По ошибке")                                    # «по вине центра» by hand
+    plan = client(w, "owner").post(DAYS + "/preview", json={"dateFrom": NEXT, "dateTo": NEXT, "reason": "Хайит"}).json()
+    assert [x["lessonId"] for x in plan["keptCentre"]] == ["lesson-l1"]          # the preview names it (FIX1 СФ6: the result has no ``keptCentre``)
     made = day_off(w, NEXT, "Хайит")
-    assert made["converted"] == [] and [x["lessonId"] for x in made["keptCentre"]] == ["lesson-l1"]
+    assert made["converted"] == [] and "keptCentre" not in made
     kinds = [i for i in of_lesson(decided(w), NEXT, w.G1) if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"]
     assert kinds == []
     assert [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"] == []

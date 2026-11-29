@@ -107,10 +107,12 @@ def test_d2_a_day_off_leaves_a_centre_cancellation_as_it_is_and_the_payroll_and_
     choose(w, basis)
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     assert kind_of(w, g) == ("cancelled", "centre") and pay(w) == (0, 0)
+    plan = client(w, "owner").post(f"{API}/org/days-off/preview", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"}).json()
+    assert len(plan["keptCentre"]) == 1 and plan["convertible"] == [] and plan["blocked"] == []          # the preview names the kept one (FIX1 СФ6: the result has no ``keptCentre``)
     r = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["converted"] == [] and body["blocked"] == [] and len(body["keptCentre"]) == 1, body
+    assert body["converted"] == [] and body["blocked"] == [] and "keptCentre" not in body, body
     assert kind_of(w, g) == ("cancelled", "centre") and pay(w) == (0, 0) and standing(w, g) == [str(w.B.id)]
     v = client(w, "owner").post(f"{API}/org/days-off/{body['dayOff']['id']}/void")
     assert v.status_code == 200, v.text
