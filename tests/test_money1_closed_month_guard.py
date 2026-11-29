@@ -384,7 +384,8 @@ def test_a_day_off_leaves_the_lessons_of_a_closed_month_alone_and_names_them(pg_
     reasons = {item["date"]: item["reason"] for item in body["blocked"]}
     assert body["cancelled"] == [] and body["converted"] == [], body                   # nothing of the closed October was cancelled or turned into a holiday
     assert reasons["2026-10-23"] == "Месяц закрыт: урок не меняется, пока месяц не переоткрыт"        # a lesson nobody started
-    assert reasons["2026-10-26"].startswith("Отмена «по вине центра» в закрытом месяце") and reasons["2026-10-21"] == "Урок уже проведён"
+    assert reasons["2026-10-21"] == "Урок уже проведён"
+    assert "2026-10-26" not in reasons and [item["date"] for item in body["keptCentre"]] == ["2026-10-26"]       # DAYOFF-1: the confirmed cancellation of the centre of the closed October is not touched in ANY month (was: blocked with «Отмена «по вине центра» в закрытом месяце…»)
 
 
 @needs_pg

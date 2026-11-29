@@ -87,7 +87,7 @@ def test_1_the_kind_is_not_changed_for_a_lesson_that_is_not_cancelled_a_day_off_
     assert put("2026-10-21", "lesson-wed").status_code == 404                                    # not cancelled
     client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": "2026-10-26", "dateTo": "2026-10-26", "reason": "Хайит"})
     r = put("2026-10-26", "lesson-mon")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "CANCELLED_BY_DAY_OFF"
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "CANCELLED_BY_DAY_OFF"   # the lesson is the day off's own
     client(w, "admin").post(f"{API}/org/groups/{g.id}/lesson-move", json={
         "lessonId": "lesson-wed", "lessonDate": "2026-10-28", "newDate": "2026-10-29", "startTime": "10:00", "endTime": "11:00", "reason": "Перенос по просьбе центра"})
     r = put("2026-10-28", "lesson-wed")
@@ -268,7 +268,9 @@ def test_8_a_lesson_under_another_live_day_off_is_not_given_back(three_groups, m
     assert w.db.query(GroupAttendance).filter_by(org_id=w.org.id, status="cancelled").count() == 0
 
 
-def test_8_a_manual_cancellation_of_the_centre_becomes_a_holiday(three_groups, monkeypatch):
+def test_8_a_manual_cancellation_of_the_centre_stays_the_centres_under_a_day_off(three_groups, monkeypatch):
+    """DAYOFF-1 (was: it became a holiday, its void gave the kind back): the preview names it in ``keptCentre`` (not in ``convertible``), the two other groups are cancelled, the cancellation is untouched (kind,
+    no day off, no audit row), the void of the day off does not mention it."""
     w, gs, ss, ms = three_groups
     set_payments(w, centre_cancel_recalc=False, recalc_history=[{"from": "2026-10-01", "on": True}])
     exam_stub(monkeypatch, lambda *a: None)
@@ -276,16 +278,13 @@ def test_8_a_manual_cancellation_of_the_centre_becomes_a_holiday(three_groups, m
     assert kind_of(w, gs[0], "2026-10-21", "lesson-wed") == "centre"
     c = client(w, "owner")
     plan = c.post(f"{API}/org/days-off/preview", json={k: v for k, v in DAY.items() if k != "reason"}).json()
-    assert [l["groupName"] for l in plan["convertible"]] == ["Группа 1"] and len(plan["cancellable"]) == 2
+    assert [l["groupName"] for l in plan["keptCentre"]] == ["Группа 1"] and plan["convertible"] == [] and len(plan["cancellable"]) == 2
     out = c.post(f"{API}/org/days-off", json=DAY).json()
-    assert [l["groupName"] for l in out["converted"]] == ["Группа 1"] and len(out["cancelled"]) == 2
-    assert kind_of(w, gs[0], "2026-10-21", "lesson-wed") == "holiday"
-    audit = w.db.query(GroupAttendanceAudit).filter_by(group_id=gs[0].id, action="corrected").one()
-    assert audit.details["cancellation_kind"] == {"from": "centre", "to": "holiday"} and audit.details["day_off_id"] == out["dayOff"]["id"]
-    # a voided day off does not take that lesson back: the author cancelled it, it stays cancelled - and its kind (the centre's fault) comes back (W1 R3 c)
+    assert [l["groupName"] for l in out["keptCentre"]] == ["Группа 1"] and out["converted"] == [] and len(out["cancelled"]) == 2
+    assert kind_of(w, gs[0], "2026-10-21", "lesson-wed") == "centre"
+    assert w.db.query(GroupAttendanceAudit).filter_by(group_id=gs[0].id, action="corrected").count() == 0
     voided = c.post(f"{API}/org/days-off/{out['dayOff']['id']}/void").json()
-    assert len(voided["restored"]) == 2
-    assert [k["reason"] for k in voided["kept"]] == ["Ручная отмена: вид «по вине центра» возвращён"]
+    assert len(voided["restored"]) == 2 and voided["kept"] == []
     assert kind_of(w, gs[0], "2026-10-21", "lesson-wed") == "centre"
 
 

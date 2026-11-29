@@ -99,10 +99,10 @@ def test_d1_a_day_off_does_not_touch_a_held_lesson_the_accrual_stays_and_cancell
 
 
 @BASES
-def test_d2_a_day_off_turns_a_centre_cancellation_into_a_holiday_and_cancelling_it_gives_the_centre_kind_back_the_substitute_stays(pg_session, clock, basis):
+def test_d2_a_day_off_leaves_a_centre_cancellation_as_it_is_and_the_payroll_and_the_substitute_do_not_move(pg_session, clock, basis):
     """Hand: B stands on Mon 23.11; the owner cancels it «по вине центра»: a cancelled lesson is no lesson held, so nothing is accrued to anybody in EITHER basis (the setting «за проведённые» pays held
-    lessons only): A 0 / B 0.  The day off 23.11: the lesson is converted (``converted`` 1) into ``holiday`` - still 0 / 0.  «Отменить выходной»: the kind is «по вине центра» again, 0 / 0 as before the day off.
-    B stands on the lesson after both steps (a lesson that has begun keeps its substitute)."""
+    lessons only): A 0 / B 0.  The day off 23.11 (DAYOFF-1): the lesson is NOT touched (``converted`` 0, ``keptCentre`` 1; was: converted into ``holiday``) - still ``centre``, still 0 / 0.  «Отменить выходной»: the
+    lesson is not in its lists, still ``centre``, 0 / 0 as before; B stands on the lesson after both steps (a lesson that has begun keeps its substitute)."""
     w, g, people, rid = sub_world(pg_session, clock)
     choose(w, basis)
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
@@ -110,10 +110,11 @@ def test_d2_a_day_off_turns_a_centre_cancellation_into_a_holiday_and_cancelling_
     r = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert len(body["converted"]) == 1 and body["blocked"] == [], body
-    assert kind_of(w, g) == ("cancelled", "holiday") and pay(w) == (0, 0) and standing(w, g) == [str(w.B.id)]
+    assert body["converted"] == [] and body["blocked"] == [] and len(body["keptCentre"]) == 1, body
+    assert kind_of(w, g) == ("cancelled", "centre") and pay(w) == (0, 0) and standing(w, g) == [str(w.B.id)]
     v = client(w, "owner").post(f"{API}/org/days-off/{body['dayOff']['id']}/void")
     assert v.status_code == 200, v.text
+    assert v.json()["kept"] == [] and v.json()["restored"] == []
     assert kind_of(w, g) == ("cancelled", "centre") and pay(w) == (0, 0) and standing(w, g) == [str(w.B.id)]
 
 

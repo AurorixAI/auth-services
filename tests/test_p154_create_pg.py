@@ -279,14 +279,15 @@ def test_c5_the_kind_of_the_cancellation_does_not_change_while_a_make_up_lives(w
     assert row_of(w, w.G1, ORIGIN, ORIGIN_DAY).cancellation_kind == "centre"
 
 
-def test_c5_a_day_off_given_afterwards_leaves_the_row_as_it_is_and_the_preview_says_so(w):
+def test_c5_a_day_off_given_afterwards_leaves_the_row_as_it_is_and_the_preview_names_it(w):
+    """DAYOFF-1: the cancellation «по вине центра» of a lesson that has a make-up is one of ``keptCentre`` like every confirmed one (was: a line of ``blocked`` with its own reason «По уроку назначена отработка…»)."""
     cancel_origin(w)
     mk = makeup(w, "admin", w.G1, "2026-10-29", start="12:00", end="13:00").json()["id"]
     plan = client(w, "owner").post(f"{API}/org/days-off/preview", json={"dateFrom": ORIGIN_DAY, "dateTo": ORIGIN_DAY, "reason": "Хайит"}).json()
-    assert plan["convertible"] == []
-    assert [(x["lessonId"], x["date"], x["reason"]) for x in plan["blocked"]] == [(ORIGIN, ORIGIN_DAY, "По уроку назначена отработка: отмена остаётся «по вине центра»")]
+    assert plan["convertible"] == [] and plan["blocked"] == [] and plan["alreadyCancelled"] == 0
+    assert [(x["lessonId"], x["date"], x["reason"]) for x in plan["keptCentre"]] == [(ORIGIN, ORIGIN_DAY, None)]
     made = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": ORIGIN_DAY, "dateTo": ORIGIN_DAY, "reason": "Хайит"})
-    assert made.status_code == 201 and made.json()["converted"] == []
+    assert made.status_code == 201 and made.json()["converted"] == [] and [x["lessonId"] for x in made.json()["keptCentre"]] == [ORIGIN]
     row = row_of(w, w.G1, ORIGIN, ORIGIN_DAY)
     assert (row.status, row.cancellation_kind, row.day_off_id, row.made_up_by) == ("cancelled", "centre", None, mk)
     # voiding the day off does not touch a row that was never the day off's

@@ -101,7 +101,7 @@ def test_a_lesson_that_was_started_is_never_cancelled_by_the_cancellation_itself
     row = row_of(w, w.G1, "lesson-l1", "2026-10-26")
     assert (row.status, row.version, row.cancellation_kind) == ("in_progress", 1, None)
     # and the step of the apply itself lists it (the lesson began: past or going on)
-    cancelled, blocked, _, _, down = svc._run(str(w.org.id), str(w.owner.id), UUID(made["dayOff"]["id"]), "Праздник", found, {})
+    cancelled, blocked, _, _, _, down = svc._run(str(w.org.id), str(w.owner.id), UUID(made["dayOff"]["id"]), "Праздник", found, {})
     assert cancelled == [] and [b.lessonId for b in blocked] == ["lesson-l1"] and not down
 
 
@@ -192,15 +192,17 @@ def test_the_day_off_releases_the_substitutes_of_its_lessons_and_makes_no_record
 
 # ============================================================================================ А-11: a revision that meets a day off
 def test_a_revision_that_turns_an_old_hand_cancellation_into_a_holiday_says_so(w, sync):
-    """А-11: a «по вине центра» row that sits on a date of a live day off (a legacy one: the new cancellation would be a holiday already) is turned into a holiday by a revision of its
-    series - the answer carries the warning and the deduction is not lost silently."""
+    """А-11 (DAYOFF-1): a row that WAITS for the owner's decision and sits on a date of a live day off (a legacy one: the new cancellation would be a holiday already) is turned into a holiday by a revision of its
+    series - the answer carries the warning (no word of money: the roles without the right of money read it too).  A confirmed «по вине центра» row of that date is not touched any more: that road is not
+    reachable by the product (a cancellation made after the day off is a holiday at once), so it has no test (the rule is tested through the day off itself in ``test_dayoff1_pg``)."""
     give(w, "2026-11-04", reason="Хайит")
     w.db.query(GroupAttendance).filter_by(group_id=w.G1.id, lesson_date="2026-11-04").delete()
     w.db.add(GroupAttendance(org_id=w.org.id, group_id=w.G1.id, lesson_date="2026-11-04", lesson_id="lesson-l2", status="cancelled", records={}, roster_snapshot=[],
-                             cancellation_reason="Старая отмена", cancellation_kind="centre", marked_by=w.admin.id, version=1))
+                             cancellation_reason="Старая отмена", cancellation_kind="unconfirmed", marked_by=w.admin.id, version=1))
     w.db.commit()
     r = client(w, "admin").put(f"{API}/org/schedule/lessons/lesson-l2/recurrence", json={"effectiveFrom": "2026-11-02", "room": "Каб. 7", "reason": "Кабинет"})
     assert r.status_code == 200, r.text
     assert [x["code"] for x in r.json()["warnings"] if x["code"].startswith("DAY_OFF")] == ["DAY_OFF_CONVERTED"]
-    assert "переведена в «выходной»" in [x for x in r.json()["warnings"] if x["code"] == "DAY_OFF_CONVERTED"][0]["message"]
+    message = [x for x in r.json()["warnings"] if x["code"] == "DAY_OFF_CONVERTED"][0]["message"]
+    assert message.endswith("ждущая отмена стала «праздник»") and "перерасчёт" not in message
     assert row_of(w, w.G1, "lesson-l2", "2026-11-04").cancellation_kind == "holiday"

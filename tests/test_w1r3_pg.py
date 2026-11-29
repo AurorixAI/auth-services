@@ -77,7 +77,9 @@ def legacy_cancel(w, group, day, kind_="centre"):
 # ====================================================================================================== 1, 2, 17: the day off
 from tests.ops_helpers import grant_money_right  # noqa: E402
 
-def test_r3_1_the_kind_of_a_date_held_by_a_live_day_off_is_not_changed(w, sync):
+def test_r3_1_the_kind_of_a_row_of_a_live_day_off_is_not_changed_every_other_row_of_the_date_changes_by_the_usual_rules(w, sync):
+    """DAYOFF-1 (was: every row of a date a live day off holds was refused with «причина отмены — праздник»): the refusal is for the rows that BELONG to the live day off - one text; a row of the date that does not
+    (a legacy one, a manual holiday without a day off, a confirmed «по вине центра») changes in both directions."""
     grant_money_right(w)                    # Money-1 A4: the administrator of this test has the money right of the owner
     sync.mode = "live"
     made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-10-28", "dateTo": "2026-10-28", "reason": "Хайит"}).json()
@@ -85,59 +87,77 @@ def test_r3_1_the_kind_of_a_date_held_by_a_live_day_off_is_not_changed(w, sync):
     sheet(w, "admin", w.G1, "lesson-l2", "2026-10-28")                                      # a holiday of that day off already (W1 S2)
     r = kind(w, w.G1, "lesson-l2", "2026-10-28", to="centre")
     assert r.status_code == 409 and r.json()["detail"]["code"] == "CANCELLED_BY_DAY_OFF"
-    assert r.json()["detail"]["message"] == "Дата — выходной день центра: причина отмены — праздник"
+    assert r.json()["detail"]["message"] == "Урок отменён выходным днём центра: чтобы изменить причину, отмените сам выходной"
     assert row_of(w, w.G1, "lesson-l2", "2026-10-28").cancellation_kind == "holiday"
-    # a legacy row of the date (no day off id) is refused the same way
+    # the row of the date that is not the day off's (no day off id) changes: centre -> holiday, then back holiday -> centre
     w.db.query(GroupAttendance).filter_by(group_id=w.G1.id, lesson_date="2026-10-28").update({"day_off_id": None, "cancellation_kind": "centre"})
     w.db.commit()
-    assert kind(w, w.G1, "lesson-l2", "2026-10-28", to="holiday").json()["detail"]["code"] == "CANCELLED_BY_DAY_OFF"
+    assert kind(w, w.G1, "lesson-l2", "2026-10-28", to="holiday").status_code == 200 and row_of(w, w.G1, "lesson-l2", "2026-10-28").cancellation_kind == "holiday"
+    assert kind(w, w.G1, "lesson-l2", "2026-10-28", to="centre").status_code == 200 and row_of(w, w.G1, "lesson-l2", "2026-10-28").cancellation_kind == "centre"
     assert made["dayOff"]["id"]
 
 
-def test_r3_1_a_converted_cancellation_belongs_to_the_day_off(w):
-    sheet(w, "admin", w.G1, "lesson-l2", "2026-10-28")                                       # by hand, «по вине центра»
-    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-10-28", "dateTo": "2026-10-28", "reason": "Хайит"}).json()
-    assert [x["lessonId"] for x in made["converted"]] == ["lesson-l2"]
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.cancellation_kind, str(row.day_off_id), row.version) == ("holiday", made["dayOff"]["id"], 2)
-    out = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void").json()           # a hand-made cancellation (version 2 now) is not given back as a lesson: it stays cancelled, its kind returns
-    assert out["restored"] == [] and [(x["lessonId"], x["reason"]) for x in out["kept"]] == [("lesson-l2", "Ручная отмена: вид «по вине центра» возвращён")]
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.status, row.cancellation_kind, row.day_off_id, row.converted_from_kind, row.version) == ("cancelled", "centre", None, None, 3)
-    assert row.cancellation_reason == "Преподаватель болен"                                           # the author's own reason
+def test_r3_1_a_confirmed_centre_cancellation_stays_the_centres_and_a_waiting_one_belongs_to_the_day_off(w):
+    """DAYOFF-1: a «по вине центра» row of the range is NOT converted (``keptCentre``, version 1, no day off); a row that WAITS (a legacy shape: a past lesson reported by a role without the right of money) is
+    converted and belongs to the day off; the void gives the waiting one back (``waiting_again``) and leaves the confirmed one out of its lists."""
+    g = old_group(w)
+    legacy_cancel(w, g, "2026-09-07", "unconfirmed")                                          # waits
+    legacy_cancel(w, g, "2026-09-14", "centre")                                               # confirmed
+    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-09-07", "dateTo": "2026-09-14", "reason": "Хайит"}).json()
+    assert [x["date"] for x in made["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"]
+    assert [x["date"] for x in made["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
+    row = row_of(w, g, "lesson-x", "2026-09-14")
+    assert (row.cancellation_kind, row.day_off_id, row.converted_from_kind, row.version) == ("centre", None, None, 1)
+    waiting = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (waiting.cancellation_kind, str(waiting.day_off_id), waiting.converted_from_kind, waiting.version) == ("holiday", made["dayOff"]["id"], "unconfirmed", 2)
+    out = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void").json()           # a waiting one (version 2 now) is not given back as a lesson: it stays cancelled, it waits again
+    assert [(x["date"], x["reason"], x["code"]) for x in out["kept"] if x["lessonId"] == "lesson-x"] == [("2026-09-07", "Ручная отмена: вернулась в «Ждут решения»", "waiting_again")]
+    waiting = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (waiting.status, waiting.cancellation_kind, waiting.day_off_id, waiting.converted_from_kind, waiting.version) == ("cancelled", "unconfirmed", None, None, 3)
+    assert waiting.cancellation_reason == "Давно"                                             # the author's own reason
+    assert row_of(w, g, "lesson-x", "2026-09-14").cancellation_kind == "centre"
 
 
-def test_r3_2_a_day_off_does_not_convert_cancellations_of_a_closed_month(w):
+def test_r3_2_a_day_off_does_not_convert_waiting_cancellations_of_a_closed_month_and_leaves_the_confirmed_ones(w):
     g = old_group(w)
     closed_sheet(w, w.C, date(2026, 8, 1))                                                  # Money-1 A1: August of the teacher is closed by his saved sheet (was: «older than the window»)
-    legacy_cancel(w, g, "2026-08-31")                                                       # August: a closed month
-    legacy_cancel(w, g, "2026-09-07")                                                       # inside the window
-    body = {"dateFrom": "2026-08-31", "dateTo": "2026-09-07"}
-    plan = client(w, "owner").post(f"{DAYS}/preview", json=body).json()
-    assert [x["date"] for x in plan["convertible"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"]
-    assert [(x["date"], x["reason"]) for x in plan["blocked"] if x["lessonId"] == "lesson-x"] == [("2026-08-31", DaysOffService.OLD_CONVERT)]
-    made = client(w, "owner").post(DAYS, json={**body, "reason": "Задним числом"}).json()
-    assert [x["date"] for x in made["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"]
-    assert [x["date"] for x in made["blocked"] if x["lessonId"] == "lesson-x"] == ["2026-08-31"]
+    legacy_cancel(w, g, "2026-08-24", "centre")                                             # confirmed in the closed month: left too (``keptCentre``, never ``blocked``)
+    legacy_cancel(w, g, "2026-08-31", "unconfirmed")                                        # August: a closed month, waiting
+    legacy_cancel(w, g, "2026-09-07", "unconfirmed")                                        # inside the window, waiting
+    legacy_cancel(w, g, "2026-09-14", "centre")                                             # confirmed: left in any month
+    assert DaysOffService.OLD_CONVERT == "Ждущая отмена в закрытом месяце преподавателя: остаётся ждать решения"
+    closed_range, open_range = {"dateFrom": "2026-08-24", "dateTo": "2026-08-31"}, {"dateFrom": "2026-09-07", "dateTo": "2026-09-14"}
+    plan = client(w, "owner").post(f"{DAYS}/preview", json=closed_range).json()
+    assert plan["convertible"] == [] and [(x["date"], x["reason"]) for x in plan["blocked"] if x["lessonId"] == "lesson-x"] == [("2026-08-31", DaysOffService.OLD_CONVERT)]
+    assert [x["date"] for x in plan["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-08-24"]
+    plan = client(w, "owner").post(f"{DAYS}/preview", json=open_range).json()
+    assert [x["date"] for x in plan["convertible"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and [x["date"] for x in plan["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
+    made = client(w, "owner").post(DAYS, json={**closed_range, "reason": "Задним числом"}).json()
+    assert made["converted"] == [] and [x["date"] for x in made["blocked"] if x["lessonId"] == "lesson-x"] == ["2026-08-31"]
+    assert [x["date"] for x in made["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-08-24"]
+    made2 = client(w, "owner").post(DAYS, json={**open_range, "reason": "Во вторник"}).json()
+    assert [x["date"] for x in made2["converted"] if x["lessonId"] == "lesson-x"] == ["2026-09-07"] and [x["date"] for x in made2["keptCentre"] if x["lessonId"] == "lesson-x"] == ["2026-09-14"]
     w.db.expire_all()
-    old = w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-08-31").one()
-    new = w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-09-07").one()
-    assert (old.cancellation_kind, old.day_off_id, old.version) == ("centre", None, 1)           # untouched
-    assert (new.cancellation_kind, str(new.day_off_id), new.version) == ("holiday", made["dayOff"]["id"], 2)
+    rows = {r.lesson_date: r for r in w.db.query(GroupAttendance).filter_by(group_id=g.id)}
+    assert (rows["2026-08-31"].cancellation_kind, rows["2026-08-31"].day_off_id, rows["2026-08-31"].version) == ("unconfirmed", None, 1)           # untouched
+    assert (rows["2026-08-24"].cancellation_kind, rows["2026-08-24"].day_off_id, rows["2026-08-24"].version) == ("centre", None, 1)
+    assert (rows["2026-09-14"].cancellation_kind, rows["2026-09-14"].day_off_id, rows["2026-09-14"].version) == ("centre", None, 1)
+    new = rows["2026-09-07"]
+    assert (new.cancellation_kind, str(new.day_off_id), new.version) == ("holiday", made2["dayOff"]["id"], 2)
 
 
 def test_r3_2_a_row_that_changed_meanwhile_is_not_converted(w, monkeypatch):
-    """The conversion locks the row and reads it again: a row that is no longer a hand-made «по вине центра» (a second writer made it a holiday) stays as it is, the version is not bumped."""
+    """The conversion locks the row and reads it again: a row that is no longer a waiting cancellation (a second writer made it a holiday) stays as it is, the version is not bumped."""
     from src.auth.days_off import DaysOffService
 
     g = old_group(w)
-    legacy_cancel(w, g, "2026-09-07")
+    legacy_cancel(w, g, "2026-09-07", "unconfirmed")
     row = w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-09-07").one()
     stale = SimpleNamespace(id=row.id, **{k: getattr(row, k) for k in ("status", "cancellation_kind", "day_off_id")})
     w.db.query(GroupAttendance).filter_by(id=row.id).update({"cancellation_kind": "holiday"})
     w.db.commit()
     svc = DaysOffService(AuthService(w.db))
-    assert svc._convert(stale, g, UUID(int=1), "Хайит", str(w.owner.id)) is False
+    assert svc._convert(stale, {}, g, UUID(int=1), "Хайит", str(w.owner.id)) is False
     assert w.db.query(GroupAttendance).filter_by(id=row.id).one().version == 1
 
 
@@ -537,35 +557,38 @@ def test_d_a_bulk_cancel_returns_the_warnings_of_every_request(w, sync):
     assert quiet["warningsTotal"] == 0 and quiet["results"] == [{"id": other["id"], "kind": "reject", "cancellationKind": None, "warnings": []}]
 
 
-def test_r3_c_voiding_a_day_off_gives_the_converted_manual_cancellation_its_kind_back(w):
-    """The version-2 converted row still reverts (kind centre, no day off, own reason), the marker is cleared; the audit row says it."""
+def test_r3_c_voiding_a_day_off_gives_the_waiting_cancellation_back_the_confirmed_one_is_not_in_it(w):
+    """The version-2 converted row (a WAITING cancellation) still reverts (kind unconfirmed, no day off, own reason), the marker is cleared; the audit row says it; the dry run writes nothing.  A confirmed row of the
+    same date is not in the void at all."""
     from src.models.auth import GroupAttendanceAudit
 
-    sheet(w, "admin", w.G1, "lesson-l2", "2026-10-28", reason="Свой повод")
-    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-10-28", "dateTo": "2026-10-28", "reason": "Хайит"}).json()
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.converted_from_kind, row.cancellation_kind, row.version) == ("centre", "holiday", 2)
+    g = old_group(w)
+    legacy_cancel(w, g, "2026-09-07", "unconfirmed")
+    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-09-07", "dateTo": "2026-09-07", "reason": "Хайит"}).json()
+    row = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (row.converted_from_kind, row.cancellation_kind, row.version) == ("unconfirmed", "holiday", 2)
     dry = client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void", params={"dry_run": "true"})
-    assert dry.status_code == 200 and [x["reason"] for x in dry.json()["kept"]] == ["Ручная отмена: вид «по вине центра» возвращён"]
-    assert row_of(w, w.G1, "lesson-l2", "2026-10-28").cancellation_kind == "holiday"           # a dry run writes nothing
+    assert dry.status_code == 200 and [x["reason"] for x in dry.json()["kept"]] == ["Ручная отмена: вернулась в «Ждут решения»"]
+    assert row_of(w, g, "lesson-x", "2026-09-07").cancellation_kind == "holiday"           # a dry run writes nothing
     client(w, "owner").post(f"{DAYS}/{made['dayOff']['id']}/void")
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.status, row.cancellation_kind, row.cancellation_reason, row.day_off_id) == ("cancelled", "centre", "Свой повод", None)
+    row = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (row.status, row.cancellation_kind, row.cancellation_reason, row.day_off_id, row.converted_from_kind) == ("cancelled", "unconfirmed", "Давно", None, None)
     audit = w.db.query(GroupAttendanceAudit).filter_by(attendance_id=row.id, action="corrected").order_by(GroupAttendanceAudit.created_at).all()
-    assert [a.details["cancellation_kind"] for a in audit] == [{"from": "centre", "to": "holiday"}, {"from": "holiday", "to": "centre"}]
+    assert [a.details["cancellation_kind"] for a in audit] == [{"from": "unconfirmed", "to": "holiday"}, {"from": "holiday", "to": "unconfirmed"}]
 
 
-def test_r3_c_a_second_covering_day_off_wins_and_voiding_it_gives_the_kind_back(w):
-    sheet(w, "admin", w.G1, "lesson-l2", "2026-10-28", reason="Свой повод")
-    first = client(w, "owner").post(DAYS, json={"dateFrom": "2026-10-28", "dateTo": "2026-10-28", "reason": "Первый"}).json()
-    second = client(w, "owner").post(DAYS, json={"dateFrom": "2026-10-28", "dateTo": "2026-10-29", "reason": "Второй"})
+def test_r3_c_a_second_covering_day_off_wins_and_voiding_it_gives_the_waiting_kind_back(w):
+    g = old_group(w)
+    legacy_cancel(w, g, "2026-09-07", "unconfirmed")
+    first = client(w, "owner").post(DAYS, json={"dateFrom": "2026-09-07", "dateTo": "2026-09-07", "reason": "Первый"}).json()
+    second = client(w, "owner").post(DAYS, json={"dateFrom": "2026-09-07", "dateTo": "2026-09-08", "reason": "Второй"})
     assert second.status_code in (200, 201), second.text
     second = second.json()
     out = client(w, "owner").post(f"{DAYS}/{first['dayOff']['id']}/void").json()
-    assert [(x["lessonId"], x["reason"]) for x in out["kept"] if x["lessonId"] == "lesson-l2"] == [("lesson-l2", "Дата входит в другой выходной")]
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.cancellation_kind, str(row.day_off_id), row.cancellation_reason) == ("holiday", second["dayOff"]["id"], "Свой повод")
+    assert [(x["lessonId"], x["reason"]) for x in out["kept"] if x["lessonId"] == "lesson-x"] == [("lesson-x", "Дата входит в другой выходной")]
+    row = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (row.cancellation_kind, str(row.day_off_id), row.cancellation_reason) == ("holiday", second["dayOff"]["id"], "Давно")
     out = client(w, "owner").post(f"{DAYS}/{second['dayOff']['id']}/void").json()
-    assert ("lesson-l2", "Ручная отмена: вид «по вине центра» возвращён") in [(x["lessonId"], x["reason"]) for x in out["kept"]]
-    row = row_of(w, w.G1, "lesson-l2", "2026-10-28")
-    assert (row.cancellation_kind, row.day_off_id, row.converted_from_kind) == ("centre", None, None)
+    assert ("lesson-x", "Ручная отмена: вернулась в «Ждут решения»") in [(x["lessonId"], x["reason"]) for x in out["kept"]]
+    row = row_of(w, g, "lesson-x", "2026-09-07")
+    assert (row.cancellation_kind, row.day_off_id, row.converted_from_kind) == ("unconfirmed", None, None)

@@ -96,7 +96,9 @@ def test_s2_a_make_up_that_is_going_on_stays_ahead_only_today(pg_session, clock)
 
 
 # ============================================================================================================ S3: a day off under a removed make-up (LESSONS 47)
-def test_s3_removing_a_make_up_under_a_live_day_off_turns_the_original_into_a_holiday_and_the_void_gives_it_back(w):
+def test_s3_removing_a_make_up_under_a_live_day_off_leaves_the_original_cancelled_by_the_centre_and_the_void_does_not_touch_it(w):
+    """DAYOFF-1 (was: the original became a holiday NOW, with a record of «Замены», and the void gave it back; ``convert_released`` is gone): the original stays «по вине центра» before, while the make-up lives
+    and after it is removed - no marker, no day off, no record of the kind - and the void of the day off leaves it as it is.  The deduction that comes back is checked in ``test_dayoff1_pg`` (the world with students)."""
     cancel_origin(w)
     mk = make_d2(w, "admin", w.G1, "2026-10-29", start="12:00", end="13:00", purpose="makeup", madeUpLessonId=ORIGIN, madeUpDate=ORIGIN_DAY).json()["id"]
     made = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": ORIGIN_DAY, "dateTo": ORIGIN_DAY, "reason": "Хайит"})
@@ -105,14 +107,15 @@ def test_s3_removing_a_make_up_under_a_live_day_off_turns_the_original_into_a_ho
     assert row_of(w, w.G1, ORIGIN, ORIGIN_DAY).cancellation_kind == "centre"             # kept «по вине центра» while the make-up lives
     sheet(w, "admin", w.G1, mk, "2026-10-29")                                           # the make-up is removed
     row = row_of(w, w.G1, ORIGIN, ORIGIN_DAY)
-    assert (row.cancellation_kind, row.converted_from_kind, str(row.day_off_id), row.made_up_by) == ("holiday", "centre", day_off, None)
+    assert (row.cancellation_kind, row.converted_from_kind, row.day_off_id, row.made_up_by) == ("centre", None, None, None)
     w.db.expire_all()
     journal = w.db.query(LessonSubstitutionRequest).filter_by(group_id=w.G1.id, lesson_id=ORIGIN, lesson_date=ORIGIN_DAY, closed_reason="KIND_CHANGED").count()
-    assert journal == 1                                                                 # the record of «Замены» (the money moved: no silent change)
+    assert journal == 0                                                                 # nothing moved, nothing to write
     voided = client(w, "owner").post(f"{API}/org/days-off/{day_off}/void")
     assert voided.status_code == 200, voided.text
+    assert [x for x in voided.json()["kept"] + voided.json()["restored"] if x["lessonId"] == ORIGIN] == []
     row = row_of(w, w.G1, ORIGIN, ORIGIN_DAY)
-    assert (row.cancellation_kind, row.converted_from_kind, row.day_off_id) == ("centre", None, None)      # what the action changed, its cancel gives back
+    assert (row.cancellation_kind, row.converted_from_kind, row.day_off_id) == ("centre", None, None)
 
 
 def test_s3_removing_a_make_up_without_a_day_off_leaves_the_kind(w):

@@ -54,25 +54,22 @@ def void(w, made):
 
 
 # ============================================================================================================ A3
-def test_a3_a_day_off_turns_a_cancellation_into_a_holiday_and_its_cancellation_turns_it_back_each_leaves_a_record(w, sync):
+def test_a3_a_day_off_over_a_cancellation_of_the_centre_writes_no_record_of_the_kind_and_neither_does_its_void(w, sync):
+    """DAYOFF-1 (was: the day off turned the cancellation into a holiday and its void back, two records of «Замены»): a cancellation «по вине центра» by hand is NOT touched by the day off - ``converted`` is empty,
+    ``keptCentre`` names it, no record of the kind is written, the teacher reads nothing about the kind; the void does not touch it either.  The records of the kind for a WAITING cancellation (there and back) live in
+    ``test_lesson_tails_pg::test_s1_a_day_off_given_and_voided_leaves_no_line_of_the_kind_to_the_teacher_the_owner_keeps_both`` (the world with a past lesson)."""
     sheet(w, "admin", w.G1, "lesson-l1", NEXT, reason="По ошибке")                                    # «по вине центра» by hand
     made = day_off(w, NEXT, "Хайит")
-    assert [x["lessonId"] for x in made["converted"]] == ["lesson-l1"]
+    assert made["converted"] == [] and [x["lessonId"] for x in made["keptCentre"]] == ["lesson-l1"]
     kinds = [i for i in of_lesson(decided(w), NEXT, w.G1) if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"]
-    assert [i["trigger"] for i in kinds] == ["day_off"] and kinds[0]["decision"]["by"]["id"] == str(w.owner.id)         # the author is the owner who made the day off
-    # the teacher of the lesson does not read the kind nor the words about the deduction (Ц2): the one line he has now (centre -> holiday: the chain differs from its start)
-    mine = [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if i["id"] in {k["id"] for k in kinds}]
-    assert len(mine) == 1 and all(i["comment"] is None for i in mine)
-    assert "holiday" not in json.dumps([client(w, "A").get(f"{SUB}/{i['id']}").json() for i in mine])
-    void(w, made)
+    assert kinds == []
+    assert [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"] == []
+    out = void(w, made)
+    assert [x for x in out["kept"] + out["restored"] if x["lessonId"] == "lesson-l1"] == []
     kinds = [i for i in of_lesson(decided(w), NEXT, w.G1) if (i["decision"] or {}).get("closedReason") == "KIND_CHANGED"]
-    assert sorted(i["trigger"] for i in kinds) == ["day_off", "day_off_void"]                          # TWO records: «Вид отмены изменил выходной» - there and back
-    detail = [(i, client(w, "owner").get(f"{SUB}/{i['id']}").json()) for i in kinds]
-    changes = sorted(((e["snapshot"]["cancellationKind"]["from"], e["snapshot"]["cancellationKind"]["to"]) for i, d in detail for e in d["events"] if e["action"] == "closed" and e["requestId"] == i["id"]))
-    assert changes == [("centre", "holiday"), ("holiday", "centre")]
-    assert all("Хайит" in i["comment"] for i in kinds)
-    # LESSON-TAILS S1: there and back (centre -> holiday -> centre) is a chain that came back to its start: the teacher's list has none of the two lines (the owner's has both, above)
-    assert [i for i in client(w, "A").get(f"{SUB}/mine").json()["items"] if i["id"] in {k["id"] for k in kinds}] == []
+    assert kinds == []
+    row = row_of(w, w.G1, "lesson-l1", NEXT)
+    assert (row.status, row.cancellation_kind, row.day_off_id, row.converted_from_kind, row.version) == ("cancelled", "centre", None, None, 1)
 
 
 # ============================================================================================================ A4
