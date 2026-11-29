@@ -409,6 +409,122 @@ def test_r2_7_a_row_that_was_given_back_a_moment_ago_goes_the_usual_road_not_int
     assert step.kept == [] and step.converted == [] and step.already == 0 and [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)")]
 
 
+# ----- FIX2 Ф2-1: the race with ANOTHER session (a person of his own, his own connection and commit); until now the third outcome was green only because the client worked in the SAME session
+def _other(w):
+    """The same world seen by another person: his own session (own connection), his own commits."""
+    import copy
+
+    from sqlalchemy.orm import sessionmaker
+
+    other = copy.copy(w)
+    other.db = sessionmaker(w.db.get_bind(), autoflush=False)()
+    return other
+
+
+def give_back(other, g, day, lesson=MON):
+    r = client(other, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": day, "lessonId": lesson, "reason": "Урок был", "expectedKind": "unconfirmed"})
+    assert r.status_code == 200, r.text
+
+
+def _step(w, g, found, rows):
+    from uuid import UUID
+
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    made = client(w, "owner").post(DAYS, json={"dateFrom": "2026-12-14", "dateTo": "2026-12-14", "reason": "Хайит"}).json()["dayOff"]["id"]
+    return DaysOffService(AuthService(w.db))._run(str(w.org.id), str(w.owner.id), UUID(made), "Хайит", found, rows)
+
+
+def test_f2_1_the_lesson_given_back_by_another_session_goes_the_usual_road_and_the_rest_of_the_list_is_done(pg_session, clock):
+    """Hand (FIX2 Ф2-1): Mon 23.11 and Wed 25.11 both WAIT (the teacher A cancelled them).  The step has read both rows; ANOTHER person in HIS OWN session gives back the lesson of 23.11 (the row is deleted,
+    committed).  The step must not fail on the stale object: 23.11 is a lesson of the past without a cancellation - the usual road («Урок уже прошёл…» in ``blocked``), 25.11 is turned into a holiday
+    (the second lesson of the list: the first one took the usual road); no exception, ``down`` is false."""
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+    teacher_cancels(w, g, day="2026-11-25", lesson=WED)
+    found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 25), g.id)
+    assert len(rows) == 2 and [o["id"] for _g, o in found] == [MON, WED]
+    give_back(_other(w), g, PAST_MON)
+    step = _step(w, g, found, rows)
+    assert [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)")]
+    assert [x.lessonId for x in step.converted] == [WED] and step.cancelled == [] and step.kept == [] and step.down is False
+    assert row(w, g) is None and state(row(w, g, "2026-11-25", WED))[1] == "holiday"
+
+
+def test_f2_1_the_lesson_that_is_not_first_in_the_list_is_given_back_after_the_first_one_committed(pg_session, clock):
+    """Hand (FIX2 Ф2-1): the same two waiting lessons; ANOTHER session gives back the SECOND (25.11) - its row is gone while the step was busy with the first (a commit expired every object).  The first (23.11)
+    is turned into a holiday, the second (a lesson of the past without a cancellation) takes the usual road into ``blocked``; no exception."""
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+    teacher_cancels(w, g, day="2026-11-25", lesson=WED)
+    found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 25), g.id)
+    give_back(_other(w), g, "2026-11-25", WED)
+    step = _step(w, g, found, rows)
+    assert [x.lessonId for x in step.converted] == [MON] and [x.lessonId for x in step.blocked] == [WED] and step.kept == [] and step.down is False
+    assert state(row(w, g))[1] == "holiday" and row(w, g, "2026-11-25", WED) is None
+
+
+def test_f2_1_the_row_is_given_back_between_the_read_and_the_lock_by_another_session(pg_session, clock, monkeypatch):
+    """Hand (FIX2 Ф2-1): the step has read the row as waiting and is just before the lock (the check of the month of the teacher is the last thing it does); ANOTHER session gives the lesson back at that moment.  The lock
+    finds no row, the conversion is refused, the step goes the usual road with what the row is NOW (nothing): ``blocked`` with the word of the server, no exception."""
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+
+    found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 23), g.id)
+    real, fired = DaysOffService._period_open, []
+
+    def period_open(self, *args, **kwargs):
+        answer = real(self, *args, **kwargs)
+        if not fired:
+            fired.append(1)
+            give_back(_other(w), g, PAST_MON)
+        return answer
+
+    monkeypatch.setattr(DaysOffService, "_period_open", period_open)
+    step = _step(w, g, found, rows)
+    assert fired and step.converted == [] and step.kept == [] and [x.lessonId for x in step.blocked] == [MON] and step.down is False and row(w, g) is None
+
+
+def test_f2_1_the_row_confirmed_by_the_centre_in_another_session_is_kept_and_the_kind_is_not_touched(pg_session, clock):
+    """Hand (FIX2 Ф2-1): the step has read the row as waiting; ANOTHER session confirms it «по вине центра» (own commit).  The lesson is in ``kept``, the kind stays ``centre`` / version 1 / no day off, the
+    accounts keep the recalculation (50 000 off each of the nine)."""
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 23), g.id)
+    set_kind(_other(w), g, "centre")
+    step = _step(w, g, found, rows)
+    assert [x.lessonId for x in step.kept] == [MON] and step.converted == [] and step.blocked == [] and step.cancelled == []
+    assert state(row(w, g)) == ("cancelled", "centre", "None", "None", 2) and accounts(w, members) == [(50_000, 0, 50_000)] * 9
+
+
+def test_f2_2_a_row_that_waits_again_after_a_failed_conversion_is_blocked_with_the_word_of_the_race_not_of_the_closed_month(pg_session, clock, monkeypatch):
+    """Hand (FIX2 Ф2-2): the month of the teacher is OPEN; the conversion is refused under the lock (somebody changed the row) and the row, read again, WAITS again.  It is in ``blocked`` with «Отмена изменилась,
+    пока назначался выходной: повторите назначение», not with the text of the closed month; the row is as it was (waiting, version 1)."""
+    from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
+
+    w, g, people, members = world(pg_session, clock)
+    teacher_cancels(w, g)
+    found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 23), g.id)
+    monkeypatch.setattr(DaysOffService, "_convert", lambda self, *a, **k: False)
+    step = _step(w, g, found, rows)
+    assert [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Отмена изменилась, пока назначался выходной: повторите назначение")] and step.converted == []
+    assert state(row(w, g)) == ("cancelled", "unconfirmed", "None", "None", 1)
+
+
 def test_r2_7_the_warning_for_a_lesson_that_appears_later_says_nothing_about_money():
     from src.auth.days_off import converted_text
 
@@ -475,7 +591,7 @@ def test_sf4_the_payroll_sentence_only_when_the_day_off_cancels_or_converts_and_
 def test_sf8_a_row_a_day_off_of_the_old_rule_turned_into_a_holiday_goes_back_to_the_centres_fault_when_the_day_off_is_voided(pg_session, clock):
     """Hand: Mon 30.11 (future) is cancelled «по вине центра» (450 000 in all: (50 000, 0, 50 000) each).  THE STATE OF OLD DATA is set by hand (the new product cannot make it: the old rule once turned such a row into
     a holiday of the day off): the row of the day off 30.11 is ``holiday`` with ``converted_from_kind = 'centre'`` and the day off of it (accounts (0, 0, 0) - the recalculation is lost while it stays so).  «Отменить
-    выходной» (the dry run first): the row is ``centre`` again, no day off, no marker (audited), the recalculation is back ((50 000, 0, 50 000)); the old code let it go as a holiday - the recalculation was lost for ever."""
+    выходной» (the dry run first): the row is ``centre`` again, no day off, no marker (audited), the recalculation is back ((50 000, 0, 50 000)); the old code let it go as a holiday - the recalculation was lost for ever.  The return of the kind is stronger than a closed month (decision FIX2 Ф2-4: the recalculation already given to the students would be lost for ever)."""
     w, g, people, members = world(pg_session, clock)
     cancel(w, g, MON, FUTURE_MON, kind="centre")
     made = day_off(w, FUTURE_MON)

@@ -158,7 +158,7 @@ def test_r3_2_a_row_that_changed_meanwhile_is_not_converted(w, monkeypatch):
     w.db.query(GroupAttendance).filter_by(id=row.id).update({"cancellation_kind": "holiday"})
     w.db.commit()
     svc = DaysOffService(AuthService(w.db))
-    assert svc._convert(stale, {}, g, UUID(int=1), "Хайит", str(w.owner.id)) is False
+    assert svc._convert(stale.id, {}, g, UUID(int=1), "Хайит", str(w.owner.id)) is False
     assert w.db.query(GroupAttendance).filter_by(id=row.id).one().version == 1
 
 

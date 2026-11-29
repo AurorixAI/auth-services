@@ -8,7 +8,7 @@ in the basis of the world).  NOT ``money_effects.centre_deductions`` (it answers
 A world cannot be green by accident (R2-8): BEFORE the day off the test checks that the deduction is above zero and - in the basis «за оплаченные» - that the pay DEPENDS on it (a manual change
 «по вине центра -> праздник» in the same world CHANGES the number; it is changed back).  The packages have no deduction by the rule of the product: there the test checks that it is zero (named).
 Two rounds «назначить -> отменить» in every world (LESSONS 202), both bases of the payroll.
-FIX1 СФ3 adds three worlds: W11 a WAITING cancellation of a regular lesson (day off -> holiday -> its cancellation: waits again), W12 the same with the month CLOSED by a saved sheet before the cancellation of the day off,
+FIX1 СФ3 adds three worlds: W11 a WAITING cancellation of a regular lesson (day off -> holiday -> its cancellation: waits again), W12 the same with the month CLOSED by a saved sheet before the cancellation of the day off (the comparison of the money cannot fail on the error that the branch of the closed month guards - only ``row_state`` catches it),
 W13 a day off that cancels a FUTURE lesson (shared month, month from the date of payment, packages).  Each of them first proves it can fail: a twin world where the owner decides the waiting cancellation «по вине
 центра» (W11, W12) / the cancellation of the centre is flipped to a holiday (W13) - the deduction is above zero, the account moves and, in the basis «за оплаченные», so does the pay.
 

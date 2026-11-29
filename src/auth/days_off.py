@@ -27,6 +27,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
 from src.models.auth import Group, GroupAttendance, GroupAttendanceAudit, GroupAudit, LessonTeacherAssignment, Organization, OrgDayOff, User
@@ -148,7 +149,7 @@ class DayOffStep(SimpleNamespace):
     """What ``DaysOffService._run`` did over a list of lessons (named lists: no tuple of seven to unpack)."""
 
     def __init__(self) -> None:
-        super().__init__(cancelled=[], blocked=[], converted=[], kept=[], kept_waiting=[], already=0, down=False)
+        super().__init__(cancelled=[], blocked=[], converted=[], kept=[], kept_waiting=[], already=0, down=False)          # ``kept`` is read by the checks of the race (СФ7) only
 
 
 class DayOffWarning(BaseModel):
@@ -352,6 +353,7 @@ class DaysOffService:
         shown = SimpleNamespace(id=att.group_id, name=group.name if group is not None else "")
         return self._item(shown, occ or {"id": att.lesson_id or "", "occurrenceDate": att.lesson_date})
 
+    RACED = "Отмена изменилась, пока назначался выходной: повторите назначение"
     OLD_CONVERT = "Ждущая отмена в закрытом месяце преподавателя: остаётся ждать решения"
     ONE_OFF_WAITING = "Разовый урок: отмена остаётся ждать решения"
     PERIOD_CLOSED_KEPT = "Месяц зарплаты закрыт: отмена остаётся праздником, решения не ждёт"
@@ -578,21 +580,25 @@ class DaysOffService:
         one-off lesson is left waiting (``kept_waiting``), a cancelled one is skipped, the others go through the usual cancellation.  The day off itself and ``apply_to_lesson`` (a lesson that appears after the day
         off) both walk through it: one road, no copy.  A row that was read as waiting and changed before the lock is read again (FIX1 СФ7): what it is NOW decides where it is counted."""
         step = DayOffStep()
+        row_ids = {key: sa.inspect(row).identity[0] for key, row in rows.items()}          # FIX2 Ф2-1: the ids BEFORE any commit / rollback of this loop: a row that is gone (given back by another session) is never touched through an object that went stale
         for group, occurrence in found:
-            existing = rows.get((group.id, occurrence["id"], occurrence["occurrenceDate"]))
+            row_id = row_ids.get((group.id, occurrence["id"], occurrence["occurrenceDate"]))
+            existing = self._reread(row_id)                 # what the row is NOW (a commit of this loop expired the objects; another session may have changed or deleted it)
             stand = self._stand(existing, occurrence)
+            raced = False
             if stand == self.CONVERT and self._period_open(org_id, group, occurrence["id"], occurrence["occurrenceDate"], existing):
-                if self._convert(existing, occurrence, group, day_off_id, reason, actor_id):
+                if self._convert(row_id, occurrence, group, day_off_id, reason, actor_id):
                     step.converted.append(self._item(group, occurrence))
                     continue
-                existing = self._reread(existing)           # somebody decided it a moment ago: what it is now is not ours to touch
-                stand = self._stand(existing, occurrence)
+                existing = self._reread(row_id)             # somebody decided it a moment ago: what it is now is not ours to touch
+                stand, raced = self._stand(existing, occurrence), True
             if stand == self.KEPT:                          # the students keep the recalculation: the preview said so (the row is confirmed «по вине центра» NOW)
                 step.kept.append(self._item(group, occurrence))
             elif stand == self.ONE_OFF:
                 step.kept_waiting.append(self._waiting_item(group, occurrence))
-            elif stand == self.CONVERT:                     # waiting, in the closed month of its teacher
-                step.blocked.append(self._item(group, occurrence, self.OLD_CONVERT))
+            elif stand == self.CONVERT:                     # waiting: in the closed month of its teacher - or it was changed under our hands and waits again (FIX2 Ф2-2: the month is open, the text says what happened)
+                closed = not self._period_open(org_id, group, occurrence["id"], occurrence["occurrenceDate"], existing)
+                step.blocked.append(self._item(group, occurrence, self.OLD_CONVERT if (closed or not raced) else self.RACED))
             elif stand == self.ALREADY:
                 step.already += 1
             else:                                           # no cancellation (any more): the usual road
@@ -605,9 +611,11 @@ class DaysOffService:
                 (step.blocked if why else step.cancelled).append(self._item(group, occurrence, why))
         return step
 
-    def _reread(self, row: GroupAttendance) -> Optional[GroupAttendance]:
-        """The journal row as it is now (``None``: it is gone - the lesson was given back)."""
-        return self.db.query(GroupAttendance).filter(GroupAttendance.id == row.id).populate_existing().first()
+    def _reread(self, row_id: Optional[Any]) -> Optional[GroupAttendance]:
+        """The journal row by its id as it is now (``None``: no row, or it is gone - the lesson was given back).  By the id, never through an object that may be stale (FIX2 Ф2-1)."""
+        if row_id is None:
+            return None
+        return self.db.query(GroupAttendance).filter(GroupAttendance.id == row_id).populate_existing().first()
 
     def apply_to_lesson(self, org_id: str, actor_id: str, group_id: Any, lesson_id: str, date_from: date, date_to: Optional[date] = None) -> List[str]:
         """A WEEKLY lesson that appears after a day off was given (a new slot, or a revision that moves a series onto a new day / time): its occurrences from ``date_from`` that fall into a
@@ -661,11 +669,11 @@ class DaysOffService:
         found = self.for_date(org_id, day).dayOff
         return [{"code": "DAY_OFF", "message": on_day_off_text(day, found.reason)}] if found else []
 
-    def _convert(self, row: GroupAttendance, occurrence: Dict[str, Any], group: Group, day_off_id: UUID, reason: str, actor_id: str) -> bool:
+    def _convert(self, row_id: Any, occurrence: Dict[str, Any], group: Group, day_off_id: UUID, reason: str, actor_id: str) -> bool:
         """A cancellation that WAITS for the owner's decision on a date of the day off: the day is a holiday whoever cancelled the lesson, and a holiday needs no confirmation (audited; it carries no money
         either way).  The row is locked and read again (a second writer may have confirmed it), ``day_off_id`` is set (the day off owns it now: «Отменить выходной» and the day-off checks see it).
         ``False``: it was not convertible any more."""
-        row = self.db.query(GroupAttendance).filter(GroupAttendance.id == row.id).with_for_update().populate_existing().first()
+        row = self.db.query(GroupAttendance).filter(GroupAttendance.id == row_id).with_for_update().populate_existing().first()
         if self._stand(row, occurrence) != self.CONVERT:
             self.db.rollback()
             return False
@@ -756,8 +764,8 @@ class DaysOffService:
             day = date.fromisoformat(att.lesson_date)
             item = self._att_item(att, group, lines)
             if att.converted_from_kind == CENTRE and att.status == LessonAttendanceStatus.CANCELLED.value:
-                # FIX1 СФ8 (a row of the OLD rule: a day off once turned a confirmed «по вине центра» into a holiday): voiding gives the kind back - letting it go as a holiday would take the recalculation away for ever
-                item.reason, item.code = "Отмена по вине центра: вернулась как была", KEPT_CENTRE_BACK
+                # FIX1 СФ8 (a row of the OLD rule: a day off once turned a confirmed «по вине центра» into a holiday): voiding gives the kind back - letting it go as a holiday would take the recalculation away for ever; it goes back EVEN in a closed month (decision FIX2 Ф2-4: otherwise the recalculation already given to the students would be lost; the saved sheet does not change)
+                item.reason, item.code = "Остаётся отменённым по вине центра", KEPT_CENTRE_BACK
                 if not dry_run:
                     self._revert_conversion(att, row, actor_id, group)
                 kept.append(item)
