@@ -277,17 +277,14 @@ class OneOffPurpose:
         return (self.db.query(GroupAttendance).filter(GroupAttendance.group_id == group_id, GroupAttendance.lesson_id == one_off.made_up_lesson_id,
                                                       GroupAttendance.lesson_date == one_off.made_up_date).with_for_update().first())
 
-    def release(self, group: Group, lesson_id: str, actor_id: Any) -> None:
-        """The make-up lesson is gone (cancelled / deleted): the cancelled lesson it made up for is free again (the deduction comes back by itself - it is a function of the facts).  If a live day off
-        holds the date of that lesson, it becomes a holiday now (LESSONS 47: the day off converts every «по вине центра» cancellation of its dates, and this one was kept only for the make-up)."""
-        from .days_off import DaysOffService  # lazy: it imports this module's neighbours
-
+    def release(self, group: Group, lesson_id: str) -> None:
+        """The make-up lesson is gone (cancelled / deleted): the cancelled lesson it made up for is free again (the deduction comes back by itself - it is a function of the facts).  The cancellation of
+        the origin stays «по вине центра» whatever day off holds its date (DAYOFF-1: a day off never touches a confirmed one)."""
         one_off = one_off_of(self.db, group.id, lesson_id)
         origin = self._origin_of(group.id, one_off) if one_off is not None else None
         if origin is not None and origin.made_up_by == lesson_id:
             origin.made_up_by = None
             self.db.flush()
-            DaysOffService(self.svc).convert_released(group, origin, actor_id)
 
     def repoint(self, group: Group, source: GroupScheduleOneOffLesson, new_id: str) -> None:
         """A move of a make-up: the cancelled lesson points at the COPY (the copy was written with the same ``made_up_*``)."""

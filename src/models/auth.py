@@ -982,10 +982,10 @@ class GroupAttendance(Base):
     # (a holiday / a day off: never deducted) | ``unconfirmed`` (LESSON-RULES: a PAST lesson cancelled by a role without the money right waits for the owner: neutral for the money until it is
     # confirmed as ``centre`` / ``holiday``).  NULL = an old cancellation or a move: neutral for the money, never recalculated.
     cancellation_kind = Column(String(20), nullable=True)
-    # PAY-F: the day off of the centre that cancelled the lesson (so that «Отменить выходной» gives back exactly its own lessons).
+    # PAY-F: the day off of the centre that cancelled the lesson (so that «Отменить выходной» gives back exactly its own lessons).  DAYOFF-1: set only while that day off is LIVE - voiding it lets the rest go (NULL).
     day_off_id = Column(UUID(as_uuid=True), ForeignKey("org_days_off.id", ondelete="SET NULL"), nullable=True)
-    # W1 R3: a hand-made cancellation that a day off turned into a holiday keeps the kind it HAD here (``centre``); «Отменить выходной» gives that kind back (the deduction of the
-    # recalculation returns).  NULL = the row was never converted.
+    # W1 R3 / DAYOFF-1: a WAITING cancellation (``unconfirmed``) that a day off turned into a holiday keeps the kind it HAD here; «Отменить выходной» gives it back (it waits again).
+    # NULL = the row was never converted.
     converted_from_kind = Column(String(20), nullable=True)
     # #154: on the row of a CANCELLED lesson that has a live make-up (``purpose = 'makeup'``): the ``lesson_id`` of the make-up one-off lesson.  Empty = no make-up (the
     # lock of the row is the lock of «one live make-up per cancelled lesson»); the deduction of the recalculation is lifted by the FACTS of that lesson, per student.

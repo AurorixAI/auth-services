@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 UNCONFIRMED = "unconfirmed"
 ROLE_WORDS = {"owner": "владелец", "admin": "администратор", "teacher": "преподаватель"}
 KIND_WORDS = {"centre": "по вине центра", "holiday": "праздник", UNCONFIRMED: "ждёт подтверждения"}
+CANCELLED_BY_DAY_OFF_TEXT = "Урок отменён выходным днём центра: чтобы изменить причину, отмените сам выходной"
 ZERO_TEXTS = {          # the words of the server for «перерасчёта нет» (the dry run of a confirmation whose total is 0)
     "packages": "В пакетах уроков отмена не требует перерасчёта: урок просто не списывается.",
     "nobody_charged": "За этот урок никто из учеников не платит: перерасчёта нет.",
@@ -136,11 +137,8 @@ def change_cancellation_kind(db: Session, org_id: str, group_id: str, req: Chang
     from .days_off import DaysOffService
     from .service import AuthService  # lazy: the service layer imports this module's neighbours
 
-    held = DaysOffService(AuthService(db)).live_for_date(org_id, req.lessonDate)
-    if held is not None:                                                  # W1 R3 (1): a date a live day off holds is a holiday whoever cancelled the lesson
-        raise conflict("CANCELLED_BY_DAY_OFF", "Дата — выходной день центра: причина отмены — праздник")
-    if row.day_off_id is not None:                                        # cancelled by a day off that is gone meanwhile
-        raise conflict("CANCELLED_BY_DAY_OFF", "Урок отменён выходным днём центра: измените или отмените сам выходной")
+    if DaysOffService(AuthService(db)).owned_by_live_day_off(row):        # DAYOFF-1: the cancellation is the LIVE day off's own - its kind is the day off's (a row of a day off that is gone, or any other on a date of a day off, changes by the usual rules)
+        raise conflict("CANCELLED_BY_DAY_OFF", CANCELLED_BY_DAY_OFF_TEXT)
     if row.cancellation_kind is None:
         raise conflict("CANCELLATION_HAS_NO_KIND", "Это отмена до обновления или перенос урока: вид отмены у неё не меняется")
     ClosedPeriods.of(db, org_id).assert_open(lesson_teacher_ids(db, group, req.lessonId, req.lessonDate.isoformat(), row), req.lessonDate)   # Money-1 A1: a closed month does not move (the one rule, ``closed_period.py``)
@@ -173,7 +171,7 @@ def _apply(db: Session, group: Group, row: GroupAttendance, req: ChangeCancellat
     subs = Substitutions(AuthService(db))
     actor = _uuid(actor_id)
     if before == UNCONFIRMED:
-        OneOffPurpose(AuthService(db)).release(group, row.lesson_id, actor)           # C12.1: the confirmation of a cancelled make-up frees the lesson it made up for - what the owner's cancellation does at once
+        OneOffPurpose(AuthService(db)).release(group, row.lesson_id)           # C12.1: the confirmation of a cancelled make-up frees the lesson it made up for - what the owner's cancellation does at once
                                               # the confirmation is an EVENT of the record of the cancellation, not a second record
         record = lesson_outcomes(list(reversed(subs._lesson_requests(group, req.lessonId, req.lessonDate.isoformat()))), row.status)
         if record is not None and record.status == "cancelled":
