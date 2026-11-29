@@ -276,7 +276,7 @@ class LessonCancelMixin:
             record = self._system_request(group, ref, main, reason, trigger, actor, reqs[0] if reqs else None)
             self._close_restored(record, actor, trace, trigger)
         self.db.flush()
-        lost = DaysOffService(self.svc)._substitutes_not_restored([row], {group.id: group})          # the substitute the cancellation took off does not come back (R3 12)
+        lost = DaysOffService(self.svc)._substitutes_not_restored([row], {group.id: group}, by_day_off=False)          # the substitute the cancellation took off does not come back (R3 12)
         self.db.delete(row)
         self.db.flush()
         gone = money_effects.deductions_gone(self.db, org_id, group.id, deduction_was) if deduction_was else []

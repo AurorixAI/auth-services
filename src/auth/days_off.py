@@ -774,18 +774,22 @@ class DaysOffService:
 
     def lost_substitution(self, att: GroupAttendance) -> Optional[LessonTeacherAssignment]:
         """THE condition of «the substitute did not come back» (the warning of the answer and the mark in the journal «Замены» both ask it): the assignment the author of THIS cancellation took off
-        the lesson, and no live assignment on the lesson now (somebody was assigned again meanwhile = nothing was lost)."""
+        the lesson - taken off at the moment of the row of this cancellation or after it (``cancelled_at >= att.created_at``: the row is inserted first, the assignment is taken off right after;
+        an assignment taken off BEFORE the row, by hand or by an earlier cancellation of the same author that was given back, belongs to nothing of this one) - and no live assignment on the lesson now
+        (somebody was assigned again meanwhile = nothing was lost)."""
+        if att.created_at is None:
+            return None
         asg = (self.db.query(LessonTeacherAssignment).filter(LessonTeacherAssignment.group_id == att.group_id, LessonTeacherAssignment.lesson_id == att.lesson_id,
                                                               LessonTeacherAssignment.lesson_date == att.lesson_date, LessonTeacherAssignment.cancelled_at.isnot(None),
-                                                              LessonTeacherAssignment.cancelled_by == att.marked_by).order_by(LessonTeacherAssignment.cancelled_at.desc()).first())
+                                                              LessonTeacherAssignment.cancelled_by == att.marked_by, LessonTeacherAssignment.cancelled_at >= att.created_at).order_by(LessonTeacherAssignment.cancelled_at.desc()).first())
         if asg is None or self.db.query(LessonTeacherAssignment.id).filter(LessonTeacherAssignment.group_id == att.group_id, LessonTeacherAssignment.lesson_id == att.lesson_id,
                                                                            LessonTeacherAssignment.lesson_date == att.lesson_date, LessonTeacherAssignment.cancelled_at.is_(None)).first():
             return None
         return asg
 
-    def _substitutes_not_restored(self, doomed: List[GroupAttendance], groups: Dict[Any, Group], lines: Optional[Dict[Any, Dict[str, Any]]] = None) -> List[DayOffWarning]:
+    def _substitutes_not_restored(self, doomed: List[GroupAttendance], groups: Dict[Any, Group], lines: Optional[Dict[Any, Dict[str, Any]]] = None, by_day_off: bool = True) -> List[DayOffWarning]:
         """W1: the lessons that come back WITHOUT the substitute the day off took off them (the author of the cancellation took the assignment off in the same step): the administrator
-        assigns them again."""
+        assigns them again.  ``by_day_off=False`` (the hand return of a cancelled lesson): the same warning, the cause in the text is «при отмене урока»."""
         out: List[DayOffWarning] = []
         lines = {} if lines is None else lines
         for att in doomed:
@@ -798,7 +802,7 @@ class DaysOffService:
             line = self._att_item(att, group, lines)
             out.append(DayOffWarning(code="SUBSTITUTE_NOT_RESTORED", groupId=str(att.group_id), groupName=line.groupName or None, lessonId=att.lesson_id, date=day, startTime=line.startTime, endTime=line.endTime,
                                      substituteName=who,
-                                     message=f"{_dm(day)}{(' — «' + group.name + '»') if group else ''}: замена ({who or 'преподаватель'}) была снята выходным и не вернулась — назначьте её заново"))
+                                     message=f"{_dm(day)}{(' — «' + group.name + '»') if group else ''}: замена ({who or 'преподаватель'}) была снята {'выходным' if by_day_off else 'при отмене урока'} и не вернулась — назначьте её заново"))
         return out
 
     @staticmethod
