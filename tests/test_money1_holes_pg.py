@@ -87,6 +87,28 @@ def test_p1_a_lesson_cancelled_by_a_slip_costs_230_000_of_deduction_until_it_is_
     assert len(missed) == 1 and missed[0]["actionType"] == "missed"                                # and the teacher can hold it again
 
 
+def test_lt2_fix1_sf2_the_return_text_with_recalculation_is_the_one_phrase_deduction_text_nothing_appended(pg_session, clock):
+    """The screen hides ``moneyEffects.text`` when it shows the student rows, so the text of the return (dry and real) is EXACTLY ``deduction_text`` of the answer's own rows: no second sentence."""
+    from src.auth import money_effects
+    from tests.payf_helpers import API as PAPI, client
+    from tests.test_p154_money_pg import build_org, deducted, five
+
+    w = build_org(pg_session)
+    g, students, ms = five(w, clock)
+    clock.set("2026-10-26 12:00")
+    body = {"lessonDate": "2026-10-26", "lessonId": "lesson-mon", "reason": "Урок был, отменили по ошибке"}
+    owner = client(w, "owner")
+    dry = owner.post(f"{PAPI}/org/groups/{g.id}/lessons/restore", json={**body, "dryRun": True})
+    assert dry.status_code == 200 and dry.json()["dryRun"] is True and [deducted(w, mm) for mm in ms] == [46_000] * 5
+    real = owner.post(f"{PAPI}/org/groups/{g.id}/lessons/restore", json=body)
+    assert real.status_code == 200
+    for out, done in ((dry.json(), False), (real.json(), True)):
+        assert len(out["deductions"]) == 5 and sum(d["amount"] for d in out["deductions"]) == 230_000
+        text = out["moneyEffects"]["text"]
+        assert text == money_effects.deduction_text(out["deductions"], done=done, past=True)
+        assert ". " not in text and text.count(";") == 1 and not text.rstrip().endswith(".")          # one phrase: no second sentence after the tail
+
+
 def test_osh1_t25_a_pause_is_refused_while_a_lesson_of_the_group_goes_on(world):
     from src.auth.schemas import StartAttendanceRequest
 

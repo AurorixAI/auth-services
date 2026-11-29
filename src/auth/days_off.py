@@ -732,7 +732,7 @@ class DaysOffService:
                     actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action="day_off_voided",
                     snapshot={"day_off_id": str(row.id), "reason": row.reason, "dateFrom": row.date_from.isoformat(), "dateTo": row.date_to.isoformat(), "restored": entries}))
             self.db.flush()
-            warnings = self._substitutes_not_restored(doomed, groups, lines)
+            warnings = self._substitutes_not_restored(doomed, groups, lines, by_day_off=True)
             from .lesson_substitutions import mark_substitutions_not_restored, reopen_requests_closed_by_day_off
 
             reopen_requests_closed_by_day_off(self.svc, row, doomed, UUID(str(actor_id)))          # W1 S10+ (Д28); #157 A4: every request it closed learns the day off is gone
@@ -743,7 +743,7 @@ class DaysOffService:
             logger.info("day off voided org=%s id=%s restored=%d kept=%d", org_id, row.id, len(restored), len(kept))
             row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
         else:
-            warnings = self._substitutes_not_restored(doomed, groups, lines)
+            warnings = self._substitutes_not_restored(doomed, groups, lines, by_day_off=True)
         waiting = sum(1 for k in kept if k.code == KEPT_WAITING_AGAIN)
         return DayOffVoided(dayOff=self._out(row), restored=restored, kept=kept, dryRun=dry_run, warnings=warnings,
                             summary=void_summary(len(restored), waiting, len(kept) - waiting, dry_run=dry_run),
@@ -787,7 +787,7 @@ class DaysOffService:
             return None
         return asg
 
-    def _substitutes_not_restored(self, doomed: List[GroupAttendance], groups: Dict[Any, Group], lines: Optional[Dict[Any, Dict[str, Any]]] = None, by_day_off: bool = True) -> List[DayOffWarning]:
+    def _substitutes_not_restored(self, doomed: List[GroupAttendance], groups: Dict[Any, Group], lines: Optional[Dict[Any, Dict[str, Any]]] = None, *, by_day_off: bool) -> List[DayOffWarning]:
         """W1: the lessons that come back WITHOUT the substitute the day off took off them (the author of the cancellation took the assignment off in the same step): the administrator
         assigns them again.  ``by_day_off=False`` (the hand return of a cancelled lesson): the same warning, the cause in the text is «при отмене урока»."""
         out: List[DayOffWarning] = []

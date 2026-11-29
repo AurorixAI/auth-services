@@ -220,6 +220,7 @@ class LessonCancelMixin:
 
     def _restore_locked(self, org_id: Any, actor: Any, actor_role: str, group_id: Any, lesson_id: str, day: date, reason: str, money_right: bool = False, dry_run: bool = False,
                         expected_kind: Optional[str] = None, as_teacher: bool = False) -> Dict[str, Any]:
+        """The return of a cancelled lesson.  ``moneyEffects.text`` is ONE phrase (``money_effects.deduction_text``): the screen hides it when it shows the student rows, so no second sentence is appended here."""
         iso = day.isoformat()
         group = self._group_locked(org_id, _uuid(group_id))
         if group is None:
