@@ -260,7 +260,7 @@ class LessonCancelMixin:
         if days_off.owned_by_live_day_off(row):                      # DAYOFF-1: the cancellation is the LIVE day off's own
             raise conflict("RESTORE_DAY_OFF", f"Дата — выходной день центра{why}: чтобы вернуть урок, отмените сам выходной")
         if held is not None and not past:                           # a cancellation of the centre's fault on a date of a day off: the lesson of the future is not put back into a day off; the past one goes to the mark by the usual rules
-            raise conflict("RESTORE_DAY_OFF", f"Дата — выходной день центра{why}: урок вернётся в расписание после отмены выходного")
+            raise conflict("RESTORE_DAY_OFF", f"Дата — выходной день центра{why}: вернуть урок можно после отмены выходного")
         slot_warnings = OneOffPurpose(self.svc).restore_slot(group, lesson_id, day, occ) if not past else []          # #154: the slot of a make-up / an additional lesson may be taken meanwhile: GROUP_BUSY / TEACHER_BUSY / STUDENT_BUSY (a lesson of the past takes no slot)
         if slot_warnings is None:
             self.svc._assert_teacher_time_is_available(group=group, lesson_id=lesson_id, occurrence_date=day, payload=occ)
