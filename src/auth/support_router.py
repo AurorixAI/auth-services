@@ -77,6 +77,7 @@ async def upload_attachment(
 ):
     """One screenshot per request. The size is refused before the body is read (``UploadSizeLimitMiddleware``); the type is judged by the first bytes."""
     await run_in_threadpool(svc.own_ticket, db, user, ticket_id)  # somebody else's ticket: 404 BEFORE a byte of the body is read
+    await run_in_threadpool(db.rollback)  # AUTH-GATE: the connection goes back to the pool before the body is read (a slow client must not hold one)
     form = await request.form()
     try:
         upload = form.get("file")

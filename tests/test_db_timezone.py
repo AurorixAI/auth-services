@@ -121,9 +121,10 @@ def test_sqlite_never_gets_postgres_options():
 def test_the_service_engine_is_built_with_the_pin(monkeypatch):
     recorded = {}
     monkeypatch.setattr(database, "create_engine", lambda url, **kw: recorded.update(url=url, **kw))
-    monkeypatch.setattr(database, "get_settings", lambda: SimpleNamespace(database_url=PG, debug=False))
+    monkeypatch.setattr(database, "get_settings", lambda: SimpleNamespace(database_url=PG, debug=False, db_pool_size=20, db_max_overflow=40, db_pool_timeout=5.0))
     database._make_engine()
     assert recorded["connect_args"] == {"options": "-c timezone=UTC"}
+    assert (recorded["pool_size"], recorded["max_overflow"], recorded["pool_timeout"]) == (20, 40, 5.0)  # AUTH-GATE: the pools come from the settings (60 connections, 5 s wait)
 
 
 # ---- on a real PostgreSQL ------------------------------------------------------

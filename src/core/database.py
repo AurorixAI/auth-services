@@ -27,8 +27,9 @@ def _make_engine():
         s.database_url,
         echo=s.debug,
         pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
+        pool_size=s.db_pool_size,
+        max_overflow=s.db_max_overflow,
+        pool_timeout=s.db_pool_timeout,  # AUTH-GATE: shorter than the 30 s of nginx; a connection that is not there is an honest 503 (src/core/overload.py)
         connect_args=utc_connect_args(s.database_url),  # session TimeZone=UTC (ROADMAP #49)
     )
 

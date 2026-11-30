@@ -526,6 +526,7 @@ async def upload_payment_file(
         await run_in_threadpool(service.precheck_file_upload, user["org_id"], payment_id)
     except PaymentError as exc:
         raise _http(exc)
+    await run_in_threadpool(db.rollback)  # AUTH-GATE: the connection goes back to the pool before the body is read (a slow client must not hold one)
     form = await request.form()
     try:
         upload = form.get("file")
