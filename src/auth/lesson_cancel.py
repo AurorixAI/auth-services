@@ -95,7 +95,7 @@ class LessonCancelMixin:
             kind = UNCONFIRMED                  # LESSON-RULES: whoever has no right to the money does not decide it for a lesson that has begun - the owner confirms («по вине центра» / «праздник») or gives the lesson back
         if converted is not None:
             warnings.append({"code": "CANCELLED_AS_HOLIDAY", "message": (f"{_dm(day)} — выходной день центра ({converted}): урок отменён как «выходной», ученикам перерасчёта не будет" if money_right
-                                                                          else f"{_dm(day)} — выходной день центра ({converted}). Урок отменён.")})          # DAYOFF-2А С6: the words about the money of the students only for a role that holds the right to it
+                                                                          else f"{_dm(day)} — выходной день центра ({converted})")})          # DAYOFF-2А С6: the words about the money of the students only for a role that holds the right to it
         record = None if archive else self._record_of(group, ref, request, reason, MANAGER_CANCEL if by_manager else TEACHER_CANCEL, actor, journal=day_off_id is None, row=row)
         if request is None and day_off_id is not None:       # a request that waits for a lesson of a DAY OFF is closed by it, with the day off in the event: «Отменить выходной» opens it again (Д28)
             waiting = next((r for r in self._lesson_requests(group, lesson_id, iso) if r.status == "pending"), None)
@@ -263,7 +263,7 @@ class LessonCancelMixin:
         days_off = DaysOffService(self.svc)
         held = days_off.live_for_date(org_id, day)
         why = f" ({held.reason})" if held is not None else ""
-        if days_off.owned_by_live_day_off(row):                      # DAYOFF-1: the cancellation is the LIVE day off's own
+        if days_off.owned_by_live_day_off(row) and not past:          # DAYOFF-1: the cancellation is the LIVE day off's own - a lesson of the FUTURE goes back with the day off; FIX1 СФ13: a lesson that has begun goes back to the mark by the usual rules of a past return (its row is deleted below: no day off holds it, the day off stands for the rest)
             raise conflict("RESTORE_DAY_OFF", f"Дата — выходной день центра{why}: чтобы вернуть урок, отмените сам выходной")
         if held is not None and not past:                           # a cancellation of the centre's fault on a date of a day off: the lesson of the future is not put back into a day off; the past one goes to the mark by the usual rules
             raise conflict("RESTORE_DAY_OFF", f"Дата — выходной день центра{why}: вернуть урок можно после отмены выходного")

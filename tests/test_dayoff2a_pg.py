@@ -318,7 +318,7 @@ def test_c7_the_label_day_off_is_only_for_a_row_under_a_live_day_off_and_the_row
 # ===================================================================================== С6: the words of the money only for the role with the right
 def test_c6_the_warning_of_a_cancellation_on_a_day_off_date_has_no_money_words_for_a_role_without_the_right(pg_session, clock):
     """Hand: today 26.11, two extra lessons of «Г» (10:00-10:40, 10:45-11:30) began; the day off «Хайит» holds 26.11.  The owner cancels the first by hand («Урока не было»), the teacher «A» the second: the
-    owner reads «…урок отменён как «выходной», ученикам перерасчёта не будет», the teacher «26.11 — выходной день центра (Хайит). Урок отменён.» (no word of the money of the students)."""
+    owner reads «…урок отменён как «выходной», ученикам перерасчёта не будет», the teacher «26.11 — выходной день центра (Хайит)» (the window already says «Урок отменён»; no word of the money of the students)."""
     from tests.test_dayoff1_pg import day_off
 
     w, g, people, members = world(pg_session, clock, students=3)
@@ -335,7 +335,7 @@ def test_c6_the_warning_of_a_cancellation_on_a_day_off_date_has_no_money_words_f
         r = teacher_cancels(w, g, day="2026-11-26", lesson=extra, who=who)
         texts[who] = [x["message"] for x in r.json().get("warnings", []) if x["code"] == "CANCELLED_AS_HOLIDAY"]
     assert texts["owner"] == ["26.11 — выходной день центра (Хайит): урок отменён как «выходной», ученикам перерасчёта не будет"]
-    assert texts["A"] == ["26.11 — выходной день центра (Хайит). Урок отменён."]
+    assert texts["A"] == ["26.11 — выходной день центра (Хайит)"]
     export_answer("c6_warning_teacher", texts["A"])
 
 
@@ -850,3 +850,100 @@ def test_sf12_a_deadlock_found_by_the_database_is_a_409_and_writes_nothing(pg_se
          else restore(w, g, day=FUTURE_MON, confirm=[{"membershipId": str(members[0].id), "debt": 50_000}], expect=409))
     assert r["detail"]["code"] == "CONCURRENT_EDIT", r
     assert kind_in_db(w, g, FUTURE_MON) == ("cancelled", "centre") and journal(w) == [] and account(w, members[0]) == (0, 0, 50_000)
+
+
+# ===================================================================================== FIX1 СФ13: the PAST lesson of a LIVE day off goes back to the mark (the mock К21, the decision Д9)
+def back(w, g, *, day, who="owner", dry=False, expect=200, expected="holiday"):
+    r = client(w, who).post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": day, "lessonId": MON, "reason": "Урок был", "expectedKind": expected, "dryRun": dry})
+    assert r.status_code == expect, r.text
+    return r.json()
+
+
+def _row(w, g, day, lesson=MON):
+    w.db.expire_all()
+    return w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date=day, lesson_id=lesson).first()
+
+
+def test_sf13_a_past_lesson_of_a_live_day_off_goes_back_to_the_mark_and_the_day_off_stands_for_the_rest(pg_session, clock):
+    """(1)(2) Hand: the day off «Хайит» 30.11-02.12 cancels Mon 30.11 and Wed 02.12 (no money moves: a holiday); today is Mon 30.11 12:00 (the lesson of 10:00 has begun).  «Вернуть на отметку» of the 30.11: the
+    window (dry run) and the write pass (owner), the lesson is «not marked» again (the row is gone, ``returnedToReview``), the accounts are as they were, the day off stands, the row of 02.12 is not touched.  The void of
+    the day off then does not list the 30.11 among those that come back and does not change it; «Продолжить» (the apply again) does not cancel it again."""
+    from tests.test_dayoff1_pg import day_off, void
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    made = day_off(w, FUTURE_MON, "2026-12-02", reason="Хайит")
+    clock.set("2026-11-30 12:00")
+    before, wed_before = accounts(w, members), _row(w, g, "2026-12-02", "lesson-wed")
+    assert _row(w, g, FUTURE_MON).day_off_id is not None and wed_before is not None
+    win = back(w, g, day=FUTURE_MON, dry=True)
+    assert win["returnedToReview"] is True and win["dryRun"] is True and _row(w, g, FUTURE_MON) is not None
+    export_answer("sf13_restore_past_day_off_window", win)
+    done = back(w, g, day=FUTURE_MON)
+    assert done["returnedToReview"] is True and _row(w, g, FUTURE_MON) is None
+    assert accounts(w, members) == before
+    w.db.expire_all()
+    from src.models.auth import OrgDayOff
+
+    assert w.db.query(OrgDayOff).filter_by(id=made["dayOff"]["id"]).one().voided_at is None
+    wed_after = _row(w, g, "2026-12-02", "lesson-wed")
+    assert (wed_after.status, wed_after.cancellation_kind, str(wed_after.day_off_id), wed_after.version) == (wed_before.status, wed_before.cancellation_kind, str(wed_before.day_off_id), wed_before.version)
+    dry = void(w, made, dry=True)
+    assert [x["lessonId"] for x in dry["restored"]] == ["lesson-wed"] and dry["kept"] == []
+    again = client(w, "owner").post(f"{API}/org/days-off/{made['dayOff']['id']}/apply")
+    assert again.status_code == 200 and _row(w, g, FUTURE_MON) is None
+    void(w, made)
+    assert _row(w, g, FUTURE_MON) is None and _row(w, g, "2026-12-02", "lesson-wed") is None
+    assert accounts(w, members) == before
+
+
+def test_sf13_a_waiting_cancellation_made_a_holiday_by_a_day_off_on_a_past_date_goes_back_to_the_mark(pg_session, clock):
+    """(3) Hand: the teacher A reports Mon 23.11 (waits); the day off 23.11 turns it into a holiday (the row is the day off's own); «Вернуть на отметку» passes for the owner: the row is gone."""
+    from tests.test_dayoff1_pg import day_off
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    teacher_cancels(w, g)
+    made = day_off(w, PAST_MON)
+    assert [x["lessonId"] for x in made["converted"]] == [MON]
+    before = accounts(w, members)
+    out = back(w, g, day=PAST_MON)
+    assert out["returnedToReview"] is True and _row(w, g, PAST_MON) is None and accounts(w, members) == before
+
+
+def test_sf13_the_future_lesson_of_a_live_day_off_is_refused_as_before(pg_session, clock):
+    """(4) Hand: the lesson of Mon 30.11 is in the future: ``RESTORE_DAY_OFF`` «…чтобы вернуть урок, отмените сам выходной» - the dry run and the write; the row stays."""
+    from tests.test_dayoff1_pg import day_off
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    day_off(w, FUTURE_MON, reason="Хайит")
+    for dry in (True, False):
+        refused = back(w, g, day=FUTURE_MON, dry=dry, expect=409)["detail"]
+        assert refused["code"] == "RESTORE_DAY_OFF" and refused["message"] == "Дата — выходной день центра (Хайит): чтобы вернуть урок, отмените сам выходной"
+        if dry:
+            export_answer("sf13_restore_future_day_off_refused", {"detail": refused})
+    assert _row(w, g, FUTURE_MON) is not None
+
+
+def test_sf13_an_administrator_without_the_right_of_money_is_refused_the_past_return_without_sums(pg_session, clock):
+    """(5) Hand: the past lesson of the day off; an administrator WITHOUT the right of money: ``RESTORE_PAST`` (the usual refusal of a past return), no sum in the words."""
+    from tests.test_dayoff1_pg import day_off
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    teacher_cancels(w, g)
+    day_off(w, PAST_MON)
+    refused = back(w, g, day=PAST_MON, who="admin", expect=409)["detail"]
+    assert refused["code"] == "RESTORE_PAST" and not any(ch.isdigit() for ch in refused["message"].replace("23.11", "")) and _row(w, g, PAST_MON) is not None
+
+
+def test_sf13_a_closed_month_of_the_teacher_refuses_the_past_return(pg_session, clock):
+    """(6) Hand: the day off 23.11 (the waiting cancellation of A became its holiday); on 02.12 the sheet of A for November is saved (the month is closed): the return to the mark is refused as any past return of a closed month; the row stays."""
+    from tests.lesson_rules_helpers import give_rate, save_sheet
+    from tests.test_dayoff1_pg import day_off
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    give_rate(w)
+    teacher_cancels(w, g)
+    day_off(w, PAST_MON)
+    clock.set("2026-12-02 12:00")
+    save_sheet(w)
+    refused = back(w, g, day=PAST_MON, expect=409)["detail"]
+    assert "закрыт" in refused["message"].lower() and _row(w, g, PAST_MON) is not None
