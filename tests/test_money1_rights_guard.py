@@ -6,6 +6,7 @@ with the reason); a new route without a record fails the test and makes its auth
 that moves money fails too.  Per LESSONS 94 the test first asserts that the walk FOUND the routes it is about."""
 import inspect
 import re
+import sys
 from uuid import uuid4
 
 import pytest
@@ -188,7 +189,10 @@ def test_every_conditional_money_route_asks_the_flag():
 
 def test_the_inline_routes_pass_the_right_to_the_service():
     for key in INLINE:
-        source = inspect.getsource(ROUTES[key][1].endpoint)
+        endpoint = ROUTES[key][1].endpoint
+        source = inspect.getsource(endpoint)
+        for helper in re.findall(r"run_in_threadpool\((\w+)", source):  # AUTH-GATE: the import routes hand the work to a sync function of their module (it runs in the thread pool): the right is passed THERE
+            source += inspect.getsource(sys.modules[endpoint.__module__].__dict__[helper])
         assert "has_payments_access(user, db)" in source, key
 
 

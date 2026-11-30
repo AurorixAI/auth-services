@@ -29,7 +29,6 @@ pythonpath = ["."]
 testpaths = ["tests"]
 # rule 206: a test with an ABSOLUTE bound of time / memory depends on the load of the machine - it is marked ``load`` and is not in the general run; ``-m load`` runs only those (the last -m wins)
 addopts = "-m 'not load'"
-markers = ["load: absolute bound of time or memory - run alone on a quiet machine (-m load)"]
 
 [tool.coverage.run]
 source = ["src"]

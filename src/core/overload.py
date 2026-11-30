@@ -1,0 +1,297 @@
+"""AUTH-GATE: the server keeps answering under a burst of requests.
+
+Every route is a sync ``def``: each step of a request goes through the thread pool (``T`` = 40 places) and the request holds its database connection between
+the steps. Without a limit ``C`` (30) requests hold all the connections and wait for a thread while ``T`` (40) threads wait for a connection: the whole process stands
+still until the wait for a connection (30 s) runs out. Three parts keep this from happening:
+
+* ``ConcurrencyFuse`` - a pure ASGI middleware: at most ``L`` requests are in work at the same time, the others wait for a place up to ``W`` seconds and then get a fast
+  503 with ``Retry-After`` BEFORE they enter a route (a request that has entered is never cut off). A client that hangs up while it waits takes no place.
+* ``pool_timeout_handler`` - a connection that is not there in ``pool_timeout`` seconds is an honest 503 (for a write: «may have been saved»), not a 500.
+* ``rule_violation`` - the arithmetic that makes the deadlock impossible: ``L < T`` and ``2 * L + RESERVE <= C`` (a request can hold TWO connections: its own and the one of
+  its background task; ``RESERVE`` is for the sweep of the exam release, the checks of the container and requests that would take a third connection). Checked at the start: a warning, not a refusal.
+
+``HTTP_CONCURRENCY_LIMIT=0`` switches the fuse off (the quick rollback).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Callable, Deque, List, Optional, Tuple
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from src.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+RETRY_AFTER_SECONDS = "2"
+BUSY_CODE = "server_busy"
+BUSY_TEXT = "Сервер занят, повторите через несколько секунд"
+BUSY_WRITE_TEXT = "Сервер занят. Действие могло сохраниться — обновите страницу и проверьте, прежде чем повторять"
+CONNECTION_RESERVE = 6                                   # the sweep of the exam release (2); checks of the container; requests that would take a third connection, if any appear (the reconcile script is another process with its own engine)
+REPORT_SECONDS = 10.0                                    # one line of the log per this time, when there were waits or refusals
+POOL_LOG_SECONDS = 1.0
+
+# Outside the fuse: the probes of the container and of the balancer must answer while the fuse is full.
+EXEMPT_PATHS = frozenset({"/health/live", "/health/ready", "/health"})
+
+
+def fuse_settings() -> Tuple[int, float]:
+    """``(L, W)`` from the settings; ``L <= 0`` is a switched-off fuse. Read at every request: a test changes the environment and clears the settings cache."""
+    s = get_settings()
+    return int(s.http_concurrency_limit), float(s.http_queue_wait_seconds)
+
+
+def rule_violation(limit: int, threads: int, connections: int) -> Optional[str]:
+    """The text of the broken rule ``L < T and 2 * L + RESERVE <= C``, or ``None`` (also for a switched-off fuse)."""
+    if limit <= 0:
+        return None
+    problems = []
+    if limit >= threads:
+        problems.append(f"L={limit} must be less than the thread pool T={threads}")
+    if 2 * limit + CONNECTION_RESERVE > connections:
+        problems.append(f"2*L+{CONNECTION_RESERVE}={2 * limit + CONNECTION_RESERVE} exceeds the connection pool C={connections}")
+    return "; ".join(problems) or None
+
+
+def warn_if_rule_broken() -> Optional[str]:
+    s = get_settings()
+    text = rule_violation(int(s.http_concurrency_limit), int(s.thread_pool_size), int(s.db_pool_size) + int(s.db_max_overflow))
+    if text:
+        logger.warning("overload rule broken (the server starts anyway): %s - a burst of requests can freeze the server", text)
+    return text
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- numbers for the log
+class Stats:
+    """What the fuse saw since the last line of the log. No addresses, names or tokens - only counts."""
+
+    def __init__(self) -> None:
+        self.waited = 0
+        self.refused = 0
+        self.dropped = 0                                 # the client hung up while it waited for a place
+        self.max_queue = 0
+        self._timer: Optional[asyncio.TimerHandle] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def note(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Arm the report: the line comes ``REPORT_SECONDS`` after the first event, so there is never more than one line per that time and no count stays unreported."""
+        if self._timer is None or self._loop is not loop or self._timer.cancelled():   # (a timer of another, closed loop never fires)
+            self._loop = loop
+            self._timer = loop.call_later(REPORT_SECONDS, self.flush)
+
+    def flush(self) -> None:
+        self._timer = None
+        if not (self.waited or self.refused or self.dropped):
+            return
+        logger.warning(
+            "request fuse in the last %ds: waited for a place %d, refused with 503 %d, hung up while waiting %d, longest queue %d",
+            int(REPORT_SECONDS), self.waited, self.refused, self.dropped, self.max_queue,
+        )
+        self.waited = self.refused = self.dropped = self.max_queue = 0
+
+
+STATS = Stats()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- the gate
+class _Gate:
+    """``limit`` places; a place that is freed goes straight to the one who waited longest (no queue jumping)."""
+
+    def __init__(self, limit: int, loop: asyncio.AbstractEventLoop) -> None:
+        self.limit = limit
+        self.loop = loop
+        self.active = 0
+        self.waiters: Deque[asyncio.Future] = deque()
+
+    def try_take(self) -> bool:
+        if self.active < self.limit and not self.waiters:
+            self.active += 1
+            return True
+        return False
+
+    def release(self) -> None:
+        self.active -= 1
+        while self.waiters:
+            waiter = self.waiters.popleft()
+            if not waiter.done():
+                self.active += 1                          # the place is handed over together with the result
+                waiter.set_result(True)
+                return
+
+    def enqueue(self) -> asyncio.Future:
+        waiter = self.loop.create_future()
+        self.waiters.append(waiter)
+        return waiter
+
+    def leave(self, waiter: asyncio.Future) -> None:
+        """The one who waits gives up: a place handed to him already is passed on, otherwise he just leaves the queue."""
+        if waiter.done() and not waiter.cancelled():
+            self.release()
+        else:
+            waiter.cancel()
+            try:
+                self.waiters.remove(waiter)
+            except ValueError:
+                pass
+
+
+async def _watch(receive: Receive, buffered: List[Message]) -> bool:
+    """While the request waits for a place: ``True`` when the client hangs up. The first message of a body (the whole body of an ordinary request) is kept for the route
+    (``buffered``); a body that goes on (an upload) is not read further - its hang-up is seen later, by the route."""
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return True
+        buffered.append(message)
+        if message.get("more_body"):
+            return False
+
+
+class ConcurrencyFuse:
+    def __init__(self, app: ASGIApp, settings: Optional[Callable[[], Tuple[int, float]]] = None) -> None:
+        self.app = app
+        self._settings = settings or fuse_settings
+        self._gate: Optional[_Gate] = None
+
+    def _gate_for(self, limit: int) -> _Gate:
+        loop = asyncio.get_running_loop()
+        gate = self._gate
+        if gate is None or gate.loop is not loop or gate.limit != limit:
+            gate = self._gate = _Gate(limit, loop)        # a new loop (a test) or a new limit; the requests of the old gate release into it
+        return gate
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("path") in EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
+        limit, wait = self._settings()
+        if limit <= 0:
+            await self.app(scope, receive, send)
+            return
+        gate = self._gate_for(limit)
+        buffered: List[Message] = []
+        if not gate.try_take():
+            outcome = await self._wait_for_place(gate, receive, wait, buffered)
+            if outcome != "taken":
+                await self._refuse(send, hung_up=outcome == "hung_up")
+                return
+        try:
+            await self.app(scope, _replaying(buffered, receive), send)
+        finally:
+            gate.release()
+
+    async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message]) -> str:
+        """``"taken"`` (the place is ours), ``"timeout"`` or ``"hung_up"``. A cancel of the task goes through (it is never swallowed here)."""
+        STATS.waited += 1
+        waiter = gate.enqueue()
+        STATS.max_queue = max(STATS.max_queue, len(gate.waiters))
+        STATS.note(gate.loop)
+        watcher = gate.loop.create_task(_watch(receive, buffered))
+        outcome: Optional[str] = None
+        try:
+            outcome = await self._until_decided(gate, waiter, watcher, wait)
+        finally:
+            try:
+                await _stop(watcher)
+            except BaseException:                         # a cancel that came while the watcher was stopped: a place already handed over goes back
+                if outcome == "taken":
+                    gate.release()
+                raise
+        return outcome
+
+    @staticmethod
+    async def _until_decided(gate: _Gate, waiter: asyncio.Future, watcher: asyncio.Task, wait: float) -> str:
+        try:
+            deadline = gate.loop.time() + wait
+            pending = {waiter, watcher}
+            while True:
+                remaining = deadline - gate.loop.time()
+                if remaining > 0:
+                    await asyncio.wait(pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+                if watcher.done() and not watcher.cancelled() and watcher.exception() is None and watcher.result() is True:
+                    gate.leave(waiter)
+                    return "hung_up"
+                if waiter.done() and not waiter.cancelled():
+                    return "taken"
+                if remaining <= 0:
+                    gate.leave(waiter)
+                    return "timeout"
+                pending = {waiter}                        # the watcher stopped without a hang-up (a body that goes on): wait for the place alone
+        except BaseException:
+            gate.leave(waiter)
+            raise
+
+    @staticmethod
+    async def _refuse(send: Send, *, hung_up: bool) -> None:
+        if hung_up:
+            STATS.dropped += 1
+        else:
+            STATS.refused += 1
+        body = json.dumps({"detail": BUSY_TEXT, "code": BUSY_CODE}, ensure_ascii=False).encode("utf-8")
+        headers = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode()),
+            (b"retry-after", RETRY_AFTER_SECONDS.encode()),
+        ]
+        try:                                              # a hung-up client does not read it; the middleware around still wants an answer
+            await send({"type": "http.response.start", "status": 503, "headers": headers})
+            await send({"type": "http.response.body", "body": body})
+        except Exception:                                 # noqa: BLE001
+            pass
+
+
+async def _stop(watcher: asyncio.Task) -> None:
+    """Stop the watcher of the queue and take its outcome (an error of ``receive`` is read, so nobody gets «Task exception was never retrieved»).
+    The cancel of the watcher itself is expected; a cancel of OUR task (``cancelling()``, Python 3.11+) goes on."""
+    if watcher.done():
+        if not watcher.cancelled():
+            watcher.exception()
+        return
+    watcher.cancel()
+    try:
+        await watcher
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling() > 0:
+            raise
+    except BaseException:                                 # noqa: BLE001 - the error of the watcher is taken and forgotten
+        pass
+
+
+def _replaying(buffered: List[Message], receive: Receive) -> Receive:
+    """What was read while the request waited goes to the route first, then the rest of the body from the client."""
+    if not buffered:
+        return receive
+
+    async def replay() -> Message:
+        if buffered:
+            return buffered.pop(0)
+        return await receive()
+
+    return replay
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- a connection that is not there
+_last_pool_log = 0.0
+
+
+async def pool_timeout_handler(request: Request, exc: Exception) -> JSONResponse:
+    """``sqlalchemy.exc.TimeoutError``: no connection in ``pool_timeout`` seconds. After the rule above this is an alarm, not the norm; one line of the log per second."""
+    global _last_pool_log
+    now = time.monotonic()
+    if now - _last_pool_log >= POOL_LOG_SECONDS:
+        _last_pool_log = now
+        logger.warning("database pool: no connection in time (%s %s)", request.method, request.url.path)
+    reading = request.method in ("GET", "HEAD", "OPTIONS")
+    return JSONResponse(
+        status_code=503,
+        content={"detail": BUSY_TEXT if reading else BUSY_WRITE_TEXT, "code": BUSY_CODE},
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
+    )

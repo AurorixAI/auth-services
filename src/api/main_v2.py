@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 # Centralised database config (single source of truth)
 from src.core.database import get_db
+from src.core.config import get_settings as _get_settings
 
 # Dev (quick login)
 from src.auth.dev_router import router as dev_router
@@ -76,6 +77,12 @@ async def lifespan(app: FastAPI):
     """Lifecycle управление приложением"""
     # Startup
     logger.info("Starting ALGO Auth Service...")
+
+    # AUTH-GATE: the places of the thread pool (anyio keeps one per event loop) and the rule that keeps the pools from locking each other (a warning, not a refusal)
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = _get_settings().thread_pool_size
+    from src.core import overload
+    overload.warn_if_rule_broken()
 
     # Сессия БД обязана быть в UTC (ROADMAP #49): иначе now()/aware-значения в naive-колонках сдвинутся.
     # Проверяем до миграций; при другом поясе сервис не стартует.
@@ -149,12 +156,13 @@ app = FastAPI(
 )
 
 # CORS — use core settings (handles JSON list from .env correctly)
-from src.core.config import get_settings as _get_settings
 _allowed_origins = _get_settings().cors_origins
 # DM-001: an import file declared larger than the limit is refused (413) before its body is read; no Content-Length at all -> 411
 from src.auth.import_limits import MAX_IMPORT_BYTES as _MAX_IMPORT_BYTES
 from src.auth.support_rules import MAX_ATTACHMENT_BYTES as _SUPPORT_MAX_BYTES
 from src.core.upload_limit import UploadSizeLimitMiddleware
+from src.core.overload import ConcurrencyFuse
+app.add_middleware(ConcurrencyFuse)  # AUTH-GATE: the first added is the innermost - INSIDE CORS and RequestID, so the 503 of a full server carries the CORS headers and the request id; /health* are outside it
 app.add_middleware(
     UploadSizeLimitMiddleware,
     limits={
@@ -220,6 +228,13 @@ async def algo_exception_handler(request, exc: AlgoException):
     )
 
 
+# AUTH-GATE: no connection in ``pool_timeout`` seconds is an honest 503 (the text for a write says the action may have been saved), not the 500 below
+import sqlalchemy.exc as _sa_exc
+from src.core.overload import pool_timeout_handler
+
+app.add_exception_handler(_sa_exc.TimeoutError, pool_timeout_handler)
+
+
 # Global exception handler. The client gets a fixed text and the request id; everything else (the exception text, which can carry
 # SQL, parameters and hosts, and the traceback) goes to the log only, in every environment (LD-18).
 INTERNAL_ERROR_TEXT = "Внутренняя ошибка сервера"
@@ -280,8 +295,8 @@ class HealthResponse(BaseModel):
 
 
 @app.get("/health/live", tags=["System"], summary="Liveness probe")
-def health_live():
-    """Always 200 — no dependency checks."""
+async def health_live():
+    """Always 200 — no dependency checks, no database, no thread of the pool (outside the fuse)."""
     return {"status": "alive"}
 
 
@@ -303,8 +318,8 @@ def release_version():
 
 
 @app.get("/health/ready", tags=["System"], summary="Readiness probe")
-async def health_ready(db: Session = Depends(get_db)):
-    """Returns 200 if DB reachable, 503 otherwise."""
+def health_ready(db: Session = Depends(get_db)):
+    """Returns 200 if DB reachable, 503 otherwise. A sync ``def``: the query runs in the thread pool, not in the event loop (AUTH-GATE Г4); outside the fuse."""
     db_ok = True
     try:
         db.execute(text("SELECT 1"))
@@ -321,8 +336,8 @@ async def health_ready(db: Session = Depends(get_db)):
 
 
 @app.get("/health", response_model=HealthResponse, tags=["System"], summary="Health check (legacy)")
-async def health_check(db: Session = Depends(get_db)):
-    """Backward-compatible health check."""
+def health_check(db: Session = Depends(get_db)):
+    """Backward-compatible health check (the Docker probe). A sync ``def``: the query runs in the thread pool, not in the event loop; outside the fuse."""
     try:
         db.execute(text("SELECT 1"))
         db_status = "connected"

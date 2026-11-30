@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     # ── Database ──────────────────────────────────────────────────────────────
     database_url: str = "postgresql://postgres:password@localhost:5432/algo_v1"
 
+    # Pools and the fuse of concurrent requests (AUTH-GATE). The rule that keeps the server from freezing: L < T and 2 * L + 6 <= C, where
+    # L = http_concurrency_limit, T = thread_pool_size, C = db_pool_size + db_max_overflow (src/core/overload.py). A broken rule is a warning at the start.
+    db_pool_size: int = 20
+    db_max_overflow: int = 40
+    db_pool_timeout: float = 5.0                  # seconds to wait for a connection (nginx waits 30)
+    thread_pool_size: int = 40                    # places of the thread pool every sync step of a request runs in (anyio's default)
+    http_concurrency_limit: int = 24              # requests in work at the same time; 0 = the fuse is off (the quick rollback)
+    http_queue_wait_seconds: float = 3.0          # how long a request waits for a place before the fast 503 (the exam and diagnostic services wait 5)
+
     # ── Redis ─────────────────────────────────────────────────────────────────
     redis_url: str = "redis://localhost:6379"
     redis_host: str = "localhost"

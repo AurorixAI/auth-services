@@ -176,6 +176,7 @@ async def upload_excuse_file(
         raise HTTPException(411, "Не указан размер файла")
     if declared > MAX_BODY_BYTES:
         raise HTTPException(413, "Файл слишком большой (макс. 2 МБ)")
+    await run_in_threadpool(db.rollback)  # AUTH-GATE: the connection goes back to the pool before the body is read (a slow client must not hold one)
     form = await request.form()
     try:
         upload = form.get("file")
