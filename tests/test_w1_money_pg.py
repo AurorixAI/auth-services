@@ -34,7 +34,7 @@ def test_a_cancellation_on_a_date_of_a_live_day_off_is_a_holiday_and_deducts_not
     w = build_org(pg_session)
     g, s, m = month_world(w, clock)
     made = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": "2026-10-21", "dateTo": "2026-10-21", "reason": "Хайит"})
-    assert made.status_code == 201 and made.json()["cancelled"] == [] and [x["lessonId"] for x in made.json()["blocked"]] == ["lesson-wed"]
+    assert made.status_code == 201 and made.json()["cancelled"] == [] and made.json()["blocked"] == []          # DAYOFF-2А С8б: a lesson of a past day is not listed (the day off does not touch it, it is not a refusal)
     r = cancel(w, g, "lesson-wed", "2026-10-21")
     assert [x["code"] for x in r.json()["warnings"]] == ["CANCELLED_AS_HOLIDAY"]
     assert kind_of(w, g, "2026-10-21", "lesson-wed") == "holiday"

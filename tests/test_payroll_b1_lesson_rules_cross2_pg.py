@@ -80,8 +80,7 @@ def test_c_a_backdated_lesson_formalised_for_the_substitute_pays_him_in_both_bas
 # ------------------------------------------------------------------------------------ (г) a day off over a held lesson / over a lesson cancelled by the centre
 @BASES
 def test_d1_a_day_off_does_not_touch_a_held_lesson_the_accrual_stays_and_cancelling_the_day_off_changes_nothing(pg_session, clock, basis):
-    """Hand: Wed 25.11 is held by A with nine present: 9 x 18 750 = 168 750 (A), B 0, in both bases.  The held lesson is a fact: the day off 25.11 is given (201) but the lesson is BLOCKED («Урок уже
-    проведён», ``blocked`` 1, nothing cancelled / converted), it stays ``completed`` with no kind, the accrual stays 168 750.  «Отменить выходной» changes nothing: still ``completed``, still 168 750."""
+    """Hand: Wed 25.11 is held by A with nine present: 9 x 18 750 = 168 750 (A), B 0, in both bases.  The held lesson is a fact: the day off 25.11 is given (201) and the lesson is NOT touched (a past day: not listed, ``blocked`` 0, nothing cancelled / converted), it stays ``completed`` with no kind, the accrual stays 168 750.  «Отменить выходной» changes nothing: still ``completed``, still 168 750."""
     w, g, people, members = world(pg_session, clock)
     give_rate(w)
     choose(w, basis)
@@ -91,7 +90,7 @@ def test_d1_a_day_off_does_not_touch_a_held_lesson_the_accrual_stays_and_cancell
     r = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": "2026-11-25", "dateTo": "2026-11-25", "reason": "Хайит"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert (len(body["cancelled"]), len(body["blocked"]), len(body["converted"])) == (0, 1, 0), body
+    assert (len(body["cancelled"]), len(body["blocked"]), len(body["converted"])) == (0, 0, 0), body          # the held lesson is past: DAYOFF-2А С8б lists no past lessons as «blocked» (it is not touched: the checks below)
     assert kind_of(w, g, "2026-11-25", WED) == ("completed", None) and pay(w) == (FULL_LESSON, 0)
     v = client(w, "owner").post(f"{API}/org/days-off/{body['dayOff']['id']}/void")
     assert v.status_code == 200, v.text

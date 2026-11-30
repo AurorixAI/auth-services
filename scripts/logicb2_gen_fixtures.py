@@ -158,7 +158,7 @@ conf = {"date": "2026-10-27", "startTime": "10:00", "endTime": "11:30", "groupId
 put("b2c2_move_check_busy.json", "MoveCheckOut", {"ok": False, "teacherId": IDS["A"], "teacherName": short("A"), "teacherConflicts": [conf],
                                                   "groupConflicts": [], "warnings": []})
 put("b2c2_move_check_ok.json", "MoveCheckOut", {"ok": True, "teacherId": IDS["A"], "teacherName": short("A"), "teacherConflicts": [], "groupConflicts": [], "warnings": []})
-put("b2c2_decide_busy.json", "-", B.error(409, "TEACHER_BUSY", f"У преподавателя {short('A')} уже есть урок «7-Б» 2026-10-27 10:00–11:30", conflicts=[conf], total=1))
+put("b2c2_decide_busy.json", "-", B.error(409, "TEACHER_BUSY", f"У преподавателя {short('A')} уже есть урок «7-Б» 2026-10-27 10:00–11:30: он пересекается с уроком «9-А»", conflicts=[conf], total=1))
 moved = {"lessonId": "one-off-1", "date": "2026-10-29", "startTime": "16:00", "endTime": "17:30"}
 c2_done = settled(c2, status="rescheduled", decision=decision("reschedule", "admin", NOW2 + timedelta(minutes=5), note="Личные обстоятельства", moved=moved),
                minutesToStart=minutes_between(NOW2 + timedelta(minutes=5), "2026-10-28", "16:00"))

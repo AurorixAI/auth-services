@@ -1208,7 +1208,7 @@ class StatementOut(PayModel):
     voided: List[StatementRow] = Field(default_factory=list)  # only with ``include_voided=true``
     forecast: Optional[StatementForecast] = None  # PAY-TAILS Б1.4: ONE grey row «прогноз» of the charge that has not begun; in no row, no total, no equality
     upcoming: List[Segment] = Field(default_factory=list)  # future periods that already hold money
-    references: List[StatementReference] = Field(default_factory=list)  # DAYOFF-2А Р2-5: «перерасчёт снят» with the debt the owner confirmed: a note under the table, in no total
+    references: List[StatementReference] = Field(default_factory=list, exclude_if=lambda v: not v)  # DAYOFF-2А Р2-5: «перерасчёт снят» with the debt the owner confirmed: a note under the table, in no total
 
 
 # ---- receipts of the centre ("Поступления") ---------------------------------------------------------------

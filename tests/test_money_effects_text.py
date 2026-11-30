@@ -54,8 +54,11 @@ def test_a_pack_spends_or_gets_back_one_lesson_per_student_in_the_one_wording():
     assert text_of(gave, [], done=True) == "В пакет возвращён 1 урок (у 1 ученика)"
     # the recalculation of «Урока не было» lowers the debt at once (invariant I2: charged - paid - recalculated == debt - advance), the sentence says so
     added = [{"amount": 46_000}, {"amount": 46_000}]
-    assert recalc_text(added, done=False) == "Ученикам — перерасчёт: неоплаченная сумма уменьшится сразу на 92 000 сум (2 ученика)"
-    assert recalc_text(added, done=True).startswith("Ученикам — перерасчёт: неоплаченная сумма уменьшилась сразу")
+    nb = "\u00a0"
+    assert recalc_text(added, done=False) == f"Ученикам зачтётся по 46{nb}000{nb}сум"          # DAYOFF-2А С10: ONE sentence of the credit (true for those who paid too), not «неоплаченная сумма уменьшится сразу…»
+    assert recalc_text(added, done=True) == f"Ученикам зачтено по 46{nb}000{nb}сум"
+    assert recalc_text([{"amount": 46_000}, {"amount": 50_000}], done=False) == f"Ученикам зачтётся: всего 96{nb}000{nb}сум"          # the sums differ: the total only
+    assert recalc_text([], done=False) == "Ученикам перерасчёта не будет" and recalc_text([], done=True) == "Ученикам перерасчёта нет"
 
 
 # ---- G3M С4: a line of ANOTHER month than the action says why it moves ----------------------------------------------------------------------------

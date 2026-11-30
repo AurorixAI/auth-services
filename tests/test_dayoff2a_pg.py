@@ -357,7 +357,7 @@ def test_r2_5_the_statement_after_the_removal_carries_the_reference_line_in_no_t
     st = client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement").json()
     assert [(r["date"], r["amount"], r["text"]) for r in st["references"]] == [("2026-11-26", 50_000, f"Перерасчёт снят 26.11: урок 23.11, причина отмены изменена — {tx.money(50_000)}")]
     assert st["summary"]["unpaid"] == 50_000 and st["summary"]["recalculated"] == 0 and all(r["type"] != "recalc" for r in st["rows"])
-    assert client(w, "owner").get(f"{API}/org/memberships/{members[1].id}/statement").json()["references"] == []
+    assert client(w, "owner").get(f"{API}/org/memberships/{members[1].id}/statement").json().get("references", []) == []          # an empty list is not in the answer (the frozen statements stay as they are)
     export_answer("r2_5_statement_references", st["references"])
     x = client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement/export", params={"format": "xlsx"})
     assert x.status_code == 200, x.text[:200]

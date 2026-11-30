@@ -110,9 +110,9 @@ def test_lessons_that_are_past_or_going_on_are_listed_not_cancelled(w, clock):
     plan = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-10-19", "dateTo": "2026-10-22"}).json()
     assert sorted(x["lessonId"] for x in plan["cancellable"]) == ["lesson-l2", "lesson-l5"]            # today 16:00 and Thursday 16:00 - ahead
     by = {x["lessonId"]: x["reason"] for x in plan["blocked"]}
-    assert "проведён" in by["lesson-l1"] and "прошёл" in by["lesson-l3"]                              # held (a row) / past with no row
+    assert by == {} and plan["blocked"] == []                                                          # DAYOFF-2А С8б: the lessons of the past days (held 19.10 l1, l4; past 20.10 l3) are not listed at all; the lesson of TODAY that has begun stays listed (the last lines of this test)
     made = give(w, "2026-10-19", "2026-10-22", reason="Хайит")
-    assert sorted(x["lessonId"] for x in made["cancelled"]) == ["lesson-l2", "lesson-l5"] and {x["lessonId"] for x in made["blocked"]} == {"lesson-l1", "lesson-l3", "lesson-l4"}
+    assert sorted(x["lessonId"] for x in made["cancelled"]) == ["lesson-l2", "lesson-l5"] and made["blocked"] == []
     assert row_of(w, w.G2, "lesson-l3", "2026-10-20") is None                                         # the unclosed lesson stays for the teacher to close
     # «now»: a lesson that is going on without a start in the journal is not cancelled either (Д11)
     clock.set("2026-10-28 16:30")

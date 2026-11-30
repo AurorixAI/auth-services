@@ -165,7 +165,7 @@ for d1, _, s1, e1 in l1:
             conflicts.append({"date": d1.isoformat(), "startTime": s1, "endTime": e1, "groupId": IDS["G1"],
                               "groupName": "9-А", "withGroupName": "8-В"})
 assert len(conflicts) == 8 and conflicts[0]["date"] == "2026-10-26" and conflicts[-1]["date"] == "2026-12-14"
-put("c1_handover_busy.json", "-", error(409, "TEACHER_BUSY", f"У преподавателя {short('B')} уже есть урок «8-В» 2026-10-26 10:00–11:30",
+put("c1_handover_busy.json", "-", error(409, "TEACHER_BUSY", f"У преподавателя {short('B')} уже есть урок «8-В» 2026-10-26 10:00–11:30: он пересекается с уроком «9-А»",
                                          conflicts=conflicts, total=len(conflicts)))
 
 # 3. G1 -> C, G2 -> B: free; A is removed afterwards

@@ -1135,6 +1135,13 @@
             "title": "Backdated",
             "type": "object"
           },
+          "cancellationDayOffs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Cancellationdayoffs",
+            "type": "object"
+          },
           "cancellationKinds": {
             "additionalProperties": {
               "type": "string"

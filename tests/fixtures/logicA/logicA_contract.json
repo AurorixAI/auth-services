@@ -9997,6 +9997,13 @@
             "title": "Mode",
             "type": "string"
           },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/StatementReference"
+            },
+            "title": "References",
+            "type": "array"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/StatementRow"
@@ -10034,6 +10041,31 @@
           "upcoming"
         ],
         "title": "StatementOut",
+        "type": "object"
+      },
+      "StatementReference": {
+        "description": "DAYOFF-2А Р2-5: a reference line of a statement - where a debt came from: «Перерасчёт снят 26.11: урок 23.11, причина отмены изменена — 50 000 сум».  Never a row of the table, in no sum and no balance (like ``forecast``).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "text",
+          "amount"
+        ],
+        "title": "StatementReference",
         "type": "object"
       },
       "StatementRow": {

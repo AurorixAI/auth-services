@@ -172,7 +172,7 @@ def test_s2_the_lesson_was_not_held_of_a_day_off_date_is_a_holiday_too(w):
     """A past lesson that the day off did not cancel (it only warns: Д23) is closed by the teacher as «Урока не было» -> holiday, no deduction (A2 of the summary)."""
     made = client(w, "owner").post(f"{API}/org/days-off", json={"dateFrom": "2026-10-20", "dateTo": "2026-10-20", "reason": "Хайит"})
     assert made.status_code == 201
-    assert [x["lessonId"] for x in made.json()["blocked"]] == ["lesson-l3"] and made.json()["cancelled"] == []
+    assert made.json()["blocked"] == [] and made.json()["cancelled"] == []          # the past lesson is not touched and not listed (DAYOFF-2А С8б: a day off does not list the lessons of a past day among those «не будут отменены»)
     r = client(w, "A").post(f"{API}/org/groups/{w.G2.id}/attendance/reconcile/cancel", json={"lessonDate": "2026-10-20", "lessonId": "lesson-l3", "cancellationReason": "Урока не было"})
     assert r.status_code == 200 and [x["code"] for x in r.json()["warnings"]] == ["CANCELLED_AS_HOLIDAY"]
     row = row_of(w, w.G2, "lesson-l3", "2026-10-20")
