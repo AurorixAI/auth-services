@@ -48,6 +48,13 @@ _own_database_per_xdist_worker()
 from tests import hang_guard  # noqa: E402  (a hang is a failure with a name: see the head of the file)
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config):
+    """The real terminal (not the captured stderr): a mark of a hang must show at once."""
+    writer = config.pluginmanager.get_plugin("terminalreporter")
+    hang_guard.REAL_OUT = getattr(writer, "_tw", None) and getattr(writer._tw, "_file", None) or None
+
+
 def _limited(item):
     return hang_guard.time_limit(hang_guard.limit_for(item), item.nodeid)
 
