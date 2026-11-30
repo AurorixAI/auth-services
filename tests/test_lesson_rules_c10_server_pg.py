@@ -164,7 +164,7 @@ def test_the_sentence_after_the_teacher_cancels_is_the_mock(pg_session, clock):
     """Hand: the teacher cancels Mon 23.11 (waits): the answer says ``waiting`` and the mock's sentence.  The administrator without the right keeps his own sentence (the owner confirms)."""
     w, g, people, members = world(pg_session, clock)
     r = teacher_cancels(w, g)
-    assert r.json()["waiting"] is True and r.json()["consequence"] == "Отмену подтвердит администратор. За отменённый урок оплаты нет."
+    assert r.json()["waiting"] is True and r.json()["consequence"] == "Отмену подтвердит администратор. Отменённый урок в зарплату не входит."
 
 
 # ============================================================================================ 6. the number of the tab

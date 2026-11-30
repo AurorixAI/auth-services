@@ -572,7 +572,7 @@ def recalc_text(added: List[Dict[str, Any]], *, done: bool) -> str:
 
 
 WAITING_CONSEQUENCE = "Отмену подтвердит владелец или администратор с доступом к деньгам: до подтверждения ученикам ничего не меняется"          # the administrator without the right of money reads it
-WAITING_CONSEQUENCE_TEACHER = "Отмену подтвердит администратор. За отменённый урок оплаты нет."          # the teacher reads it (the words of the approved mock, LESSON-RULES С10.5)
+WAITING_CONSEQUENCE_TEACHER = "Отмену подтвердит администратор. Отменённый урок в зарплату не входит."          # the teacher reads it (the words of the approved mock, LESSON-RULES С10.5)
 
 
 def waiting_consequence(*, manager: bool) -> str:

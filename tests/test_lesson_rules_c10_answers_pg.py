@@ -117,7 +117,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
         r = teacher_cancels(w, g, day, lesson, reason=REASON)
         if day == "2026-11-23":
             dump(out, "cancel_teacher_waiting", r)
-            assert r.json()["waiting"] is True and r.json()["consequence"] == "Отмену подтвердит администратор. За отменённый урок оплаты нет."
+            assert r.json()["waiting"] is True and r.json()["consequence"] == "Отмену подтвердит администратор. Отменённый урок в зарплату не входит."
     restore = f"{API}/org/groups/{g.id}/lessons/restore"
     for day, lesson in (("2026-11-02", MON), ("2026-11-09", MON), ("2026-11-25", WED)):
         assert client(w, "owner").post(restore, json={"lessonDate": day, "lessonId": lesson, "reason": "Урок был"}).status_code == 200
