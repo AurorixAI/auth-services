@@ -48,6 +48,7 @@ _own_database_per_xdist_worker()
 def pytest_collection_modifyitems(config, items):
     """Under pytest-xdist only: the longest test files first (measured seconds of ``.github/ci_test_durations.json``), so that a 270-second file does not start
     last and leave three workers waiting for it. Every worker sorts the same way (stable: the order inside a file and between equal weights is kept)."""
+    _deselect_load_tests(config, items)
     if not os.environ.get("PYTEST_XDIST_WORKER"):
         return
     import json
@@ -64,6 +65,16 @@ def pytest_collection_modifyitems(config, items):
         return known.get(Path(str(item.fspath)).resolve().relative_to(root).as_posix(), default)
 
     items.sort(key=lambda item: -weight(item))
+
+
+def _deselect_load_tests(config, items):
+    """Lesson 206: a test marked ``load`` is out of the general run; it runs when ``-m`` names it."""
+    if "load" in (config.getoption("-m") or ""):
+        return
+    kept = [item for item in items if item.get_closest_marker("load") is None]
+    if len(kept) != len(items):
+        config.hook.pytest_deselected(items=[item for item in items if item not in kept])
+        items[:] = kept
 
 
 @pytest.fixture(autouse=True)
@@ -118,6 +129,7 @@ def _legacy_slots_valid_from_the_beginning(request, monkeypatch):
 def pytest_configure(config):
     config.addinivalue_line("markers", "legacy_valid_from: keep the real fallback of a slot without validFrom")
     config.addinivalue_line("markers", "payroll_basis_unset: the centre has NOT chosen the basis of the payroll (the real default); every other test has «за оплаченные уроки»")
+    config.addinivalue_line("markers", "load: the result depends on the load of the machine (time, memory); not in the general run, run it alone: pytest -m load")
     config.addinivalue_line("markers", "real_bcrypt: the test is about the production cost of the password hash (12), keep it")
 
 

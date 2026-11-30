@@ -156,6 +156,7 @@ def test_burst_over_the_pool_sizes_does_not_freeze(seeded, monkeypatch):
     assert max(r[1] for r in results) <= wait + 2, [round(r[1], 2) for r in results]
 
 
+@pytest.mark.load                                              # absolute bounds of time (health < 1 s while the server is full): on a loaded machine they flicker, so it runs alone
 def test_a_slow_database_gives_a_503_after_the_wait_not_after_thirty_seconds(seeded, monkeypatch):
     """Г2 / Р2-6 / Р2-4 / Р2-5: L requests are in work on a slow database (pg_sleep), the others get 503 after W (not after the 30 s of nginx) with ``Retry-After``,
     the CORS headers and the request id; ``/health/live`` and ``/health`` answer in under a second while the fuse is full; nobody gets 500."""

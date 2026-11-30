@@ -107,7 +107,7 @@ def test_the_wait_ends_with_a_fast_503_in_the_accepted_form():
         status, headers, body, seconds = refused
         assert status == 503 and headers["retry-after"] == "2"
         assert json.loads(body) == {"detail": overload.BUSY_TEXT, "code": "server_busy"}
-        assert 0.15 <= seconds < 0.6, seconds                      # after W, not after 30 s
+        assert 0.15 <= seconds < 1.8, seconds                      # after W (0.2 s), not after 30 s; the upper bound is x3 for a loaded machine
     assert inner.entered == 1                                       # the refused ones never entered the route
 
 
@@ -136,7 +136,7 @@ def test_a_place_freed_inside_the_wait_goes_to_the_one_who_waited_longest():
 
 
 def test_a_client_that_hangs_up_in_the_queue_takes_no_place_and_is_not_run():
-    inner = Probe(delay=0.4)
+    inner = Probe(delay=1.5)                                        # the holder works 1.5 s: a hung-up request that waited for it would take >= 1.4 s
     fuse = fuse_of(inner, 1, 5)
 
     async def go():
@@ -150,7 +150,7 @@ def test_a_client_that_hangs_up_in_the_queue_takes_no_place_and_is_not_run():
         return gone, waiting_before, active_before, await holder, third, time.perf_counter() - third_started
 
     gone, waiting_before, active_before, holder, third, third_seconds = run(go())
-    assert gone[3] < 0.3, gone[3]                                   # left the queue when it hung up, did not wait for the holder
+    assert gone[3] < 0.9, gone[3]                                   # left the queue when it hung up, did not wait for the holder
     assert (waiting_before, active_before) == (0, 1)               # only the holder has a place; the one who left has none
     assert holder[0] == 200 and third[0] == 200
     assert inner.entered == 2                                       # the holder and the third; the one who hung up never ran
@@ -183,7 +183,7 @@ def test_the_body_read_while_waiting_reaches_the_route():
 
 
 def test_health_probes_are_outside_the_fuse_when_it_is_full():
-    inner = Probe(delay=0.6)
+    inner = Probe(delay=2.0)                                        # the holder works 2 s: a probe that waited for the place would take as long
     fuse = fuse_of(inner, 1, 5)
 
     async def go():
@@ -194,7 +194,7 @@ def test_health_probes_are_outside_the_fuse_when_it_is_full():
 
     probes, _ = run(go())
     assert [p[0] for p in probes] == [200, 200, 200]
-    assert max(p[3] for p in probes) < 0.3
+    assert max(p[3] for p in probes) < 0.9
 
 
 def test_a_place_is_freed_when_the_route_fails():

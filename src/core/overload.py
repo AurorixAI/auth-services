@@ -8,7 +8,7 @@ still until the wait for a connection (30 s) runs out. Three parts keep this fro
   503 with ``Retry-After`` BEFORE they enter a route (a request that has entered is never cut off). A client that hangs up while it waits takes no place.
 * ``pool_timeout_handler`` - a connection that is not there in ``pool_timeout`` seconds is an honest 503 (for a write: «may have been saved»), not a 500.
 * ``rule_violation`` - the arithmetic that makes the deadlock impossible: ``L < T`` and ``2 * L + RESERVE <= C`` (a request can hold TWO connections: its own and the one of
-  its background task; ``RESERVE`` is for the sweep of the exam release, the checks of the container and the reconcile script). Checked at the start: a warning, not a refusal.
+  its background task; ``RESERVE`` is for the sweep of the exam release, the checks of the container and requests that would take a third connection). Checked at the start: a warning, not a refusal.
 
 ``HTTP_CONCURRENCY_LIMIT=0`` switches the fuse off (the quick rollback).
 """
@@ -34,7 +34,7 @@ RETRY_AFTER_SECONDS = "2"
 BUSY_CODE = "server_busy"
 BUSY_TEXT = "Сервер занят, повторите через несколько секунд"
 BUSY_WRITE_TEXT = "Сервер занят. Действие могло сохраниться — обновите страницу и проверьте, прежде чем повторять"
-CONNECTION_RESERVE = 6                                   # sweep of the exam release (2), checks of the container, the reconcile script
+CONNECTION_RESERVE = 6                                   # the sweep of the exam release (2); checks of the container; requests that would take a third connection, if any appear (the reconcile script is another process with its own engine)
 REPORT_SECONDS = 10.0                                    # one line of the log per this time, when there were waits or refusals
 POOL_LOG_SECONDS = 1.0
 
@@ -188,12 +188,26 @@ class ConcurrencyFuse:
             gate.release()
 
     async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message]) -> str:
-        """``"taken"`` (the place is ours), ``"timeout"`` or ``"hung_up"``."""
+        """``"taken"`` (the place is ours), ``"timeout"`` or ``"hung_up"``. A cancel of the task goes through (it is never swallowed here)."""
         STATS.waited += 1
         waiter = gate.enqueue()
         STATS.max_queue = max(STATS.max_queue, len(gate.waiters))
         STATS.note(gate.loop)
         watcher = gate.loop.create_task(_watch(receive, buffered))
+        outcome: Optional[str] = None
+        try:
+            outcome = await self._until_decided(gate, waiter, watcher, wait)
+        finally:
+            try:
+                await _stop(watcher)
+            except BaseException:                         # a cancel that came while the watcher was stopped: a place already handed over goes back
+                if outcome == "taken":
+                    gate.release()
+                raise
+        return outcome
+
+    @staticmethod
+    async def _until_decided(gate: _Gate, waiter: asyncio.Future, watcher: asyncio.Task, wait: float) -> str:
         try:
             deadline = gate.loop.time() + wait
             pending = {waiter, watcher}
@@ -213,13 +227,6 @@ class ConcurrencyFuse:
         except BaseException:
             gate.leave(waiter)
             raise
-        finally:
-            if not watcher.done():
-                watcher.cancel()
-                try:
-                    await watcher
-                except BaseException:                     # noqa: BLE001 - the cancelled watcher
-                    pass
 
     @staticmethod
     async def _refuse(send: Send, *, hung_up: bool) -> None:
@@ -238,6 +245,24 @@ class ConcurrencyFuse:
             await send({"type": "http.response.body", "body": body})
         except Exception:                                 # noqa: BLE001
             pass
+
+
+async def _stop(watcher: asyncio.Task) -> None:
+    """Stop the watcher of the queue and take its outcome (an error of ``receive`` is read, so nobody gets «Task exception was never retrieved»).
+    The cancel of the watcher itself is expected; a cancel of OUR task (``cancelling()``, Python 3.11+) goes on."""
+    if watcher.done():
+        if not watcher.cancelled():
+            watcher.exception()
+        return
+    watcher.cancel()
+    try:
+        await watcher
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling() > 0:
+            raise
+    except BaseException:                                 # noqa: BLE001 - the error of the watcher is taken and forgotten
+        pass
 
 
 def _replaying(buffered: List[Message], receive: Receive) -> Receive:

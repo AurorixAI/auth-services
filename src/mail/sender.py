@@ -8,7 +8,10 @@ from __future__ import annotations
 import logging
 import re
 import smtplib
+import socket
 import ssl
+import threading
+import time
 from email import policy
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid, parseaddr
@@ -74,22 +77,40 @@ def deliver(msg: EmailMessage, cfg: mail_config.MailConfig | None = None) -> boo
     if not cfg.smtp_configured:
         logger.info("SMTP not configured - letter %s to %s NOT sent", kind, who)
         return False
+    step = min(cfg.smtp_timeout, cfg.smtp_deadline)
+    watchdog = None
     try:
+        started = time.monotonic()
         if cfg.smtp_port == 465:
-            with smtplib.SMTP_SSL(cfg.smtp_host, cfg.smtp_port, timeout=15, context=ssl.create_default_context()) as server:
-                server.login(cfg.smtp_user, cfg.smtp_password)
-                server.send_message(msg, from_addr=cfg.from_address, to_addrs=[to])
+            server = smtplib.SMTP_SSL(cfg.smtp_host, cfg.smtp_port, timeout=step, context=ssl.create_default_context())
         else:
-            with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as server:
+            server = smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=step)
+        watchdog = threading.Timer(max(cfg.smtp_deadline - (time.monotonic() - started), 0.0), _abort, (server,))  # one deadline for the whole letter
+        watchdog.daemon = True
+        watchdog.start()
+        with server:
+            if cfg.smtp_port != 465:
                 server.ehlo()
                 server.starttls(context=ssl.create_default_context())
-                server.login(cfg.smtp_user, cfg.smtp_password)
-                server.send_message(msg, from_addr=cfg.from_address, to_addrs=[to])
+            server.login(cfg.smtp_user, cfg.smtp_password)
+            server.send_message(msg, from_addr=cfg.from_address, to_addrs=[to])
         logger.info("Letter %s sent to %s", kind, who)
         return True
     except Exception as exc:  # noqa: BLE001 - a letter that did not go must never break the request
         logger.error("Failed to send a letter %s to %s: %s", kind, who, type(exc).__name__)  # the class only: the text and the trace of smtplib carry the address
         return False
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
+
+
+def _abort(server: smtplib.SMTP) -> None:
+    """The deadline of a letter: the socket is shut down from the side, so a step that waits for the mail server fails at once (``timeout`` alone is per step)."""
+    try:
+        if server.sock is not None:
+            server.sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
 
 
 def send(to: str, rendered: Rendered) -> bool:

@@ -28,6 +28,10 @@ class MailConfig:
     restrict: bool = False
     # K2-2: where a person writes when a letter is not about him («если это были не вы»); the same mailbox the replies go to
     support_email: str = "support@algolab.me"
+    # AUTH-GATE ГФ1: a letter is sent inside a place of the request fuse, so a silent mail server must not hold it long: every step of the dialogue (connect, greeting,
+    # TLS, login, send) is cut at ``smtp_timeout`` seconds, the whole letter at ``smtp_deadline`` seconds
+    smtp_timeout: float = 5.0
+    smtp_deadline: float = 10.0
 
     @property
     def smtp_configured(self) -> bool:
@@ -80,6 +84,14 @@ def _is_stage() -> bool:
     return flag or os.getenv("APP_ENV", "").strip().lower() in STAGE_ENVS
 
 
+def _seconds(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
 def load() -> MailConfig:
     return MailConfig(
         smtp_host=os.getenv("SMTP_HOST", "").strip(),
@@ -96,4 +108,6 @@ def load() -> MailConfig:
         allowlist=_allowlist(os.getenv("MAIL_ALLOWLIST", "")),
         restrict=_is_stage(),
         support_email=(os.getenv("MAIL_REPLY_TO") or "support@algolab.me").strip(),
+        smtp_timeout=_seconds("SMTP_TIMEOUT_SECONDS", 5.0),
+        smtp_deadline=_seconds("SMTP_DEADLINE_SECONDS", 10.0),
     )
