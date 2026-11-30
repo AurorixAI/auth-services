@@ -267,7 +267,7 @@ def test_p14_zero_reason_packages(pg_session, clock):
     w, g, people, members = world(pg_session, clock, period_mode="lessons", lessons_per_payment=8, billing_anchor="payment_date")
     teacher_cancels(w, g)
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert (d["total"], d["zero_reason"], d["zero_text"]) == (0, "packages", "В пакетах уроков отмена не требует перерасчёта: урок просто не списывается.")
+    assert (d["added"]["total"], d["zero_reason"], d["zero_text"]) == (0, "packages", "В пакетах уроков отмена не требует перерасчёта: урок просто не списывается.")
 
 
 def test_p14_zero_reason_nobody_charged(pg_session, clock):
@@ -277,7 +277,7 @@ def test_p14_zero_reason_nobody_charged(pg_session, clock):
     pg_session.commit()
     teacher_cancels(w, g)
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert (d["total"], d["zero_reason"], d["zero_text"]) == (0, "nobody_charged", "За этот урок никто из учеников не платит: перерасчёта нет.")
+    assert (d["added"]["total"], d["zero_reason"], d["zero_text"]) == (0, "nobody_charged", "За этот урок никто из учеников не платит: перерасчёта нет.")
 
 
 def test_p14_zero_reason_one_off(pg_session, clock):
@@ -291,14 +291,14 @@ def test_p14_zero_reason_one_off(pg_session, clock):
     clock.set("2026-11-26 12:00")
     teacher_cancels(w, g, day="2026-11-25", lesson=lesson_id)
     d = set_kind(w, g, "centre", day="2026-11-25", lesson=lesson_id, dry_run=True).json()
-    assert (d["total"], d["zero_reason"], d["zero_text"]) == (0, "one_off", "Разовый урок: перерасчёта нет.")
+    assert (d["added"]["total"], d["zero_reason"], d["zero_text"]) == (0, "one_off", "Разовый урок: перерасчёта нет.")
 
 
 def test_p14_no_zero_reason_when_there_is_a_sum(pg_session, clock):
     w, g, people, members = world(pg_session, clock)
     teacher_cancels(w, g)
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert d["total"] == 450_000 and d["zero_reason"] is None and d["zero_text"] is None
+    assert d["added"]["total"] == 450_000 and d["zero_reason"] is None and d["zero_text"] is None
 
 
 # ============================================================================================ п.15 the migration lr1 has its lock timeout

@@ -56,14 +56,14 @@ def test_the_dry_run_says_what_the_confirmation_does_and_writes_nothing(pg_sessi
     before = db_fingerprint(w.db)
     d = set_kind(w, g, "centre", dry_run=True).json()
     assert changed_tables(before, db_fingerprint(w.db)) == []
-    assert (d["dry_run"], d["from"], d["to"], d["students"], d["per_student"], d["total"], d["recalc_off"]) == (True, "unconfirmed", "centre", 9, 50_000, 450_000, False)
+    assert (d["dry_run"], d["from"], d["to"], d["added"]["students"], {x["amount"] for x in d["added"]["lines"]}, d["added"]["total"], d["recalc_off"]) == (True, "unconfirmed", "centre", 9, {50_000}, 450_000, False)          # FIX1 СФ6: ``added`` {lines, total, students}; the equal sum of the rows replaces ``per_student``
     assert (d["restore_allowed"], d["age_days"], d["window_days"], d["teacher_can_mark"]) == (True, 3, 7, True)
-    assert sorted(x["amount"] for x in d["deductions"]) == [50_000] * 9
+    assert sorted(x["amount"] for x in d["added"]["lines"]) == [50_000] * 9
     h = set_kind(w, g, "holiday", dry_run=True).json()
-    assert (h["students"], h["per_student"], h["total"]) == (0, None, 0)
+    assert (h["added"]["students"], h["added"]["total"]) == (0, 0)
     assert kind_in_db(w, g) == ("cancelled", "unconfirmed")
     set_kind(w, g, "centre")
-    assert sum(a[2] for a in accounts(w, members)) == d["total"]
+    assert sum(a[2] for a in accounts(w, members)) == d["added"]["total"]
 
 
 def test_the_dry_run_of_an_unequal_group_says_no_single_figure(pg_session, clock):
@@ -72,7 +72,7 @@ def test_the_dry_run_of_an_unequal_group_says_no_single_figure(pg_session, clock
     pause(w, members[8], D(2026, 11, 23), D(2026, 11, 23))
     teacher_cancels(w, g)
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert (d["students"], d["total"]) == (8, 400_000) and d["per_student"] == 50_000
+    assert (d["added"]["students"], d["added"]["total"]) == (8, 400_000) and {x["amount"] for x in d["added"]["lines"]} == {50_000}
 
 
 def test_the_dry_run_names_a_switched_off_recalculation_by_the_day_of_the_lesson(pg_session, clock):
@@ -84,7 +84,7 @@ def test_the_dry_run_names_a_switched_off_recalculation_by_the_day_of_the_lesson
     assert client(w, "owner").put(f"{API}/org/settings/payments", json={"centre_cancel_recalc": False}).status_code == 200
     clock.set("2026-11-26 12:00")
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert (d["recalc_off"], d["students"], d["total"]) == (False, 9, 450_000)
+    assert (d["recalc_off"], d["added"]["students"], d["added"]["total"]) == (False, 9, 450_000)
     set_kind(w, g, "centre")
     assert accounts(w, members) == NINE_X_50
     w2, g2, people2, members2 = world(pg_session, clock, recalc=False)
@@ -93,7 +93,7 @@ def test_the_dry_run_names_a_switched_off_recalculation_by_the_day_of_the_lesson
     assert client(w2, "owner").put(f"{API}/org/settings/payments", json={"centre_cancel_recalc": True}).status_code == 200
     clock.set("2026-11-26 12:00")
     d2 = set_kind(w2, g2, "centre", dry_run=True).json()
-    assert (d2["recalc_off"], d2["students"], d2["total"]) == (True, 0, 0)
+    assert (d2["recalc_off"], d2["added"]["students"], d2["added"]["total"]) == (True, 0, 0)
     set_kind(w2, g2, "centre")
     assert accounts(w2, members2) == [(0, 0, 0)] * 9
 

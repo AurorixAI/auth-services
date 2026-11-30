@@ -226,7 +226,7 @@ def test_c5_a_lesson_a_day_off_cancelled_and_kept_by_its_void_becomes_an_ordinar
     audit = w.db.query(GroupAttendanceAudit).filter_by(attendance_id=released.id, action="corrected").all()
     assert len(audit) == 1 and audit[0].details["day_off_released"] == made["dayOff"]["id"]
     preview = set_kind(w, g, "centre", day=FUTURE_MON, expected="holiday", reason="Это была вина центра", dry_run=True).json()
-    assert (preview["students"], preview["per_student"], preview["total"]) == (9, 50_000, 450_000)
+    assert (preview["added"]["students"], {x["amount"] for x in preview["added"]["lines"]}, preview["added"]["total"]) == (9, {50_000}, 450_000)
     restored = client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": FUTURE_MON, "lessonId": MON, "reason": "Урок был", "expectedKind": "holiday"})
     assert restored.status_code == 200 and restored.json()["returnedToReview"] is True, restored.text
     assert row(w, g, FUTURE_MON) is None
@@ -284,7 +284,7 @@ def test_c6_the_kind_changes_in_both_directions_for_every_row_that_is_not_the_da
     made = day_off(w, PAST_MON, FUTURE_MON)
     assert made["converted"] == []
     window = set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", dry_run=True).json()
-    assert window["to"] == "holiday" and window["total"] == 0 and window["removed_total"] == 450_000 and len(window["removed"]) == 9 and kind_in_db(w, g) == ("cancelled", "centre")          # the window names the deduction that is lost (DAYOFF-2А С1: nine students, 50 000 each)
+    assert window["to"] == "holiday" and window["added"]["total"] == 0 and window["removed"]["total"] == 450_000 and len(window["removed"]["lines"]) == 9 and kind_in_db(w, g) == ("cancelled", "centre")          # the window names the deduction that is lost (DAYOFF-2А С1: nine students, 50 000 each)
     set_kind(w, g, "holiday", expected="centre", reason="Это был праздник")
     assert kind_in_db(w, g) == ("cancelled", "holiday")
     set_kind(w, g2, "centre", lesson="lesson-mon2", expected="holiday", reason="Это вина центра")

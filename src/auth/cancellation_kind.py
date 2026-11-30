@@ -226,10 +226,12 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
         issued = ri.issued_block(db, ri.issued_lines(was, now, group.id)) if before == "centre" else None
     db.expire(row)
     gained, lost = ri.changes(was, now, group.id)
-    added = sorted(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in gained.items()]), key=lambda r: (r["name"] or "", r["studentId"]))          # by name, like ``removed``: the order of the rows is the same on every run
-    removed = sorted(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in lost.items()]), key=lambda r: (r["name"] or "", r["studentId"]))
+    added = me.by_name(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in gained.items()]))          # by name: the order of the rows is the same on every run (FIX1 СФ8)
+    removed = me.by_name(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in lost.items()]))
     centre_added = added
-    if req.cancellationKind != "centre":              # C13.5: the words of the outcome «по вине центра» are said whatever kind the window asked the numbers for
+    if before == "centre":                          # FIX1 СФ7: the lesson IS «по вине центра»: the sign of this kind speaks of the credit that STANDS (the rows the change takes away), not of a measurement that adds nothing
+        centre_added = removed
+    elif req.cancellationKind != "centre":              # C13.5: the words of the outcome «по вине центра» are said whatever kind the window asked the numbers for
         centre_req = req.model_copy(update={"cancellationKind": "centre"})
         with me.writes_rolled_back(db):
             _, centre_added = me.measure_cancellation(db, org_id, group.id, lambda: _apply(db, group, row, centre_req, row.marked_by, before, reason))
@@ -250,12 +252,16 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
             logger.exception("dry run of the cancellation kind: the lesson could not be read org=%s group=%s", org_id, group.id)
             raise
     can_mark = not is_too_old_for_teacher(day, today, window)
-    return {"ok": True, "dry_run": True, "changed": True, "from": before, "to": req.cancellationKind, "students": len(amounts),
-            "per_student": amounts[0] if amounts and len(set(amounts)) == 1 else None, "total": sum(amounts), "deductions": added, "removed": removed, "removed_total": sum(r["amount"] for r in removed), "removed_students": len(removed), "recalc_off": recalc_off, "zero_reason": why, "zero_text": ZERO_TEXTS.get(why),
+    return {"ok": True, "dry_run": True, "changed": True, "from": before, "to": req.cancellationKind, "added": _side(added), "removed": _side(removed), "recalc_off": recalc_off, "zero_reason": why, "zero_text": ZERO_TEXTS.get(why),
             "issued": issued,
             "restore_allowed": restore_allowed, "age_days": lesson_age_days(day, today), "window_days": window, "teacher_can_mark": can_mark,
             **outcome_texts(centre_added, recalc_off=recalc_off, zero_text=ZERO_TEXTS.get(zero_reason(block if isinstance(block, dict) else {}, req.lessonId, day)) if not centre_added and not recalc_off else None,
-                            window=window, teacher_can_mark=can_mark, leader=leader, removed=removed)}
+                            window=window, teacher_can_mark=can_mark, leader=leader, removed=removed, credit_stands=before == "centre")}
+
+
+def _side(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """FIX1 СФ6: one side of the change in ONE shape - ``{lines, total, students}`` (the deduction the change ADDS / TAKES AWAY): the rows by name, their sum, the number of students."""
+    return {"lines": rows, "total": sum(int(r["amount"]) for r in rows), "students": len(rows)}
 
 
 TEACHER_NOT_PAID = "Преподавателю урок не оплачивается."
@@ -280,14 +286,16 @@ def removed_text(removed: List[Dict[str, Any]]) -> str:
     return f"Ученикам снимем перерасчёт: всего {me.num(sum(r['amount'] for r in removed))}{me.NBSP}сум ({n} {plural(n, 'ученик', 'ученика', 'учеников')})"
 
 
-def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool, leader: Optional[str] = None, removed: Optional[List[Dict[str, Any]]] = None) -> Dict[str, str]:
+def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool, leader: Optional[str] = None, removed: Optional[List[Dict[str, Any]]] = None, credit_stands: bool = False) -> Dict[str, str]:
     """C13.5: THE words of each outcome of the confirmation (the screen keeps no copy of the rules of the money): ``centre_text`` (the recalculation as counted for «по вине центра»), ``holiday_text``, ``held_text``
     («Урок был»: the lesson returns to the mark of its teacher, or - older than the window - of the administrator / the owner)."""
     from . import money_effects as me
     from .payments_texts import plural
 
     amounts = [int(a["amount"]) for a in added]
-    if recalc_off:
+    if amounts and sum(amounts) > 0 and credit_stands and not recalc_off:          # FIX1 СФ7: the lesson IS «по вине центра» - its sign says what is credited NOW (``added`` here = the rows of the credit that stands)
+        centre = f"{me.credited_text(added, done=True)}. {TEACHER_NOT_PAID}"
+    elif recalc_off:
         centre = f"Перерасчёт за отмены в центре выключен — ученикам ничего не изменится. {TEACHER_NOT_PAID}"
     elif not amounts or sum(amounts) <= 0:
         centre = f"{zero_text or 'Ученикам: без перерасчёта.'} {TEACHER_NOT_PAID}"

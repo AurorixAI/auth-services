@@ -104,6 +104,6 @@ def test_an_archived_group_the_owner_still_confirms_but_nobody_gives_the_lesson_
     assert withdraw(w, g, expect=409).json()["detail"]["code"] == "GROUP_ARCHIVED"
     assert client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": PAST_MON, "lessonId": MON, "reason": "Урок был"}).status_code == 409
     d = set_kind(w, g, "centre", dry_run=True).json()
-    assert d["restore_allowed"] is False and (d["students"], d["total"]) == (0, 0)
+    assert d["restore_allowed"] is False and (d["added"]["students"], d["added"]["total"]) == (0, 0)
     set_kind(w, g, "centre")
     assert kind_in_db(w, g) == ("cancelled", "centre")

@@ -16,7 +16,7 @@ from uuid import UUID
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, OrgMoneyAudit, StudentPayment, StudentRefund, StudentWriteoff, User
+from src.models.auth import Group, StudentPayment, StudentRefund, StudentWriteoff, User
 
 from . import billing_ledger as bl
 from . import business_clock as bc
@@ -25,7 +25,7 @@ from . import payment_status as ps
 from . import payments_statement_texts as st_tx
 from . import payments_texts as tx
 from .export_safety import csv_safe_row
-from .money_journal_actions import RECALC_REMOVED
+from . import recalc_issued as ri
 from . import payments_views as pv
 from .payments_files import person_name, staff_name
 from .payments_statement_xlsx import build_statement_xlsx, statement_file_name
@@ -202,17 +202,30 @@ class PaymentsReports:
                 teacher_name=_person(entry.teacher), is_active=bool(entry.membership.is_active)),
             as_of=today, mode=ledger.mode, accounting_start=loader.settings.accounting_start, summary=summary, rows=rows,
             voided=voided, upcoming=[pv.segment_out(s, entry.due) for s in ledger.segments if not s.begun and (s.money or s.forgiven or s.recalculated)],
-            forecast=self._forecast_of(info), references=self._references(org_id, membership_id))
+            forecast=self._forecast_of(info), references=self._references(org_id, entry, ledger) if not (date_from or date_to) else [])          # СФ9: the reference lines are only in the whole statement (the screen and the Excel say it the same)
 
-    def _references(self, org_id: str, membership_id: UUID) -> List[StatementReference]:
-        """DAYOFF-2А Р2-5: the lines of the journal of money «перерасчёт снят с долгом» that name THIS membership: where the debt of the family came from (the deduction left the statement, the debt stays)."""
-        rows = (self.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == RECALC_REMOVED, OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
-                .order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all())
+    def _references(self, org_id: str, entry, ledger) -> List[StatementReference]:
+        """DAYOFF-2А Р2-5: the lines of the journal of money «перерасчёт снят с долгом» that name THIS membership and still ACT (``recalc_issued.standing`` - the one rule the night uses too): where the debt of the family
+        came from (the deduction left the statement, the debt stays).  A debt that is gone (the refund cancelled, the kind back, a payment came) has no line.  A debt that fell on the account the money was TRANSFERRED to
+        names the group of the lesson."""
+        membership_id = entry.membership.id
+        lines = ri.confirmed_lines(self.db, org_id, membership_id=membership_id).get(str(membership_id), [])
+        if not lines:
+            return []
+        per_entry: Dict[str, List[Any]] = {}
+        for line, part in ri.standing(self.db, lines, entry.inp, int(ledger.debt)):
+            if part > 0:
+                per_entry.setdefault(line.entry_id, []).append((line, part))
         out = []
-        for r in rows:
-            debt = sum(int(d["debt"]) for d in (r.details or {}).get("debts", []) if d["membershipId"] == str(membership_id))
-            day = bc.utc_to_business_date(r.occurred_at)
-            out.append(StatementReference(date=day, amount=debt, text=f"Перерасчёт снят {day.strftime('%d.%m')}: {(r.details or {}).get('what')} — {tx.money(debt)}"))
+        for parts in per_entry.values():
+            first = parts[0][0]
+            debt = sum(part for _line, part in parts)
+            day = bc.utc_to_business_date(first.occurred_at)
+            where = ""
+            if first.group_id and first.group_id != str(entry.membership.group_id):
+                name = self.db.query(Group.name).filter(Group.id == first.group_id).scalar()
+                where = f" (группа «{name}»)" if name else ""
+            out.append(StatementReference(date=day, amount=debt, text=f"Перерасчёт снят {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
         return out
 
     @staticmethod

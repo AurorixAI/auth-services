@@ -290,7 +290,7 @@ class LessonCancelMixin:
         self.db.delete(row)
         self.db.flush()
         now = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
-        gone = money_effects.with_names(self.db, [{"studentId": sid, "amount": amount} for sid, amount in sorted(recalc_issued.changes(was, now, group.id)[1].items())])
+        gone = money_effects.by_name(money_effects.with_names(self.db, [{"studentId": sid, "amount": amount} for sid, amount in recalc_issued.changes(was, now, group.id)[1].items()]))
         issued = recalc_issued.issued_block(self.db, recalc_issued.issued_lines(was, now, group.id)) if removing else None
         if issued is not None and dry_run and not money_right:
             recalc_issued.confirm_debts(issued, None, money_right=False)          # a role without the right is refused at the window too, without a number (Р2-2)

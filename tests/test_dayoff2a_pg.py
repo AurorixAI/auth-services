@@ -13,7 +13,7 @@ import pytest
 
 from src.models.auth import GroupAttendance, OrgMoneyAudit
 from tests.lesson_rules_helpers import MON, PAST_MON, account, accounts, kind_in_db, set_kind, teacher_cancels, world, clock, pg_session, needs_pg, client, API  # noqa: F401
-from tests.payf_helpers import cancel
+from tests.payf_helpers import D, cancel, pay
 
 pytestmark = needs_pg
 FUTURE_MON = "2026-11-30"
@@ -62,8 +62,8 @@ def test_c1_the_window_names_the_deductions_the_change_to_a_holiday_takes_away(p
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     assert accounts(w, members) == [(50_000, 0, 50_000)] * 3
     win = window(w, g)
-    assert [(r["name"], r["amount"]) for r in win["removed"]] == [(f"Ученик{i} Тест", 50_000) for i in (1, 2, 3)]
-    assert (win["removed_total"], win["removed_students"], win["total"], win["issued"]) == (150_000, 3, 0, None)
+    assert [(r["name"], r["amount"]) for r in win["removed"]["lines"]] == [(f"Ученик{i} Тест", 50_000) for i in (1, 2, 3)]
+    assert (win["removed"]["total"], win["removed"]["students"], win["added"]["total"], win["issued"]) == (150_000, 3, 0, None)
     assert win["holiday_text"].startswith("Ученикам снимем перерасчёт: всего 150") and "3 ученика" in win["holiday_text"] and "без перерасчёта" not in win["holiday_text"]
     assert kind_in_db(w, g) == ("cancelled", "centre") and accounts(w, members) == [(50_000, 0, 50_000)] * 3
     export_answer("c1_window_removed_three", win)
@@ -75,11 +75,11 @@ def test_c1_nothing_to_take_away_keeps_the_old_words_and_the_other_direction_is_
     w, g, people, members = world(pg_session, clock, students=3)
     teacher_cancels(w, g, who="owner", cancellationKind="holiday")
     win = window(w, g, to="centre", expected="holiday")
-    assert win["removed"] == [] and win["removed_total"] == 0 and (win["total"], win["students"]) == (150_000, 3) and win["holiday_text"] == "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
+    assert win["removed"] == {"lines": [], "total": 0, "students": 0} and (win["added"]["total"], win["added"]["students"]) == (150_000, 3) and win["holiday_text"] == "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
     w2, g2, _p, _m = world(pg_session, clock, students=2, recalc=False, salt="off")
     teacher_cancels(w2, g2, who="owner", cancellationKind="centre")
     off = window(w2, g2)
-    assert off["removed"] == [] and off["recalc_off"] is True and off["holiday_text"] == "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
+    assert off["removed"]["lines"] == [] and off["recalc_off"] is True and off["holiday_text"] == "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
     export_answer("c1_window_nothing_to_remove", off)
     export_answer("c1_window_other_direction", win)
 
@@ -106,7 +106,7 @@ def test_c3_a_refund_handed_out_of_the_deduction_asks_for_the_debt_to_be_confirm
     assert block["title"] == TITLE and block["total"] == 50_000 and block["students"] == 1
     (line,) = block["lines"]
     assert (line["name"], line["kind"], line["kindText"], line["date"], line["amount"], line["debt"]) == ("Ученик1 Тест", "refund", "возврат", "2026-11-26", 50_000, 50_000)
-    assert debts_of(block) == [{"membershipId": str(members[0].id), "debt": 50_000}] and win["removed_total"] == 150_000
+    assert debts_of(block) == [{"membershipId": str(members[0].id), "debt": 50_000}] and win["removed"]["total"] == 150_000
     export_answer("c3_window_issued", win)
     req = change(w, g, expect=409).json()["detail"]
     assert req["code"] == "RECALC_DEBTS_REQUIRED" and req["issued"] == block and kind_in_db(w, g) == ("cancelled", "centre")
@@ -486,7 +486,7 @@ def test_c5_a_debt_left_by_a_road_without_a_window_is_told_and_a_confirmed_one_i
     told = []
     found = mr.reconcile_org(w.db, w.org.id, info=told)
     mine = [x for x in told if x.details["what"] == mr.INFO_ISSUED]
-    assert [(x.subject_id, x.expected, x.actual) for x in mine] == [(str(members[0].id), 0, 50_000)] and [x for x in found if x.subject_id == str(members[0].id)] == []
+    assert [(x.subject_id, x.details["confirmed"], x.details["stands"]) for x in mine] == [(str(members[0].id), 0, 50_000)] and [x for x in found if x.subject_id == str(members[0].id)] == []
     w2, g2, _p, ms2 = world(pg_session, clock, students=3, salt="c5b")
     teacher_cancels(w2, g2, who="owner", cancellationKind="centre")
     refund(w2, ms2[0], 50_000)
@@ -494,3 +494,359 @@ def test_c5_a_debt_left_by_a_road_without_a_window_is_told_and_a_confirmed_one_i
     told2: list = []
     mr.reconcile_org(w2.db, w2.org.id, info=told2)
     assert [x for x in told2 if x.details["what"] == mr.INFO_ISSUED and x.subject_id == str(ms2[0].id)] == []
+
+
+# ===================================================================================== FIX1 (30.11): one round of the fixes after the check of the finished code
+def _refund_of(w, member):
+    w.db.expire_all()
+    from src.models.auth import StudentRefund
+
+    return w.db.query(StudentRefund).filter_by(membership_id=member.id).one()
+
+
+def _kind_back(w, g, *, day=PAST_MON, lesson=MON):
+    """The owner takes the cancellation back to «по вине центра» (the deduction comes back)."""
+    return set_kind(w, g, "centre", day=day, lesson=lesson, expected="holiday", reason="Это не праздник")
+
+
+def _confirmed_world(pg_session, clock, *, day=FUTURE_MON, salt=None):
+    """Three students, a cancellation «по вине центра» of ``day`` (the lesson of the future: the setting turned off TODAY takes its deduction away), the first two refunded 50 000, the owner changed the kind and
+    CONFIRMED the debt (50 000 each)."""
+    w, g, people, members = world(pg_session, clock, students=3, salt=salt)
+    cancel(w, g, MON, day, kind="centre")
+    refund(w, members[0], 50_000)
+    refund(w, members[1], 50_000)
+    block = window(w, g, day=day)["issued"]
+    assert block["total"] == 100_000
+    change(w, g, day=day, confirm=debts_of(block))
+    return w, g, people, members
+
+
+def test_sf1_a_confirmed_debt_that_is_gone_does_not_silence_a_new_one_of_the_same_refund(pg_session, clock):
+    """Scenario 1 (hand): the first of three was refunded 50 000, the owner confirmed the debt 50 000 (change to «праздник»); the kind went BACK to «по вине центра» (the deduction is back, no debt: (0, 0, 50 000)... the
+    refund fits); the owner then turns the setting OFF (a road without a window): the deduction goes again, the debt of the first is 50 000 again.  The old confirmation does not cover it: the sum of the journal is not
+    «alive» any more, the reference of the night says 50 000 (the old code: silence, the confirmed 50 000 stood for ever)."""
+    from src.auth import money_reconcile as mr
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    refund(w, members[0], 50_000)
+    change(w, g, day=FUTURE_MON, confirm=debts_of(window(w, g, day=FUTURE_MON)["issued"]))
+    assert account(w, members[0]) == (0, 50_000, 0)
+    _kind_back(w, g, day=FUTURE_MON)
+    assert account(w, members[0]) == (0, 0, 50_000)
+    told: list = []
+    mr.reconcile_org(w.db, w.org.id, info=told)
+    assert [x for x in told if x.details.get("what") == mr.INFO_ISSUED] == []
+    assert client(w, "owner").put(f"{API}/org/settings/payments", json={"centre_cancel_recalc": False}).status_code == 200
+    assert account(w, members[0]) == (0, 50_000, 0)
+    w.db.expire_all()
+    told = []
+    mr.reconcile_org(w.db, w.org.id, info=told)
+    mine = [x for x in told if x.details.get("what") == mr.INFO_ISSUED and x.subject_id == str(members[0].id)]
+    assert [(x.details["confirmed"], x.details["stands"]) for x in mine] == [(0, 50_000)]
+
+
+def test_sf1_the_reference_of_a_confirmed_debt_is_gone_when_the_refund_is_cancelled_or_the_kind_is_back(pg_session, clock):
+    """Scenario 2 (hand): two of three refunded 50 000, the debt of both confirmed: the statement (screen and Excel) of both has the reference line.  The refund of the first is CANCELLED: his reference is gone (no
+    refund - no debt); the kind goes back to «по вине центра»: the reference of the second is gone too; the third never had one.  The old code showed both lines for ever."""
+    import io
+
+    from openpyxl import load_workbook
+
+    w, g, people, members = _confirmed_world(pg_session, clock)
+
+    def refs(m):
+        return client(w, "owner").get(f"{API}/org/memberships/{m.id}/statement").json().get("references", [])
+
+    def excel(m):
+        x = client(w, "owner").get(f"{API}/org/memberships/{m.id}/statement/export", params={"format": "xlsx"})
+        assert x.status_code == 200
+        return [c.value for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row if isinstance(c.value, str)]
+
+    assert [r["amount"] for r in refs(members[0])] == [50_000] and [r["amount"] for r in refs(members[1])] == [50_000]
+    assert any("Перерасчёт снят" in c for c in excel(members[0]))
+    r = client(w, "owner").post(f"{API}/org/refunds/{_refund_of(w, members[0]).id}/void", json={"reason": "Ошибка"})
+    assert r.status_code == 200, r.text
+    assert refs(members[0]) == [] and not any("Перерасчёт снят" in c for c in excel(members[0]))
+    assert [r["amount"] for r in refs(members[1])] == [50_000]
+    _kind_back(w, g, day=FUTURE_MON)
+    assert refs(members[1]) == [] and not any("Перерасчёт снят" in c for c in excel(members[1])) and refs(members[2]) == []
+
+
+def test_sf1_an_old_line_without_the_id_of_the_outflow_is_read_as_not_acting(pg_session, clock):
+    """The lines written before this fix carry no ``outflowId``: read as «не действует» (none on stage or prod): no reference, and the night does not take them off."""
+    from src.auth import money_reconcile as mr
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    refund(w, members[0], 50_000)
+    change(w, g, day=FUTURE_MON, confirm=debts_of(window(w, g, day=FUTURE_MON)["issued"]))
+    (entry,) = journal(w)
+    assert all(s.get("outflowId") for s in entry.details["students"])          # the new line names the outflow
+    entry.details = {**entry.details, "students": [{k: v for k, v in s.items() if k not in ("outflowId", "sourceMembershipId")} for s in entry.details["students"]]}
+    w.db.commit()
+    assert client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement").json().get("references", []) == []
+    told: list = []
+    mr.reconcile_org(w.db, w.org.id, info=told)
+    assert [(x.details["confirmed"], x.details["stands"]) for x in told if x.details.get("what") == mr.INFO_ISSUED and x.subject_id == str(members[0].id)] == [(0, 50_000)]
+
+
+def test_sf2_the_debt_of_a_transfer_falls_on_the_new_membership_and_the_statement_there_names_the_group_of_the_lesson(pg_session, clock):
+    """(г) Decision of the lead: the sum of a transfer is DERIVED by the ledger, so the debt falls on the account the money went to (the NEW membership).  Hand: as the Р2-9 test (the first student moved to «Г2»,
+    debt 40 000 on «Г2»); the block names both groups; the reference line of the statement in «Г2» says where the deduction was: «…(группа «Г»)»; the statement in «Г» (the old membership) has none."""
+    from tests.test_dayoff1_pg import second_group
+    from src.models.auth import StudentGroup
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    g2 = second_group(pg_session, w)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    r = client(w, "owner").post(f"{API}/org/groups/{g2.id}/students/bulk", params={"mode": "transfer"}, json={"student_ids": [str(people[0].id)], "from_group_id": str(g.id)})
+    assert r.status_code in (200, 201), r.text
+    w.db.expire_all()
+    new = w.db.query(StudentGroup).filter_by(group_id=g2.id, student_id=people[0].id).one()
+    block = window(w, g)["issued"]
+    (line,) = block["lines"]
+    assert (line["groupName"], line["debtGroupName"], line["debt"]) == ("Г", "Г2", 40_000)
+    change(w, g, confirm=debts_of(block))
+    st = client(w, "owner").get(f"{API}/org/memberships/{new.id}/statement").json()
+    assert [(x["amount"], "группа «Г»" in x["text"]) for x in st["references"]] == [(40_000, True)], st["references"]
+    old = client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement").json()
+    assert old.get("references", []) == []
+
+
+def test_sf2_a_refund_from_the_new_membership_waits_for_the_change_and_does_not_pass_by(pg_session, clock, monkeypatch):
+    """Two threads.  The change (session A) holds the locks and has measured the world; the refund of the transferred student from his NEW membership in «Г2» (session B) takes the lock of his FAMILY (all his
+    memberships, the old one among them) and WAITS; the change commits (the debt 40 000 on «Г2» is written); then the refund is judged by the account as it is now: nothing to return (the account of «Г2» is 0 / 40 000)."""
+    import threading
+
+    from sqlalchemy.orm import Session
+
+    from src.auth import recalc_issued as ri
+    from src.auth.payments_service import PaymentError, PaymentService
+    from src.models.auth import StudentGroup
+    from tests.test_dayoff1_pg import second_group
+    from tests.test_payment_carry_over_pg import run_in_thread, wait_until_blocked
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    g2 = second_group(pg_session, w)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    r = client(w, "owner").post(f"{API}/org/groups/{g2.id}/students/bulk", params={"mode": "transfer"}, json={"student_ids": [str(people[0].id)], "from_group_id": str(g.id)})
+    assert r.status_code in (200, 201), r.text
+    w.db.expire_all()
+    new = w.db.query(StudentGroup).filter_by(group_id=g2.id, student_id=people[0].id).one()
+    block = window(w, g)["issued"]
+    engine = pg_session.get_bind()
+    locked, release = threading.Event(), threading.Event()
+    real_worlds = ri.centre_worlds
+    calls = []
+
+    def paused(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2 and not locked.is_set():          # the world AFTER the change: the locks are held
+            locked.set()
+            assert release.wait(60)
+        return real_worlds(*args, **kwargs)
+
+    monkeypatch.setattr(ri, "centre_worlds", paused)
+    from src.auth.cancellation_kind import ChangeCancellationKind, change_cancellation_kind
+
+    body = ChangeCancellationKind(lessonDate=PAST_MON, lessonId=MON, cancellationKind="holiday", reason="Это был праздник", expectedKind="centre", confirmDebts=debts_of(block))
+    ta, oa = run_in_thread(engine, lambda s: change_cancellation_kind(s, str(w.org.id), str(g.id), body, actor_id=str(w.owner.id)))
+    assert locked.wait(60)
+    tb, ob = run_in_thread(engine, lambda s: PaymentService(s).create_refund(str(w.org.id), new.id, str(w.owner.id), amount=10_000, method="cash", reason="Вернули", note=None, actor_role="owner"))
+    wait_until_blocked(engine)
+    assert tb.is_alive()
+    release.set()
+    for t in (ta, tb):
+        t.join(timeout=60)
+    assert "error" not in oa, oa.get("error")
+    assert isinstance(ob.get("error"), PaymentError), ob
+    assert account(w, new) == (0, 40_000, 0) and kind_in_db(w, g) == ("cancelled", "holiday")
+
+
+def test_sf3_a_long_cancelled_day_off_is_an_ordinary_cancellation_in_the_notice_of_the_student(pg_session, clock):
+    """Hand: the day off «Хайит» on Mon 30.11 cancels the lesson: the notice of a student has it with the name of the day off.  The day off is voided (the lesson comes back) and the OLD row (a cancelled lesson of a
+    voided day off, set by hand: the road cannot make it any more) is put back: the notice is an ordinary cancellation - no ``holiday`` (the old code joined the day off without the check that it is live)."""
+    from tests.test_dayoff1_pg import day_off, void
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    made = day_off(w, FUTURE_MON, reason="Хайит")
+
+    def notices():
+        return [n for n in client(w, "owner").get(f"{API}/org/students/{people[0].id}/attendance", params={"month": "2026-11"}).json()["notices"] if n["date"] == FUTURE_MON]
+
+    (live,) = notices()
+    assert live["holiday"] == "Хайит" and live["kind"] == "cancelled"
+    void(w, made)
+    w.db.add(GroupAttendance(org_id=w.org.id, group_id=g.id, lesson_date=FUTURE_MON, lesson_id=MON, status="cancelled", records={}, roster_snapshot=[], marked_by=w.owner.id, cancellation_reason="Выходной (Хайит)",
+                             cancellation_kind="holiday", day_off_id=made["dayOff"]["id"], version=1))
+    w.db.commit()
+    (old,) = notices()
+    assert old["kind"] == "cancelled" and "holiday" not in old, old
+
+
+def test_sf5_three_refunds_among_payments_by_date_name_only_what_stood_above_on_its_day(pg_session, clock):
+    """(в базе, 3 refunds + 2 payments by DATE) Hand: one student paid 450 000 (01.11) and 100 000 (25.11); Mon 23.11 «по вине центра» deducts 50 000.  The refunds, made while the deduction stood: 40 000 on 24.11, 60 000
+    on 25.11, 50 000 on 26.11 (the account (advance, unpaid, recalculated) = (0, 0, 50 000): 550 000 + 50 000 - 450 000 - 150 000).  WITHOUT the deduction (the world of the change to «праздник»): on 24.11 nothing could be
+    returned (the second payment is not there yet): 40 000 stand above; on 25.11 the excess is 100 000 - 40 000 = 60 000: the 60 000 fit; on 26.11 100 000 - 100 000 = 0: all 50 000 stand above.  The debt of the account is
+    50 000 (the least of: 90 000 above, 50 000 of the deduction, 50 000 of the growth), the first outflow takes it first: 40 000 on the refund of 24.11 and 10 000 on the refund of 26.11; the refund of 25.11 is not in the list."""
+    w, g, people, members = world(pg_session, clock, students=3)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    pay(w, members[0], 100_000, D(2026, 11, 25))
+    for amount, on in ((40_000, "2026-11-24"), (60_000, "2026-11-25"), (50_000, "2026-11-26")):
+        r = client(w, "owner").post(f"{API}/org/memberships/{members[0].id}/refunds", json={"amount": amount, "method": "cash", "reason": "Вернули", "effective_on": on})
+        assert r.status_code in (200, 201), r.text
+    assert account(w, members[0]) == (0, 0, 50_000)
+    block = window(w, g)["issued"]
+    assert [(x["date"], x["amount"], x["debt"]) for x in block["lines"]] == [("2026-11-24", 40_000, 40_000), ("2026-11-26", 50_000, 10_000)] and block["total"] == 50_000
+    change(w, g, confirm=debts_of(block))
+    assert account(w, members[0]) == (0, 50_000, 0)
+
+
+def test_sf5_a_lesson_of_a_period_that_is_not_charged_yet_has_nothing_to_take_away(pg_session, clock):
+    """Hand: Mon 07.12 (the December period is not charged: today 26.11) cancelled «по вине центра»: nobody was credited anything (the accounts (0, 0, 0)), so the change to «праздник» takes nothing away: the window
+    says ``removed`` total 0, no block «выдано», and the old sentence «Ученикам: без перерасчёта»; even with a refund of an advance paid ahead (50 000 paid ahead, 50 000 returned)."""
+    w, g, people, members = world(pg_session, clock, students=3)
+    pay(w, members[0], 50_000, D(2026, 11, 26))
+    refund(w, members[0], 50_000)
+    cancel(w, g, MON, "2026-12-07", kind="centre")
+    assert accounts(w, members) == [(0, 0, 0)] * 3
+    win = window(w, g, day="2026-12-07")
+    assert win["removed"]["total"] == 0 and win["removed"]["lines"] == [] and win["issued"] is None
+    assert win["holiday_text"] == "Ученикам: без перерасчёта. Преподавателю урок не оплачивается."
+
+
+def test_sf6_the_window_answers_two_objects_of_one_shape(pg_session, clock):
+    """Hand (3 × 50 000): the window of «по вине центра» -> «праздник» answers ``removed`` {lines, total, students} = three rows, 150 000, 3 and ``added`` of the same shape = no rows, 0, 0; the other direction
+    (праздник -> по вине центра) the other way round.  The flat ``students``, ``total``, ``per_student``, ``deductions``, ``removed_total``, ``removed_students`` are gone."""
+    w, g, people, members = world(pg_session, clock, students=3)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    win = window(w, g)
+    assert set(win["removed"]) == set(win["added"]) == {"lines", "total", "students"}
+    assert (win["removed"]["total"], win["removed"]["students"], [(r["name"], r["amount"]) for r in win["removed"]["lines"]]) == (150_000, 3, [(f"Ученик{i} Тест", 50_000) for i in (1, 2, 3)])
+    assert win["added"] == {"lines": [], "total": 0, "students": 0}
+    assert not {"students", "total", "per_student", "deductions", "removed_total", "removed_students"} & set(win)
+    w2, g2, _p, _m = world(pg_session, clock, students=3, salt="two")
+    teacher_cancels(w2, g2, who="owner", cancellationKind="holiday")
+    back = window(w2, g2, to="centre", expected="holiday")
+    assert (back["added"]["total"], back["added"]["students"], len(back["added"]["lines"])) == (150_000, 3, 3) and back["removed"] == {"lines": [], "total": 0, "students": 0}
+
+
+def test_sf7_the_sign_of_the_current_kind_centre_names_the_credit_that_stands(pg_session, clock):
+    """Hand: the lesson IS «по вине центра» and 150 000 are credited (3 × 50 000): the sign of that kind says «Ученикам зачтено по 50 000 сум» (every sum the same) and the sentence of the teacher; never «перерасчёта нет».
+    The setting off: the words of the setting."""
+    w, g, people, members = world(pg_session, clock, students=3)
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    win = window(w, g)
+    assert win["centre_text"] == "Ученикам зачтено по 50 000 сум. Преподавателю урок не оплачивается." and "нет" not in win["centre_text"] and "без перерасчёта" not in win["centre_text"]
+    w2, g2, _p, ms = world(pg_session, clock, students=3, salt="off7", recalc=False)
+    teacher_cancels(w2, g2, who="owner", cancellationKind="centre")
+    off = window(w2, g2)
+    assert off["recalc_off"] is True and "выключен" in off["centre_text"]
+
+
+def test_sf8_the_rows_of_every_window_of_the_pack_go_by_the_name(pg_session, clock):
+    """Hand: the students joined as «Ученик1 … Ученик3»; renamed so that the order by name is the REVERSE of the order of the ids (Я, Б, А): every window - the change of the kind, the return of
+    a lesson, the block «выдано» - lists the rows A, Б, Я."""
+    w, g, people, members = world(pg_session, clock, students=3)
+    from src.models.auth import Student
+
+    for person, last in zip(sorted(people, key=lambda p: str(p.id)), ("Яхонтов", "Борисов", "Абрамов")):          # the names go AGAINST the order of the ids: the order by id is never the right one
+        w.db.query(Student).filter(Student.id == person.id).update({"last_name": last})
+    w.db.commit()
+    teacher_cancels(w, g, who="owner", cancellationKind="centre")
+    for m in members:
+        refund(w, m, 50_000)
+    win = window(w, g)
+    names = [r["name"].split()[0] for r in win["removed"]["lines"]]
+    assert names == ["Абрамов", "Борисов", "Яхонтов"] and [r["name"].split()[0] for r in win["issued"]["lines"]] == names
+    back = restore(w, g, day=PAST_MON, dry=True)
+    assert [r["name"].split()[0] for r in back["deductions"]] == names and [r["name"].split()[0] for r in back["issued"]["lines"]] == names
+
+
+def test_sf9_the_reference_lines_are_only_in_the_whole_statement_on_the_screen_and_in_excel(pg_session, clock):
+    """Hand: the debt of the first is confirmed (the reference line of 26.11).  The statement WITHOUT a filter of dates has the line (screen and Excel); WITH ``from`` / ``to`` neither the screen nor Excel
+    has it (one rule for both)."""
+    import io
+
+    from openpyxl import load_workbook
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    refund(w, members[0], 50_000)
+    change(w, g, day=FUTURE_MON, confirm=debts_of(window(w, g, day=FUTURE_MON)["issued"]))
+    url = f"{API}/org/memberships/{members[0].id}/statement"
+    assert len(client(w, "owner").get(url).json().get("references", [])) == 1
+    for params in ({"from": "2026-11-01"}, {"to": "2026-11-30"}, {"from": "2026-11-01", "to": "2026-11-30"}):
+        assert client(w, "owner").get(url, params=params).json().get("references", []) == [], params
+        x = client(w, "owner").get(f"{url}/export", params={"format": "xlsx", **params})
+        assert x.status_code == 200 and not any("Перерасчёт снят" in str(c.value) for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row), params
+
+
+def test_sf12_the_return_of_a_lesson_holds_the_locks_and_a_refund_that_comes_meanwhile_waits(pg_session, clock, monkeypatch):
+    """Two threads (the ``Вернуть урок`` of the race of the change, Р2-1): the return (session A, no debt at the moment it measures) holds the locks of the group, the row and the memberships; the refund of 50 000
+    (session B) WAITS; A commits (the account (0, 0, 0)); the refund is then judged by the NEW account: ``REFUND_EXCEEDS_ADVANCE``.  Without the lock the refund passes at once and the family owes 50 000."""
+    import threading
+
+    from src.auth import recalc_issued as ri
+    from src.auth.payments_service import PaymentError
+    from tests.test_payment_carry_over_pg import run_in_thread, wait_until_blocked
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    engine = pg_session.get_bind()
+    locked, release = threading.Event(), threading.Event()
+    real_worlds = ri.centre_worlds
+
+    def paused(*args, **kwargs):
+        if not locked.is_set():
+            locked.set()
+            assert release.wait(60)
+        return real_worlds(*args, **kwargs)
+
+    monkeypatch.setattr(ri, "centre_worlds", paused)
+
+    def go(session):
+        from src.auth.lesson_substitutions import Substitutions
+        from src.auth.service import AuthService
+        from datetime import date
+
+        return Substitutions(AuthService(session)).restore_lesson(str(w.org.id), str(w.owner.id), "owner", str(g.id), MON, date.fromisoformat(FUTURE_MON), "Урок был", money_right=True)
+
+    ta, oa = run_in_thread(engine, go)
+    assert locked.wait(60)
+    tb, ob = run_in_thread(engine, lambda s: _refund_in(s, w, members[0]))
+    wait_until_blocked(engine)
+    assert tb.is_alive()
+    release.set()
+    for t in (ta, tb):
+        t.join(timeout=60)
+    assert "error" not in oa, oa.get("error")
+    assert isinstance(ob.get("error"), PaymentError) and ob["error"].code == "REFUND_EXCEEDS_ADVANCE", ob
+    assert kind_in_db(w, g, FUTURE_MON) is None and accounts(w, members) == [(0, 0, 0)] * 3
+
+
+@pytest.mark.parametrize("road", ["kind", "restore"])
+def test_sf12_a_deadlock_found_by_the_database_is_a_409_and_writes_nothing(pg_session, clock, monkeypatch, road):
+    """Hand: the lock of the memberships meets a deadlock (SQLSTATE 40P01) - the change of the kind and the return of a lesson answer 409 ``CONCURRENT_EDIT`` («повторите»), never 500; the kind of the lesson is as it
+    was, the journal of money is empty, the accounts are as they were."""
+    from sqlalchemy.exc import OperationalError
+
+    from src.auth import recalc_issued as ri
+
+    w, g, people, members = world(pg_session, clock, students=3)
+    cancel(w, g, MON, FUTURE_MON, kind="centre")
+    refund(w, members[0], 50_000)
+
+    class Orig(Exception):
+        pgcode = "40P01"
+
+    def boom(*args, **kwargs):
+        raise OperationalError("SELECT ... FOR UPDATE", {}, Orig())
+
+    monkeypatch.setattr(ri, "lock_memberships", boom)
+    r = (set_kind(w, g, "holiday", day=FUTURE_MON, expected="centre", reason="Это был праздник", expect=409, confirmDebts=[{"membershipId": str(members[0].id), "debt": 50_000}]).json() if road == "kind"
+         else restore(w, g, day=FUTURE_MON, confirm=[{"membershipId": str(members[0].id), "debt": 50_000}], expect=409))
+    assert r["detail"]["code"] == "CONCURRENT_EDIT", r
+    assert kind_in_db(w, g, FUTURE_MON) == ("cancelled", "centre") and journal(w) == [] and account(w, members[0]) == (0, 0, 50_000)

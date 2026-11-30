@@ -26,14 +26,12 @@ from sqlalchemy import and_, event, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from src.models.auth import OrgDayOff
-
 from . import business_clock as bc
 from .centre_policy import CentrePolicy
 from . import exam_bridge, exam_release, substitution_rules as R
 from .cancellation_kind import withdraw_refusal
 from .closed_period import ClosedPeriods, lesson_teacher_ids
-from .days_off import DaysOffService
+from .days_off import DaysOffService, live_day_off_reasons
 from .lesson_cancel import LessonCancelMixin, RESTORED, lesson_outcomes
 from .lesson_window import WaitingMarks, WindowMarks, apply_window, reported_by_role
 from .lesson_teachers import (
@@ -2467,16 +2465,17 @@ def annotate_student_attendance(svc, org_id: Any, student_id: Any, summary: Dict
         for mid, periods in periods_by_membership(db, member_group).items():
             stays.setdefault(member_group[mid], []).extend(
                 (bc.utc_to_business_wall(p.joined_at).date(), bc.utc_to_business_wall(p.left_at).date() if p.left_at else None) for p in periods)
-        for row, day_off in (db.query(GroupAttendance, OrgDayOff).join(OrgDayOff, OrgDayOff.id == GroupAttendance.day_off_id)
-                             .filter(GroupAttendance.group_id.in_(own_groups), GroupAttendance.status == "cancelled",
-                                     GroupAttendance.lesson_date >= d_from, GroupAttendance.lesson_date <= d_to)
-                             .order_by(GroupAttendance.lesson_date, GroupAttendance.lesson_id).all()):
+        day_off_rows = (db.query(GroupAttendance).filter(GroupAttendance.group_id.in_(own_groups), GroupAttendance.status == "cancelled", GroupAttendance.day_off_id.isnot(None),
+                                                         GroupAttendance.lesson_date >= d_from, GroupAttendance.lesson_date <= d_to)
+                        .order_by(GroupAttendance.lesson_date, GroupAttendance.lesson_id).all())
+        live_reasons = live_day_off_reasons(db, [r.day_off_id for r in day_off_rows])          # FIX1 СФ3: ONE rule «the row is under a LIVE day off» (a day off voided long ago is an ordinary cancellation: no name)
+        for row in day_off_rows:
             day = date.fromisoformat(row.lesson_date)
             if not any(first <= day and (last is None or day <= last) for first, last in stays.get(row.group_id, [])):
                 continue
             group = db.query(Group).filter(Group.id == row.group_id).first()
             notices.append({"lessonId": row.lesson_id, "date": row.lesson_date, "groupId": str(row.group_id), "groupName": group.name if group else "",
-                            "kind": "cancelled", "movedTo": None, "holiday": day_off.reason})
+                            "kind": "cancelled", "movedTo": None, **({"holiday": live_reasons[row.day_off_id]} if row.day_off_id in live_reasons else {})})
     if notices:
         # #154: «Отработан → чт 06.11» on the cancelled original - the very marks of the journal and of the schedule (``OneOffPurpose.marks``); only ``madeUpBy`` is taken: no money, no purpose of a notice
         made = OneOffPurpose(svc).marks([(n["groupId"], n["lessonId"], n["date"]) for n in notices], manager=False, money_visible=False)

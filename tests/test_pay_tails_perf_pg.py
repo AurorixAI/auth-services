@@ -1,7 +1,7 @@
 """PAY-TAILS Б5.3: the list of 300 rows when EVERY row has a forecast (the charge of all of them begins later) against the same list when none has: the forecast is one more reading of the account of a row, no new loader.
 The numbers are printed (``-s``); the test only keeps the cost within a loose bound (a regression of an order of magnitude).
 
-LOAD (rule 206): the four tests with an absolute bound in seconds (60 / 120) depend on the load of the machine: marked ``load``, NOT in the general run (``addopts = -m 'not load'``).  Alone, on a quiet machine:
+LOAD (rule 206): the four tests with an absolute bound in seconds (60 / 120) (the correctness of the night over 300 accounts - no I-6 - is a test of its own, in the general run) depend on the load of the machine: marked ``load``, NOT in the general run (``addopts = -m 'not load'``).  Alone, on a quiet machine:
 ``scripts/test_fast.sh -m load tests/test_pay_tails_perf_pg.py``."""
 import time
 from datetime import date
@@ -111,19 +111,16 @@ def test_a_list_of_300_rows_where_a_third_of_the_students_left_and_came_back(wor
     assert took < 60
 
 
-@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
-def test_the_nightly_run_over_300_accounts_with_a_forgiveness_before_and_after_i6(world, fixed_today, monkeypatch):
-    """PAY-TAILS Б10: the cost of the probes of I-6 in the night: the same run over one centre of 300 accounts, EVERY with a payment and a forgiveness, without the probes (as before) and with them.
-    The numbers are printed (``-s``); the test keeps the cost within a loose bound, and no I-6 on honest accounts."""
-    from src.auth import money_reconcile as mr
+def _centre_of_300_forgiven(world, fixed_today, n: int = N):
+    """The setup of the steps of a person: one centre of ``n`` accounts (300; the correctness half takes 30 - the probes judge every account alone, the size is the business of the load test), EVERY with a payment (03.11) and a forgiveness (24.11)."""
     from tests.test_payments_service_pg import mid, pay
 
     g = world_om(world, fixed_today, today=D(2026, 11, 3))
     g.max_students = None
     world.db.commit()
-    ids = [fresh_student(world, f"Ученик{i:03d}") for i in range(N)]
+    ids = [fresh_student(world, f"Ученик{i:03d}") for i in range(n)]
     r = owner(world).post(f"{API}/org/groups/{g.id}/students/bulk", params={"mode": "add"}, json={"student_ids": [str(s.id) for s in ids]})
-    assert r.status_code == 200 and r.json()["added"] == N, r.text[:300]
+    assert r.status_code == 200 and r.json()["added"] == n, r.text[:300]
     for s in ids:
         pay(world, s, g, amount=300_000, paid_on=D(2026, 11, 3))
     fixed_today(D(2026, 11, 24))
@@ -131,18 +128,35 @@ def test_the_nightly_run_over_300_accounts_with_a_forgiveness_before_and_after_i
         r = owner(world).post(f"{API}/org/memberships/{mid(world, s, g)}/writeoffs", json={"amount": 50_000, "reason": "болезнь", "effective_on": "2026-11-24"})
         assert r.status_code == 201, r.text
 
+
+def test_the_nightly_run_with_a_forgiveness_on_every_account_has_no_i6_finding(world, fixed_today):
+    """PAY-TAILS Б10 - the CORRECTNESS half (in the general run, FIX1 СФ4): the same night over 30 accounts (the 300 are the load test), EVERY with a payment and a forgiveness: the probes of I-6 find nothing on honest accounts.  No bound of time:
+    the cost is the next test (``load``)."""
+    from src.auth import money_reconcile as mr
+
+    _centre_of_300_forgiven(world, fixed_today, 30)
+    world.db.expire_all()
+    assert [f for f in mr.reconcile_org(world.db, world.org.id) if f.invariant == "I-6"] == []
+
+
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
+def test_the_nightly_run_over_300_accounts_with_a_forgiveness_before_and_after_i6(world, fixed_today, monkeypatch):
+    """PAY-TAILS Б10: the COST of the probes of I-6 in the night: the same run over one centre of 300 accounts, EVERY with a payment and a forgiveness, without the probes (as before) and with them.  The numbers are
+    printed (``-s``); the test keeps the cost within a loose bound.  (Its correctness half - no I-6 on honest accounts - is the test above, in the general run.)"""
+    from src.auth import money_reconcile as mr
+
+    _centre_of_300_forgiven(world, fixed_today)
+
     def run_once():
         world.db.expire_all()
         start = time.perf_counter()
-        found = mr.reconcile_org(world.db, world.org.id)
-        return time.perf_counter() - start, found
+        mr.reconcile_org(world.db, world.org.id)
+        return time.perf_counter() - start
 
     with monkeypatch.context() as m:
         m.setattr(mr, "check_probes", lambda *a, **k: [])
-        before = min(run_once()[0] for _ in range(3))
-    results = [run_once() for _ in range(3)]
-    after = min(t for t, _ in results)
-    assert [f for f in results[0][1] if f.invariant == "I-6"] == []
+        before = min(run_once() for _ in range(3))
+    after = min(run_once() for _ in range(3))
     line = f"PERF night rows={N} with a forgiveness on every account: before I-6 {before:.2f}s, with I-6 {after:.2f}s"
     print(line)
     import os

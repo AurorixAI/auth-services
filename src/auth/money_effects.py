@@ -76,6 +76,11 @@ def with_names(db, deltas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{**d, "name": names.get(d["studentId"])} for d in deltas]
 
 
+def by_name(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """FIX1 СФ8: the rows of the students in EVERY window of the pack go by the name (then by the id): the order is the same on every run and on every screen."""
+    return sorted(rows, key=lambda r: (r.get("name") or "", r["studentId"]))
+
+
 def num(n: int) -> str:
     """``125 000`` - THE formatter of ``payments_texts`` (non-breaking spaces); the sign is the caller's."""
     return tx_num(abs(int(n)))
@@ -542,17 +547,11 @@ def centre_deductions(db, org_id: Any, group_id: Any) -> Dict[str, int]:
         return {}
 
 
-def deductions_gone(db, org_id: Any, group_id: Any, was: Dict[str, int]) -> List[Dict[str, Any]]:
-    """``[{"studentId", "name", "amount"}]`` of the students whose deduction got smaller since ``was`` (the lesson went back)."""
-    now = centre_deductions(db, org_id, group_id)
-    return with_names(db, [{"studentId": sid, "amount": amount - now.get(sid, 0)} for sid, amount in sorted(was.items()) if amount - now.get(sid, 0) > 0])
-
-
 def recalc_added(db, org_id: Any, group_id: Any, was: Dict[str, int]) -> List[Dict[str, Any]]:
     """``[{"studentId", "name", "amount"}]`` of the students whose deduction (the recalculation for the lessons the centre cancelled) got BIGGER since ``was`` - what a cancellation «по вине центра» just
     added; ``[]`` when the setting «вычитать уроки, отменённые центром» is off or the kind was «Праздник, выходной» (the ledger then has nothing to add)."""
     now = centre_deductions(db, org_id, group_id)
-    return with_names(db, [{"studentId": sid, "amount": amount - was.get(sid, 0)} for sid, amount in sorted(now.items()) if amount - was.get(sid, 0) > 0])
+    return by_name(with_names(db, [{"studentId": sid, "amount": amount - was.get(sid, 0)} for sid, amount in now.items() if amount - was.get(sid, 0) > 0]))
 
 
 def credited_text(added: List[Dict[str, Any]], *, done: bool) -> str:

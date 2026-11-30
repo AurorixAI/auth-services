@@ -9,7 +9,10 @@ cancellation changes to «праздник», the lesson is given back) the fami
   less (``transfer_shrinks``); the debt of a membership is the least of three numbers: what stood above, the deduction taken away, the growth of the debt «before -> after»;
 * ``issued_block`` - the words of the server for the window (the sums only for a role that holds the money right: ``DebtGuard`` refuses the others without a number);
 * ``DebtGuard`` - the one place of the confirmation: the request carries the list «membership -> debt» the screen saw, the server compares it with its own, at the WRITE, under the locks;
-* ``journal_line`` - the line of the journal of money (``RECALC_REMOVED``), not shown in the journal of the settings (``money_journal_actions.TRACE_ACTIONS``).
+* ``journal_line`` - the line of the journal of money (``RECALC_REMOVED``), not shown in the journal of the settings (``money_journal_actions.TRACE_ACTIONS``); it names the outflow (a refund or a transfer) each debt
+  stands on;
+* ``confirmed_lines`` / ``standing`` - THE one rule «a confirmed debt acts»: the outflow is alive, it still stands above «можно вернуть» (a transfer: the account it went to still owes) and the deduction of the lesson has
+  not come back.  The night (``money_reconcile``) and the statement (``payments_reports``) both ask it; a line without the id of the outflow (written before) does not act.
 
 Nothing here changes the account itself: the deduction is derived, the debt is what the ledger shows after the kind has changed."""
 from __future__ import annotations
@@ -24,7 +27,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, StudentGroup
+from src.models.auth import Group, GroupAttendance, MembershipTransfer, OrgMoneyAudit, StudentGroup
 
 from . import billing_ledger as bl
 from . import business_clock as bc
@@ -184,13 +187,13 @@ def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str,
     rows = []
     for line in lines:
         to_name = names.get(UUID(line.debt_membership))
-        rows.append({"membershipId": line.debt_membership, "studentId": line.student_id, "kind": "refund" if line.outflow.kind == bl.REFUND else "transfer",
-                     "kindText": KIND_TEXT.get(line.outflow.kind) or f"перевод в «{to_name}»", "date": line.outflow.on.isoformat(), "amount": line.outflow.amount, "debt": line.debt,
-                     "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name})
+        rows.append({"membershipId": line.debt_membership, "sourceMembershipId": line.source_membership, "outflowId": line.outflow.id, "studentId": line.student_id,
+                     "kind": "refund" if line.outflow.kind == bl.REFUND else "transfer", "kindText": KIND_TEXT.get(line.outflow.kind) or f"перевод в «{to_name}»", "date": line.outflow.on.isoformat(),
+                     "amount": line.outflow.amount, "debt": line.debt, "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name})
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
-    return {"title": ISSUED_TITLE, "lines": with_names(db, rows), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
+    return {"title": ISSUED_TITLE, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
             "text": f"{ISSUED_TITLE}: всего {num(total)}{NBSP}сум ({students} {plural(students, 'ученик', 'ученика', 'учеников')})"}
 
 
@@ -213,4 +216,65 @@ def journal_line(db: Session, org_id: Any, actor_id: Any, block: Dict[str, Any],
     db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)) if actor_id else None, action=RECALC_REMOVED, occurred_at=bc.utc_now(), details={
         "text": f"Перерасчёт снят с долгом: {what}, всего {num(block['total'])}{NBSP}сум", "what": what, "groupId": str(group_id), "lessonId": lesson_id, "lessonDate": lesson_date.isoformat(),
         "total": block["total"], "debts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]],
-        "students": [{"studentId": r["studentId"], "membershipId": r["membershipId"], "kind": r["kind"], "date": r["date"], "amount": r["amount"], "debt": r["debt"]} for r in block["lines"]]}))
+        "students": [{"studentId": r["studentId"], "membershipId": r["membershipId"], "sourceMembershipId": r["sourceMembershipId"], "outflowId": r["outflowId"], "kind": r["kind"], "date": r["date"],
+                      "amount": r["amount"], "debt": r["debt"]} for r in block["lines"]]}))
+
+
+@dataclass(frozen=True)
+class ConfirmedLine:
+    """One debt the owner confirmed, as the journal of money keeps it: the membership it fell on, the outflow it stands on, the lesson whose deduction went."""
+    entry_id: str
+    occurred_at: Any
+    what: str
+    group_id: str
+    lesson_id: str
+    lesson_date: str
+    debt_membership: str
+    source_membership: str
+    outflow_id: str
+    debt: int
+
+
+def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> Dict[str, List[ConfirmedLine]]:
+    """``{debt membership: [ConfirmedLine, oldest first]}`` of the lines ``RECALC_REMOVED`` of the journal of money (of one membership when ``membership_id`` is given).  A line without the id of the outflow (written
+    before this rule; none on stage or prod) is not read: it does not act."""
+    query = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == RECALC_REMOVED)
+    if membership_id is not None:
+        query = query.filter(OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
+    out: Dict[str, List[ConfirmedLine]] = {}
+    for row in query.order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all():
+        d = row.details or {}
+        for st in d.get("students", []):
+            if not st.get("outflowId") or (membership_id is not None and st["membershipId"] != str(membership_id)):
+                continue
+            out.setdefault(st["membershipId"], []).append(ConfirmedLine(str(row.id), row.occurred_at, d.get("what") or "", d.get("groupId") or "", d.get("lessonId") or "", d.get("lessonDate") or "",
+                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], int(st["debt"])))
+    return out
+
+
+def _deduction_is_back(db: Session, line: ConfirmedLine) -> bool:
+    """The lesson is cancelled «по вине центра» again (its deduction is back, the debt that was confirmed is not the debt of this state): the confirmation was about the state without it."""
+    return db.query(GroupAttendance.id).filter(GroupAttendance.group_id == line.group_id, GroupAttendance.lesson_id == line.lesson_id, GroupAttendance.lesson_date == line.lesson_date,
+                                               GroupAttendance.status == "cancelled", GroupAttendance.cancellation_kind == "centre").first() is not None
+
+
+def standing(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, debt: int) -> List[Tuple[ConfirmedLine, int]]:
+    """THE rule «a confirmed debt acts» (the night and the statement both ask it): per line of ONE membership (oldest first) the part of its debt that still stands - 0 when the outflow is gone (a refund
+    cancelled, a transfer cancelled), when it no longer stands above «можно вернуть» (the kind came back, a payment came), when the deduction of the lesson is back; a transfer stands while the account it went to
+    owes.  An outflow is never covered above what stands above it, the whole is never above the debt of the account (``debt``)."""
+    over = {x.outflow.id: x.over for x in bl.outflows_over_limit(inp)} if any(not ln.outflow_id.startswith("tr:") for ln in lines) else {}
+    left, out = max(0, debt), []
+    for line in lines:
+        part = 0
+        if left > 0 and not _deduction_is_back(db, line):
+            if line.outflow_id.startswith("tr:"):
+                alive = db.query(MembershipTransfer.id).filter(MembershipTransfer.id == UUID(line.outflow_id[3:]), MembershipTransfer.voided_at.is_(None)).first() is not None
+                room = left if alive else 0
+            else:
+                room = over.get(line.outflow_id, 0)
+            part = max(0, min(line.debt, room, left))
+            if not line.outflow_id.startswith("tr:"):
+                over[line.outflow_id] = over.get(line.outflow_id, 0) - part
+            left -= part
+        out.append((line, part))
+    return out

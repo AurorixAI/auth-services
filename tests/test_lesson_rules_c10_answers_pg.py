@@ -167,7 +167,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
 
     # ---- the window of the decision: the ordinary one (9 x 50 000), the lesson older than the window, the holiday
     ordinary = dump(out, "dry_run_confirm_centre", set_kind(w, g, "centre", dry_run=True))
-    assert (ordinary["students"], ordinary["total"], ordinary["restore_allowed"], ordinary["teacher_can_mark"]) == (9, 450_000, True, True), ordinary
+    assert (ordinary["added"]["students"], ordinary["added"]["total"], ordinary["restore_allowed"], ordinary["teacher_can_mark"]) == (9, 450_000, True, True), ordinary
     dump(out, "dry_run_confirm_holiday", set_kind(w, g, "holiday", dry_run=True))
     old = dump(out, "dry_run_confirm_old_lesson", set_kind(w, g, "centre", day="2026-11-18", lesson=WED, dry_run=True))
     assert old["teacher_can_mark"] is False and old["age_days"] == 8 and old["window_days"] == 7, old
@@ -217,7 +217,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
     teacher_cancels(w2, g2w, reason=REASON)
     sums = dump(out, "dry_run_confirm_different_sums", set_kind(w2, g2w, "centre", dry_run=True))
     # hand: seven students 50 000, the one at 360 000 gets 360 000 / 9 = 40 000, the one at 270 000 gets 270 000 / 9 = 30 000: 7 x 50 000 + 40 000 + 30 000 = 420 000
-    assert sums["total"] == 420_000 and {d["amount"] for d in sums["deductions"]} == {30_000, 40_000, 50_000} and sums["students"] == 9, sums
+    assert sums["added"]["total"] == 420_000 and {d["amount"] for d in sums["added"]["lines"]} == {30_000, 40_000, 50_000} and sums["added"]["students"] == 9, sums
     w3, g3, p3, m3 = agreed_world(pg_session, clock, recalc=False)                  # the recalculation is off
     teacher_cancels(w3, g3, reason=REASON)
     off = dump(out, "dry_run_confirm_recalc_off", set_kind(w3, g3, "centre", dry_run=True))

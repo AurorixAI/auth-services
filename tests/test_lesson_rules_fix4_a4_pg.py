@@ -90,6 +90,6 @@ def test_the_confirmation_holiday_says_holiday_not_nobody_pays(pg_session, clock
     w, g, people, members = world(pg_session, clock)
     teacher_cancels(w, g)
     d = set_kind(w, g, "holiday", dry_run=True).json()
-    assert (d["total"], d["zero_reason"], d["zero_text"]) == (0, "holiday", "Праздник — перерасчёта нет.")
+    assert (d["added"]["total"], d["zero_reason"], d["zero_text"]) == (0, "holiday", "Праздник — перерасчёта нет.")
     c = set_kind(w, g, "centre", dry_run=True).json()
-    assert (c["total"], c["zero_reason"]) == (450_000, None)
+    assert (c["added"]["total"], c["zero_reason"]) == (450_000, None)

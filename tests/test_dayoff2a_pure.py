@@ -123,3 +123,68 @@ def test_a_world_that_lost_no_deduction_has_no_debt_whatever_was_returned():
     cr, out = [credit("p", D(2026, 3, 1), 600_000)], [outflow("r", D(2026, 3, 28), 50_000)]
     was = {"m1": mw("m1", world(D(2026, 3, 29), cr, out))}
     assert ri.issued_lines(was, was, GROUP) == []
+
+
+# ===================================================================================== FIX1 СФ5: the definition in the other modes, three and more outflows
+def pd_world(today, credits=(), outflows=(), *, cancelled=True):
+    """The month FROM THE DATE OF THE PAYMENT (not the shared month): the student joined 02.03, the period is 02.03 - 01.04 (Mon / Wed / Fri without 30.03: 13 lessons), price 600 000: a lesson is worth 600 000 / 13 = 46 154 ->
+    46 000 (the rounding of the ledger to a thousand)."""
+    inp = make(today=today, stays=[bl.Stay(D(2026, 3, 2))], price_at=flat(600_000), regimes=[bl.Regime(anchor=ps.PAYMENT_DATE)], credits=credits, outflows=outflows, lesson_days=lessons, start=D(2026, 3, 1))
+    cancels = (bl.CentreCancel(D(2026, 3, 11), "l1", at(D(2026, 3, 11))),) if cancelled else ()
+    return replace(inp, centre_cancels=cancels, recalc_versions=(bl.RecalcVersion(D(2026, 1, 1), True),))
+
+
+def pd_lines(today, credits, outflows):
+    was, now = {"m1": mw("m1", pd_world(today, credits, outflows))}, {"m1": mw("m1", pd_world(today, credits, outflows, cancelled=False))}
+    return was, now, ri.issued_lines(was, now, GROUP)
+
+
+def test_a_in_the_month_from_the_date_of_the_payment_the_refund_of_the_deduction_is_the_debt():
+    """(а) the mode «месяц от даты оплаты»: paid 600 000 on 02.03, the deduction 46 000, refunded 46 000 on 28.03: the account stood at 0 (600 000 + 46 000 - 600 000 - 46 000), without the deduction it is a debt of 46 000
+    -> one line, the refund, 46 000."""
+    was, now, got = pd_lines(D(2026, 3, 29), [credit("p", D(2026, 3, 2), 600_000)], [outflow("r", D(2026, 3, 28), 46_000)])
+    assert (was["m1"].recalculated, was["m1"].debt, now["m1"].recalculated, now["m1"].debt) == (46_000, 0, 0, 46_000)
+    assert [(x.outflow.kind, x.outflow.amount, x.debt) for x in got] == [(bl.REFUND, 46_000, 46_000)]
+
+
+def test_e_in_the_month_from_the_date_of_the_payment_an_overpaid_student_whose_refund_fitted_has_none():
+    """(е) paid 646 000 (overpaid by the deduction), refunded 46 000 on 25.03; the second period (from 02.04) is begun and unpaid on 10.04: the refund was judged on ITS day (the excess of the first period) - nothing
+    handed out of the deduction.  The control: judged on TODAY it would be above the limit."""
+    _, now, got = pd_lines(D(2026, 4, 10), [credit("p", D(2026, 3, 2), 646_000)], [outflow("r", D(2026, 3, 25), 46_000)])
+    assert got == [] and bl.outflows_over_limit(now["m1"].inp) == ()
+    assert bl.run_ledger(now["m1"].inp).refundable == 0
+
+
+def lessons_world(cancelled: bool):
+    """The mode «пакеты уроков» (12 lessons for 600 000, 3 held): a package is paid for LESSONS, not for days - a lesson the centre cancelled is never held, so it has no deduction at all."""
+    held = [bl.CountedLesson(d, f"h{i}") for i, d in enumerate([D(2026, 3, 2), D(2026, 3, 4), D(2026, 3, 6)])]
+    inp = make(today=D(2026, 3, 29), stays=[bl.Stay(D(2026, 3, 2))], price_at=flat(600_000), regimes=[bl.Regime(mode=bl.LESSONS, package_size=12)], credits=[credit("p", D(2026, 3, 2), 600_000)],
+               outflows=[outflow("r", D(2026, 3, 28), 50_000)], lesson_days=lessons, start=D(2026, 3, 1), counted=held)
+    cancels = (bl.CentreCancel(D(2026, 3, 11), "l1", at(D(2026, 3, 11))),) if cancelled else ()
+    return replace(inp, centre_cancels=cancels, recalc_versions=(bl.RecalcVersion(D(2026, 1, 1), True),))
+
+
+def test_a_and_e_in_the_mode_of_packages_there_is_no_deduction_so_nothing_is_ever_handed_out_of_it():
+    """(а)(е) packages: 600 000 paid, 3 lessons held (150 000 spent), refunded 50 000: the account (advance 400 000, no debt) is the same with and without the cancelled lesson - no deduction, no debt, no line (a false
+    line «выдано» would be a lie in a window that cannot take anything away)."""
+    was, now = {"m1": mw("m1", lessons_world(True))}, {"m1": mw("m1", lessons_world(False))}
+    assert (was["m1"].recalculated, now["m1"].recalculated, was["m1"].debt, now["m1"].debt) == (0, 0, 0, 0)
+    assert ri.issued_lines(was, now, GROUP) == [] and bl.outflows_over_limit(now["m1"].inp) == ()
+
+
+def test_three_outflows_two_refunds_and_a_transfer_share_the_deduction_in_the_order_they_were_made():
+    """Hand (the shared month, 50 000): paid 600 000; refunds 10 000 (15.03) and 10 000 (20.03), a transfer of 30 000 (28.03) - the account stood at 0.  Without the deduction both refunds stand above (nothing
+    could leave): the debt of the account is 20 000 (the growth), 10 000 + 10 000 on the refunds; the 30 000 left of the deduction are the transfer: the new account does not get them -> the debt 30 000 there.  The list:
+    the refunds first, the transfer last, the sum 50 000 = the deduction."""
+    cr = [credit("p", D(2026, 3, 1), 600_000)]
+    refunds = [outflow("r1", D(2026, 3, 15), 10_000), outflow("r2", D(2026, 3, 20), 10_000)]
+    old_before = world(D(2026, 3, 29), cr, [*refunds, bl.Outflow("tr:t1", bl.TRANSFER_OUT, D(2026, 3, 28), at(D(2026, 3, 28)), 30_000)])
+    old_after = world(D(2026, 3, 29), cr, refunds, cancelled=False)
+    new_before = world(D(2026, 3, 29), [credit("a", D(2026, 3, 1), 570_000), bl.Credit("tr:t1", bl.TRANSFER_IN, D(2026, 3, 28), at(D(2026, 3, 28)), 30_000)], [], cancelled=False)
+    new_after = world(D(2026, 3, 29), [credit("a", D(2026, 3, 1), 570_000)], [], cancelled=False)
+    was = {"old": mw("old", old_before, transfers=[("tr:t1", "new")]), "new": mw("new", new_before, OTHER)}
+    now = {"old": mw("old", old_after, transfers=[("tr:t1", "new")]), "new": mw("new", new_after, OTHER)}
+    assert (was["old"].debt, now["old"].debt, was["new"].debt, now["new"].debt) == (0, 20_000, 0, 30_000)
+    got = ri.issued_lines(was, now, GROUP)
+    assert [(x.outflow.id, x.debt_membership, x.debt) for x in got] == [("r1", "old", 10_000), ("r2", "old", 10_000), ("tr:t1", "new", 30_000)]
+    assert ri.debts_of(got) == {"old": 20_000, "new": 30_000}
