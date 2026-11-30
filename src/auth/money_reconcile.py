@@ -41,7 +41,7 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
 
 from src.models.auth import (
     AttendanceExcuse, Group, GroupAttendance, GroupPrice, GroupScheduleOneOffLesson, GroupScheduleOverride, MembershipOpeningBalance, MembershipPause, MembershipPriceOverride,
-    MembershipTransfer, MoneyReconcileCentre, MoneyReconcileFinding, MoneyReconcileRun, MoneyReconcileSnapshot, Organization, OrgDayOff, PayrollSheet, StudentGroup, StudentPayment,
+    MembershipTransfer, MoneyReconcileCentre, MoneyReconcileFinding, MoneyReconcileRun, MoneyReconcileSnapshot, Organization, OrgDayOff, OrgMoneyAudit, PayrollSheet, StudentGroup, StudentPayment,
     StudentRefund, StudentWriteoff, User,
 )
 from src.models.platform import PlatformStaff
@@ -50,7 +50,9 @@ from . import business_clock as bc
 from . import money_reconcile_probes as mprobes
 from . import money_reconcile_rows as mrows
 from . import payroll_engine as engine
+from . import billing_ledger as bl
 from .billing_ledger import F_ADVANCE_EXCEEDS_MONEY
+from .money_journal_actions import RECALC_REMOVED
 from .closed_period import ClosedPeriods, month_first, open_lesson_key
 
 logger = logging.getLogger(__name__)
@@ -164,6 +166,33 @@ def check_info(org_id: UUID, membership_id: Any, ledger) -> List[Found]:
         return []
     sid = str(membership_id)
     return [Found(org_id, INFO, f"membership:{sid}:{INFO_FORGIVENESS}", sid, None, nominal, ledger.written_off_granted, {"what": INFO_FORGIVENESS, "level": "info"})]
+
+
+INFO_ISSUED = "issued_over_limit"
+
+
+def check_issued(org_id: UUID, membership_id: Any, inp, ledger, confirmed: int) -> List[Found]:
+    """DAYOFF-2А Р2-6: money handed out (refunds, transfers) that stands above «можно вернуть» on its own day in the world of the account AS IT IS (``bl.outflows_over_limit``: the deductions that are gone are gone), while
+    the membership has a debt: the account was left in debt by a road that has no window (a schedule changed, a setting turned off); a lesson made up, a pause and a leaving have windows / words of their own and are left out.  It is a REFERENCE (INFO), not a finding and not a letter: what the owner
+    CONFIRMED in the window of a change of the kind / of a return of a lesson (the journal of money, by membership and sum) is taken off; the least of what stands above and the debt is counted.  It becomes a
+    finding with LEDGER-FREEZE."""
+    if not inp.outflows or ledger.debt <= 0:
+        return []
+    over = sum(x.over for x in bl.outflows_over_limit(inp))
+    stands = max(0, min(over, ledger.debt) - confirmed)
+    if stands <= 0:
+        return []
+    sid = str(membership_id)
+    return [Found(org_id, INFO, f"membership:{sid}:{INFO_ISSUED}", sid, None, confirmed, stands, {"what": INFO_ISSUED, "level": "info", "debt": ledger.debt, "over": over})]
+
+
+def confirmed_debts(db, org_id: UUID) -> Dict[str, int]:
+    """``{membership id: sum}`` of the debts the owner confirmed (the lines ``RECALC_REMOVED`` of the journal of money)."""
+    out: Dict[str, int] = {}
+    for (details,) in db.query(OrgMoneyAudit.details).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == RECALC_REMOVED).all():
+        for entry in (details or {}).get("debts", []):
+            out[entry["membershipId"]] = out.get(entry["membershipId"], 0) + int(entry["debt"])
+    return out
 
 
 # ====================================================================================================== pure checks: I-2
@@ -400,6 +429,7 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
     old = {s.membership_id: s for s in db.query(MoneyReconcileSnapshot).filter(MoneyReconcileSnapshot.org_id == org_uuid).all()}
     _, coverage_explained = _explaining_events(db, org_uuid, {m: s.taken_at for m, s in old.items()})
     loader = PaymentService(db)._loader(str(org_uuid), recalc=True)
+    confirmed = confirmed_debts(db, org_uuid) if info is not None else {}
     for start in range(0, len(memberships), LOADER_CHUNK):
         chunk = memberships[start:start + LOADER_CHUNK]
         sums = _row_sums(db, org_uuid, chunk)
@@ -410,6 +440,8 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
                     found.append(item)
             if info is not None:
                 info.extend(check_info(org_uuid, mid, ledger))
+                if not (entry.inp.pauses or entry.inp.past_pauses or any(st.last is not None for st in entry.inp.stays)) and not any(g == entry.membership.group_id for g, _d, _l in loader.makeups):          # a pause, a leaving and a make-up have windows of their own
+                    info.extend(check_issued(org_uuid, mid, entry.inp, ledger, confirmed.get(str(mid), 0)))
             found.extend(check_probes(org_uuid, mid, entry.inp, ledger))
             now = coverage_of(ledger)
             before = (old[mid].covered_through, old[mid].lessons_covered, old[mid].paid) if mid in old else None
@@ -680,7 +712,7 @@ def _run_locked(db, *, apply: bool, mail: bool, today: Optional[date], budget_se
             why[str(org_id)] = _first_line(exc)
         finally:
             db.rollback()
-    previous = _previous_findings(db, [o for o in orgs if str(o) not in failed]) if apply else {}
+    previous = _previous_findings(db, [o for o in orgs if str(o) not in failed])          # DAYOFF-2А: read without ``--apply`` too - ``new`` of a trial run is counted the way the real run counts it (nothing is written)
     for f in findings:
         _mark_restated(f, previous)
     new_count = sum(1 for f in findings if _is_new(f, previous))
@@ -691,6 +723,7 @@ def _run_locked(db, *, apply: bool, mail: bool, today: Optional[date], budget_se
                            "items": [{"org": str(f.org_id), "invariant": f.invariant, "key": f.subject_key, "month": f.month, "expected": f.expected, "actual": f.actual, **({"text": f.details["text"]} if f.invariant == "I-6" else {})} for f in findings],
                            "info": [{"org": str(f.org_id), "level": "info", "what": f.details["what"], "key": f.subject_key, "expected": f.expected, "actual": f.actual} for f in told]}
     if not apply:
+        db.rollback()
         return out
     partial = any(not_checked.get(reason) for reason in PAYROLL_GAPS)      # a payroll that was not recalculated is not «checked»: the run is not clean
     run_row = MoneyReconcileRun(started_at=started, finished_at=bc.utc_now(), status="failed" if failed else ("findings" if findings else ("partial" if partial else "clean")),

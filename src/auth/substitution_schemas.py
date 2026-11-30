@@ -11,6 +11,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ops_schemas import CancelWarning, OpsErrorDetail, TeacherConflict
+from .recalc_issued import DebtConfirm
 from .schemas import CancellationKind, StoredCancellationKind
 
 ReasonCode = Literal["sick", "personal", "other"]
@@ -635,6 +636,7 @@ class LessonRestoreRequest(BaseModel):
     reason: str = Field(..., max_length=500)
     dryRun: bool = False                                   # R3 #23: only say what the return would do (nothing is written)
     expectedKind: Optional[StoredCancellationKind] = None  # LESSON-RULES: the kind the screen saw; another one (or no cancellation any more) = 409 ``ALREADY_DECIDED`` (who, when, which kind)
+    confirmDebts: Optional[List[DebtConfirm]] = Field(None, max_length=500)          # DAYOFF-2А: the list «membership -> debt» of the block «выдано» the screen showed; required when the return leaves a debt
 
 
 class WithdrawCancellationRequest(BaseModel):
@@ -657,3 +659,4 @@ class LessonRestoreOut(BaseModel):
     moneyEffects: Optional[Dict[str, Any]] = None          # Money-1 A3: what it did to money (``money_effects.build``)
     dryRun: bool = False
     deductions: Optional[List[Dict[str, Any]]] = None      # R3 #23: [{studentId, name, amount}] - whose deduction for the cancelled lesson disappears (the money right only)
+    issued: Optional[Dict[str, Any]] = None                # DAYOFF-2А С3: the block «выдано» (a debt will arise: who, which return / transfer, which sum) - the money right only

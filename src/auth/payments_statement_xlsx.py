@@ -25,6 +25,7 @@ from . import xlsx_style as xs
 SHEET_TITLE = "Выписка"
 HEADER = ["Дата", "Операция", "Стоимость", "Оплачено", "Остаток", "Подробности"]       # the columns every statement has (the optional ones go after «Оплачено»)
 OPTIONAL = (("forgiven", "Прощено"), ("recalc", "Перерасчёт"), ("refunded", "Возвращено"), ("transferred", "Деньги в другие группы"))
+REFERENCES_TITLE = "Справка: откуда долг"
 FORECAST_TITLE = "Прогноз"
 CANCELLED_TITLE = "Отменённые записи"
 CANCELLED_EMPTY = "Отменённых записей нет"
@@ -133,6 +134,14 @@ def build_statement_xlsx(
         row += 1
         band(FORECAST_TITLE, fill_rgb=xs.SERVICE_FILL)
         band(f"{xs.date_ru(forecast.date)} · {forecast.title} · {forecast.sub}", font=xs.FONT_BODY, fill_rgb="FFFFFF")
+
+    # ---- DAYOFF-2А Р2-5: where a debt came from («перерасчёт снят»): a note under the table, in no sum (only for the whole statement)
+    references = getattr(statement, "references", None)
+    if references and date_from is None and date_to is None:
+        row += 1
+        band(REFERENCES_TITLE, fill_rgb=xs.SERVICE_FILL)
+        for ref in references:
+            band(ref.text, font=xs.FONT_BODY, fill_rgb="FFFFFF")
 
     # ---- the periods to come (as the page: only for the whole statement, never for a month or a range)
     if statement.upcoming and date_from is None and date_to is None:

@@ -106,7 +106,8 @@ def test_r3_18_i1_the_injected_distortions_of_the_account_are_found_and_an_hones
     # entered above everything the begun periods would cost cannot come out of the product: the finding «выдано прощения больше всего начисленного» (key ``...:writeoff``).
     # PAY-TAILS Б6.1: only the refund is an I-1 now; the forgiveness entered above the nominal sum is the information finding (told, not counted): expected = the nominal sum of the begun periods, actual 99 000 000
     assert f"membership:{m0}:outflow" in keys and f"membership:{m1}:writeoff" not in keys and f"membership:{m1}:writeoff_rows" not in keys
-    assert [(i.subject_key, i.details["what"], i.actual) for i in told] == [(f"membership:{m1}:forgiveness_over_nominal", "forgiveness_over_nominal", 99_000_000)]
+    assert [(i.subject_key, i.details["what"], i.actual) for i in told if i.details["what"] == "forgiveness_over_nominal"] == [(f"membership:{m1}:forgiveness_over_nominal", "forgiveness_over_nominal", 99_000_000)]
+    assert [i.subject_key for i in told if i.details["what"] != "forgiveness_over_nominal"] == [f"membership:{m0}:issued_over_limit"]          # DAYOFF-2А Р2-6: the refund put in by hand stands above «можно вернуть» while the account owes: a reference (INFO), the sum is the debt it left
 
 
 def test_r3_18_i1_every_path_of_the_account_has_its_pure_check():

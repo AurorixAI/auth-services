@@ -20,13 +20,14 @@ The mixin lives in ``Substitutions`` (``lesson_substitutions.py``): it uses its 
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from src.models.auth import GroupAudit
 
 from . import business_clock as bc
 from . import exam_release
 from . import money_effects
+from . import recalc_issued
 from .closed_period import ClosedPeriods, lesson_teacher_ids, open_lessons_since
 from .centre_policy import CentrePolicy
 from .days_off import DaysOffService, HOLIDAY, UNCONFIRMED
@@ -93,7 +94,8 @@ class LessonCancelMixin:
         if kind != HOLIDAY and not archive and not money_right and not nobody and ref.starts_at <= self.now() and CentrePolicy.of(self.db, org_id).past_cancel_needs_confirmation:
             kind = UNCONFIRMED                  # LESSON-RULES: whoever has no right to the money does not decide it for a lesson that has begun - the owner confirms («по вине центра» / «праздник») or gives the lesson back
         if converted is not None:
-            warnings.append({"code": "CANCELLED_AS_HOLIDAY", "message": f"{_dm(day)} — выходной день центра ({converted}): урок отменён как «выходной», ученикам перерасчёта не будет"})
+            warnings.append({"code": "CANCELLED_AS_HOLIDAY", "message": (f"{_dm(day)} — выходной день центра ({converted}): урок отменён как «выходной», ученикам перерасчёта не будет" if money_right
+                                                                          else f"{_dm(day)} — выходной день центра ({converted}). Урок отменён.")})          # DAYOFF-2А С6: the words about the money of the students only for a role that holds the right to it
         record = None if archive else self._record_of(group, ref, request, reason, MANAGER_CANCEL if by_manager else TEACHER_CANCEL, actor, journal=day_off_id is None, row=row)
         if request is None and day_off_id is not None:       # a request that waits for a lesson of a DAY OFF is closed by it, with the day off in the event: «Отменить выходной» opens it again (Д28)
             waiting = next((r for r in self._lesson_requests(group, lesson_id, iso) if r.status == "pending"), None)
@@ -199,7 +201,7 @@ class LessonCancelMixin:
 
     # ------------------------------------------------------------------------------------------------ restore
     def restore_lesson(self, org_id: Any, actor_id: Any, actor_role: str, group_id: Any, lesson_id: str, day: date, reason: str, *, money_right: bool = False, dry_run: bool = False,
-                       expected_kind: Optional[str] = None, as_teacher: bool = False) -> Dict[str, Any]:
+                       expected_kind: Optional[str] = None, as_teacher: bool = False, confirm_debts: Optional[Sequence[Any]] = None) -> Dict[str, Any]:
         """W1 S5: «Вернуть отменённый урок» (owner / admin, a lesson that has not started, with a reason).  Refused: a lesson that is not cancelled, a MOVED original (cancel the
         copy instead), a lesson that has started, a date that a live day off holds (cancel the day off), a lesson the schedule no longer has, a teacher who is busy meanwhile.
         What was cancelled is recorded (the group audit + the record of the journal «Замены») BEFORE the row is deleted; the deduction of the recalculation is gone with the row.
@@ -207,7 +209,8 @@ class LessonCancelMixin:
         in an open month of the lesson's teacher; the answer says ``returnedToReview`` and carries ``moneyEffects``."""
         actor = _uuid(actor_id)
         try:
-            out = self._restore_locked(org_id, actor, actor_role, group_id, lesson_id, day, reason, money_right, dry_run, expected_kind, as_teacher)
+            with recalc_issued.deadlock_as_409(self.db):
+                out = self._restore_locked(org_id, actor, actor_role, group_id, lesson_id, day, reason, money_right, dry_run, expected_kind, as_teacher, confirm_debts)
             if dry_run:                                      # R3 #23: the confirmation before the return - everything above is thrown away, the answer says what it WOULD do
                 self.db.rollback()
                 out["dryRun"] = True
@@ -219,7 +222,7 @@ class LessonCancelMixin:
             raise
 
     def _restore_locked(self, org_id: Any, actor: Any, actor_role: str, group_id: Any, lesson_id: str, day: date, reason: str, money_right: bool = False, dry_run: bool = False,
-                        expected_kind: Optional[str] = None, as_teacher: bool = False) -> Dict[str, Any]:
+                        expected_kind: Optional[str] = None, as_teacher: bool = False, confirm_debts: Optional[Sequence[Any]] = None) -> Dict[str, Any]:
         """The return of a cancelled lesson.  ``moneyEffects.text`` is ONE phrase (``money_effects.deduction_text``): the screen hides it when it shows the student rows, so no second sentence is appended here."""
         iso = day.isoformat()
         group = self._group_locked(org_id, _uuid(group_id))
@@ -253,7 +256,10 @@ class LessonCancelMixin:
             ClosedPeriods.of(self.db, group.org_id).assert_open(lesson_teacher_ids(self.db, group, lesson_id, iso, row), iso)
             if day < open_lessons_since(self.db, group.org_id, bc.business_today()):         # R3 #2: the lesson would come back to a list that does not reach so far
                 raise conflict("RESTORE_BEFORE_START", "Этот урок был раньше начала учёта центра: вернуть его на отметку нельзя")
-        deduction_was = money_effects.centre_deductions(self.db, org_id, group.id) if money_right and row.cancellation_kind == "centre" else {}
+        removing = row.cancellation_kind == "centre"          # the deduction of this lesson goes with the row: money may have been handed out against it (DAYOFF-2А), whoever returns the lesson
+        if removing and not dry_run:
+            recalc_issued.lock_memberships(self.db, group.id)          # Р2-1: after the group and the row, before the world is measured (a refund of the family takes no lock this one would meet)
+        was = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
         days_off = DaysOffService(self.svc)
         held = days_off.live_for_date(org_id, day)
         why = f" ({held.reason})" if held is not None else ""
@@ -283,11 +289,20 @@ class LessonCancelMixin:
         lost = DaysOffService(self.svc)._substitutes_not_restored([row], {group.id: group}, by_day_off=False)          # the substitute the cancellation took off does not come back (R3 12)
         self.db.delete(row)
         self.db.flush()
-        gone = money_effects.deductions_gone(self.db, org_id, group.id, deduction_was) if deduction_was else []
+        now = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
+        gone = money_effects.with_names(self.db, [{"studentId": sid, "amount": amount} for sid, amount in sorted(recalc_issued.changes(was, now, group.id)[1].items())])
+        issued = recalc_issued.issued_block(self.db, recalc_issued.issued_lines(was, now, group.id)) if removing else None
+        if issued is not None and dry_run and not money_right:
+            recalc_issued.confirm_debts(issued, None, money_right=False)          # a role without the right is refused at the window too, without a number (Р2-2)
+        if issued is not None and not dry_run:
+            recalc_issued.confirm_debts(issued, confirm_debts, money_right=money_right)          # 409 with the fresh block when the list was not confirmed as it is NOW; the caller rolls everything back
+            recalc_issued.journal_line(self.db, org_id, actor, issued, what=f"урок {day.strftime('%d.%m')}, урок возвращён", group_id=group.id, lesson_id=lesson_id, lesson_date=day)
         out = {"ok": True, "restored": True, "lessonId": lesson_id, "lessonDate": iso, "previousKind": trace["cancellationKind"], "examsNote": EXAMS_NOT_RESTORED,
                "warnings": [{"code": w.code, "message": w.message} for w in lost] + (slot_warnings or [])}
-        if gone or deduction_was:
+        if money_right and removing:
             out["deductions"] = gone                          # R3 #23: whose deduction for this cancelled lesson disappears and by how much (the money right only)
+        if issued is not None and money_right:
+            out["issued"] = issued                            # DAYOFF-2А С3: the block «выдано» (the money right only: a role without it was refused above)
         if past or dry_run:
             if past:
                 out["returnedToReview"] = True

@@ -2018,6 +2018,45 @@ def refund_limit(inp: LedgerInput, effective_on: date) -> RefundLimit:
     return RefundLimit(limit, blocked_by)
 
 
+@dataclass(frozen=True)
+class OverLimit:
+    """An outflow and the part of it that stands above «можно вернуть» in the world of the input (DAYOFF-2А Р2-3)."""
+    outflow: Outflow
+    over: int
+
+
+def stood_input(inp: LedgerInput, as_of: date, outflows: Sequence[Outflow]) -> LedgerInput:
+    """The account AS IT STOOD on ``as_of``, with ``outflows`` taken off (the ones made before the one that is judged): later credits, lessons, cancellations and pauses are not there yet, the day is ``today`` (a period
+    that had not begun is not charged), a stay that ended later is still open.  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) - here the student stays."""
+    stays = [replace(s, last=None, left_at=None) if s.last is not None and s.last > as_of else s for s in inp.stays if s.first <= as_of]
+    return replace(
+        inp, today=as_of, stays=tuple(stays), credits=tuple(c for c in inp.credits if c.on <= as_of), outflows=tuple(outflows),
+        counted_lessons=tuple(c for c in inp.counted_lessons if c.day <= as_of), centre_cancels=tuple(c for c in inp.centre_cancels if c.day <= as_of),
+        pauses=tuple(p for p in inp.pauses if p.first <= as_of))
+
+
+def outflows_over_limit(inp: LedgerInput) -> Tuple[OverLimit, ...]:
+    """DAYOFF-2А Р2-3: the outflows (refunds, transfers out) of the account that did NOT fit in «можно вернуть» in the world of ``inp``.  Every outflow is judged the way the day it was made judged it: the account
+    as it stood on ITS day (``stood_input``: today is that day) with only the outflows made before it (by ``(day, moment)``) taken off - what ``refund_limit`` asks of a new refund on its day.  What came after (a
+    charge of the next period that is not paid) is not asked: it did not exist when the money left.  Fed with the world WITHOUT the deductions that are going to be taken away, it names the money that was handed out
+    against them (a deduction is not cash: a refund always comes out of the payments)."""
+    ordered = sorted(inp.outflows, key=_credit_key)
+    found = []
+    for i, outflow in enumerate(ordered):
+        limit = run_ledger(stood_input(inp, outflow.on, ordered[:i])).refundable
+        over = min(outflow.amount, max(0, outflow.amount - limit))
+        if over > 0:
+            found.append(OverLimit(outflow, over))
+    return tuple(found)
+
+
+def transfer_shrinks(before: LedgerInput, after: LedgerInput) -> Tuple[OverLimit, ...]:
+    """DAYOFF-2А Р2-9: a transfer carries what could leave the old account that day (it is derived), so a world without the deduction carries LESS - the difference, outflow by outflow, is the money
+    the destination account does not get any more (``over`` = the part of the transfer that was made of the deduction)."""
+    later = {o.id: o.amount for o in after.outflows}
+    return tuple(OverLimit(o, o.amount - later.get(o.id, 0)) for o in sorted(before.outflows, key=_credit_key) if o.kind == TRANSFER_OUT and o.amount > later.get(o.id, 0))
+
+
 def coverage_records(ledger: Ledger, *, created_at: datetime = datetime.min) -> List[ps.PaymentRecord]:
     """Synthetic ``PaymentRecord``s for the excuse deadline: one per continuous paid range (calendar) or one package
     with ``lessons_count = covered`` (lessons)."""

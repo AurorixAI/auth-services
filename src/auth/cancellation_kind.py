@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from . import ledger_service as ls
 from . import payment_status as ps
+from . import recalc_issued as ri
 from .centre_policy import CentrePolicy
 from .closed_period import ClosedPeriods, lesson_teacher_ids, open_lessons_since
 from .one_off_purpose import MAKEUP_EXISTS_TEXT, OneOffPurpose
@@ -71,6 +72,7 @@ class ChangeCancellationKind(BaseModel):
     cancellationKind: CancellationKind
     reason: Optional[str] = Field(None, min_length=3, max_length=500)       # required unless the cancellation WAITS (``unconfirmed``): its confirmation needs no reason
     expectedKind: Optional[StoredCancellationKind] = None                  # the kind the screen saw (``unconfirmed`` for a confirmation): another one = 409 ALREADY_DECIDED
+    confirmDebts: Optional[List[ri.DebtConfirm]] = Field(None, max_length=500)       # DAYOFF-2А: the list «membership -> debt» of the window «выдано» the screen showed; required when the change leaves a debt, compared at the write
 
 
 def _who_decided(db: Session, group: Group, row: Optional[GroupAttendance], lesson_id: str, day: date) -> Dict[str, Any]:
@@ -151,7 +153,29 @@ def change_cancellation_kind(db: Session, org_id: str, group_id: str, req: Chang
         raise unprocessable("REASON_REQUIRED", "Причина: от 3 до 500 символов")
     if dry_run:
         return _preview(db, org_id, group, row, req, reason)
+    if before == "centre":                                                # the deduction goes: money may have been handed out against it (DAYOFF-2А)
+        with ri.deadlock_as_409(db):
+            return _write_removing(db, org_id, group, row, req, actor_id, before, reason)
     _apply(db, group, row, req, actor_id, before, reason)
+    db.commit()
+    return {"ok": True, "changed": True, "cancellationKind": req.cancellationKind, "version": row.version}
+
+
+def _write_removing(db: Session, org_id: str, group: Group, row: GroupAttendance, req: ChangeCancellationKind, actor_id: Any, before: str, reason: Optional[str]) -> Dict[str, Any]:
+    """The write of a change that takes the deduction away (``centre`` -> ``holiday``): the memberships of the group are locked (after the group and the row), the world is measured under the lock, the change
+    is written, the world after it is measured and a debt that was not CONFIRMED (the list the screen saw, the same sums) stops the write: 409 with the fresh block, nothing written (DAYOFF-2А Р2-1, Р2-10)."""
+    ri.lock_memberships(db, group.id)
+    was = ri.centre_worlds(db, org_id, group.id, transfers=True)
+    _apply(db, group, row, req, actor_id, before, reason)
+    db.flush()
+    block = ri.issued_block(db, ri.issued_lines(was, ri.centre_worlds(db, org_id, group.id, transfers=True), group.id))
+    try:
+        ri.confirm_debts(block, req.confirmDebts, money_right=True)       # the road is the money right's (``require_payments_access``)
+    except OpsError:
+        db.rollback()
+        raise
+    if block is not None:
+        ri.journal_line(db, org_id, actor_id, block, what=f"урок {req.lessonDate.strftime('%d.%m')}, причина отмены изменена", group_id=group.id, lesson_id=req.lessonId, lesson_date=req.lessonDate)
     db.commit()
     return {"ok": True, "changed": True, "cancellationKind": req.cancellationKind, "version": row.version}
 
@@ -195,16 +219,23 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
     block = settings.get("payments") if isinstance(settings, dict) else None
     recalc_off = not bl.recalc_on(ls.parse_recalc(block if isinstance(block, dict) else {}), day)        # judged by the day of the LESSON, not by today's setting (SPEC 7.2)
     with me.writes_rolled_back(db):
-        _, added = me.measure_cancellation(db, org_id, group.id, lambda: _apply(db, group, row, req, row.marked_by, before, reason))
+        was = ri.centre_worlds(db, org_id, group.id, transfers=before == "centre")
+        _apply(db, group, row, req, row.marked_by, before, reason)
+        db.flush()
+        now = ri.centre_worlds(db, org_id, group.id, transfers=before == "centre")
+        issued = ri.issued_block(db, ri.issued_lines(was, now, group.id)) if before == "centre" else None
+    db.expire(row)
+    gained, lost = ri.changes(was, now, group.id)
+    added = me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in sorted(gained.items())])
+    removed = sorted(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in lost.items()]), key=lambda r: (r["name"] or "", r["studentId"]))
     centre_added = added
     if req.cancellationKind != "centre":              # C13.5: the words of the outcome «по вине центра» are said whatever kind the window asked the numbers for
-        db.expire(row)
         centre_req = req.model_copy(update={"cancellationKind": "centre"})
         with me.writes_rolled_back(db):
             _, centre_added = me.measure_cancellation(db, org_id, group.id, lambda: _apply(db, group, row, centre_req, row.marked_by, before, reason))
         db.expire(row)
     amounts = [int(a["amount"]) for a in added]
-    why = ("holiday" if req.cancellationKind == "holiday" else zero_reason(block if isinstance(block, dict) else {}, req.lessonId, day)) if not amounts and not recalc_off else None          # recalc off: the screen says it by ``recalc_off``
+    why = ("holiday" if req.cancellationKind == "holiday" else zero_reason(block if isinstance(block, dict) else {}, req.lessonId, day)) if not amounts and not removed and not recalc_off else None          # recalc off: the screen says it by ``recalc_off``
     policy = CentrePolicy.of(db, org_id)
     window = policy.lesson_window_days
     restore_allowed = group.status == "active" and day >= open_lessons_since(db, org_id, today)
@@ -220,10 +251,11 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
             raise
     can_mark = not is_too_old_for_teacher(day, today, window)
     return {"ok": True, "dry_run": True, "changed": True, "from": before, "to": req.cancellationKind, "students": len(amounts),
-            "per_student": amounts[0] if amounts and len(set(amounts)) == 1 else None, "total": sum(amounts), "deductions": added, "recalc_off": recalc_off, "zero_reason": why, "zero_text": ZERO_TEXTS.get(why),
+            "per_student": amounts[0] if amounts and len(set(amounts)) == 1 else None, "total": sum(amounts), "deductions": added, "removed": removed, "removed_total": sum(r["amount"] for r in removed), "removed_students": len(removed), "recalc_off": recalc_off, "zero_reason": why, "zero_text": ZERO_TEXTS.get(why),
+            "issued": issued,
             "restore_allowed": restore_allowed, "age_days": lesson_age_days(day, today), "window_days": window, "teacher_can_mark": can_mark,
             **outcome_texts(centre_added, recalc_off=recalc_off, zero_text=ZERO_TEXTS.get(zero_reason(block if isinstance(block, dict) else {}, req.lessonId, day)) if not centre_added and not recalc_off else None,
-                            window=window, teacher_can_mark=can_mark, leader=leader)}
+                            window=window, teacher_can_mark=can_mark, leader=leader, removed=removed)}
 
 
 TEACHER_NOT_PAID = "Преподавателю урок не оплачивается."
@@ -239,7 +271,16 @@ def _leader_name(db: Session, group: Group, row: GroupAttendance, lesson_id: str
     return short_name(db.query(User).filter(User.id == teacher_id).first()) if teacher_id else None
 
 
-def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool, leader: Optional[str] = None) -> Dict[str, str]:
+def removed_text(removed: List[Dict[str, Any]]) -> str:
+    """DAYOFF-2А С1: «Ученикам снимем перерасчёт: всего 150 000 сум (3 ученика)» - the deduction that the change to «праздник» takes away (the sums of the rows are the server's, the screen adds none)."""
+    from . import money_effects as me
+    from .payments_texts import plural
+
+    n = len(removed)
+    return f"Ученикам снимем перерасчёт: всего {me.num(sum(r['amount'] for r in removed))}{me.NBSP}сум ({n} {plural(n, 'ученик', 'ученика', 'учеников')})"
+
+
+def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], window: int, teacher_can_mark: bool, leader: Optional[str] = None, removed: Optional[List[Dict[str, Any]]] = None) -> Dict[str, str]:
     """C13.5: THE words of each outcome of the confirmation (the screen keeps no copy of the rules of the money): ``centre_text`` (the recalculation as counted for «по вине центра»), ``holiday_text``, ``held_text``
     («Урок был»: the lesson returns to the mark of its teacher, or - older than the window - of the administrator / the owner)."""
     from . import money_effects as me
@@ -258,4 +299,4 @@ def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], win
     marks = f"урок отметит {leader}" if leader else "преподаватель отметит посещаемость"          # S9: the name of who leads the lesson (a substitute included)
     held = (f"Отмена снимается, {marks}{'' if marks.endswith('.') else '.'} Деньги считаются как за обычный урок." if teacher_can_mark
             else f"Отмена снимается. Урок старше {window} дн.: отметит администратор или владелец.")
-    return {"centre_text": centre, "holiday_text": f"Ученикам: без перерасчёта. {TEACHER_NOT_PAID}", "held_text": held}
+    return {"centre_text": centre, "holiday_text": f"{removed_text(removed)}. {TEACHER_NOT_PAID}" if removed else f"Ученикам: без перерасчёта. {TEACHER_NOT_PAID}", "held_text": held}
