@@ -226,7 +226,7 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
         issued = ri.issued_block(db, ri.issued_lines(was, now, group.id)) if before == "centre" else None
     db.expire(row)
     gained, lost = ri.changes(was, now, group.id)
-    added = me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in sorted(gained.items())])
+    added = sorted(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in gained.items()]), key=lambda r: (r["name"] or "", r["studentId"]))          # by name, like ``removed``: the order of the rows is the same on every run
     removed = sorted(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in lost.items()]), key=lambda r: (r["name"] or "", r["studentId"]))
     centre_added = added
     if req.cancellationKind != "centre":              # C13.5: the words of the outcome «по вине центра» are said whatever kind the window asked the numbers for
