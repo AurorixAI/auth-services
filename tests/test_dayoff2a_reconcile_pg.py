@@ -1,13 +1,15 @@
 """DAYOFF-2А Р2-6 (PostgreSQL): the trial run of the nightly check (without ``--apply``) says ``new`` the way the real run does: the findings of the last real run are read, nothing is written."""
 from __future__ import annotations
 
+import pytest
+
 from src.auth import money_reconcile as mr
 from src.models.auth import MoneyReconcileFinding, MoneyReconcileRun
 
 from tests.money1_helpers import sheet, tashkent  # noqa: F401  (fixtures)
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 
-pytestmark = needs_pg
+pytestmark = [needs_pg, pytest.mark.time_limit(300)]  # a hang is a failure with a name (tests/hang_guard.py)
 
 
 def test_the_trial_run_does_not_call_a_known_finding_new_and_writes_nothing(world):

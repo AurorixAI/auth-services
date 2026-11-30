@@ -8,6 +8,8 @@ import gc
 
 import pytest
 
+pytestmark = pytest.mark.time_limit(120)  # a hang is a failure with a name (tests/hang_guard.py)
+
 from src.core.overload import ConcurrencyFuse
 
 SCOPE = {"type": "http", "method": "GET", "path": "/api/v1/x", "headers": [], "query_string": b""}

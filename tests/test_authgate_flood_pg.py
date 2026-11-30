@@ -21,7 +21,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://algo:algo@localhost:5432/alg
 
 from tests.pg_world import needs_pg  # noqa: E402
 
-pytestmark = needs_pg
+pytestmark = [needs_pg, pytest.mark.time_limit(300)]  # a hang is a failure with a name (tests/hang_guard.py)
 
 API = "/api/v1/auth"
 

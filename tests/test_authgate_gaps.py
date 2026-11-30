@@ -8,6 +8,8 @@ import uuid
 import httpx
 import pytest
 
+pytestmark = pytest.mark.time_limit(120)  # a hang is a failure with a name (tests/hang_guard.py)
+
 os.environ.setdefault("SECRET_KEY", "test-secret-key-must-be-at-least-32-chars-ok")
 os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-must-be-at-least-32")
 os.environ.setdefault("APP_ENV", "testing")

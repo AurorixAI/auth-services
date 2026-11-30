@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+pytestmark = pytest.mark.time_limit(120)  # a hang is a failure with a name (tests/hang_guard.py)
+
 from src.core import overload
 from src.core.overload import ConcurrencyFuse
 

@@ -45,6 +45,42 @@ def _own_database_per_xdist_worker():
 _own_database_per_xdist_worker()
 
 
+from tests import hang_guard  # noqa: E402  (a hang is a failure with a name: see the head of the file)
+
+
+def _limited(item):
+    return hang_guard.time_limit(hang_guard.limit_for(item), item.nodeid)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    with _limited(item):
+        yield
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    with _limited(item):
+        yield
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    with _limited(item):
+        yield
+
+
+def _lock_timeout_on_every_engine():
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    event.listen(Engine, "connect", hang_guard.set_lock_timeout)
+
+
+_lock_timeout_on_every_engine()
+
+
+
 def pytest_collection_modifyitems(config, items):
     """Under pytest-xdist only: the longest test files first (measured seconds of ``.github/ci_test_durations.json``), so that a 270-second file does not start
     last and leave three workers waiting for it. Every worker sorts the same way (stable: the order inside a file and between equal weights is kept)."""
@@ -118,6 +154,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "legacy_valid_from: keep the real fallback of a slot without validFrom")
     config.addinivalue_line("markers", "payroll_basis_unset: the centre has NOT chosen the basis of the payroll (the real default); every other test has «за оплаченные уроки»")
     config.addinivalue_line("markers", "load: the result depends on the load of the machine (time, memory); not in the general run, run it alone: pytest -m load")
+    config.addinivalue_line("markers", "time_limit(seconds): the test fails with its name and the stacks of all threads when it runs longer (default 1200 s, tests/hang_guard.py)")
     config.addinivalue_line("markers", "real_bcrypt: the test is about the production cost of the password hash (12), keep it")
 
 

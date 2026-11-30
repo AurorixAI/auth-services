@@ -15,7 +15,7 @@ from src.models.auth import GroupAttendance, OrgMoneyAudit
 from tests.lesson_rules_helpers import MON, PAST_MON, account, accounts, kind_in_db, set_kind, teacher_cancels, world, clock, pg_session, needs_pg, client, API  # noqa: F401
 from tests.payf_helpers import D, cancel, pay
 
-pytestmark = needs_pg
+pytestmark = [needs_pg, pytest.mark.time_limit(300)]  # a hang is a failure with a name (tests/hang_guard.py)
 FUTURE_MON = "2026-11-30"
 LINES = "recalc_removed_with_debt"
 TITLE = "Из этого перерасчёта уже выдано — возникнет долг"
