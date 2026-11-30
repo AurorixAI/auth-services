@@ -1,6 +1,9 @@
 """OPENING-BULK, R3 round (22.10): the Excel «Без остатка» of a student who joined after the start,
 what happens between a preview and its apply, the property «a batch = N single PUTs and the ledger reconciles», VOID_BREAKS_REFUND, the size of an Excel file.
-Spec: artifacts/partner_doc_check/opening_bulk_spec.md."""
+Spec: artifacts/partner_doc_check/opening_bulk_spec.md.
+
+LOAD (rule 206): ``test_excel_export_and_import_of_5000_rows_...`` holds ABSOLUTE bounds of time and memory (``tracemalloc``, seconds): it depends on the load of the machine (it failed on 30.11 with three heavy jobs at once), so it is
+marked ``load`` and is NOT in the general run (``addopts = -m 'not load'``).  Run it alone, on a quiet machine: ``scripts/test_fast.sh -m load tests/test_opening_bulk_r3_pg.py`` (or ``pytest -m load ...``)."""
 import random
 from datetime import date
 import time
@@ -332,6 +335,7 @@ def _timed(call):
     return seconds, peak / 1e6, result
 
 
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
 def test_excel_export_and_import_of_5000_rows_stay_within_a_time_and_memory_bound(world, fixed_today):
     n = _big_centre(world, 5000 - len(world.students)) + len(world.students)                      # exactly 5 000 memberships = the biggest allowed file
     c = owner(world)

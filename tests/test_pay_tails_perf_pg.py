@@ -1,5 +1,8 @@
 """PAY-TAILS Б5.3: the list of 300 rows when EVERY row has a forecast (the charge of all of them begins later) against the same list when none has: the forecast is one more reading of the account of a row, no new loader.
-The numbers are printed (``-s``); the test only keeps the cost within a loose bound (a regression of an order of magnitude)."""
+The numbers are printed (``-s``); the test only keeps the cost within a loose bound (a regression of an order of magnitude).
+
+LOAD (rule 206): the four tests with an absolute bound in seconds (60 / 120) depend on the load of the machine: marked ``load``, NOT in the general run (``addopts = -m 'not load'``).  Alone, on a quiet machine:
+``scripts/test_fast.sh -m load tests/test_pay_tails_perf_pg.py``."""
 import time
 from datetime import date
 
@@ -27,6 +30,7 @@ def timed(w, **params):
     return best, r.json()
 
 
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
 def test_a_list_of_300_rows_with_a_forecast_on_every_row(world, fixed_today):
     g = world_om(world, fixed_today)
     g.max_students = None                                                        # a group of 300 (the setup of the world, not a step of the person)
@@ -46,6 +50,7 @@ def test_a_list_of_300_rows_with_a_forecast_on_every_row(world, fixed_today):
     assert with_forecast < 60
 
 
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
 def test_a_list_of_300_rows_when_every_account_has_three_lessons_cancelled_by_the_centre(world, fixed_today):
     # R4 (Б7.8 шаг 5): a cancel of a lesson is an event with its own moment, so a world is generated per moment for every account that has a cancel: 300 accounts x 3 cancels entered at three different moments,
     # every account has a payment.  The same list as above (``timed``: the best of three, the tab of the debtors: every account owes), read on 24.11.
@@ -75,6 +80,7 @@ def test_a_list_of_300_rows_when_every_account_has_three_lessons_cancelled_by_th
     assert took < 60
 
 
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
 def test_a_list_of_300_rows_where_a_third_of_the_students_left_and_came_back(world, fixed_today):
     # PAY-TAILS Б11.9 п. 5: every closed stay is an event of the account (one more world when there is a forgiveness): 300 accounts, a payment on every one, a third of them LEFT the group on 10.11 and were
     # taken back on 17.11 (two stays); the list of the debtors read on 24.11.
@@ -105,6 +111,7 @@ def test_a_list_of_300_rows_where_a_third_of_the_students_left_and_came_back(wor
     assert took < 60
 
 
+@pytest.mark.load          # an ABSOLUTE bound of time / memory: out of the general run (``-m "not load"``), see the head of the file
 def test_the_nightly_run_over_300_accounts_with_a_forgiveness_before_and_after_i6(world, fixed_today, monkeypatch):
     """PAY-TAILS Б10: the cost of the probes of I-6 in the night: the same run over one centre of 300 accounts, EVERY with a payment and a forgiveness, without the probes (as before) and with them.
     The numbers are printed (``-s``); the test keeps the cost within a loose bound, and no I-6 on honest accounts."""
