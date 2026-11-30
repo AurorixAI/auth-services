@@ -292,6 +292,7 @@ class AttendanceRules:
         resp.lessons = [lesson for lesson in resp.lessons if lesson.get("instanceKey") in allowed]
         resp.records, resp.statuses, resp.cancellationReasons = only(resp.records), only(resp.statuses), only(resp.cancellationReasons)
         resp.cancellationKinds = only(resp.cancellationKinds)
+        resp.cancellationDayOffs = only(resp.cancellationDayOffs)
         resp.rosterStudentIds = dict(roster_ids)
         resp.excuses, resp.corrections = only(resp.excuses), only(resp.corrections)
         resp.versions, resp.lessonTeachers = only(resp.versions), only(resp.lessonTeachers)

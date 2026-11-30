@@ -4966,10 +4966,13 @@ class AuthService:
             GroupAttendance.lesson_date <= period_end.isoformat(),
         )
         att_records = query.order_by(GroupAttendance.lesson_date).all()
+        from .days_off import live_day_off_reasons  # DAYOFF-2А С7
+        live_day_offs = live_day_off_reasons(self.db, {a.day_off_id for a in att_records if a.day_off_id})
         records_map: Dict[str, Dict[str, str]] = {}
         statuses_map: Dict[str, str] = {}
         cancellation_reasons_map: Dict[str, str] = {}
         cancellation_kinds_map: Dict[str, str] = {}  # PAY-F
+        cancellation_day_offs_map: Dict[str, str] = {}  # DAYOFF-2А С7: instance_key -> the reason of the LIVE day off that cancelled the lesson
         roster_student_ids_map: Dict[str, List[str]] = {}
         lessons_map: Dict[str, Dict[str, Any]] = {}
         attendance_keys: Dict[UUID, str] = {}  # attendance row id -> journal lesson key
@@ -5019,7 +5022,10 @@ class AuthService:
                 roster_student_ids_map[instance_key] = sorted(roster_ids)
                 historical_candidate_ids.update(roster_ids)
             if att.status == LessonAttendanceStatus.CANCELLED.value and att.cancellation_kind:
-                cancellation_kinds_map[instance_key] = "day_off" if att.day_off_id else att.cancellation_kind
+                live_reason = live_day_offs.get(att.day_off_id)  # DAYOFF-2А С7: «выходной» only for a row under a LIVE day off; the row of a voided one is an ordinary cancellation
+                cancellation_kinds_map[instance_key] = "day_off" if live_reason is not None else att.cancellation_kind
+                if live_reason is not None:
+                    cancellation_day_offs_map[instance_key] = live_reason
             if att.status == LessonAttendanceStatus.CANCELLED.value and att.cancellation_reason:
                 cancellation_reasons_map[instance_key] = att.cancellation_reason
             lessons_map[instance_key] = {
@@ -5282,6 +5288,7 @@ class AuthService:
             statuses=statuses_map,
             cancellationReasons=cancellation_reasons_map,
             cancellationKinds=cancellation_kinds_map,
+            cancellationDayOffs=cancellation_day_offs_map,
             rosterStudentIds=roster_student_ids_map,
             historicalStudents=historical_students,
             membershipEvents=membership_events,

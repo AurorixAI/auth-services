@@ -164,7 +164,7 @@ def test_s2_the_title_of_the_dry_run_has_three_states_and_the_result_has_its_sen
     p = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"})
     assert p.status_code == 200, p.text
     plan = p.json()
-    assert (len(plan["cancellable"]), len(plan["convertible"]), len(plan["keptCentre"]), plan["title"]) == (0, 1, 1, "Новых отмен не будет") and "text" not in plan
+    assert (len(plan["cancellable"]), len(plan["convertible"]), len(plan["keptCentre"]), plan["title"]) == (0, 1, 1, "Новых отмен не будет: 1 ждущая отмена станет праздником") and "text" not in plan          # DAYOFF-2А С8а: the head names the waiting cancellation that becomes a holiday
     teacher_cancels(w, g2, day="2026-11-16", lesson="lesson-mon2", who="owner", cancellationKind="centre")
     only_kept = client(w, "owner").post(f"{DAYS}/preview", json={"dateFrom": "2026-11-16", "dateTo": "2026-11-16", "reason": "Хайит"}).json()
     assert (len(only_kept["cancellable"]), len(only_kept["convertible"]), len(only_kept["keptCentre"]), only_kept["title"]) == (0, 0, 1, "Новых отмен не будет")
@@ -340,7 +340,7 @@ def test_export_of_the_real_answers_for_the_screens_of_the_tails(pg_session, clo
     w2, h, people2, _ = world(pg_session, clock)
     teacher_cancels(w2, h)
     only = dump("day_off_preview_convert_only", client(w2, "owner").post(f"{DAYS}/preview", json={"dateFrom": PAST_MON, "dateTo": PAST_MON, "reason": "Хайит"}))
-    assert only["title"] == "Новых отмен не будет"
+    assert only["title"] == "Новых отмен не будет: 1 ждущая отмена станет праздником"          # DAYOFF-2А С8а
     from tests.lesson_rules_helpers import save
     reconcile(w2, h, "2026-11-25")
     save(w2, h, people2, "2026-11-25", marks=marks_of(people2, first_present=2))

@@ -361,7 +361,7 @@ def test_g16_without_the_right_the_cancellation_is_by_the_centre_and_the_preview
     assert dry.json()["consequence"] == WAITING_CONSEQUENCE          # LESSON-RULES: the lesson has begun and the administrator has no money right: the cancellation WAITS for the owner
     assert "deductions" not in dry.json() and "46" not in str(dry.json()["moneyEffects"])      # the students' sums of the whole group stay with the money right
     assert _no_confirmation(w)        # the centre does not want the confirmation: the old sentence is back
-    assert cancel_post(w, "admin", url, WED, dry=True).json()["consequence"] == f"Ученикам зачтётся по 46{NBSP}000{NBSP}сум"
+    assert cancel_post(w, "admin", url, WED, dry=True).json()["consequence"] == "Ученикам будет перерасчёт за этот урок"          # DAYOFF-2А Р2-7: an administrator without the right reads no sum (before: the sum of the whole group)
     assert cancel_post(w, "admin", url, WED).status_code == 200
 
 
@@ -923,7 +923,7 @@ def test_r4_the_own_month_with_the_setting_on_says_what_each_student_gets_and_th
 
     assert _consequence(w, "admin", g) == {"consequence": WAITING_CONSEQUENCE, "waiting": True}           # without the right (LESSON-RULES): the cancellation waits for the owner - no sum of the group in the answer
     assert _no_confirmation(w)
-    assert _consequence(w, "admin", g) == {"consequence": sentence, "waiting": False}           # the centre without the confirmation: the old sentence only, the sums of the group are not in the answer
+    assert _consequence(w, "admin", g) == {"consequence": "Ученикам будет перерасчёт за этот урок", "waiting": False}           # the centre without the confirmation: the sentence without the sum (DAYOFF-2А Р2-7: no sum for a role without the right)
 
 
 def test_g3m_c7_a_teacher_gets_the_sentence_without_a_sum_on_every_road_of_his_own_lesson(pg_session, clock):
@@ -946,7 +946,8 @@ def test_g3m_c7_a_teacher_gets_the_sentence_without_a_sum_on_every_road_of_his_o
     assert _consequence(w2, "owner", g2) == {"consequence": sentence, "waiting": False} and cancel_post(w2, "owner", url2, WED, dry=True).json()["consequence"] == sentence
     grant_money_right(w2, False)
     assert _no_confirmation(w2)      # the centre without the confirmation keeps the old sentence for the administrator
-    assert _consequence(w2, "admin", g2) == {"consequence": sentence, "waiting": False} and cancel_post(w2, "admin", url2, WED, dry=True).json()["consequence"] == sentence
+    no_sum = "Ученикам будет перерасчёт за этот урок"          # DAYOFF-2А Р2-7: an administrator without the right of money reads no sum
+    assert _consequence(w2, "admin", g2) == {"consequence": no_sum, "waiting": False} and cancel_post(w2, "admin", url2, WED, dry=True).json()["consequence"] == no_sum
 
 
 def test_g3m_c7_a_teacher_of_a_group_where_nothing_is_credited_hears_that_payment_is_not_touched(pg_session, clock):

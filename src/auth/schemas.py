@@ -567,6 +567,8 @@ class GroupAttendanceResponse(BaseModel):
     cancellationReasons: Dict[str, str] = Field(default_factory=dict)
     # PAY-F: instance_key -> `centre` | `holiday` | `day_off` (cancelled by a day off of the centre); a cancellation with no kind (old / a move) is absent
     cancellationKinds: Dict[str, str] = Field(default_factory=dict)
+    # DAYOFF-2А С7: instance_key -> the reason of the LIVE day off that cancelled the lesson (every role: it is not money); only for the keys whose kind is `day_off`
+    cancellationDayOffs: Dict[str, str] = Field(default_factory=dict)
     # The students who belonged to each actual lesson, frozen when the lesson
     # started. This keeps a transfer from altering the historical journal.
     rosterStudentIds: Dict[str, List[str]] = Field(default_factory=dict)

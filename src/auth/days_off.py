@@ -49,7 +49,8 @@ UNCONFIRMED = "unconfirmed"          # LESSON-RULES: a PAST lesson cancelled by 
 DAY_OFF_KIND = "day_off"                 # ``trigger`` of the record of the journal «Замены» a day off made when it turned a waiting cancellation into a holiday ...
 DAY_OFF_VOID_KIND = "day_off_void"       # ... and when its cancellation gave the kind back
 EXAM_DOWN = "сервис экзаменов недоступен, повторите"
-KEPT_WAITING_AGAIN, KEPT_OTHER_DAY_OFF, KEPT_STARTED, KEPT_NOT_RESTORABLE, KEPT_PERIOD_CLOSED, KEPT_CENTRE_BACK = "waiting_again", "other_day_off", "started", "not_restorable", "period_closed", "centre_back"          # LESSON-TAILS S3: ``kept[].code``
+KEPT_WAITING_AGAIN, KEPT_OTHER_DAY_OFF, KEPT_STARTED, KEPT_NOT_RESTORABLE, KEPT_PERIOD_CLOSED, KEPT_CENTRE_BACK, KEPT_HAND = "waiting_again", "other_day_off", "started", "not_restorable", "period_closed", "centre_back", "hand_cancelled"          # LESSON-TAILS S3: ``kept[].code``
+HAND_TEXT = "Отменён вручную в день выходного"
 EXAMS_NOTE = "Экзамены, снятые с уроков, при отмене выходного не вернутся — назначьте заново"
 PAYROLL_TEXT = "В зарплату преподавателей отменённые уроки не войдут."
 MONEY_BASE = "Деньги учеников не изменятся: за выходной перерасчёта нет"
@@ -213,11 +214,16 @@ def _one(count: int) -> bool:
     return count % 10 == 1 and count % 100 != 11
 
 
-def plan_head(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesson] = (), remaining: Sequence[DayOffLesson] = ()) -> str:
+def plan_head(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesson] = (), remaining: Sequence[DayOffLesson] = (), waiting_converted: int = 0) -> str:
     """LESSON-TAILS S2: the title of the dry run - «Будет отменён 1 урок в 1 группе» / «Будут отменены 5 уроков в 2 группах»; no lesson to cancel but a hand cancellation that becomes a holiday:
     «Новых отмен не будет» (the lessons are listed under it); the same when only cancellations that REMAIN are there (``remaining``: confirmed «по вине центра», a waiting one of a one-off lesson - FIX1 СФ4);
-    nothing to do at all: «Уроков для отмены нет»."""
+    nothing to do at all: «Уроков для отмены нет».  DAYOFF-2А С8а: nothing to cancel but cancellations that WAIT for the owner become a holiday (``waiting_converted``): the head says it, with the number
+    and the declension of the server: «Новых отмен не будет: 1 ждущая отмена станет праздником» / «2 ждущие отмены станут праздником» / «5 ждущих отмен станут праздником»."""
     if not cancellable:
+        if waiting_converted:
+            n = waiting_converted
+            what = f"{n} {tx.plural(n, 'ждущая отмена', 'ждущие отмены', 'ждущих отмен')} {'станет' if _one(n) else 'станут'} праздником"
+            return f"Новых отмен не будет: {what}"
         return "Новых отмен не будет" if (convertible or remaining) else "Уроков для отмены нет"
     names = list(dict.fromkeys(l.groupName for l in cancellable))
     n, m = len(cancellable), len(names)
@@ -254,6 +260,15 @@ def applied_summary(cancelled: int, converted: int, blocked: int) -> str:
 # ================================================================================================================
 # Service
 # ================================================================================================================
+
+
+def live_day_off_reasons(db, ids) -> Dict[Any, str]:
+    """DAYOFF-2А С7: ``{id: reason}`` of the days off among ``ids`` that are LIVE (not voided) - THE source of «the row is under a live day off» (``DaysOffService.owned_by_live_day_off`` and the label «выходной» of the journal
+    and of the sheet of a lesson read it): a row whose day off was voided long ago is an ordinary cancellation, with the ordinary actions."""
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    return {day_off_id: reason for day_off_id, reason in db.query(OrgDayOff.id, OrgDayOff.reason).filter(OrgDayOff.id.in_(wanted), OrgDayOff.voided_at.is_(None)).all()}
 
 
 class DaysOffService:
@@ -353,6 +368,7 @@ class DaysOffService:
         shown = SimpleNamespace(id=att.group_id, name=group.name if group is not None else "")
         return self._item(shown, occ or {"id": att.lesson_id or "", "occurrenceDate": att.lesson_date})
 
+    PAST = "past"          # the answer of ``_blocker`` for a lesson of a past day: skipped, never listed
     RACED = "Отмена изменилась, пока назначался выходной: повторите назначение"
     OLD_CONVERT = "Ждущая отмена в закрытом месяце преподавателя: остаётся ждать решения"
     ONE_OFF_WAITING = "Разовый урок: отмена остаётся ждать решения"
@@ -387,12 +403,14 @@ class DaysOffService:
 
     def owned_by_live_day_off(self, row: Optional[GroupAttendance]) -> bool:
         """THE predicate «the row belongs to a LIVE day off» (the refusals to change its kind and to give the lesson back ask it; a row of a day off that was voided is an ordinary cancellation)."""
-        return row is not None and row.day_off_id is not None and self.db.query(OrgDayOff.id).filter(OrgDayOff.id == row.day_off_id, OrgDayOff.voided_at.is_(None)).first() is not None
+        return row is not None and row.day_off_id is not None and row.day_off_id in live_day_off_reasons(self.db, [row.day_off_id])
 
     def _blocker(self, org_id: str, group: Group, occurrence: Dict[str, Any], row: Optional[GroupAttendance], *, ask_exams: bool = True) -> Optional[str]:
         """Why the lesson cannot be cancelled by a day off (``None``: it can; ``EXAM_DOWN``: exam-service did not answer).  The same checks the usual cancellation makes,
         asked before anything is written.  ``ask_exams=False``: leave the exam-service to the cancellation itself (it asks it anyway; the apply must not ask twice)."""
         day = date.fromisoformat(occurrence["occurrenceDate"])
+        if day < bc.business_today():
+            return self.PAST          # DAYOFF-2А С8б: a day off does not touch a lesson of a past day (the rule): such a lesson is not listed among those that «не будут отменены» - it is not a refusal, it is not the day off's business
         if row is not None:
             return "Урок уже начат" if row.status == LessonAttendanceStatus.IN_PROGRESS.value else "Урок уже проведён"
         if not self._period_open(org_id, group, occurrence["id"], occurrence["occurrenceDate"], None, occurrence.get("endTime")):
@@ -430,6 +448,7 @@ class DaysOffService:
         kept: List[DayOffLesson] = []
         waiting: List[DayOffLesson] = []
         already = 0
+        waiting_converted = 0          # DAYOFF-2А С8а: the waiting cancellations that become a holiday (the head of the plan says it when nothing is cancelled)
         down = False
         for group, occurrence in found:
             row = rows.get((group.id, occurrence["id"], occurrence["occurrenceDate"]))
@@ -441,16 +460,19 @@ class DaysOffService:
                     waiting.append(self._waiting_item(group, occurrence))
                 elif stand == self.CONVERT and self._period_open(org_id, group, occurrence["id"], occurrence["occurrenceDate"], row):
                     convertible.append(self._item(group, occurrence))
+                    waiting_converted += 1
                 elif stand == self.CONVERT:
                     blocked.append(self._item(group, occurrence, self.OLD_CONVERT))
                 else:
                     already += 1
                 continue
             why = EXAM_DOWN if (down and row is None) else self._blocker(org_id, group, occurrence, row)
+            if why == self.PAST:
+                continue
             down = down or why == EXAM_DOWN
             (blocked if why else cancellable).append(self._item(group, occurrence, why))
         return DayOffPlan(dateFrom=req.dateFrom, dateTo=req.dateTo, cancellable=cancellable, blocked=blocked, convertible=convertible, keptCentre=kept, keptWaiting=waiting,
-                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, title=plan_head(cancellable, convertible, kept + waiting),
+                          alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, title=plan_head(cancellable, convertible, kept + waiting, waiting_converted),
                           substitutesNote=self._substitutes_note(cancellable), moneyText=self._money_text(org_id, kept),
                           payrollText=PAYROLL_TEXT if (cancellable or convertible) else "")
 
@@ -603,6 +625,8 @@ class DaysOffService:
                 step.already += 1
             else:                                           # no cancellation (any more): the usual road
                 why = self._blocker(org_id, group, occurrence, existing, ask_exams=False)
+                if why == self.PAST:
+                    continue
                 if why is None and step.down:
                     why = EXAM_DOWN
                 if why is None:
@@ -799,6 +823,8 @@ class DaysOffService:
                     att.day_off_id = covering.id            # W1 S10 (Д4): the lesson stays cancelled and now belongs to the day off that still holds the date (cancelling THAT one gives it back)
             if why:
                 item.reason, item.code = why, code
+                if covering is None and code in (KEPT_NOT_RESTORABLE, KEPT_STARTED) and att.cancellation_reason != lesson_reason_text(row.reason):
+                    item.reason, item.code = HAND_TEXT, KEPT_HAND          # DAYOFF-2А С8в: cancelled BY HAND on the date of the day off (the day off's own lessons carry its reason): it stays because it is the hand's, not because it «начался»
                 if not dry_run and covering is None and att.status == LessonAttendanceStatus.CANCELLED.value:
                     if held is not None:
                         att.day_off_id = held.id          # another live day off holds the date: the lesson belongs to it (as a hand cancellation on that date would)

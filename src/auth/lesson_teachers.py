@@ -574,7 +574,7 @@ class LessonTeachers:
         who = f"У преподавателя {teacher_name} " if teacher_name else "У преподавателя "
         raise conflict(
             "TEACHER_BUSY",
-            f"{who}уже есть урок «{first['withGroupName']}» {first['date']} {first['startTime']}–{first['endTime']}",
+            f"{who}уже есть урок «{first['withGroupName']}» {first['date']} {first['startTime']}–{first['endTime']}: он пересекается с уроком «{first['groupName']}»",          # DAYOFF-2А С9: both groups of the first conflict of the list are named (the text named only the other one, the list the first)
             conflicts=conflicts[:CONFLICT_LIMIT],
             total=len(conflicts),
         )

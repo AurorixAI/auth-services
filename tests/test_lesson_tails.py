@@ -36,6 +36,8 @@ def test_the_title_of_the_dry_run_of_a_day_off():
     """Hand: nothing to cancel, one hand cancellation to turn into a holiday -> «Новых отмен не будет»; nothing at all -> «Уроков для отмены нет»; 2 lessons in 1 group -> «Будут отменены 2 урока в 1 группе»
     (the names of the groups are not in the title: the screen takes them from the list of lessons); lessons to cancel AND to convert: the cancel title."""
     assert plan_head([], lessons(1)) == "Новых отмен не будет"
+    assert plan_head([], lessons(1), (), 1) == "Новых отмен не будет: 1 ждущая отмена станет праздником"          # DAYOFF-2А С8а: the declension is the server's
+    assert [plan_head([], (), (), n) for n in (2, 4, 5, 11, 21, 22)] == [f"Новых отмен не будет: {n} {w} праздником" for n, w in ((2, "ждущие отмены станут"), (4, "ждущие отмены станут"), (5, "ждущих отмен станут"), (11, "ждущих отмен станут"), (21, "ждущая отмена станет"), (22, "ждущие отмены станут"))]
     assert plan_head([], []) == "Уроков для отмены нет"
     assert plan_head(lessons(2), lessons(1)) == "Будут отменены 2 урока в 1 группе"
     assert plan_head(lessons(3, groups=2)) == "Будут отменены 3 урока в 2 группах"

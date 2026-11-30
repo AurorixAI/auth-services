@@ -555,12 +555,21 @@ def recalc_added(db, org_id: Any, group_id: Any, was: Dict[str, int]) -> List[Di
     return with_names(db, [{"studentId": sid, "amount": amount - was.get(sid, 0)} for sid, amount in sorted(now.items()) if amount - was.get(sid, 0) > 0])
 
 
+def credited_text(added: List[Dict[str, Any]], *, done: bool) -> str:
+    """DAYOFF-2А С10: THE sentence of what the students are credited for a lesson the centre cancelled - the same words in the window, in the sentence under the lesson and in the toast, true for those who paid and for
+    those who did not: ``Ученикам зачтётся по 50 000 сум`` (every sum is the same) / ``Ученикам зачтётся: всего 120 000 сум``; ``done`` - the past tense of the toast (``зачтено``)."""
+    amounts = sorted({a["amount"] for a in added})
+    verb = "зачтено" if done else "зачтётся"
+    if len(amounts) == 1:
+        return f"Ученикам {verb} по {num(amounts[0])}{NBSP}сум"
+    return f"Ученикам {verb}: всего {num(sum(a['amount'] for a in added))}{NBSP}сум"
+
+
 def recalc_text(added: List[Dict[str, Any]], *, done: bool) -> str:
-    """The sentence about the students for the dialog of «Урока не было»: ``Ученикам — перерасчёт: неоплаченная сумма уменьшится сразу на 120 000 сум (3 ученика)`` / ``Ученикам перерасчёта не будет``."""
+    """The sentence about the students for the dialog of «Урока не было» (the money right only): ``Ученикам зачтётся по 50 000 сум`` / ``Ученикам перерасчёта не будет``."""
     if not added:
         return "Ученикам перерасчёта не будет" if not done else "Ученикам перерасчёта нет"
-    count = len(added)
-    return f"Ученикам — перерасчёт: неоплаченная сумма {'уменьшилась' if done else 'уменьшится'} сразу на {num(sum(a['amount'] for a in added))}{NBSP}сум ({count} {plural(count, 'ученик', 'ученика', 'учеников')})"
+    return credited_text(added, done=done)
 
 
 WAITING_CONSEQUENCE = "Отмену подтвердит владелец или администратор с доступом к деньгам: до подтверждения ученикам ничего не меняется"          # the administrator without the right of money reads it
@@ -572,27 +581,25 @@ def waiting_consequence(*, manager: bool) -> str:
     return WAITING_CONSEQUENCE if manager else WAITING_CONSEQUENCE_TEACHER
 
 
-def cancel_consequence_text(added: List[Dict[str, Any]], *, manager: bool) -> str:
-    """Money-1 Г-16: what a cancellation «по вине центра» means for the students, in words, for WHOEVER cancels (the sums of the whole group stay with the money right): the centre credits each
-    student, or - setting off, a package, a holiday - the payment is not touched.  G3M С7: ``manager`` (owner / administrator of the centre, said by the road) - a teacher gets the sentence without any sum."""
+def cancel_consequence_text(added: List[Dict[str, Any]], *, money_right: bool) -> str:
+    """Money-1 Г-16: what a cancellation «по вине центра» means for the students, in words, for WHOEVER cancels: the centre credits each student, or - setting off, a package, a holiday - the payment is not touched.
+    DAYOFF-2А Р2-7: the sums only for a role that holds the right to the money of the centre (the owner, an administrator WITH the right); an administrator without it and a teacher get the sentence without any
+    sum (LESSONS 204)."""
     if not added:
         return "На оплату не влияет"
-    if not manager:
+    if not money_right:
         return "Ученикам будет перерасчёт за этот урок"
-    amounts = sorted({a["amount"] for a in added})
-    if len(amounts) == 1:
-        return f"Ученикам зачтётся по {num(amounts[0])}{NBSP}сум"
-    return f"Ученикам зачтётся от {num(amounts[0])} до {num(amounts[-1])}{NBSP}сум"
+    return credited_text(added, done=False)
 
 
-def lesson_cancel_consequence(db, org_id: Any, group_id: Any, cancel: Callable[[], Any], *, manager: bool) -> str:
+def lesson_cancel_consequence(db, org_id: Any, group_id: Any, cancel: Callable[[], Any], *, manager: bool, money_right: bool) -> str:
     """Money-1 Р-4 (R3 В3): ``cancel_consequence_text`` of a cancellation «по вине центра» that has NOT happened - ``cancel()`` (THE cancellation of the lesson) runs to its last line inside a
     transaction that is rolled back: its refusals are the refusals of the real one, nothing is written, and what the students would be credited is read from the same ledger."""
     with writes_rolled_back(db):
         out, added = measure_cancellation(db, org_id, group_id, cancel)
     if isinstance(out, dict) and out.get("kind") == "unconfirmed":
         return waiting_consequence(manager=manager)
-    return cancel_consequence_text(added, manager=manager)
+    return cancel_consequence_text(added, money_right=money_right)
 
 
 def measure_cancellation(db, org_id: Any, group_id: Any, cancel: Callable[[], Any]) -> Tuple[Any, List[Dict[str, Any]]]:

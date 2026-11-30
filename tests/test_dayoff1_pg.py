@@ -284,7 +284,7 @@ def test_c6_the_kind_changes_in_both_directions_for_every_row_that_is_not_the_da
     made = day_off(w, PAST_MON, FUTURE_MON)
     assert made["converted"] == []
     window = set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", dry_run=True).json()
-    assert window["to"] == "holiday" and window["total"] == 0 and kind_in_db(w, g) == ("cancelled", "centre")          # the window of the change exists (200); it does not name the deduction that is lost - the known hole Ц4а, see the test below
+    assert window["to"] == "holiday" and window["total"] == 0 and window["removed_total"] == 450_000 and len(window["removed"]) == 9 and kind_in_db(w, g) == ("cancelled", "centre")          # the window names the deduction that is lost (DAYOFF-2А С1: nine students, 50 000 each)
     set_kind(w, g, "holiday", expected="centre", reason="Это был праздник")
     assert kind_in_db(w, g) == ("cancelled", "holiday")
     set_kind(w, g2, "centre", lesson="lesson-mon2", expected="holiday", reason="Это вина центра")
@@ -298,8 +298,8 @@ def test_c6_the_kind_changes_in_both_directions_for_every_row_that_is_not_the_da
     assert "причина отмены — праздник" not in json.dumps(own, ensure_ascii=False)
 
 
-def test_r2_4_the_known_hole_a_refund_after_the_deduction_then_the_change_to_a_holiday_leaves_the_family_a_debt(pg_session, clock):
-    """«КАК ЕСТЬ», with the number (the hole Ц4а of the track, not closed in this pack; the guard of the money is to come): Mon 23.11 «по вине центра» gives the first student an advance of 50 000; the centre
+def test_r2_4_a_refund_after_the_deduction_then_the_change_to_a_holiday_leaves_the_family_a_debt_that_is_confirmed(pg_session, clock):
+    """The hole Ц4а is CLOSED by DAYOFF-2А (before: the change passed in silence): the window names the debt, the change needs it confirmed (``test_dayoff2a_pg``).  Mon 23.11 «по вине центра» gives the first student an advance of 50 000; the centre
     refunds it (advance 0, recalculated 50 000); the day off 23.11 leaves the cancellation; the owner changes it «по вине центра -> праздник» (allowed on a date of a live day off now): the deduction goes, the refund
     stays - the student owes 50 000: account (advance, unpaid, recalculated) (0, 0, 50 000) -> (0, 50 000, 0).  The window of the change does NOT name the 50 000 that the deduction loses (that is the missing guard)."""
     w, g, people, members = world(pg_session, clock)
@@ -310,7 +310,10 @@ def test_r2_4_the_known_hole_a_refund_after_the_deduction_then_the_change_to_a_h
     assert account(w, members[0]) == (0, 0, 50_000)
     day_off(w, PAST_MON)
     assert account(w, members[0]) == (0, 0, 50_000)
-    set_kind(w, g, "holiday", expected="centre", reason="Это был праздник")
+    block = set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", dry_run=True).json()["issued"]
+    assert block["total"] == 50_000
+    set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", expect=409)
+    set_kind(w, g, "holiday", expected="centre", reason="Это был праздник", confirmDebts=[{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]])
     assert account(w, members[0]) == (0, 50_000, 0)
 
 
@@ -403,10 +406,10 @@ def test_r2_7_a_cancellation_that_became_a_holiday_a_moment_ago_is_counted_as_al
 
 def test_r2_7_a_row_that_was_given_back_a_moment_ago_goes_the_usual_road_not_into_kept(pg_session, clock):
     """Hand (FIX1 СФ7, the third outcome): between the read and the lock the cancellation was returned to the mark (its row is gone): the lesson is a lesson without a cancellation again and takes the usual road (a
-    lesson of the past: «Урок уже прошёл…» in ``blocked``); nothing in ``kept``.  Same direct call of ``_run``."""
+    lesson of the past: DAYOFF-2А С8б - a past lesson is not listed in ``blocked`` any more, it is skipped); nothing in ``kept``.  Same direct call of ``_run``."""
     w, g, step = _race(pg_session, clock, lambda w, g: client(w, "owner").post(f"{API}/org/groups/{g.id}/lessons/restore", json={"lessonDate": PAST_MON, "lessonId": MON, "reason": "Урок был", "expectedKind": "unconfirmed"}))
     assert row(w, g) is None
-    assert step.kept == [] and step.converted == [] and step.already == 0 and [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)")]
+    assert step.kept == [] and step.converted == [] and step.already == 0 and step.blocked == [] and step.cancelled == []          # the usual road of a PAST lesson ends in the skip (DAYOFF-2А С8б; before: listed with «Урок уже прошёл…»): it is in no list
 
 
 # ----- FIX2 Ф2-1: the race with ANOTHER session (a person of his own, his own connection and commit); until now the third outcome was green only because the client worked in the SAME session
@@ -450,7 +453,7 @@ def test_f2_1_the_lesson_given_back_by_another_session_goes_the_usual_road_and_t
     assert len(rows) == 2 and [o["id"] for _g, o in found] == [MON, WED]
     give_back(_other(w), g, PAST_MON)
     step = _step(w, g, found, rows)
-    assert [(x.lessonId, x.reason) for x in step.blocked] == [(MON, "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)")]
+    assert step.blocked == [] and step.cancelled == []          # the usual road of a PAST lesson ends in the skip (DAYOFF-2А С8б; before: listed with «Урок уже прошёл…»): it is in no list
     assert [x.lessonId for x in step.converted] == [WED] and step.cancelled == [] and step.kept == [] and step.down is False
     assert row(w, g) is None and state(row(w, g, "2026-11-25", WED))[1] == "holiday"
 
@@ -467,7 +470,7 @@ def test_f2_1_the_lesson_that_is_not_first_in_the_list_is_given_back_after_the_f
     found, rows = DaysOffService(AuthService(w.db))._lessons(str(w.org.id), date(2026, 11, 23), date(2026, 11, 25), g.id)
     give_back(_other(w), g, "2026-11-25", WED)
     step = _step(w, g, found, rows)
-    assert [x.lessonId for x in step.converted] == [MON] and [x.lessonId for x in step.blocked] == [WED] and step.kept == [] and step.down is False
+    assert [x.lessonId for x in step.converted] == [MON] and step.blocked == [] and step.cancelled == [] and step.kept == [] and step.down is False          # the returned past lesson takes the usual road and is skipped (DAYOFF-2А С8б)
     assert state(row(w, g))[1] == "holiday" and row(w, g, "2026-11-25", WED) is None
 
 
@@ -492,7 +495,7 @@ def test_f2_1_the_row_is_given_back_between_the_read_and_the_lock_by_another_ses
 
     monkeypatch.setattr(DaysOffService, "_period_open", period_open)
     step = _step(w, g, found, rows)
-    assert fired and step.converted == [] and step.kept == [] and [x.lessonId for x in step.blocked] == [MON] and step.down is False and row(w, g) is None
+    assert fired and step.converted == [] and step.kept == [] and step.blocked == [] and step.cancelled == [] and step.down is False and row(w, g) is None          # skipped as a past lesson (DAYOFF-2А С8б)
 
 
 def test_f2_1_the_row_confirmed_by_the_centre_in_another_session_is_kept_and_the_kind_is_not_touched(pg_session, clock):
@@ -582,7 +585,7 @@ def test_sf4_the_payroll_sentence_only_when_the_day_off_cancels_or_converts_and_
     only_kept = day_off(w, PAST_MON, dry=True)
     assert [len(only_kept[k]) for k in ("cancellable", "convertible", "keptCentre")] == [0, 0, 1] and only_kept["title"] == "Новых отмен не будет" and only_kept["payrollText"] == ""
     converted = day_off(w, "2026-11-25", dry=True)
-    assert len(converted["convertible"]) == 1 and converted["title"] == "Новых отмен не будет" and converted["payrollText"] == PAYROLL
+    assert len(converted["convertible"]) == 1 and converted["title"] == "Новых отмен не будет: 1 ждущая отмена станет праздником" and converted["payrollText"] == PAYROLL          # DAYOFF-2А С8а: the head says what becomes a holiday
     nothing = day_off(w, "2026-11-29", dry=True)          # a Sunday
     assert [len(nothing[k]) for k in ("cancellable", "convertible", "keptCentre", "keptWaiting", "blocked")] == [0] * 5 and nothing["title"] == "Уроков для отмены нет" and nothing["payrollText"] == ""
 

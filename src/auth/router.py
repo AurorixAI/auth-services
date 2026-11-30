@@ -1885,7 +1885,7 @@ def lesson_cancel_consequence(
                                             money_right=manager and has_payments_access(user, db))
         return seen["result"]
 
-    text = me.lesson_cancel_consequence(db, user["org_id"], group.id, cancel, manager=manager)
+    text = me.lesson_cancel_consequence(db, user["org_id"], group.id, cancel, manager=manager, money_right=manager and has_payments_access(user, db))
     waiting = (seen.get("result") or {}).get("kind") == "unconfirmed"          # C13.3: the road itself says whether THIS cancellation would wait (the right of money, the setting of the centre) - the window is named and coloured by it
     return {"consequence": text, "waiting": waiting}
 
@@ -1918,7 +1918,7 @@ def _cancel_with_effects(db: Session, user: dict, group_id: str, cancel, *, owne
 
     result, effects = me.run_with_effects(db, org_id, memberships, owner, action, dry_run=dry_run, action_month=action_month)
     added = seen.get("added")
-    consequence = me.cancel_consequence_text(added, manager=manager) if added is not None else None
+    consequence = me.cancel_consequence_text(added, money_right=money_right) if added is not None else None
     if isinstance(result, dict) and result.get("kind") == "unconfirmed":
         consequence = me.waiting_consequence(manager=manager)                    # LESSON-RULES: the cancellation waits for the owner - the sentence says so (nothing is credited yet)
     if money_right and added is not None:
