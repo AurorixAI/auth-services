@@ -200,6 +200,28 @@ def price_steps(marks: Iterable[Mark]) -> List[List[Any]]:
     return steps
 
 
+def split_marks(marks: Iterable[Mark], include_unpaid: bool) -> Tuple[List[Mark], List[Mark], List[Mark]]:
+    """``(paid, unpaid, in_sum)`` of the marks of a line: the ONE rule of «which lessons are in the sum» (``include_unpaid`` is the owner's tick)."""
+    marks = list(marks)
+    paid = [m for m in marks if m.state in (COUNTED, EXCUSED_PENDING)]
+    unpaid = [m for m in marks if m.state == UNPAID]
+    return paid, unpaid, paid + (unpaid if include_unpaid else [])
+
+
+def mark_fee(mark: Mark, *, source_fee: Optional[int], fee_override: Optional[int]) -> Optional[int]:
+    """The price a lesson is paid by: the owner's overwrite of the line, else the price of the day of the lesson, else (a sheet saved before #105) the price of the line."""
+    if fee_override is not None:
+        return fee_override
+    return mark.price if mark.priced else source_fee
+
+
+def sum_items(
+    in_sum: Iterable[Mark], source_fee: Optional[int], fee_override: Optional[int], default_divisor: int = DEFAULT_DIVISOR
+) -> List[Tuple[Optional[int], int]]:
+    """``(price, D)`` of every lesson in the sum - the input of ``lessons_amount``."""
+    return [(mark_fee(m, source_fee=source_fee, fee_override=fee_override), m.divisor or default_divisor) for m in in_sum]
+
+
 def _warning(code: str, message: str) -> Dict[str, str]:
     return {"code": code, "message": message}
 
@@ -224,15 +246,11 @@ def compute_line(
     themselves are on the marks.  ``fee_override`` replaces the price of EVERY lesson of the line on this sheet.
     ``percent`` None = not given: the amount is 0 and the line says why.
     """
-    paid = [m for m in marks if m.state in (COUNTED, EXCUSED_PENDING)]
-    unpaid = [m for m in marks if m.state == UNPAID]
-    in_sum = paid + (unpaid if include_unpaid else [])
+    paid, unpaid, in_sum = split_marks(marks, include_unpaid)
     money = sorted(paid + unpaid, key=lambda m: (m.day, m.lesson_id))
 
     def lesson_fee(mark: Mark) -> Optional[int]:
-        if fee_override is not None:
-            return fee_override
-        return mark.price if mark.priced else source_fee
+        return mark_fee(mark, source_fee=source_fee, fee_override=fee_override)
 
     last = money[-1] if money else None
     if fee_override is not None:
@@ -247,11 +265,7 @@ def compute_line(
     no_price = sum(1 for m in money if lesson_fee(m) is None)
     unpaid_due = sum(1 for m in unpaid if lesson_fee(m) != 0)  # a free lesson (price 0) is paid by nobody
     written_off = sum(1 for m in paid if m.cover == "writeoff")
-    amount = (
-        lessons_amount(percent, [(lesson_fee(m), m.divisor or default_divisor) for m in in_sum])
-        if percent is not None
-        else 0
-    )
+    amount = lessons_amount(percent, sum_items(in_sum, source_fee, fee_override, default_divisor)) if percent is not None else 0
 
     warnings: List[Dict[str, str]] = []
     if percent is None:
