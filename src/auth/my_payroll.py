@@ -173,7 +173,8 @@ class MyPayroll:
                 return out, calc
             total = int(sheet.total_amount)
             state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=total, fresh_total=None, items=items, carry_in=carry)
-            out.update(total=total, paid=state.paid, balance=state.balance, carry_in=state.carry_in)
+            calc.lines = list(sheet.lines or [])                          # FIX3 п.1: the blocks of the sum of the sheet are built from ITS frozen lines (as for a closed month), never a sum without blocks
+            out.update(total=total, lessons_in_pay=lessons_in_pay(calc.lines), paid=state.paid, balance=state.balance, carry_in=state.carry_in)
             return out, calc
         # a month with a live calculation (going, or the previous one): the owner's fresh calculation with the ticks of the saved sheet
         seed, lines = self.payroll.fresh_month(org_id, first, teacher_id, sheet)

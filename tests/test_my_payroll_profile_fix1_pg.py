@@ -116,7 +116,7 @@ def test_f4_a_finished_month_with_an_advance_says_it_is_not_saved_for_good_and_h
     hold_days(w, g, people, (6, 9))
     words = "Зарплата за месяц ещё не сохранена окончательно"
     seen = []
-    for today, total, balance, groups in (("2026-11-26 12:00", 675_000, 375_000, 1), ("2026-12-02 10:00", 675_000, 375_000, 1), ("2027-01-02 10:00", 337_500, 37_500, 0)):
+    for today, total, balance, groups in (("2026-11-26 12:00", 675_000, 375_000, 1), ("2026-12-02 10:00", 675_000, 375_000, 1), ("2027-01-02 10:00", 337_500, 37_500, 1)):
         clock.set(today)
         p, row = profile(w), listed(w)["2026-11"]
         for got in (p, row):
@@ -126,6 +126,11 @@ def test_f4_a_finished_month_with_an_advance_says_it_is_not_saved_for_good_and_h
         if not today.startswith("2026-11-26"):
             assert p["state"] == row["state"] == "ended_unsaved" and p["text"] == row["text"] == words, today
     assert seen[-1]["no_total_reason"] is None
+    # FIX3 п.1: the sum of the older month is the sheet's, and the blocks are built from its FROZEN lines: one block, two lessons (02, 04) of nine at 18 750 = 168 750 -> 2 x 168 750 = 337 500; the list says 2 lessons
+    p, row = profile(w), listed(w)["2026-11"]
+    assert p["not_counted"] is None and p["not_counted_count"] == 0 and p["lessons_in_pay"] == row["lessons_in_pay"] == 2
+    assert [(g["total"], g["lessons_count"], [l["date"] for l in g["lessons"]], [l["amount"] for l in g["lessons"]]) for g in p["groups"]] == [(337_500, 2, ["2026-11-02", "2026-11-04"], [168_750, 168_750])]
+    check_invariants(p)
     # the other states of the same invariant: a month nobody saved (older: no total, no balance), the closed month, the month before the accounting
     clock.set("2026-12-02 10:00")
     assert save_sheet(w).status_code == 201
