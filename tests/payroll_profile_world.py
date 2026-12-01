@@ -100,7 +100,8 @@ def _ask_for_substitute(w, who: str, group, lesson_id: str, day: str, substitute
     made = client(w, who).post(f"{ORG}/substitutions", json={"lessons": [{"groupId": str(group.id), "lessonId": lesson_id, "lessonDate": day}], "reasonCode": "sick"})
     assert made.status_code == 201, made.text
     rid = made.json()["created"][0]["id"]
-    assert client(w, "owner").post(f"{ORG}/substitutions/{rid}/decide", json={"decision": "substitute", "teacherId": str(substitute.id)}).status_code == 200
+    r = client(w, "owner").post(f"{ORG}/substitutions/{rid}/decide", json={"decision": "substitute", "teacherId": str(substitute.id)})
+    assert r.status_code == 200, r.text
 
 
 def _confirm_excuse(w, student, day: str) -> None:

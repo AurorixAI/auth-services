@@ -289,6 +289,7 @@ def count_statements(w, fn):
     def before(conn, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
+    w.db.expire_all()                                # what the world left in the session must not hide a read (a user found by the key is not asked for twice)
     engine = w.db.get_bind()
     event.listen(engine, "before_cursor_execute", before)
     try:
@@ -297,7 +298,8 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 66                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»): the same for 5 and 10 groups, with and without the groups of the others
+QUERIES = 66                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»): the same for 5 and 10 groups, with and without the groups of the others;
+                                     # FIX3: and for the world that grows every object (``growth_world``).  The ledger of the money (lessons regime, transfers between groups) adds its own reads per hop of a transfer - real data only, see the report
 
 
 def test_the_number_of_queries_does_not_depend_on_the_lessons_and_the_groups(pg_session, clock):
@@ -367,3 +369,66 @@ def test_the_edge_of_the_month_30_11_to_01_12_31_12_to_01_01_and_29_02_2028(pg_s
     clock.set("2028-03-01 00:01")
     m = listed(w)
     assert m["2028-03"]["state"] == "going" and profile(w, month="2028-02")["state"] == "ended_unsaved"
+
+
+def growth_world(db, clock):
+    """FIX3 п.2: the world that grows every OBJECT the profile reads one by one (the lessons of «Не вошли» of different reasons, the substitutions both ways, the moves).  ``many_groups_world`` with 10 groups of A
+    (Mon / Wed / Fri at ten different hours, 8 lessons held each) and 5 groups of B (Tuesday), then on the same centre: Fri 20.11 of the groups 6-10 is led by B (``replaced``), Mon 23.11 of ALL ten is cancelled by A (``cancel_pending``),
+    Wed 25.11 of the groups 1-5 is moved to Fri 27.11 (``moved``), Tue 17.11 of the five groups of B is led by A (a lesson of A in a group outside his universe, in his pay).  The rest stays unopened."""
+    from datetime import date
+
+    from tests.lesson_rules_helpers import teacher_cancels
+    from tests.payf_helpers import lesson_id_on
+    from tests.payroll_profile_world import ORG, _ask_for_substitute
+    from tests.test_p154_money_pg import hold
+
+    from datetime import datetime
+
+    from src.models.auth import Group, Student, StudentGroup
+    from tests.ops_helpers import new_group, new_slot, new_student
+    from tests.pg_world import give_group_price
+
+    w = many_groups_world(db, clock, 10)
+    mine = w.db.query(Group).filter_by(org_id=w.org.id, teacher_id=w.A.id).order_by(Group.name).all()
+    fri, mon, wed, tue = lesson_id_on(date(2026, 11, 20)), lesson_id_on(date(2026, 11, 23)), lesson_id_on(date(2026, 11, 25)), "lesson-tue"
+    others = []
+    for i in range(5):                                                  # the groups of B: Tuesday 10:00 (A and B are never busy at the same hour)
+        g = new_group(w.db, w.org, w.ids, f"T{i}", f"Чужая {i + 1}", w.B, [new_slot(tue, 2, f"{10 + i}:00", f"{11 + i}:00", "2026-01-01")])
+        give_group_price(w.db, g, 450_000, valid_from=date(2026, 1, 1))
+        new_student(w.db, w.org, w.ids, f"t{i}", f"Чужой{i}", "Тест", g, joined=datetime(2026, 10, 20, 6, 0))
+        others.append(g)
+    w.db.commit()
+    for i, g in enumerate(mine):                                         # ten hours, 08:00 ... 17:00: one teacher substitutes several groups on one day only at different hours
+        g.schedule = [{**slot, "startTime": f"{8 + i:02d}:00", "endTime": f"{9 + i:02d}:00"} for slot in g.schedule]
+    w.db.commit()
+    assert len(mine) == 10 and len(others) == 5
+    clock.set("2026-11-16 09:00")
+    for g in others:
+        _ask_for_substitute(w, "B", g, tue, "2026-11-17", w.A)
+    for g in others:                                                    # A led them: a held lesson of A in a group that is not his
+        student = w.db.query(Student).join(StudentGroup, StudentGroup.student_id == Student.id).filter(StudentGroup.group_id == g.id).one()
+        hold(w, g, tue, "2026-11-17", {student: "present"}, start=f"{10 + others.index(g)}:00", end=f"{11 + others.index(g)}:00")
+    clock.set("2026-11-19 09:00")
+    for g in mine[5:]:
+        _ask_for_substitute(w, "A", g, fri, "2026-11-20", w.B)
+    clock.set("2026-11-23 18:30")                                       # every lesson of Mon 23.11 is over (the last ends at 18:00)
+    for g in mine:
+        teacher_cancels(w, g, "2026-11-23", mon, who="A", reason="Отключили свет")
+    clock.set("2026-11-24 08:00")                                       # Wed 25.11 has not begun: it can be moved
+    for i, g in enumerate(mine[:5]):
+        moved = client(w, "owner").post(f"{ORG}/groups/{g.id}/lesson-move", json={"lessonId": wed, "lessonDate": "2026-11-25", "newDate": "2026-11-27", "startTime": f"{18 + i}:00", "endTime": f"{19 + i}:00", "reason": "Перенос"})
+        assert moved.status_code == 200, moved.text
+    clock.set("2026-11-26 20:00")
+    return w
+
+
+def test_the_number_of_queries_does_not_grow_with_the_objects_of_not_counted_the_substitutions_and_the_moves(pg_session, clock):
+    """FIX3 п.2: the same ceiling for the world of ``growth_world`` (30 lessons of «Не вошли» of four reasons, 10 substitutions both ways, 5 moves) as for the small one.  By hand: 10 groups x 150 000
+    + 5 lessons of A in the groups of B x 18 750 = 1 593 750; 80 + 5 = 85 lessons in the pay; «Не вошли»: 10 cancellations that wait, 5 moved, 5 led by B, 10 unmarked = 30."""
+    w = growth_world(pg_session, clock)
+    p, statements = count_statements(w, lambda: profile(w))
+    reasons = sorted((r, sum(1 for n in p["not_counted"] if n["reason_code"] == r)) for r in {n["reason_code"] for n in p["not_counted"]})
+    assert (p["total"], p["lessons_in_pay"], p["not_counted_count"], reasons) == (1_593_750, 85, 30, [("cancel_pending", 10), ("moved", 5), ("replaced", 5), ("unmarked", 10)])
+    check_invariants(p)
+    print("SQL_COUNT growth:", len(statements))
+    assert len(statements) == QUERIES, len(statements)
