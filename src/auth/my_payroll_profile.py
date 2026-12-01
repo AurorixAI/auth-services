@@ -110,7 +110,7 @@ class NotCountedOut(BaseModel):
     can_mark: bool
 
 
-class PayoutOut(BaseModel):
+class ProfilePayoutOut(BaseModel):
     date: str
     amount: int
     method: str
@@ -135,7 +135,7 @@ class ProfileOut(BaseModel):
     note: Optional[str] = None
     groups: List[GroupOut]
     not_counted: Optional[List[NotCountedOut]] = None
-    payouts: List[PayoutOut]
+    payouts: List[ProfilePayoutOut]
 
 
 # ------------------------------------------------------------------------------------------------------ the numbers of one lesson
