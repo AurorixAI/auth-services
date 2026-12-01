@@ -29,6 +29,7 @@ from . import business_clock as bc
 from . import payments_texts as tx
 from . import payroll_engine as engine
 from .cancellation_kind import CANCELLED_BY_DAY_OFF_TEXT, KIND_WORDS, UNCONFIRMED
+from .centre_policy import BASIS_PAID
 from .closed_period import month_last, month_title, unconfirmed_cancellations
 from .lesson_teachers import LessonTeachers
 from .my_payroll import ENDED_UNSAVED, SAVED, MonthState, MyPayroll, previous_month
@@ -207,7 +208,7 @@ class MyPayrollProfile:
         ms, first = calc.state, ctx.first
         out: Dict[str, Any] = {
             "month": base["month"], "title": month_title(first).capitalize(), "state": ms.state, "preliminary": ms.preliminary, "text": base["text"], "pay_basis": base["pay_basis"],
-            "rule_text": RULE_TEXT_PAID if base["pay_basis"] == "paid" else RULE_TEXT, "total": base["total"], "no_total_reason": base["no_total_reason"], "lessons_held": base["lessons_held"],
+            "rule_text": RULE_TEXT_PAID if base["pay_basis"] == BASIS_PAID else RULE_TEXT, "total": base["total"], "no_total_reason": base["no_total_reason"], "lessons_held": base["lessons_held"],
             "lessons_in_pay": base["lessons_in_pay"], "not_counted_count": 0, "paid": None, "balance": None, "advance_taken": None, "note": None, "groups": [], "not_counted": None,
             "payouts": [{"date": p.paid_on.isoformat(), "amount": int(p.amount), "method": str(getattr(p.method, "value", p.method))} for p in ctx.items if p.voided_at is None],
         }
@@ -405,7 +406,7 @@ class MyPayrollProfile:
             parts.append(f"{undecided} {tx.plural(undecided, 'урок ждёт', 'урока ждут', 'уроков ждут')} решения об оплате")
         if unpaid:
             parts.append(f"{unpaid} {tx.plural(unpaid, 'урок ждёт', 'урока ждут', 'уроков ждут')} оплаты учеников")
-        if basis == "paid":
+        if basis == BASIS_PAID:
             parts.append(NOTE_PAID_TAIL)
         if not parts:
             return None
