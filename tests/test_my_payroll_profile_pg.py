@@ -172,8 +172,9 @@ def test_the_answer_is_a_white_list_no_students_no_prices_no_other_teachers(pg_s
     assert "Фарход" not in text                                                                                      # «Азизов» is the NAME OF THE GROUP (allowed: an individual group is named by its student), his first name is not
     for student in (*w.people, w.aziz, *w.phys):
         assert str(student.id) not in text
+    bare = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "", text)                    # the ids of the lessons and the groups are random hex: the word «fee» may stand inside one (a flaky 1-2 %)
     for word in ("ЗАМЕТКА-ВЛАДЕЛЬЦА", "450000", "480000", "500000", "percent", "price", "fee", "debt", "Валиев", "Каримова", "Сергей", "Эргашев"):
-        assert word not in text, word
+        assert word not in bare, word
     assert "Ли С." in text                                                                                           # the surname and the initial of the teacher who held the lesson - allowed
     assert p["paid"] == 300_000 and p["balance"] == 875_000 and p["advance_taken"] == 0                              # 1 175 000 - 300 000
 
