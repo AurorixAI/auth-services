@@ -5564,6 +5564,8 @@ class AuthService:
         resolved_teacher_id = attendance_rules.AttendanceRules(self).assert_lesson_rights(
             group, att, matching_slot, lesson_date, req.lessonId, actor_id=started_by, is_org_admin=is_org_admin, check_age=False
         )
+        # TEACHER-PAYROLL C3: a lesson of a month the sheet has closed is nobody's to start (the marks could not be saved) - the same rule as every other action on a lesson
+        attendance_rules.AttendanceRules(self).assert_period_open(group, req.lessonId, lesson_date, matching_slot, att)
         # Serialize starts for the teacher who leads this lesson.  It
         # prevents two browser tabs (or two groups) from creating overlapping
         # active lessons between the check below and the insert.

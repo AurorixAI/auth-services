@@ -315,3 +315,38 @@ def test_r3_6_the_closed_months_are_read_from_four_columns_once_per_request_and_
     sheet(world, world.teacher2, OCT, tashkent(2026, 11, 3))                                                        # a sheet saved meanwhile (commits)
     fresh, found = capture_queries(world.db, lambda: closed_period.ClosedPeriods.of(world.db, world.org.id).closed_for([world.teacher2.id], date(2026, 10, 5)))
     assert fresh and found is not None                                                                              # the next request reads again and sees it
+
+
+# ---------------------------------------------------------------------------------------------------- TEACHER-PAYROLL C3: the START of a lesson
+def _start(w, day, lid):
+    return w.svc.start_group_attendance(str(w.org.id), str(w.group.id), StartAttendanceRequest(lessonDate=day, lessonId=lid),
+                                        started_by=str(w.teacher.id), is_org_admin=False)
+
+
+def test_a_lesson_of_a_closed_month_cannot_be_started(world, now_4_nov):
+    """October is closed (its sheet was saved on 02.11).  The business clock stands on Wed 28.10 12:00 (the lesson s3 is 10:00-11:00, today): without the lock the teacher
+    would start a lesson whose marks nobody could save (every save answers PERIOD_CLOSED)."""
+    from datetime import datetime
+
+    from src.auth import business_clock as bc
+
+    sheet(world, world.teacher, OCT, tashkent(2026, 11, 2))
+    moment = datetime(2026, 10, 28, 12, 0, tzinfo=bc.BUSINESS_TIMEZONE)
+    bc.set_clock(lambda: moment)
+    from src.models.auth import GroupAttendance
+
+    def rows():
+        return world.db.query(GroupAttendance).filter(GroupAttendance.lesson_date == "2026-10-28", GroupAttendance.lesson_id == "s3").count()
+
+    before = rows()
+    with pytest.raises(OpsError) as e:
+        _start(world, date(2026, 10, 28), "s3")
+    assert e.value.status_code == 409 and code(e) == "PERIOD_CLOSED" and e.value.detail["month"] == "2026-10"
+    world.db.rollback()
+    assert rows() == before                                  # nothing was written
+
+
+def test_a_lesson_of_an_open_month_can_be_started(world, now_4_nov):
+    """November is open (only October's sheet is saved): Wed 04.11 12:00, the lesson s3 of 10:00 is started."""
+    sheet(world, world.teacher, OCT, tashkent(2026, 11, 2))
+    assert _start(world, date(2026, 11, 4), "s3") >= 1
