@@ -4531,6 +4531,7 @@ class AuthService:
         is_org_admin: bool,
         now: Optional[datetime] = None,
         only_group_id: Optional[str] = None,
+        only_group_ids: Optional[Sequence[Any]] = None,
         since: Optional[date] = None,
         until: Optional[date] = None,
         include_closed: bool = False,
@@ -4566,6 +4567,8 @@ class AuthService:
             query = query.filter(func.coalesce(GroupAttendance.teacher_id, Group.teacher_id) == actor_id)
         if only_group_id:
             query = query.filter(GroupAttendance.group_id == only_group_id)
+        if only_group_ids is not None:
+            query = query.filter(GroupAttendance.group_id.in_(list(only_group_ids)))
         if since is not None:
             query = query.filter(GroupAttendance.lesson_date >= since.isoformat())
         if until is not None:
@@ -4599,6 +4602,8 @@ class AuthService:
             groups_query = groups_query.filter(Group.id.in_(list(visible)))
         if only_group_id:
             groups_query = groups_query.filter(Group.id == only_group_id)
+        if only_group_ids is not None:  # the schedule is unfolded for these groups only (the caller knows his groups)
+            groups_query = groups_query.filter(Group.id.in_(list(only_group_ids)))
         actionable_groups = groups_query.order_by(Group.name).all()
         group_ids = [group.id for group in actionable_groups]
         open_dates = [row[0].lesson_date for row in open_rows if row[0].lesson_date]

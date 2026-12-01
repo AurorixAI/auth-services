@@ -9,7 +9,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -26,6 +26,7 @@ from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, MonthInvalid, MonthSee
 
 PRELIMINARY_TEXT = "Предварительно: сумма может измениться до сохранения зарплаты"
 NOT_SAVED_TEXT = "Зарплата за месяц ещё не сохранена"
+NOT_SAVED_FINAL_TEXT = "Зарплата за месяц ещё не сохранена окончательно"          # a sheet is there (an advance saved inside the month, a reopened one), but the month is not closed
 NO_RATE_TEXT = "Сумма появится, когда владелец задаст ставку"
 NOT_STARTED_TEXT = "Учёт в центре ещё не вёлся"
 MONTHS_BACK = 12
@@ -42,16 +43,17 @@ class MonthState:
     text: Optional[str]                  # None for ``saved``: its words are the balance of the payouts
 
 
-def month_state(first: date, today: date, *, closed: bool, accounting_first: date) -> MonthState:
-    """THE state of a month of a teacher: ``before_accounting`` (the centre did not account yet), ``saved`` (a CLOSED sheet: the truth is the saved sheet), ``going`` (the month of today - a live
-    calculation), ``ended_unsaved`` (a finished month without a closed sheet: nothing saved, a sheet saved inside the month, a reopened one - a live calculation, «предварительно»)."""
-    if first < month_first(accounting_first):
+def month_state(first: date, today: date, *, closed: bool, accounting_first: date, has_sheet: bool = False, has_payouts: bool = False) -> MonthState:
+    """THE state of a month of a teacher: ``before_accounting`` (the centre did not account yet - and the month has no sheet and no payout: money that exists is never hidden), ``saved`` (a CLOSED sheet:
+    the truth is the saved sheet), ``going`` (the month of today - a live calculation), ``ended_unsaved`` (a finished month without a closed sheet: nothing saved, a sheet saved inside the month, a reopened
+    one - «предварительно»; with a sheet the words say «не сохранена окончательно»: its payouts stand next to them)."""
+    if first < month_first(accounting_first) and not has_sheet and not has_payouts:
         return MonthState(BEFORE_ACCOUNTING, False, NOT_STARTED_TEXT)
     if closed:
         return MonthState(SAVED, False, None)
     if first >= month_first(today):
         return MonthState(GOING, True, PRELIMINARY_TEXT)
-    return MonthState(ENDED_UNSAVED, True, NOT_SAVED_TEXT)
+    return MonthState(ENDED_UNSAVED, True, NOT_SAVED_FINAL_TEXT if has_sheet else NOT_SAVED_TEXT)
 
 
 def previous_month(today: date) -> date:
@@ -65,8 +67,8 @@ def has_sum(state: MonthState, first: date, today: date) -> bool:
 
 
 def lessons_in_pay(lines: List[Dict[str, Any]]) -> int:
-    """How many LESSONS have at least one lesson-place in the sum of the lines (the same keys as ``engine.lesson_counted``: the list and the profile show this number)."""
-    return len({(key[0], key[2], key[3]) for key in engine.lesson_counted(lines)})
+    """How many LESSONS have at least one lesson-place in the sum of the lines (counted from the marks, without the sums: no price is rounded and no warning of a frozen line is written)."""
+    return len(engine.lesson_places(lines))
 
 
 def lessons_held(db: Session, org_id: str, teacher_id: UUID, first: date, last: date) -> Dict[date, int]:
@@ -106,6 +108,7 @@ class Ctx:
     policy: CentrePolicy
     today: date
     accounting_first: date
+    periods: ClosedPeriods
 
 
 @dataclass
@@ -135,54 +138,58 @@ class MyPayroll:
         carry = self.payouts.carry_ins(org_id, [teacher_id], first).get(teacher_id, 0)
         last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
         return Ctx(org_id, teacher_id, first, sheet, items, carry, lessons_held(self.db, org_id, teacher_id, first, last).get(first, 0), CentrePolicy.of(self.db, org_id), today,
-                   accounting_start(self.db, org_id))
+                   accounting_start(self.db, org_id), ClosedPeriods.of(self.db, org_id))
+
+    def seed_of(self, org_id: str, first: date, teacher_id: UUID) -> MonthSeed:
+        """The facts of the lessons of the teacher in the month (ONE collecting) - for a month whose numbers are the frozen lines of a saved sheet."""
+        return self.payroll._collect(org_id, first, date(first.year, first.month, calendar.monthrange(first.year, first.month)[1]), teacher_ids={teacher_id})
 
     def month(self, org_id: str, teacher_id: UUID, month: str) -> Dict[str, Any]:
-        return self._build(self.context(org_id, teacher_id, month))
+        return self.build(self.context(org_id, teacher_id, month))[0]
 
-    def _build(self, ctx: Ctx, calc: Optional[Calc] = None) -> Dict[str, Any]:
-        """The answer of a month; ``calc`` (when given) receives what it was built from, so the profile does not collect the month a second time."""
-        calc = calc if calc is not None else Calc()
+    def build(self, ctx: Ctx) -> Tuple[Dict[str, Any], Calc]:
+        """``(answer, calc)`` of a month: the answer is what the teacher reads; ``calc`` is what it was built from, so the profile does not collect the month a second time."""
+        calc = Calc()
         org_id, teacher_id, first, sheet, items, carry = ctx.org_id, ctx.teacher_id, ctx.first, ctx.sheet, ctx.items, ctx.carry
-        closed = sheet is not None and ClosedPeriods.of(self.db, org_id).closed_for([teacher_id], first) is not None
-        ms = month_state(first, ctx.today, closed=closed, accounting_first=ctx.accounting_first)
+        closed = sheet is not None and ctx.periods.closed_for([teacher_id], first) is not None
+        ms = month_state(first, ctx.today, closed=closed, accounting_first=ctx.accounting_first, has_sheet=sheet is not None, has_payouts=bool(items))
         calc.state = ms
         basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, ctx.policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
         out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "state": ms.state, "preliminary": ms.preliminary,
-               "lessons_held": ctx.held, "lessons_in_pay": None, "lessons_counted": None, "total": None, "no_total_reason": None, "paid": 0, "balance": 0, "carry_in": 0,
+               "lessons_held": ctx.held, "lessons_in_pay": None, "lessons_counted": None, "total": None, "no_total_reason": None, "paid": 0, "balance": None, "carry_in": 0,          # a balance without a total is never given
                "text": ms.text, "updated_at": None}
         if ms.state == BEFORE_ACCOUNTING:
-            return out
+            return out, calc
         if ms.state == SAVED:                                             # the saved sheet is the truth
             state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount), fresh_total=None, items=items, carry_in=carry)
             calc.lines = list(sheet.lines or [])
             in_pay = lessons_in_pay(calc.lines)
             return {**out, "total": int(sheet.total_amount), "lessons_in_pay": in_pay, "lessons_counted": in_pay, "paid": state.paid, "balance": state.balance, "carry_in": state.carry_in,
-                    "text": _balance_text(state.balance), "updated_at": sheet.updated_at.isoformat() if sheet.updated_at else None}
+                    "text": _balance_text(state.balance), "updated_at": sheet.updated_at.isoformat() if sheet.updated_at else None}, calc
         out.update(carry_in=carry, updated_at=sheet.updated_at.isoformat() if sheet is not None and sheet.updated_at else None)
-        if not has_sum(ms, first, ctx.today):                             # a finished month older than the last one: it was never saved, nothing is recalculated for it
-            out.update(no_total_reason=NOT_SAVED_OLD)
-            if sheet is not None:
-                state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount), fresh_total=None, items=items, carry_in=carry)
-                out.update(paid=state.paid, balance=state.balance, carry_in=state.carry_in)
-            return out
+        if not has_sum(ms, first, ctx.today):                             # a finished month older than the last one: nothing is recalculated for it (the rule of the price); a sheet saved in it is its total
+            if sheet is None:
+                out.update(no_total_reason=NOT_SAVED_OLD)
+                return out, calc
+            total = int(sheet.total_amount)
+            state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=total, fresh_total=None, items=items, carry_in=carry)
+            out.update(total=total, paid=state.paid, balance=state.balance, carry_in=state.carry_in)
+            return out, calc
         # a month with a live calculation (going, or the previous one): the owner's fresh calculation with the ticks of the saved sheet
         seed, lines = self.payroll.fresh_month(org_id, first, teacher_id, sheet)
         calc.seed = seed
-        if lines is None:                                                 # a rate is missing / a manual price: the owner's list falls back on the saved sheet - so do we
-            if sheet is None:
-                out.update(no_total_reason=NO_RATE, **({"text": NO_RATE_TEXT} if ms.state == GOING else {}))
-                return out
-            lines, total = sheet.lines or [], int(sheet.total_amount)
-            fresh = None
-        else:
-            total = engine.sheet_total(lines)
-            fresh = total
+        if lines is None:                                                 # a rate is missing / a manual price of an old sheet: nothing is calculated, and the old lines of the sheet build no blocks
+            out.update(no_total_reason=NO_RATE, **({"text": NO_RATE_TEXT} if ms.state == GOING else {}))
+            if sheet is not None:                                         # the payouts stand as they are; there is no total, so there is no balance
+                state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount), fresh_total=None, items=items, carry_in=carry)
+                out.update(paid=state.paid, carry_in=state.carry_in)
+            return out, calc
         calc.lines = lines
-        state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount) if sheet is not None else 0, fresh_total=fresh, items=items, carry_in=carry)
+        total = engine.sheet_total(lines)
+        state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount) if sheet is not None else 0, fresh_total=total, items=items, carry_in=carry)
         in_pay = lessons_in_pay(lines)
         out.update(total=total, lessons_in_pay=in_pay, lessons_counted=in_pay, paid=state.paid, balance=state.balance, carry_in=state.carry_in)
-        return out
+        return out, calc
 
     def months(self, org_id: str, teacher_id: UUID) -> List[Dict[str, Any]]:
         """The current month and the last 12 in which the teacher has a sheet or held a lesson, newest first - one pass: the sheets and the payouts of the range in two queries, the advance
@@ -198,5 +205,6 @@ class MyPayroll:
         carries = self.payouts.carry_chain(org_id, teacher_id, keys)
         policy = CentrePolicy.of(self.db, org_id)
         accounting_first = accounting_start(self.db, org_id)
-        return [self._build(Ctx(org_id, teacher_id, first, sheets.get(first), payouts.get((teacher_id, first), []), carries.get(first, 0), held.get(first, 0), policy, today, accounting_first))
+        periods = ClosedPeriods.of(self.db, org_id)
+        return [self.build(Ctx(org_id, teacher_id, first, sheets.get(first), payouts.get((teacher_id, first), []), carries.get(first, 0), held.get(first, 0), policy, today, accounting_first, periods))[0]
                 for first in keys]

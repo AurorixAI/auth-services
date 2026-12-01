@@ -30,7 +30,7 @@ class MyMonth(BaseModel):
     total: Optional[int] = None
     no_total_reason: Optional[str] = None   # no_rate | not_saved - why there is no sum
     paid: int
-    balance: int  # > 0 left to pay, < 0 paid forward
+    balance: Optional[int] = None  # > 0 left to pay, < 0 paid forward; never given without a total
     carry_in: int
     text: str
     updated_at: Optional[str] = None

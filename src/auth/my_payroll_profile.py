@@ -2,15 +2,15 @@
 pay (with the reason), the payouts.  ``GET /auth/org/me/payroll/profile?month=YYYY-MM``.
 
 The numbers are the owner's (LESSONS 104): the lines are the fresh calculation of the owner's «Рассчитать» (``PayrollService.fresh_month``, ONE ``_collect``) or the frozen lines of a saved sheet; the sum of
-a lesson is ``payroll_engine.lesson_amounts`` (the lessons of a block add up to the block, all to the total).  The state of the month, the sum and the lessons of the list are ``my_payroll``'s - the same
+a lesson is ``payroll_engine.lesson_numbers`` (the lessons of a block add up to the block, all to the total).  The state of the month, the sum and the lessons of the list are ``my_payroll``'s - the same
 functions, nothing is computed twice.
 
 The answer is built by hand from a WHITE LIST of fields (LESSONS 95) and checked once more by the models below: no names or ids of students, no prices, no debts, no percents or sums of other teachers,
 no administrator's words.  Knowingly allowed (decision 01.12): the unit of the calculation (``unit``), the number of students who did not pay (``unpaid`` in ``extra``, no names), the name of the group as it is,
 the surname and initial of the teacher who replaced / was replaced.
 
-«Не вошли в зарплату» is glued from FIVE sources, each an existing function (no second copy of a rule): the held lessons of the seed (``no_students`` / ``pay_undecided`` / ``no_pay``), the cancelled rows
-(``KIND_WORDS``, ``unconfirmed_cancellations``), the open lessons (``get_open_attendance_actions``: without a mark / started and not closed), the requests with ``moved_to_*`` (a moved lesson), the teacher
+«Не вошли в зарплату» is glued from FIVE sources, each an existing function (no second copy of a rule): the held lessons of the seed (``unpaid_all`` / ``no_students`` / ``pay_undecided`` / ``no_pay``), the cancelled rows
+(``KIND_WORDS``, ``unconfirmed_cancellations``), the open lessons (``get_open_attendance_actions`` of the groups of the teacher: without a mark / started and not closed), the requests with ``moved_to_*`` (a moved lesson), the teacher
 resolver (``annotated_occurrences``: the lessons of mine somebody else led).  Every lesson that is mine by the schedule or held by me and is over stands in exactly ONE place (a test of completeness)."""
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ from . import business_clock as bc
 from . import payments_texts as tx
 from . import payroll_engine as engine
 from .cancellation_kind import CANCELLED_BY_DAY_OFF_TEXT, KIND_WORDS, UNCONFIRMED
-from .closed_period import ClosedPeriods, month_last, month_title, unconfirmed_cancellations
+from .closed_period import month_last, month_title, unconfirmed_cancellations
 from .lesson_teachers import LessonTeachers
-from .my_payroll import SAVED, Calc, MyPayroll, previous_month
+from .my_payroll import ENDED_UNSAVED, SAVED, MonthState, MyPayroll, previous_month
 from .ops_rules import hhmm_to_minutes, is_too_old_for_teacher
 from .payroll_service import HeldLesson, TeacherSeed
 
@@ -41,15 +41,17 @@ RULE_TEXT = "В расчёт идут все ученики группы на д
 RULE_TEXT_PAID = RULE_TEXT[:-1] + ", и кроме уроков, которые ученик ещё не оплатил."
 UNIT_LABEL_STUDENT, UNIT_LABEL_LESSON = "За ученика на уроке", "За урок"
 NOTE_HEAD = "Сумма может измениться: "
+NOTE_PAID_TAIL = "зависит от оплат учеников"                     # the basis «по оплаченным»: the sum moves with the payments of the students
 NOT_COUNTED_MONTHS_BACK = 1                      # the block «Не вошли» is built for the current and the previous month (С4)
 
 # reason codes of «Не вошли» (С4)
 UNMARKED, IN_PROGRESS, CANCEL_PENDING, CANCELLED_CENTRE, CANCELLED_HOLIDAY, DAY_OFF = "unmarked", "in_progress", "cancel_pending", "cancelled_centre", "cancelled_holiday", "day_off"
-MOVED, REPLACED, PAY_UNDECIDED, NO_PAY, NO_STUDENTS = "moved", "replaced", "pay_undecided", "no_pay", "no_students"
+MOVED, REPLACED, PAY_UNDECIDED, NO_PAY, NO_STUDENTS, UNPAID_ALL = "moved", "replaced", "pay_undecided", "no_pay", "no_students", "unpaid_all"
 TEXT_UNMARKED, TEXT_IN_PROGRESS = "Без отметки", "Урок начат и не закрыт"
 NEXT_ADMIN_MARKS, NEXT_CLOSE_IN_JOURNAL = "отметку ставит администратор", "закройте урок в журнале"
 NEXT_PENDING, NEXT_REPLACED = "ждёт подтверждения центра", "урок в его зарплате"
 TEXT_CANCELLED, TEXT_PAY_UNDECIDED, TEXT_NO_PAY, TEXT_NO_STUDENTS = "Отменён", "Оплата урока ждёт решения центра", "Без оплаты — решение центра", "Учеников в расчёте нет"
+TEXT_UNPAID_ALL, NEXT_AFTER_PAYMENT = "Урок ещё не оплачен учениками", "войдёт в зарплату после оплаты"
 HELD_MARKS = ("present", "late")                # the marks of a student who WAS at the lesson
 
 
@@ -186,9 +188,10 @@ def _key(group_id: Any, day: Any, lesson_id: Any) -> Tuple[str, str, str]:
 class Universe:
     """The lessons of the month that are MINE by the schedule (the teacher resolver of the day: led by me, or mine and led by a substitute): ``{(group, date, lesson id): occurrence}``."""
 
-    def __init__(self, groups: Dict[str, Group], occurrences: Dict[Tuple[str, str, str], Dict[str, Any]]) -> None:
+    def __init__(self, groups: Dict[str, Group], occurrences: Dict[Tuple[str, str, str], Dict[str, Any]], rows: Dict[Tuple[str, str, str], Any]) -> None:
         self.groups = groups
         self.occurrences = occurrences
+        self.rows = rows                          # the journal rows of the month in these groups and the rows of the teacher himself (columns only)
 
 
 # ------------------------------------------------------------------------------------------------------ the profile
@@ -200,8 +203,7 @@ class MyPayrollProfile:
     def build(self, org_id: str, teacher_id: UUID, month: str) -> Dict[str, Any]:
         now = bc.business_now()                                          # ONE moment for the whole request (month-edge Р7)
         ctx = self.my.context(org_id, teacher_id, month, now)
-        calc = Calc()
-        base = self.my._build(ctx, calc)
+        base, calc = self.my.build(ctx)
         ms, first = calc.state, ctx.first
         out: Dict[str, Any] = {
             "month": base["month"], "title": month_title(first).capitalize(), "state": ms.state, "preliminary": ms.preliminary, "text": base["text"], "pay_basis": base["pay_basis"],
@@ -211,41 +213,53 @@ class MyPayrollProfile:
         }
         if ctx.sheet is not None:                                        # Р4: the payout numbers exist when there is a sheet
             out.update(paid=base["paid"], balance=base["balance"], advance_taken=base["carry_in"])
-        if base["total"] is None:                                        # nothing is calculated: no groups, no lessons (a rate is missing / the centre did not account yet / an old finished month)
+        if calc.lines is None:                                           # nothing is calculated: no groups, no lessons (a rate is missing / the centre did not account yet / an old finished month / old lines of a sheet)
             return out
-        lines = calc.lines or []
+        lines = calc.lines
         seed = calc.seed
-        if seed is None:                                                 # a saved sheet (or an old manual price): the facts of its lessons are read live, in one collecting
-            seed = self.my.payroll._collect(org_id, first, month_last(first), teacher_ids={teacher_id})
+        if seed is None:                                                 # a saved sheet: the facts of its lessons are read live, in one collecting
+            seed = self.my.seed_of(org_id, first, teacher_id)
         teacher = seed.teachers.get(teacher_id) or TeacherSeed(teacher_id)
         universe = self._universe(org_id, teacher_id, first, teacher)
         groups, in_pay = self._groups(lines, teacher, universe, seed.divisor)
         out["groups"] = groups
         if first >= previous_month(ctx.today):                           # the block «Не вошли» is for the current and the previous month (С4)
-            items = self._not_counted(ctx, teacher, universe, in_pay, now)
+            items = self._not_counted(ctx, teacher, universe, in_pay, lines, now)
             out["not_counted"], out["not_counted_count"] = items, len(items)
             if ms.state != SAVED:
-                out["note"] = self._note(items, groups)
+                out["note"] = self._note(items, groups, ms, base["pay_basis"])
         return out
 
     # ---------------------------------------------------------------------------------------------- the lessons of the month that are mine by the schedule
     def _universe(self, org_id: str, teacher_id: UUID, first: date, teacher: TeacherSeed) -> Universe:
+        """The groups of the teacher in the month (visible to him, held by him, with a journal row of his) and the journal rows of the month in them: ONE query for the rows, a second only when a row of his
+        stands in a group that is not visible to him (a substitute whose group is gone)."""
         from .service import AuthService  # lazy: service is heavy
 
         last = month_last(first)
         teachers = LessonTeachers(AuthService(self.db))
-        ids = set(teachers.groups_visible_to_teacher(org_id, teacher_id, window_from=first, window_to=last))
-        ids |= {held.group_id for held in teacher.held}
-        ids |= {gid for (gid,) in self.db.query(GroupAttendance.group_id).filter(
-            GroupAttendance.org_id == org_id, GroupAttendance.teacher_id == teacher_id, GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= last.isoformat()).distinct()}
+        ids = {UUID(str(gid)) for gid in teachers.groups_visible_to_teacher(org_id, teacher_id, window_from=first, window_to=last)}
+        ids |= {UUID(str(held.group_id)) for held in teacher.held}
+        rows = self._journal_rows(org_id, teacher_id, first, last, or_(GroupAttendance.group_id.in_(ids), GroupAttendance.teacher_id == teacher_id) if ids else GroupAttendance.teacher_id == teacher_id)
+        extra = {UUID(str(r.group_id)) for r in rows.values() if r.teacher_id == teacher_id} - ids
+        if extra:
+            rows.update(self._journal_rows(org_id, teacher_id, first, last, GroupAttendance.group_id.in_(extra)))
+            ids |= extra
         groups = self.db.query(Group).filter(Group.org_id == org_id, Group.id.in_(ids)).all() if ids else []
         occurrences = teachers.annotated_occurrences(groups, first, last, only_teacher=teacher_id, include_replaced=True) if groups else []
-        return Universe({str(g.id): g for g in groups}, {_key(o["groupId"], o["occurrenceDate"], o["id"]): o for o in occurrences})
+        return Universe({str(g.id): g for g in groups}, {_key(o["groupId"], o["occurrenceDate"], o["id"]): o for o in occurrences}, rows)
+
+    def _journal_rows(self, org_id: str, teacher_id: UUID, first: date, last: date, which: Any) -> Dict[Tuple[str, str, str], Any]:
+        return {_key(r.group_id, r.lesson_date, r.lesson_id): r for r in self.db.query(
+            GroupAttendance.group_id, GroupAttendance.lesson_date, GroupAttendance.lesson_id, GroupAttendance.status, GroupAttendance.cancellation_kind, GroupAttendance.day_off_id,
+            GroupAttendance.cancellation_reason, GroupAttendance.marked_by, GroupAttendance.teacher_id).filter(
+            GroupAttendance.org_id == org_id, GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= last.isoformat(), which).all()}
 
     # ---------------------------------------------------------------------------------------------- «По группам»
     def _groups(self, lines: List[Dict[str, Any]], teacher: TeacherSeed, universe: Universe, divisor: int) -> Tuple[List[Dict[str, Any]], set]:
-        amounts = engine.lesson_amounts(lines, divisor)
-        counted = engine.lesson_counted(lines, divisor)
+        numbers = engine.lesson_numbers(lines, divisor)                  # ONE pass: the sum and the number of marks of every lesson
+        amounts = {key: amount for key, (amount, _n) in numbers.items()}
+        counted = {key: n for key, (_amount, n) in numbers.items()}
         held = {_key(h.group_id, h.day, h.lesson_id): h for h in teacher.held}
         blocks: Dict[Tuple[Any, Any], List[Dict[str, Any]]] = {}
         for line in lines:
@@ -285,26 +299,23 @@ class MyPayrollProfile:
         return out, in_pay
 
     # ---------------------------------------------------------------------------------------------- «Не вошли в зарплату»
-    def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: set, now: datetime) -> List[Dict[str, Any]]:
+    def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: set, lines: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]:
         from .service import AuthService  # lazy: service is heavy
 
         org_id, me, first, today = ctx.org_id, ctx.teacher_id, ctx.first, ctx.today
         last = month_last(first)
         held = {_key(h.group_id, h.day, h.lesson_id): h for h in teacher.held}
         group_ids = {UUID(g) for g in universe.groups}
-        rows = {_key(r.group_id, r.lesson_date, r.lesson_id): r for r in self.db.query(
-            GroupAttendance.group_id, GroupAttendance.lesson_date, GroupAttendance.lesson_id, GroupAttendance.status, GroupAttendance.cancellation_kind, GroupAttendance.day_off_id,
-            GroupAttendance.cancellation_reason, GroupAttendance.marked_by, GroupAttendance.teacher_id).filter(
-            GroupAttendance.org_id == org_id, GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= last.isoformat(),
-            or_(GroupAttendance.group_id.in_(group_ids), GroupAttendance.teacher_id == me)).all()} if group_ids else {}
+        rows = universe.rows
         moved = {_key(r.group_id, r.lesson_date, r.lesson_id): r.moved_to_date for r in self.db.query(
             LessonSubstitutionRequest.group_id, LessonSubstitutionRequest.lesson_date, LessonSubstitutionRequest.lesson_id, LessonSubstitutionRequest.moved_to_date).filter(
             LessonSubstitutionRequest.org_id == ctx.org_id, LessonSubstitutionRequest.status == "rescheduled", LessonSubstitutionRequest.lesson_date >= first.isoformat(),
             LessonSubstitutionRequest.lesson_date <= last.isoformat(), LessonSubstitutionRequest.group_id.in_(group_ids)).all()} if group_ids else {}
         pending = {_key(i["groupId"], i["lessonDate"], i["lessonId"]) for i in unconfirmed_cancellations(self.db, org_id, first, last, teacher_id=me).get(str(me), [])}
-        open_actions = {_key(a.groupId, a.lessonDate, a.lessonId): a for a in AuthService(self.db).get_open_attendance_actions(
-            org_id, actor_id=None, is_org_admin=True, now=now, since=first, until=last, include_closed=True) if a.teacherId == str(me)}
-        periods = ClosedPeriods.of(self.db, org_id)
+        open_actions = {_key(a.groupId, a.lessonDate, a.lessonId): a for a in AuthService(self.db).get_open_attendance_actions(          # only the groups of the teacher are unfolded
+            org_id, actor_id=None, is_org_admin=True, now=now, since=first, until=last, include_closed=True, only_group_ids=group_ids) if a.teacherId == str(me)} if group_ids else {}
+        periods = ctx.periods
+        unpaid_keys = {_key(*place) for place in engine.unpaid_lesson_places(lines)}
         window = ctx.policy.lesson_window_days
         names = {g: grp.name for g, grp in universe.groups.items()}
 
@@ -315,7 +326,7 @@ class MyPayrollProfile:
         placed: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
 
         def put(key, start, end, code, text, next_text=None, mark=False):
-            if key in placed or key in held:
+            if key in placed or key in held or key in in_pay:
                 return
             gid, day, lesson_id = key
             placed[key] = {"date": day, "start": start, "end": end, "lesson_id": lesson_id, "group_id": gid, "group_name": names.get(gid) or (getattr(open_actions.get(key), "groupName", None) or ""),
@@ -324,10 +335,10 @@ class MyPayrollProfile:
         for key, h in held.items():                                      # source 1: the held lessons that have no place in the sum
             if key in in_pay:
                 continue
-            code, text = ((PAY_UNDECIDED, TEXT_PAY_UNDECIDED) if h.pay_state == engine.UNDECIDED else (NO_PAY, TEXT_NO_PAY) if h.pay_state == engine.NO_PAY else (NO_STUDENTS, TEXT_NO_STUDENTS))
+            code, text = ((PAY_UNDECIDED, TEXT_PAY_UNDECIDED) if h.pay_state == engine.UNDECIDED else (NO_PAY, TEXT_NO_PAY) if h.pay_state == engine.NO_PAY else (UNPAID_ALL, TEXT_UNPAID_ALL) if key in unpaid_keys else (NO_STUDENTS, TEXT_NO_STUDENTS))
             start, end = split_time(h.time)
             placed[key] = {"date": key[1], "start": start, "end": end, "lesson_id": key[2], "group_id": key[0], "group_name": h.group_name, "reason_code": code, "reason_text": text,
-                           "next_text": None, "can_mark": False}
+                           "next_text": NEXT_AFTER_PAYMENT if code == UNPAID_ALL else None, "can_mark": False}
         candidates = set(universe.occurrences) | {k for k, r in rows.items() if r.teacher_id == me} | set(open_actions) | pending
         for key in sorted(candidates):
             if key in held or key in placed:
@@ -373,20 +384,29 @@ class MyPayrollProfile:
         return CANCELLED_CENTRE, TEXT_CANCELLED, None                                   # an old cancellation: no kind, neutral for the money
 
     @staticmethod
-    def _note(items: List[Dict[str, Any]], groups: List[Dict[str, Any]]) -> Optional[str]:
-        """The ready sentence of what can still change the sum, with numbers (a going / finished unsaved month): lessons without a mark, cancellations that wait, excuses that wait, lessons whose payment waits."""
+    def _note(items: List[Dict[str, Any]], groups: List[Dict[str, Any]], ms: MonthState, basis: str) -> Optional[str]:
+        """The ready sentence of what can still change the sum, with numbers (a going / finished unsaved month): lessons without a mark, lessons not closed, cancellations that wait, excuses that wait, lessons
+        whose payment the centre has not decided, lessons that wait for the payments of the students; the basis «по оплаченным» ends with its own words.  A finished month starts with the words of its state."""
         def count(*codes: str) -> int:
             return sum(1 for i in items if i["reason_code"] in codes)
 
-        unmarked, cancels, undecided = count(UNMARKED, IN_PROGRESS), count(CANCEL_PENDING), count(PAY_UNDECIDED)
+        unmarked, open_, cancels, undecided, unpaid = count(UNMARKED), count(IN_PROGRESS), count(CANCEL_PENDING), count(PAY_UNDECIDED), count(UNPAID_ALL)
         excuses = sum(e["count"] for g in groups for l in g["lessons"] for e in l["extra"] if e["kind"] == "excuse_pending")
         parts = []
         if unmarked:
             parts.append(f"{unmarked} {tx.plural(unmarked, 'урок', 'урока', 'уроков')} без отметки")
+        if open_:
+            parts.append(f"{open_} {tx.plural(open_, 'урок не закрыт', 'урока не закрыты', 'уроков не закрыты')}")
         if cancels:
-            parts.append(f"{cancels} {tx.plural(cancels, 'отмена ждёт', 'отмены ждут', 'отмен ждут')} подтверждения")
+            parts.append(f"{cancels} {tx.plural(cancels, 'отменённый урок ждёт', 'отменённых урока ждут', 'отменённых уроков ждут')} подтверждения центра")
         if excuses:
             parts.append(f"{excuses} {tx.plural(excuses, 'пропуск ждёт', 'пропуска ждут', 'пропусков ждут')} решения")
         if undecided:
             parts.append(f"{undecided} {tx.plural(undecided, 'урок ждёт', 'урока ждут', 'уроков ждут')} решения об оплате")
-        return NOTE_HEAD + ", ".join(parts) + "." if parts else None
+        if unpaid:
+            parts.append(f"{unpaid} {tx.plural(unpaid, 'урок ждёт', 'урока ждут', 'уроков ждут')} оплаты учеников")
+        if basis == "paid":
+            parts.append(NOTE_PAID_TAIL)
+        if not parts:
+            return None
+        return (f"{ms.text}. " if ms.state == ENDED_UNSAVED and ms.text else "") + NOTE_HEAD + ", ".join(parts) + "."

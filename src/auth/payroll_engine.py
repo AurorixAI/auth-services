@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -410,16 +410,41 @@ def _per_block(lines: Iterable[Mapping[str, Any]], default_divisor: int) -> Dict
     return cells
 
 
+def lesson_numbers(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Dict[LessonKey, Tuple[Optional[int], int]]:
+    """``{(group_id, lesson_type, date, lesson_id): (sum, marks in the sum)}`` of every lesson of every block in ONE pass over the lines (the warning of a frozen line is written once).  The sum is the
+    sum of the sums of the lines on the lesson (``None``: a frozen line without the price of a mark is in it, see ``line_lesson_amounts``); the number is how many marks (students) of the lesson are
+    in the sum - counted, pending excuse, and the unpaid ones with the owner's tick.  Invariants: the lessons of a line add up to the line, of a block to the block (``group_blocks``), all to ``sheet_total``."""
+    return {key: (None if None in parts else sum(parts), len(parts)) for key, parts in _per_block(lines, default_divisor).items()}
+
+
 def lesson_amounts(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Dict[LessonKey, Optional[int]]:
-    """The sum of every lesson of every block ``(group_id, lesson_type)``: ``{(group_id, lesson_type, date, lesson_id): sum}`` - the sum of the
-    sums of the lines on it.  Invariants: the lessons of a line add up to the line, of a block to the block (``group_blocks``), all to
-    ``sheet_total``.  ``None``: a frozen line without the price of a mark is in the lesson (see ``line_lesson_amounts``)."""
-    return {key: (None if None in parts else sum(parts)) for key, parts in _per_block(lines, default_divisor).items()}
+    """The sum of every lesson of every block (``lesson_numbers`` without the number of marks)."""
+    return {key: amount for key, (amount, _count) in lesson_numbers(lines, default_divisor).items()}
 
 
 def lesson_counted(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Dict[LessonKey, int]:
-    """How many marks (students) of a lesson of a block are in the sum - counted, pending excuse, and the unpaid ones with the owner's tick."""
-    return {key: len(parts) for key, parts in _per_block(lines, default_divisor).items()}
+    """How many marks (students) of a lesson of a block are in the sum (``lesson_numbers`` without the sums)."""
+    return {key: count for key, (_amount, count) in lesson_numbers(lines, default_divisor).items()}
+
+
+def lesson_places(lines: Iterable[Mapping[str, Any]]) -> Set[Tuple[Any, str, str]]:
+    """``{(group_id, date, lesson_id)}`` of the lessons that have at least one mark in the sum of the lines - from the marks only: no price, no rounding, no warning (the list of months counts with it)."""
+    out: Set[Tuple[Any, str, str]] = set()
+    for line in lines:
+        for mark in split_marks(marks_of(line), bool(line.get("include_unpaid")))[2]:
+            out.add((line["group_id"], mark.day.isoformat(), mark.lesson_id))
+    return out
+
+
+def unpaid_lesson_places(lines: Iterable[Mapping[str, Any]]) -> Set[Tuple[Any, str, str]]:
+    """``{(group_id, date, lesson_id)}`` of the lessons with a mark that is out of the sum ONLY because the student has not paid (the owner's tick «начислить» is not set)."""
+    out: Set[Tuple[Any, str, str]] = set()
+    for line in lines:
+        if line.get("include_unpaid"):
+            continue
+        for mark in split_marks(marks_of(line), False)[1]:
+            out.add((line["group_id"], mark.day.isoformat(), mark.lesson_id))
+    return out
 
 
 def unit_range(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Optional[Dict[str, int]]:
