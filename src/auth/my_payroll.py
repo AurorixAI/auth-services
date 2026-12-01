@@ -110,15 +110,12 @@ class Ctx:
 
 @dataclass
 class Calc:
-    """What the build of a month computed and the profile needs besides the answer: the seed (the held lessons), the lines the numbers are from, whether they are the FROZEN lines of a saved sheet."""
+    """What the build of a month computed and the profile needs besides the answer: the seed (the held lessons; None when nothing was collected), the lines the numbers are from (the FROZEN lines of a saved
+    sheet or the fresh ones), the state of the month."""
 
     seed: Optional[MonthSeed] = None
     lines: Optional[List[Dict[str, Any]]] = None
-    frozen: bool = False
     state: Optional[MonthState] = None
-    sheet: Optional[PayrollSheet] = None
-    rate_missing: bool = False
-    wanted: bool = False                 # a live calculation was asked for (the month is going or the previous one), whatever its result
 
 
 class MyPayroll:
@@ -149,7 +146,7 @@ class MyPayroll:
         org_id, teacher_id, first, sheet, items, carry = ctx.org_id, ctx.teacher_id, ctx.first, ctx.sheet, ctx.items, ctx.carry
         closed = sheet is not None and ClosedPeriods.of(self.db, org_id).closed_for([teacher_id], first) is not None
         ms = month_state(first, ctx.today, closed=closed, accounting_first=ctx.accounting_first)
-        calc.state, calc.sheet = ms, sheet
+        calc.state = ms
         basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, ctx.policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
         out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "state": ms.state, "preliminary": ms.preliminary,
                "lessons_held": ctx.held, "lessons_in_pay": None, "lessons_counted": None, "total": None, "no_total_reason": None, "paid": 0, "balance": 0, "carry_in": 0,
@@ -158,7 +155,7 @@ class MyPayroll:
             return out
         if ms.state == SAVED:                                             # the saved sheet is the truth
             state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount), fresh_total=None, items=items, carry_in=carry)
-            calc.lines, calc.frozen = list(sheet.lines or []), True
+            calc.lines = list(sheet.lines or [])
             in_pay = lessons_in_pay(calc.lines)
             return {**out, "total": int(sheet.total_amount), "lessons_in_pay": in_pay, "lessons_counted": in_pay, "paid": state.paid, "balance": state.balance, "carry_in": state.carry_in,
                     "text": _balance_text(state.balance), "updated_at": sheet.updated_at.isoformat() if sheet.updated_at else None}
@@ -170,16 +167,13 @@ class MyPayroll:
                 out.update(paid=state.paid, balance=state.balance, carry_in=state.carry_in)
             return out
         # a month with a live calculation (going, or the previous one): the owner's fresh calculation with the ticks of the saved sheet
-        calc.wanted = True
         seed, lines = self.payroll.fresh_month(org_id, first, teacher_id, sheet)
         calc.seed = seed
         if lines is None:                                                 # a rate is missing / a manual price: the owner's list falls back on the saved sheet - so do we
-            calc.rate_missing = seed is not None
             if sheet is None:
                 out.update(no_total_reason=NO_RATE, **({"text": NO_RATE_TEXT} if ms.state == GOING else {}))
                 return out
             lines, total = sheet.lines or [], int(sheet.total_amount)
-            calc.frozen = True
             fresh = None
         else:
             total = engine.sheet_total(lines)
