@@ -36,9 +36,9 @@ def test_a_lesson_where_nobody_came_is_paid_as_before(pg_session, clock, basis, 
 
 @pytest.mark.parametrize("basis, total", [("paid", 150_000), ("held", 168_750)])
 def test_my_payroll_is_the_sum_of_the_owner_and_counts_held_lessons_not_attendances(pg_session, clock, basis, total):
-    """Hand (LESSONS 104): the teacher sees the owner's number: 150 000 / 168 750 (a preview, the month is on), ``lessons_held`` = the lessons HELD (1), not the nine attendances; ``lessons_in_pay`` / the old name ``lessons_counted`` = the lessons with a sum (1 as well)."""
+    """Hand (LESSONS 104): the teacher sees the owner's number: 150 000 / 168 750 (a preview, the month is on), ``lessons_held`` = the lessons HELD (1), not the nine attendances; ``lessons_in_pay`` = the lessons with a sum (1 as well)."""
     w, g, people, members = build(pg_session, clock, payers=range(8))
     choose(w, basis)
     hold(w, g, people, "2026-11-25", WED)
     mine = client(w, "A").get(f"{ORG}/me/payroll", params={"month": "2026-11"}).json()
-    assert (mine["total"], mine["lessons_held"], mine["lessons_in_pay"], mine["lessons_counted"], mine["pay_basis"], mine["state"]) == (total, 1, 1, 1, basis, "going") and mine["total"] == calc(w)["total_amount"]
+    assert (mine["total"], mine["lessons_held"], mine["lessons_in_pay"], mine["pay_basis"], mine["state"]) == (total, 1, 1, basis, "going") and mine["total"] == calc(w)["total_amount"]

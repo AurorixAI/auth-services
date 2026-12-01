@@ -127,7 +127,8 @@ def test_the_note_says_what_can_still_change_with_numbers_and_the_right_words():
     assert MyPayrollProfile._note([item("unmarked")] * 5 + [item("in_progress")] * 5 + [item("cancel_pending")], [{"lessons": []}], going, "held") == (
         "Сумма может измениться: 5 уроков без отметки, 5 уроков не закрыты, 1 отменённый урок ждёт подтверждения центра.")
     assert MyPayrollProfile._note([item("in_progress")], [{"lessons": []}], going, "held") == "Сумма может измениться: 1 урок не закрыт."
-    assert MyPayrollProfile._note([item("unpaid_all")], [{"lessons": []}], going, "paid") == "Сумма может измениться: 1 урок ждёт оплаты учеников, зависит от оплат учеников."
+    assert MyPayrollProfile._note([item("unpaid_all")], [{"lessons": []}], going, "paid") == "Сумма может измениться: 1 урок ждёт оплаты учеников."          # C-2: the tail would repeat the words
+    assert MyPayrollProfile._note([item("unmarked"), item("unpaid_all")], [{"lessons": []}], going, "paid") == "Сумма может измениться: 1 урок без отметки, 1 урок ждёт оплаты учеников."
     assert MyPayrollProfile._note([], [{"lessons": []}], going, "paid") == "Сумма может измениться: зависит от оплат учеников."
     assert MyPayrollProfile._note([item("moved"), item("replaced")], [{"lessons": []}], going, "held") is None                  # a moved or replaced lesson changes nothing of the sum
     assert MyPayrollProfile._note([item("cancel_pending")], [{"lessons": []}], ended, "held") == "Зарплата за месяц ещё не сохранена. Сумма может измениться: 1 отменённый урок ждёт подтверждения центра."

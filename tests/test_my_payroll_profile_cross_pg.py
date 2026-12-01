@@ -299,4 +299,6 @@ def test_p12_a_lesson_that_goes_now_is_in_neither_place_and_after_its_end_it_is_
     p = profile(w)
     mine = [i for i in p["not_counted"] if i["date"] == "2026-11-26"]
     assert [(i["reason_code"], i["reason_text"], i["next_text"], i["can_mark"], i["start"], i["end"]) for i in mine] == [("in_progress", "Урок начат и не закрыт", "закройте урок в журнале", True, "16:00", "17:00")]
+    assert [(i["group_name"], i["kind"], i["kind_label"]) for i in mine] == [("Азизов", "individual", "Индивидуально")]               # C-1: the kind of the group is the same word as in the block of the groups
+    assert {(i["kind"], i["kind_label"]) for i in p["not_counted"] if i["group_name"] == "Математика 7"} == {("group", "Группа")}
     assert p["lessons_in_pay"] == 11 and p["not_counted_count"] == 5

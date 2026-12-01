@@ -156,7 +156,7 @@ class MyPayroll:
         calc.state = ms
         basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, ctx.policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
         out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "state": ms.state, "preliminary": ms.preliminary,
-               "lessons_held": ctx.held, "lessons_in_pay": None, "lessons_counted": None, "total": None, "no_total_reason": None, "paid": 0, "balance": None, "carry_in": 0,          # a balance without a total is never given
+               "lessons_held": ctx.held, "lessons_in_pay": None, "total": None, "no_total_reason": None, "paid": 0, "balance": None, "carry_in": 0,          # a balance without a total is never given
                "text": ms.text, "updated_at": None}
         if ms.state == BEFORE_ACCOUNTING:
             return out, calc
@@ -164,7 +164,7 @@ class MyPayroll:
             state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount), fresh_total=None, items=items, carry_in=carry)
             calc.lines = list(sheet.lines or [])
             in_pay = lessons_in_pay(calc.lines)
-            return {**out, "total": int(sheet.total_amount), "lessons_in_pay": in_pay, "lessons_counted": in_pay, "paid": state.paid, "balance": state.balance, "carry_in": state.carry_in,
+            return {**out, "total": int(sheet.total_amount), "lessons_in_pay": in_pay, "paid": state.paid, "balance": state.balance, "carry_in": state.carry_in,
                     "text": _balance_text(state.balance), "updated_at": sheet.updated_at.isoformat() if sheet.updated_at else None}, calc
         out.update(carry_in=carry, updated_at=sheet.updated_at.isoformat() if sheet is not None and sheet.updated_at else None)
         if not has_sum(ms, first, ctx.today):                             # a finished month older than the last one: nothing is recalculated for it (the rule of the price); a sheet saved in it is its total
@@ -188,7 +188,7 @@ class MyPayroll:
         total = engine.sheet_total(lines)
         state = self.payouts.state_in_month(org_id, teacher_id, first, saved_total=int(sheet.total_amount) if sheet is not None else 0, fresh_total=total, items=items, carry_in=carry)
         in_pay = lessons_in_pay(lines)
-        out.update(total=total, lessons_in_pay=in_pay, lessons_counted=in_pay, paid=state.paid, balance=state.balance, carry_in=state.carry_in)
+        out.update(total=total, lessons_in_pay=in_pay, paid=state.paid, balance=state.balance, carry_in=state.carry_in)
         return out, calc
 
     def months(self, org_id: str, teacher_id: UUID) -> List[Dict[str, Any]]:

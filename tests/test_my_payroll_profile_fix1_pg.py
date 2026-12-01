@@ -42,7 +42,7 @@ def test_f1_a_held_lesson_that_waits_for_payments_is_not_a_lesson_without_studen
     p = profile(w)
     assert (p["total"], p["groups"], p["lessons_held"], p["lessons_in_pay"], p["not_counted_count"]) == (0, [], 1, 0, 1)
     assert [(i["date"], i["reason_code"], i["reason_text"], i["next_text"]) for i in p["not_counted"]] == [("2026-11-02", "unpaid_all", "Урок ещё не оплачен учениками", "войдёт в зарплату после оплаты")]
-    assert p["note"] == "Сумма может измениться: 1 урок ждёт оплаты учеников, зависит от оплат учеников."
+    assert p["note"] == "Сумма может измениться: 1 урок ждёт оплаты учеников."
     pay(w, members[0], 450_000, D(2026, 11, 1))
     p = profile(w)
     assert (p["total"], p["lessons_in_pay"], p["not_counted"]) == (18_750, 1, [])

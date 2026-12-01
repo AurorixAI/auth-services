@@ -30,7 +30,7 @@ def test_v8_a_closed_month_is_the_saved_sheet_and_the_answer_has_no_prices_stude
     r = client(w, "A").get(URL, params={"month": "2026-10"})
     assert r.status_code == 200, r.text
     got = r.json()
-    assert (got["state"], got["preliminary"], got["lessons_counted"], got["total"], got["paid"], got["balance"]) == ("saved", False, 2, 250_000, 300_000, -50_000)
+    assert (got["state"], got["preliminary"], got["lessons_in_pay"], got["total"], got["paid"], got["balance"]) == ("saved", False, 2, 250_000, 300_000, -50_000)
     assert got["text"] == "Выплачено вперёд 50 000 сум"
     assert not [k for k in keys_of(got) if FORBIDDEN_KEYS.search(k)], keys_of(got)          # LESSONS 95: the answer carries only what the screen shows
 
@@ -40,14 +40,14 @@ def test_v8_the_teacher_sees_the_saved_sum_even_when_the_data_moved_after_the_cl
     hold(w, g, "lesson-wed", "2026-10-28", {x: "present" for x in st}, start="10:00", end="11:00")      # the fresh total is 375 000 now; the sheet says 250 000
     got = client(w, "A").get(URL, params={"month": "2026-10"}).json()
     # money: the saved sheet is the truth (250 000, two lessons in it); lessons: HELD = the number of the owner's list (R3 Д6, 3 lessons: the repair after the closing is held too), IN PAY = the lessons of the saved sheet
-    assert got["total"] == 250_000 and got["lessons_held"] == 3 and got["lessons_in_pay"] == got["lessons_counted"] == 2 and got["state"] == "saved"
+    assert got["total"] == 250_000 and got["lessons_held"] == 3 and got["lessons_in_pay"] == 2 and "lessons_counted" not in got and got["state"] == "saved"
 
 
 def test_v8_the_current_month_is_preliminary_and_a_finished_month_without_a_saved_sheet_says_so(pg_session, clock):
     w, g, st = _closed(pg_session, clock)
     hold(w, g, "lesson-mon", "2026-11-02", {x: "present" for x in st}, start="10:00", end="11:00")
     current = client(w, "A").get(URL, params={"month": "2026-11"}).json()
-    assert (current["state"], current["preliminary"], current["lessons_held"], current["lessons_in_pay"], current["lessons_counted"], current["total"]) == ("going", True, 1, 1, 1, 125_000)
+    assert (current["state"], current["preliminary"], current["lessons_held"], current["lessons_in_pay"], current["total"]) == ("going", True, 1, 1, 125_000)
     assert current["text"].startswith("Предварительно: сумма может измениться")
     nothing = client(w, "B").get(URL, params={"month": "2026-10"}).json()                              # the other teacher: HIS month, not A's
     assert (nothing["state"], nothing["preliminary"], nothing["total"], nothing["lessons_held"]) == ("ended_unsaved", True, 0, 0) and nothing["text"] == "Зарплата за месяц ещё не сохранена"          # С6: the PREVIOUS month is calculated (B had no lessons: 0)
@@ -154,7 +154,7 @@ def test_r3_d6_lessons_in_my_payroll_are_the_lessons_of_the_owners_list_not_the_
     (row,) = [t for t in listed if t["teacher_id"] == str(w.A.id)]
     mine = client(w, "A").get(URL, params={"month": "2026-11"}).json()
     assert row["lessons_count"] == mine["lessons_held"] == 2                                                 # the old code: 1 here; the lessons IN PAY are 2 as well (a lesson nobody came to has the absent marked and counted)
-    assert mine["lessons_in_pay"] == mine["lessons_counted"] == 2
+    assert mine["lessons_in_pay"] == 2 and "lessons_counted" not in mine
     months = {m["month"]: m for m in client(w, "A").get(f"{URL}/months").json()["items"]}
     assert months["2026-11"]["lessons_held"] == 2 and months["2026-10"]["lessons_held"] == 2
     october = [t for t in client(w, "owner").get(f"{API}/org/payroll/months/2026-10").json()["teachers"] if t["teacher_id"] == str(w.A.id)][0]

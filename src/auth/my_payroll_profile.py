@@ -32,6 +32,7 @@ from .cancellation_kind import CANCELLED_BY_DAY_OFF_TEXT, KIND_WORDS, UNCONFIRME
 from .centre_policy import BASIS_PAID
 from .closed_period import month_last, month_title, unconfirmed_cancellations
 from .lesson_teachers import LessonTeachers
+from .lesson_types import load_book as load_type_book
 from .my_payroll import ENDED_UNSAVED, SAVED, MonthState, MyPayroll, previous_month
 from .ops_rules import hhmm_to_minutes, is_too_old_for_teacher
 from .payroll_service import HeldLesson, TeacherSeed
@@ -101,6 +102,8 @@ class NotCountedOut(BaseModel):
     lesson_id: str
     group_id: str
     group_name: str
+    kind: str
+    kind_label: str
     reason_code: str
     reason_text: str
     next_text: Optional[str] = None
@@ -319,6 +322,13 @@ class MyPayrollProfile:
         unpaid_keys = {_key(*place) for place in engine.unpaid_lesson_places(lines)}
         window = ctx.policy.lesson_window_days
         names = {g: grp.name for g, grp in universe.groups.items()}
+        outside = {UUID(k[0]) for k in held} - {UUID(g) for g in universe.groups}                  # the groups of the lessons a substitute held: not in the universe
+        types = load_type_book(self.db, [*universe.groups.values(), *(self.db.query(Group).filter(Group.id.in_(outside)).all() if outside else [])])
+
+        def kind_of(gid: str, day: str) -> Dict[str, str]:
+            """The kind of the group on the day of the lesson and its word - the same as in the block of the groups (``engine.LESSON_TYPE_LABELS``)."""
+            kind = types.type_at(UUID(gid), date.fromisoformat(day))
+            return {"kind": kind, "kind_label": engine.LESSON_TYPE_LABELS.get(kind, kind)}
 
         def can_mark(day: str) -> bool:
             """The checks the server makes when the teacher marks: the lesson is his (it is - he is its teacher here), not older than the window of the centre, its month is open."""
@@ -331,14 +341,14 @@ class MyPayrollProfile:
                 return
             gid, day, lesson_id = key
             placed[key] = {"date": day, "start": start, "end": end, "lesson_id": lesson_id, "group_id": gid, "group_name": names.get(gid) or (getattr(open_actions.get(key), "groupName", None) or ""),
-                           "reason_code": code, "reason_text": text, "next_text": next_text, "can_mark": mark}
+                           **kind_of(gid, day), "reason_code": code, "reason_text": text, "next_text": next_text, "can_mark": mark}
 
         for key, h in held.items():                                      # source 1: the held lessons that have no place in the sum
             if key in in_pay:
                 continue
             code, text = ((PAY_UNDECIDED, TEXT_PAY_UNDECIDED) if h.pay_state == engine.UNDECIDED else (NO_PAY, TEXT_NO_PAY) if h.pay_state == engine.NO_PAY else (UNPAID_ALL, TEXT_UNPAID_ALL) if key in unpaid_keys else (NO_STUDENTS, TEXT_NO_STUDENTS))
             start, end = split_time(h.time)
-            placed[key] = {"date": key[1], "start": start, "end": end, "lesson_id": key[2], "group_id": key[0], "group_name": h.group_name, "reason_code": code, "reason_text": text,
+            placed[key] = {"date": key[1], "start": start, "end": end, "lesson_id": key[2], "group_id": key[0], "group_name": h.group_name, **kind_of(key[0], key[1]), "reason_code": code, "reason_text": text,
                            "next_text": NEXT_AFTER_PAYMENT if code == UNPAID_ALL else None, "can_mark": False}
         candidates = set(universe.occurrences) | {k for k, r in rows.items() if r.teacher_id == me} | set(open_actions) | pending
         for key in sorted(candidates):
@@ -406,7 +416,7 @@ class MyPayrollProfile:
             parts.append(f"{undecided} {tx.plural(undecided, 'урок ждёт', 'урока ждут', 'уроков ждут')} решения об оплате")
         if unpaid:
             parts.append(f"{unpaid} {tx.plural(unpaid, 'урок ждёт', 'урока ждут', 'уроков ждут')} оплаты учеников")
-        if basis == BASIS_PAID:
+        if basis == BASIS_PAID and not unpaid:                           # with «ждут оплаты учеников» in the list the tail would repeat the same words
             parts.append(NOTE_PAID_TAIL)
         if not parts:
             return None

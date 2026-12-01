@@ -26,7 +26,6 @@ class MyMonth(BaseModel):
     preliminary: bool
     lessons_held: int                       # the lessons the teacher HELD (the number of the owner's list)
     lessons_in_pay: Optional[int] = None    # the lessons with a sum (None: nothing is calculated for the month)
-    lessons_counted: Optional[int] = None   # the old name of ``lessons_in_pay`` - kept for the screen until it is rebuilt (TEACHER-PAYROLL step 2)
     total: Optional[int] = None
     no_total_reason: Optional[str] = None   # no_rate | not_saved - why there is no sum
     paid: int

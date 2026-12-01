@@ -91,8 +91,9 @@ def test_the_world_of_the_mock_gives_the_numbers_of_the_mock(pg_session, clock):
     assert calc["total_amount"] == p["total"] and sorted((g["group_name"], g["total_amount"]) for g in calc["groups"]) == sorted((g["name"], g["total"]) for g in p["groups"])
     # the list of months says the same numbers with the same words (LESSONS 104: one function)
     row = {m["month"]: m for m in client(w, "A").get(f"{LIST}/months").json()["items"]}["2026-11"]
-    assert (row["state"], row["preliminary"], row["text"], row["total"], row["lessons_held"], row["lessons_in_pay"], row["lessons_counted"]) == (
-        p["state"], p["preliminary"], p["text"], p["total"], p["lessons_held"], p["lessons_in_pay"], p["lessons_in_pay"])
+    assert (row["state"], row["preliminary"], row["text"], row["total"], row["lessons_held"], row["lessons_in_pay"]) == (
+        p["state"], p["preliminary"], p["text"], p["total"], p["lessons_held"], p["lessons_in_pay"])
+    assert "lessons_counted" not in row and "lessons_counted" not in p                                       # C-3: the old name is gone from the list and from the profile
 
 
 def test_the_same_world_by_paid_lessons_loses_the_lesson_nobody_paid_for(pg_session, clock):
@@ -296,7 +297,7 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 65                         # the measurement of the profile of a teacher (the number is in the report): the same for 5 and 10 groups, with and without the groups of the others
+QUERIES = 66                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»): the same for 5 and 10 groups, with and without the groups of the others
 
 
 def test_the_number_of_queries_does_not_depend_on_the_lessons_and_the_groups(pg_session, clock):
@@ -333,8 +334,8 @@ def test_the_list_and_the_profile_say_the_same_and_only_the_previous_finished_mo
     assert listed(w)["2026-12"]["state"] == "going" and listed(w)["2026-12"]["total"] == 0
     clock.set("2027-01-05 10:00")
     row, p = listed(w)["2026-11"], profile(w)
-    assert (row["state"], row["total"], row["no_total_reason"], row["lessons_held"], row["lessons_in_pay"], row["lessons_counted"], row["text"]) == (
-        "ended_unsaved", None, "not_saved", 11, None, None, "Зарплата за месяц ещё не сохранена")
+    assert (row["state"], row["total"], row["no_total_reason"], row["lessons_held"], row["lessons_in_pay"], row["text"]) == (
+        "ended_unsaved", None, "not_saved", 11, None, "Зарплата за месяц ещё не сохранена")
     assert (p["state"], p["total"], p["no_total_reason"], p["groups"], p["not_counted"], p["lessons_held"]) == ("ended_unsaved", None, "not_saved", [], None, 11)
     assert "2026-12" not in listed(w) and listed(w)["2027-01"]["state"] == "going"                                       # December had no lesson and no sheet: not in the list (the list is the current month and the months with something)
 
