@@ -31,11 +31,14 @@ change of fee / percent / "include unpaid" on a saved sheet is computed from the
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 LESSON_TYPES = ("group", "mini_group", "pair", "individual")
 LESSON_TYPE_LABELS = {
@@ -354,6 +357,78 @@ def recompute_line(
         default_divisor=default_divisor,
         price_source=line.get("price_source"),
     )
+
+
+# --------------------------------------------------------------- lessons of a line ----
+
+BlockKey = Tuple[Any, Any]                       # (group_id, lesson_type) - the block of the sheet
+LessonKey = Tuple[Any, Any, str, str]            # (group_id, lesson_type, date, lesson_id)
+
+
+def _line_shares(line: Mapping[str, Any], default_divisor: int) -> List[Tuple[Mark, Fraction]]:
+    """``(mark, exact share)`` of every lesson in the sum of a computed / saved line; the share is ``price * p / 100 / D`` (0 without a price).
+    The marks, the price and the ticks are read by the same helpers as ``compute_line`` (``split_marks`` / ``sum_items``)."""
+    fee_override = line.get("monthly_fee") if line.get("fee_overridden") else None
+    _, _, in_sum = split_marks(marks_of(line), bool(line.get("include_unpaid")))
+    items = sum_items(in_sum, line.get("source_fee"), fee_override, default_divisor)
+    percent = line.get("percent")
+    share = Fraction(Decimal(percent)) / 100 if percent is not None else Fraction(0)
+    out: List[Tuple[Mark, Fraction]] = []
+    for mark, (fee, divisor) in zip(in_sum, items):
+        if divisor < 1:
+            raise ValueError("divisor must be positive")
+        out.append((mark, Fraction(fee) * share / divisor if fee else Fraction(0)))
+    return out
+
+
+def line_lesson_amounts(line: Mapping[str, Any], default_divisor: int = DEFAULT_DIVISOR) -> Dict[Tuple[str, str], Optional[int]]:
+    """``{(date, lesson_id): whole sum}`` of the lessons in the sum of ONE line; the sums add up to ``line["amount"]``.
+
+    The line is rounded ONCE (``lessons_amount``); that whole sum is shared among its lessons in proportion to their exact shares by the
+    method of the largest remainders, equal remainders by ``(date, lesson_id)`` ascending.  A frozen line whose lessons do not add up to its
+    saved amount (a sheet saved without the price of a mark) gives ``None`` for each lesson: no sum is guessed."""
+    shares = _line_shares(line, default_divisor)
+    total = round_half_up(sum((share for _, share in shares), Fraction(0)))
+    keys = [(m.day.isoformat(), m.lesson_id) for m, _ in shares]
+    if total != int(line["amount"]):
+        logger.warning("payroll line %s: the lessons add up to %s, the line says %s - lessons go without a sum", line.get("line_key") or line.get("membership_id"), total, line["amount"])
+        return {key: None for key in keys}
+    floors = [share.numerator // share.denominator for _, share in shares]
+    left = total - sum(floors)
+    order = sorted(range(len(shares)), key=lambda i: (-(shares[i][1] - floors[i]), keys[i]))
+    result = dict(zip(keys, floors))
+    for i in order[:left]:
+        result[keys[i]] += 1
+    return result
+
+
+def _per_block(lines: Iterable[Mapping[str, Any]], default_divisor: int) -> Dict[LessonKey, List[Optional[int]]]:
+    cells: Dict[LessonKey, List[Optional[int]]] = {}
+    for line in lines:
+        for (day, lesson_id), amount in line_lesson_amounts(line, default_divisor).items():
+            cells.setdefault((line["group_id"], line["lesson_type"], day, lesson_id), []).append(amount)
+    return cells
+
+
+def lesson_amounts(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Dict[LessonKey, Optional[int]]:
+    """The sum of every lesson of every block ``(group_id, lesson_type)``: ``{(group_id, lesson_type, date, lesson_id): sum}`` - the sum of the
+    sums of the lines on it.  Invariants: the lessons of a line add up to the line, of a block to the block (``group_blocks``), all to
+    ``sheet_total``.  ``None``: a frozen line without the price of a mark is in the lesson (see ``line_lesson_amounts``)."""
+    return {key: (None if None in parts else sum(parts)) for key, parts in _per_block(lines, default_divisor).items()}
+
+
+def lesson_counted(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Dict[LessonKey, int]:
+    """How many marks (students) of a lesson of a block are in the sum - counted, pending excuse, and the unpaid ones with the owner's tick."""
+    return {key: len(parts) for key, parts in _per_block(lines, default_divisor).items()}
+
+
+def unit_range(lines: Iterable[Mapping[str, Any]], default_divisor: int = DEFAULT_DIVISOR) -> Optional[Dict[str, int]]:
+    """The unit of the calculation of a block: ``{"min", "max"}`` of the DIFFERENT exact shares of its lessons (``price * p / 100 / D``), rounded only
+    here for the display.  A zero share (a free student, no price) is not in it; no share at all - ``None``."""
+    shares = {share for line in lines for _, share in _line_shares(line, default_divisor) if share}
+    if not shares:
+        return None
+    return {"min": round_half_up(min(shares)), "max": round_half_up(max(shares))}
 
 
 # ----------------------------------------------------------------- sheets ----
