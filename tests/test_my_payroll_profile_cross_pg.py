@@ -139,7 +139,7 @@ def test_p4_an_additional_lesson_waits_for_the_decision_then_is_not_paid_or_is_p
     p = profile(w)
     waiting = [i for i in p["not_counted"] if i["reason_code"] == "pay_undecided"]
     assert len(waiting) == 2 and all(i["reason_text"] == "Оплата урока ждёт решения центра" for i in waiting) and p["total"] == 1_175_000
-    assert p["note"] == "Сумма может измениться: 1 урок без отметки, 1 отмена ждёт подтверждения, 1 пропуск ждёт решения, 2 урока ждут решения об оплате."
+    assert p["note"] == "Сумма может измениться: 1 урок без отметки, 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения, 2 урока ждут решения об оплате."
     assert client(w, "owner").post(f"{ORG}/one-off-lessons/{ids[0]}/money-decision", json={"decision": "skip"}).status_code == 200
     assert client(w, "owner").post(f"{ORG}/one-off-lessons/{ids[1]}/money-decision", json={"decision": "pay"}).status_code == 200
     p = profile(w)
@@ -164,7 +164,7 @@ def test_p5_a_held_lesson_with_nobody_in_the_calculation_is_in_not_counted_and_t
     p = profile(w)
     assert (p["total"], p["lessons_held"], p["lessons_in_pay"]) == (1_175_000, 12, 11)
     assert ("2026-11-20", "no_students", "Учеников в расчёте нет", None) in [(i["date"], i["reason_code"], i["reason_text"], i["next_text"]) for i in p["not_counted"]]
-    assert p["note"] == "Сумма может измениться: 1 отмена ждёт подтверждения, 1 пропуск ждёт решения."
+    assert p["note"] == "Сумма может измениться: 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения."
     check_invariants(p)
 
 
@@ -241,7 +241,7 @@ def test_p10_the_teacher_marks_a_lesson_inside_the_window_and_it_moves_from_not_
     save(w, w.math, w.people, "2026-11-20", "lesson-fri", who="A", marks=marks_of(w.people, first_present=9))
     p = profile(w)
     assert p["total"] == 1_343_750 and p["lessons_in_pay"] == 12 and "2026-11-20" in [l["date"] for l in block(p, "Математика 7")["lessons"]]
-    assert "2026-11-20" not in [i["date"] for i in p["not_counted"]] and p["note"] == "Сумма может измениться: 1 отмена ждёт подтверждения, 1 пропуск ждёт решения."
+    assert "2026-11-20" not in [i["date"] for i in p["not_counted"]] and p["note"] == "Сумма может измениться: 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения."
     assert p["total"] == calc(w)["total_amount"]
 
 

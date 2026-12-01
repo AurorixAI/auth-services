@@ -1,5 +1,6 @@
 """TEACHER-PAYROLL В: the pure functions of the profile (no database): the state of a month and its edges, the reasons of the difference of a lesson (``present + sum(+) - sum(-) = counted``), the words."""
 import random
+from decimal import Decimal
 from datetime import date
 
 from src.auth import payroll_engine as engine
@@ -111,12 +112,65 @@ def test_places_of_a_block_keep_the_ticks_of_the_owner():
 
 
 def test_the_note_says_what_can_still_change_with_numbers_and_the_right_words():
-    """By hand: 1 / 2 / 5 -> урок / урока / уроков; «1 отмена ждёт», «2 отмены ждут», «5 отмен ждут»; «1 пропуск ждёт», «2 пропуска ждут»."""
+    """By hand: 1 / 2 / 5 -> урок / урока / уроков; «1 урок не закрыт», «2 урока не закрыты», «5 уроков не закрыты»; «1 отменённый урок ждёт», «2 отменённых урока ждут», «5 отменённых уроков ждут»; «1 пропуск
+    ждёт», «2 пропуска ждут»; «3 урока ждут оплаты учеников»; the basis «по оплаченным» ends with «зависит от оплат учеников»; a finished month starts with the words of its state."""
     def item(code):
         return {"reason_code": code}
 
+    going = month_state(D(2026, 11, 1), D(2026, 11, 26), closed=False, accounting_first=START)
+    ended = month_state(D(2026, 11, 1), D(2026, 12, 2), closed=False, accounting_first=START)
+    ended_sheet = month_state(D(2026, 11, 1), D(2026, 12, 2), closed=False, accounting_first=START, has_sheet=True)
     groups = [{"lessons": [{"extra": [{"kind": "excuse_pending", "count": 2}, {"kind": "unexcused", "count": 7}]}]}]
-    note = MyPayrollProfile._note([item("unmarked")] + [item("in_progress")] * 1 + [item("cancel_pending")] * 5 + [item("pay_undecided")], groups)
-    assert note == "Сумма может измениться: 2 урока без отметки, 5 отмен ждут подтверждения, 2 пропуска ждут решения, 1 урок ждёт решения об оплате."
-    assert MyPayrollProfile._note([item("moved"), item("replaced")], [{"lessons": []}]) is None                         # a moved or replaced lesson changes nothing of the sum
-    assert MyPayrollProfile._note([item("cancel_pending")], [{"lessons": []}]) == "Сумма может измениться: 1 отмена ждёт подтверждения."
+    items = [item("unmarked")] + [item("in_progress")] * 2 + [item("cancel_pending")] * 5 + [item("pay_undecided")] + [item("unpaid_all")] * 3
+    assert MyPayrollProfile._note(items, groups, going, "held") == (
+        "Сумма может измениться: 1 урок без отметки, 2 урока не закрыты, 5 отменённых уроков ждут подтверждения центра, 2 пропуска ждут решения, 1 урок ждёт решения об оплате, 3 урока ждут оплаты учеников.")
+    assert MyPayrollProfile._note([item("unmarked")] * 5 + [item("in_progress")] * 5 + [item("cancel_pending")], [{"lessons": []}], going, "held") == (
+        "Сумма может измениться: 5 уроков без отметки, 5 уроков не закрыты, 1 отменённый урок ждёт подтверждения центра.")
+    assert MyPayrollProfile._note([item("in_progress")], [{"lessons": []}], going, "held") == "Сумма может измениться: 1 урок не закрыт."
+    assert MyPayrollProfile._note([item("unpaid_all")], [{"lessons": []}], going, "paid") == "Сумма может измениться: 1 урок ждёт оплаты учеников, зависит от оплат учеников."
+    assert MyPayrollProfile._note([], [{"lessons": []}], going, "paid") == "Сумма может измениться: зависит от оплат учеников."
+    assert MyPayrollProfile._note([item("moved"), item("replaced")], [{"lessons": []}], going, "held") is None                  # a moved or replaced lesson changes nothing of the sum
+    assert MyPayrollProfile._note([item("cancel_pending")], [{"lessons": []}], ended, "held") == "Зарплата за месяц ещё не сохранена. Сумма может измениться: 1 отменённый урок ждёт подтверждения центра."
+    assert MyPayrollProfile._note([item("unmarked")], [{"lessons": []}], ended_sheet, "held") == "Зарплата за месяц ещё не сохранена окончательно. Сумма может измениться: 1 урок без отметки."
+    assert MyPayrollProfile._note([], [{"lessons": []}], ended, "held") is None
+
+
+def test_the_state_of_a_month_with_a_sheet_or_a_payout_before_the_accounting_and_the_words_of_an_advance():
+    """FIX1 п.4 / п.5.  The accounting starts 01.11.2026; October: nothing - «before_accounting»; a sheet or a payout of the month - the state of the sheet (a closed one is ``saved``, an open one
+    ``ended_unsaved``).  A finished unsaved month with a sheet says «не сохранена окончательно», without a sheet «не сохранена»."""
+    october, today = D(2026, 10, 1), D(2026, 11, 3)
+    assert month_state(october, today, closed=False, accounting_first=START).state == BEFORE_ACCOUNTING
+    for kwargs in ({"has_sheet": True}, {"has_payouts": True}, {"has_sheet": True, "has_payouts": True}):
+        assert month_state(october, today, closed=False, accounting_first=START, **kwargs).state == ENDED_UNSAVED, kwargs
+        assert month_state(october, today, closed=True, accounting_first=START, **kwargs).state == SAVED, kwargs
+    assert month_state(october, today, closed=False, accounting_first=START, has_sheet=True).text == "Зарплата за месяц ещё не сохранена окончательно"
+    assert month_state(october, today, closed=False, accounting_first=START, has_payouts=True).text == NOT_SAVED_TEXT
+
+
+def test_the_lessons_of_the_sum_are_counted_from_the_marks_without_a_warning_and_the_numbers_come_in_one_pass(caplog):
+    """FIX1 п.1 / п.7.  A line of three marks: counted 02.11, unpaid 04.11, pending excuse 06.11 (the group G).  ``lesson_places`` = 02 and 06 (the unpaid one is out), ``unpaid_lesson_places`` = 04; with the
+    owner's tick ``include_unpaid`` 04 is in the sum and not «only unpaid».  ``lesson_numbers`` gives the sum and the number of marks of every lesson in one pass and writes the warning of a frozen line
+    ONCE (a line whose lessons do not add up to its amount); ``lesson_places`` writes none."""
+    import logging
+
+    def line(include_unpaid=False, amount=None):
+        marks = [(engine.COUNTED, D(2026, 11, 2)), (engine.UNPAID, D(2026, 11, 4)), (engine.EXCUSED_PENDING, D(2026, 11, 6))]
+        got = engine.compute_line({"line_key": "k", "group_id": "G", "lesson_type": "group"}, [engine.Mark(day, "L" + str(day.day), state, 12, 450_000, True, "group", None) for state, day in marks],
+                                  source_fee=450_000, fee_override=None, include_unpaid=include_unpaid, percent=Decimal("50"))
+        if amount is not None:
+            got = {**got, "amount": amount}
+        return got
+
+    plain = line()
+    assert engine.lesson_places([plain]) == {("G", "2026-11-02", "L2"), ("G", "2026-11-06", "L6")}
+    assert engine.unpaid_lesson_places([plain]) == {("G", "2026-11-04", "L4")}
+    ticked = line(include_unpaid=True)
+    assert engine.lesson_places([ticked]) == {("G", "2026-11-02", "L2"), ("G", "2026-11-04", "L4"), ("G", "2026-11-06", "L6")} and engine.unpaid_lesson_places([ticked]) == set()
+    numbers = engine.lesson_numbers([plain])
+    assert {key[2:]: n for key, (_amount, n) in numbers.items()} == {("2026-11-02", "L2"): 1, ("2026-11-06", "L6"): 1}
+    assert sum(amount for amount, _n in numbers.values()) == plain["amount"] == 37_500                                   # 2 places x 450 000 x 50 % / 12 = 2 x 18 750
+    bent = line(amount=40_000)
+    with caplog.at_level(logging.WARNING, logger=engine.logger.name):
+        assert engine.lesson_places([bent]) and not caplog.records
+        assert all(amount is None for amount, _n in engine.lesson_numbers([bent]).values())
+    assert len(caplog.records) == 1

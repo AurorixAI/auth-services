@@ -84,7 +84,7 @@ def test_the_world_of_the_mock_gives_the_numbers_of_the_mock(pg_session, clock):
         ("2026-11-20", "unmarked", "Без отметки", None, True, "Математика 7"),
         ("2026-11-23", "cancel_pending", "Отменён: Отключили свет", "ждёт подтверждения центра", False, "Математика 7"),
         ("2026-11-25", "moved", "Перенесён на 27.11", None, False, "Математика 7")]
-    assert p["note"] == "Сумма может измениться: 1 урок без отметки, 1 отмена ждёт подтверждения, 1 пропуск ждёт решения."
+    assert p["note"] == "Сумма может измениться: 1 урок без отметки, 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения."
     check_invariants(p)
     # the owner sees the very same sum in «Рассчитать» (LESSONS 104)
     calc = client(w, "owner").post(f"{API}/org/payroll/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id)]}).json()["sheets"][0]
@@ -106,6 +106,7 @@ def test_the_same_world_by_paid_lessons_loses_the_lesson_nobody_paid_for(pg_sess
     assert [(g["name"], g["total"]) for g in p["groups"]] == [("Математика 7", 956_250), ("Азизов", 100_000), ("Физика 9", 100_000)]
     last = p["groups"][0]["lessons"][-1]
     assert (last["date"], last["present"], last["counted"], last["extra"], last["amount"]) == ("2026-11-18", 8, 7, [{"kind": "unpaid", "count": 1}], 131_250)
+    assert p["note"] == "Сумма может измениться: 1 урок без отметки, 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения, зависит от оплат учеников."        # the basis «по оплаченным» ends with its own words
     check_invariants(p)
 
 
@@ -140,7 +141,7 @@ def test_every_lesson_stands_in_exactly_one_place_with_a_day_off_and_an_archived
     assert [(i["date"], i["reason_code"], i["reason_text"]) for i in p["not_counted"]] == [
         ("2026-11-16", "replaced", "Провёл Ли С."), ("2026-11-20", "day_off", "Урок отменён выходным днём центра"), ("2026-11-23", "cancel_pending", "Отменён: Отключили свет"),
         ("2026-11-25", "moved", "Перенесён на 27.11")]
-    assert p["note"] == "Сумма может измениться: 1 отмена ждёт подтверждения, 1 пропуск ждёт решения."          # nothing is left without a mark
+    assert p["note"] == "Сумма может измениться: 1 отменённый урок ждёт подтверждения центра, 1 пропуск ждёт решения."          # nothing is left without a mark
 
 
 # ================================================================================================================== the white list
@@ -189,7 +190,7 @@ def test_a_waiting_cancellation_shows_only_the_reason_written_by_the_teacher(pg_
     assert cancelled["2026-11-20"]["reason_text"] == "Отменён" and cancelled["2026-11-20"]["next_text"] == "ждёт подтверждения центра"
     assert cancelled["2026-11-23"]["reason_text"] == "Отменён: Отключили свет"
     assert "СЕКРЕТ" not in json.dumps(p, ensure_ascii=False)
-    assert p["note"] == "Сумма может измениться: 2 отмены ждут подтверждения, 1 пропуск ждёт решения."              # the lesson of 20.11 is no more «без отметки»
+    assert p["note"] == "Сумма может измениться: 2 отменённых урока ждут подтверждения центра, 1 пропуск ждёт решения."              # the lesson of 20.11 is no more «без отметки»
 
 
 # ================================================================================================================== rights
@@ -295,7 +296,7 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 66                         # the measurement of the profile of a teacher (the number is in the report): the same for 5 and 10 groups, with and without the groups of the others
+QUERIES = 65                         # the measurement of the profile of a teacher (the number is in the report): the same for 5 and 10 groups, with and without the groups of the others
 
 
 def test_the_number_of_queries_does_not_depend_on_the_lessons_and_the_groups(pg_session, clock):

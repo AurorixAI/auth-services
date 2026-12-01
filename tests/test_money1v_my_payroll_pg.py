@@ -127,7 +127,7 @@ def test_d2_a_month_saved_inside_it_after_its_end_shows_the_payouts_not_zero(pg_
     w, g, st, u, lesson = _world_with_an_unpaid_student(pg_session, clock)
     clock.set("2026-11-02 12:00")                                                       # October is over, its sheet was saved INSIDE it: the month is open, not closed
     mine, payout = same_numbers(w, "2026-10")
-    assert mine["state"] == "ended_unsaved" and mine["paid"] == 300_000 and mine["text"] == "Зарплата за месяц ещё не сохранена"     # the old code: not_saved, paid 0 (С6: a finished month without a closed sheet, the previous one: calculated)
+    assert mine["state"] == "ended_unsaved" and mine["paid"] == 300_000 and mine["text"] == "Зарплата за месяц ещё не сохранена окончательно"     # a sheet is there (the advance), the month is not closed: the words say so (FIX1 п.4); the old code: not_saved, paid 0 (С6: a finished month without a closed sheet, the previous one: calculated)
 
 
 def test_d2_a_reopened_month_and_a_closed_month_are_the_numbers_of_the_owner(pg_session, clock):
