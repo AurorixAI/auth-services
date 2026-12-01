@@ -1114,21 +1114,26 @@ class PayrollService:
             return None
         return engine.sheet_total(self._render(teacher, percents, self._carried_changes(sheet), seed.divisor))
 
-    def fresh_lines(self, org_id: str, first: date, teacher_id: UUID, sheet: Optional[PayrollSheet] = None) -> Optional[List[Dict[str, Any]]]:
-        """Money-1 R3 (Д1): the LINES of the fresh calculation of a teacher's month, the owner's way - the saved sheet's ticks («начислить») are carried (``_carried_changes``), a rate that is missing or a manual
-        price of an old sheet gives ``None`` (the saved total stands).  The one calculation behind «Моя зарплата» and the sheet of the owner (LESSONS 104)."""
+    def fresh_month(self, org_id: str, first: date, teacher_id: UUID, sheet: Optional[PayrollSheet] = None) -> Tuple[Optional[MonthSeed], Optional[List[Dict[str, Any]]]]:
+        """``(seed, lines)`` of the fresh calculation of a teacher's month, the owner's way - the saved sheet's ticks («начислить») are carried (``_carried_changes``).  ``lines`` is ``None`` when a rate is missing or a manual
+        price of an old sheet stands (the saved total stands; the seed is ``None`` too for the manual price, which needs no collecting).  ONE ``_collect``: the seed is what the callers need besides the lines (the held lessons, the open ones)."""
         if sheet is not None and self._has_manual_fee(sheet.lines):
-            return None
+            return None, None
         last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
         seed = self._collect(org_id, first, last, teacher_ids={teacher_id})
         teacher = seed.teachers.get(teacher_id)
         if teacher is None and sheet is None:
-            return []
+            return seed, []
         teacher = teacher or TeacherSeed(teacher_id, fingerprint=fingerprint_of(first, teacher_id, []))
         percents = payroll_rates.load_book(self.db, org_id, [teacher_id]).percents_at(teacher_id, first)
         if self._missing_percents(teacher, percents):
-            return None
-        return self._render(teacher, percents, self._carried_changes(sheet), seed.divisor)
+            return seed, None
+        return seed, self._render(teacher, percents, self._carried_changes(sheet), seed.divisor)
+
+    def fresh_lines(self, org_id: str, first: date, teacher_id: UUID, sheet: Optional[PayrollSheet] = None) -> Optional[List[Dict[str, Any]]]:
+        """Money-1 R3 (Д1): the LINES of the fresh calculation of a teacher's month (``fresh_month`` without the seed) - a rate that is missing or a manual price of an old sheet gives ``None``.
+        The one calculation behind «Моя зарплата» and the sheet of the owner (LESSONS 104)."""
+        return self.fresh_month(org_id, first, teacher_id, sheet)[1]
 
     def fresh_month_total(self, org_id: str, first: date, teacher_id: UUID) -> Optional[int]:
         """The total of the month of a teacher as the screen computes it NOW, saved sheet or not (R3 #19: the ONE formula the estimates and the sheet share).  ``None``: a rate is missing."""
