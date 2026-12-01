@@ -322,9 +322,25 @@ class LineSeed:
 
 
 @dataclass
+class HeldLesson:
+    """A lesson the teacher held, as ``_collect`` read it (the facts «Моя зарплата» shows: when, who was there, whom the payment of the lesson waits for) - no second read of the journal."""
+
+    group_id: UUID
+    group_name: str
+    day: date
+    lesson_id: str
+    lesson_type: str                    # the kind of lessons of the group on the DAY of the lesson (the block of the sheet is ``(group_id, lesson_type)``)
+    records: Dict[str, Any]
+    roster: Optional[Set[str]]          # None = a legacy lesson without a snapshot: the marked students
+    time: Optional[str]                 # «10:00–11:00» from the schedule (overrides and one-off lessons included)
+    pay_state: Optional[str]            # #154: ``undecided`` / ``no_pay`` - the money of an additional lesson, else None
+
+
+@dataclass
 class TeacherSeed:
     teacher_id: UUID
     lessons_count: int = 0
+    held: List[HeldLesson] = field(default_factory=list)
     lines: List[LineSeed] = field(default_factory=list)
     groups_by_type: Dict[str, Set[str]] = field(default_factory=dict)
     open_lessons: int = 0
@@ -761,6 +777,10 @@ class PayrollService:
                  for lesson in lessons if (group.id, lesson.day.isoformat(), lesson.lesson_id) in times}
             )
             lesson_time = ", ".join(slots[:3]) + (", …" if len(slots) > 3 else "") if slots else None
+            teacher.held.extend(
+                HeldLesson(group.id, group.name, lesson.day, lesson.lesson_id, types.type_at(group.id, lesson.day), lesson.records, lesson.roster,
+                           times.get((group.id, lesson.day.isoformat(), lesson.lesson_id)), pay_block.get(lesson.attendance_id))
+                for lesson in lessons)
 
             students: Set[str] = set()
             for lesson in lessons:

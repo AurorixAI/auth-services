@@ -11,6 +11,7 @@ from src.core.database import get_db
 
 from .dependencies import require_org_member
 from .my_payroll import MyPayroll
+from .my_payroll_profile import MyPayrollProfile, ProfileOut
 from .payroll_service import PayrollError
 
 router = APIRouter(prefix="/auth", tags=["Payroll"])
@@ -21,10 +22,13 @@ class MyMonth(BaseModel):
     month_label: str
     pay_basis: str                          # B1: what THIS month is paid for (``paid`` | ``held``) and its words - the screen shows «оплачено N из M» only for ``paid``
     pay_basis_words: str
-    state: str  # saved | open_preliminary | not_saved
+    state: str  # going | ended_unsaved | saved | before_accounting (TEACHER-PAYROLL С2: one vocabulary with the profile)
     preliminary: bool
-    lessons_counted: int
+    lessons_held: int                       # the lessons the teacher HELD (the number of the owner's list)
+    lessons_in_pay: Optional[int] = None    # the lessons with a sum (None: nothing is calculated for the month)
+    lessons_counted: Optional[int] = None   # the old name of ``lessons_in_pay`` - kept for the screen until it is rebuilt (TEACHER-PAYROLL step 2)
     total: Optional[int] = None
+    no_total_reason: Optional[str] = None   # no_rate | not_saved - why there is no sum
     paid: int
     balance: int  # > 0 left to pay, < 0 paid forward
     carry_in: int
@@ -48,6 +52,17 @@ def my_payroll(month: str = Query(..., max_length=7), user: dict = Depends(requi
     teacher = _teacher(user)
     try:
         return MyPayroll(db).month(user["org_id"], teacher, month)
+    except PayrollError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
+
+
+@router.get("/org/me/payroll/profile", response_model=ProfileOut)
+def my_payroll_profile(month: str = Query(..., max_length=7), user: dict = Depends(require_org_member), db: Session = Depends(get_db)):
+    """Профиль месяца преподавателя: сумма, группы, каждый урок с суммой и числом учеников в расчёте, уроки, не вошедшие в зарплату (с причиной), выплаты.  Только свои данные; поля — по белому списку,
+    без имён и цен учеников и без чужих процентов."""
+    teacher = _teacher(user)
+    try:
+        return MyPayrollProfile(db).build(user["org_id"], teacher, month)
     except PayrollError as exc:
         raise HTTPException(exc.status_code, exc.detail)
 
