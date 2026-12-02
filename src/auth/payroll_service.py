@@ -1176,6 +1176,8 @@ class PayrollService:
     # ---------------------------------------------------------------- month
 
     def month_overview(self, org_id: str, month: str) -> MonthOverview:
+        from . import lesson_remarks  # lazy: that module imports this one
+
         first, last = parse_month(month)
         seed = self._collect(org_id, first, last, with_open=True)
         sheets = {
@@ -1203,7 +1205,8 @@ class PayrollService:
         carry_ids = set(sheets) | set(seed.teachers) | (earlier - teacher_ids)
         carries = payout_service.carry_ins(org_id, list(carry_ids), first)       # R3 3: the advance of the earlier months, one pair of queries for the month
         advance_only = {tid for tid in earlier - teacher_ids if carries.get(tid, 0) > 0}
-        teacher_ids = teacher_ids | advance_only
+        remarks = lesson_remarks.open_counts(self.db, org_id, first)       # TEACHER-PAYROLL step 2: the authors of the OPEN remarks of the month are listed (even with no lesson and no sheet) - ONE aggregate
+        teacher_ids = teacher_ids | advance_only | set(remarks)
         active = {r[0] for r in self.db.query(OrganizationMember.user_id).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_(teacher_ids),
                                                                                 OrganizationMember.is_active.is_(True)).all()} if teacher_ids else set()
         names = self._names(teacher_ids)
@@ -1215,10 +1218,11 @@ class PayrollService:
             teacher = seed.teachers.get(tid)
             sheet = sheets.get(tid)
             if tid in advance_only:
-                out.append(MonthTeacher(teacher_id=str(tid), teacher_name=names.get(tid), **{f"teacher_{k}": v for k, v in parts.get(tid, {}).items()}, advance_only=True, carry_in=carries.get(tid, 0), member_active=tid in active))
+                out.append(MonthTeacher(teacher_id=str(tid), teacher_name=names.get(tid), **{f"teacher_{k}": v for k, v in parts.get(tid, {}).items()}, advance_only=True, carry_in=carries.get(tid, 0), member_active=tid in active,
+                                        open_remarks=remarks.get(tid, 0)))
                 continue
             # a teacher with unfinished lessons only is listed too: the owner must see what blocks the month
-            if (teacher is None or not (teacher.lessons_count or teacher.open_lessons)) and sheet is None:
+            if (teacher is None or not (teacher.lessons_count or teacher.open_lessons)) and sheet is None and tid not in remarks:
                 continue
             counters = engine.sheet_counters(self._render(teacher, {}, {}, seed.divisor)) if teacher else None
             types = (
@@ -1269,7 +1273,7 @@ class PayrollService:
                         else None
                     ),
                     payout=payout,
-                    carry_in=carries.get(tid, 0), member_active=tid in active,
+                    carry_in=carries.get(tid, 0), member_active=tid in active, open_remarks=remarks.get(tid, 0),
                     warnings=MonthWarnings(
                         open_lessons=None if seed.open_unknown else (teacher.open_lessons if teacher else 0),
                         open_lessons_unknown=seed.open_unknown,

@@ -391,6 +391,7 @@ class MonthTeacher(BaseModel):
     advance_only: bool = False
     carry_in: int = 0
     member_active: bool = True
+    open_remarks: int = 0  # TEACHER-PAYROLL step 2: the OPEN remarks of the teacher about the lessons of the month (a number, no text); the author of one is in the list even with nothing else
 
 
 class MonthOverview(BaseModel):

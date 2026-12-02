@@ -17,6 +17,7 @@ from src.core.database import get_db
 from src.models.auth import Organization
 
 from .dependencies import MONEY_RIGHT_REQUIRED_TEXT, money_rights_flag, require_org_admin, require_payroll_owner
+from .lesson_remarks import LessonRemarkMonthSignal, LessonRemarkOwnerList, LessonRemarkOwnerOut, LessonRemarkResolveBody, LessonRemarks, remark_months
 from .ops_rules import forbidden
 from . import centre_policy, money_effects, payment_status, xlsx_style
 from .payroll_export import UNSAVED_NOTE, XLSX_MIME, build_workbook, export_filename
@@ -369,3 +370,22 @@ def void_payout(
         return PrPayoutService(db).void(user["org_id"], payout_id, user["user_id"], request.reason, _fresh(db, user["org_id"]))
     except PayoutError_ as exc:
         raise _payout_http(exc)
+
+
+# ---- TEACHER-PAYROLL step 2: the remarks of the teachers (the owner only, like every payroll page) ----
+@router.get("/org/payroll/remarks", response_model=LessonRemarkOwnerList)
+def list_lesson_remarks(month: str = Query(..., max_length=7), teacher_id: UUID = Query(...), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Замечания одного преподавателя за месяц: открытые первыми; занятие из снимка; «сейчас в зарплате» — тем же методом и теми же словами, что видит преподаватель."""
+    return LessonRemarks(db).owner_list(user["org_id"], teacher_id, month)
+
+
+@router.post("/org/payroll/remarks/{remark_id}/resolve", response_model=LessonRemarkOwnerOut)
+def resolve_lesson_remark(remark_id: UUID, request: LessonRemarkResolveBody, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Закрыть замечание ответом (необязательным).  Уже закрытое возвращается как есть: первый ответ остаётся.  Чужой центр и несуществующий идентификатор — 404."""
+    return LessonRemarks(db).resolve(user["org_id"], remark_id, UUID(str(user["user_id"])), request.reply)
+
+
+@router.get("/org/payroll/remark-months", response_model=LessonRemarkMonthSignal)
+def lesson_remark_months(user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Месяцы с открытыми замечаниями и их число (сигнал поперёк месяцев: владелец открыл по умолчанию другой месяц)."""
+    return {"items": remark_months(db, user["org_id"])}

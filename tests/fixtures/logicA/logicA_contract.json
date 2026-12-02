@@ -3332,6 +3332,11 @@
             "title": "Missing Rates",
             "type": "array"
           },
+          "open_remarks": {
+            "default": 0,
+            "title": "Open Remarks",
+            "type": "integer"
+          },
           "payout": {
             "anyOf": [
               {
