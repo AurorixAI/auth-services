@@ -143,6 +143,7 @@ LARGE_OVERPAY_PERIODS = 3  # an advance of more than this many periods asks "are
 WARN_PAID_AGO_DAYS = ps.WARN_PAID_AGO_DAYS
 ACCOUNTING_START_AHEAD_DAYS = 31
 ACCOUNTING_START_MIN = date(2020, 1, 1)
+REGIME_BODY_FIELDS = ("period_mode", "billing_anchor", "billing_day", "lessons_per_payment")      # the fields of a PUT that say the WAY of counting (``_regime_fields``)
 
 # a transfer between groups (the warning of the response of ``add_student_to_group``)
 CARRY_CODE = "payment_carried_over"
@@ -598,6 +599,8 @@ class PaymentService:
             return PaymentSettingsChanged(**{**before.model_dump(), "pay_due_example": self.pay_due_example(org_id, wanted.pay_due_days, wanted.pay_due_lessons)}, dry_run=True, impact=impact or AccountingStartImpact(),
                                           regime_impact=regime_impact,
                                           pay_due_impact=self._pay_due_impact(org_id, wanted.pay_due_days, wanted.pay_due_lessons) if due_wanted else None)
+        if not self._regime_differs(self._regime_fields(self._wanted_settings(before, changes)), self._regime_fields(before)):
+            changes = {k: v for k, v in changes.items() if k not in REGIME_BODY_FIELDS}      # правка 3 (А7): a saving that does not change the MEANING of the way writes none of its fields (an old tab, any client: a hidden field is never changed silently)
         block.update(changes)
         if new_start is not None:
             block["accounting_start_date"] = new_start.isoformat()

@@ -39,7 +39,9 @@
     "special": [],
     "special_total": 0,
     "special_truncated": false,
-    "special_by_reason": {}
+    "special_by_reason": {},
+    "unmarked_before_students": 0,
+    "cancel_rows": []
   },
   "pay_due_impact": null
 }

@@ -8282,6 +8282,144 @@
         "title": "RecordVoid",
         "type": "object"
       },
+      "RegimeCancelRow": {
+        "description": "One group with ONE outcome of the cancel: the students (names complete), what the book charges now (with today's saving) and what it will charge after the cancel.",
+        "properties": {
+          "after_cancel": {
+            "$ref": "#/components/schemas/RegimeCancelSide"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "now": {
+            "$ref": "#/components/schemas/RegimeCancelSide"
+          },
+          "student_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Student Names",
+            "type": "array"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group_id",
+          "group_name",
+          "students",
+          "student_names",
+          "now",
+          "after_cancel"
+        ],
+        "title": "RegimeCancelRow",
+        "type": "object"
+      },
+      "RegimeCancelSide": {
+        "description": "A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``amount`` = the price, ``package_size``,\n``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``text`` is the server's sentence of the side - the screen shows it as it is.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "kind": {
+            "enum": [
+              "period",
+              "package",
+              "nothing"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "package_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Size"
+          },
+          "part_text": {
+            "default": "",
+            "title": "Part Text",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_begun",
+                  "running",
+                  "full"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "to",
+          "amount",
+          "part_text",
+          "package_size",
+          "state",
+          "text"
+        ],
+        "title": "RegimeCancelSide",
+        "type": "object"
+      },
       "RegimeFirst": {
         "description": "The first period of the NEW way that differs from the old book: its borders, its sum (may be 0) and the words of the book for a part («9 уроков из 13», «21 день из 31»; empty for a full period).",
         "properties": {
@@ -8344,6 +8482,13 @@
             "default": 0,
             "title": "Already On New Students",
             "type": "integer"
+          },
+          "cancel_rows": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeCancelRow"
+            },
+            "title": "Cancel Rows",
+            "type": "array"
           },
           "cancel_today": {
             "default": false,
@@ -8477,6 +8622,11 @@
             "default": 0,
             "title": "Unchanged Students",
             "type": "integer"
+          },
+          "unmarked_before_students": {
+            "default": 0,
+            "title": "Unmarked Before Students",
+            "type": "integer"
           }
         },
         "required": [
@@ -8500,7 +8650,9 @@
           "special",
           "special_total",
           "special_truncated",
-          "special_by_reason"
+          "special_by_reason",
+          "unmarked_before_students",
+          "cancel_rows"
         ],
         "title": "RegimeImpact",
         "type": "object"
@@ -8531,6 +8683,37 @@
         "title": "RegimeNext",
         "type": "object"
       },
+      "RegimePackageWithout": {
+        "description": "Правка 3 (А6): a student on PACKAGES whose package has not begun - the old way has no period to show: the price of the package and the server's words («пакет из 10 уроков — 500 000 сум, начнётся с первого урока»).\nThe screen tells the two shapes of ``without`` by ``kind`` (a period has no such key) and shows ``text`` as it is.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "package",
+            "default": "package",
+            "title": "Kind",
+            "type": "string"
+          },
+          "package_size": {
+            "title": "Package Size",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "package_size",
+          "amount",
+          "text"
+        ],
+        "title": "RegimePackageWithout",
+        "type": "object"
+      },
       "RegimeRow": {
         "description": "One group with ONE outcome: the students, the old book and the new one.  A package has no dates: ``per_lesson_*`` and ``package_from``.",
         "properties": {
@@ -8553,6 +8736,11 @@
                 "type": "null"
               }
             ]
+          },
+          "depends_on_marks": {
+            "default": false,
+            "title": "Depends On Marks",
+            "type": "boolean"
           },
           "group_id": {
             "title": "Group Id",
@@ -8667,9 +8855,13 @@
                 "$ref": "#/components/schemas/RegimeWithout"
               },
               {
+                "$ref": "#/components/schemas/RegimePackageWithout"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Without"
           }
         },
         "required": [
@@ -8687,7 +8879,8 @@
           "price_amount",
           "unit_before",
           "unit_after",
-          "package_from"
+          "package_from",
+          "depends_on_marks"
         ],
         "title": "RegimeRow",
         "type": "object"
@@ -8734,6 +8927,28 @@
             ],
             "title": "Advance After"
           },
+          "advance_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Before"
+          },
+          "advance_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Text"
+          },
           "after_first": {
             "anyOf": [
               {
@@ -8754,6 +8969,22 @@
               }
             ]
           },
+          "debt_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt After"
+          },
+          "depends_on_marks": {
+            "default": false,
+            "title": "Depends On Marks",
+            "type": "boolean"
+          },
           "group_name": {
             "title": "Group Name",
             "type": "string"
@@ -8768,6 +8999,17 @@
               }
             ],
             "title": "Lessons Paid After"
+          },
+          "lessons_paid_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessons Paid Before"
           },
           "membership_id": {
             "title": "Membership Id",
@@ -8936,9 +9178,13 @@
                 "$ref": "#/components/schemas/RegimeWithout"
               },
               {
+                "$ref": "#/components/schemas/RegimePackageWithout"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Without"
           }
         },
         "required": [
@@ -8963,7 +9209,12 @@
           "paid_until_before",
           "paid_until_after",
           "lessons_paid_after",
-          "advance_after"
+          "advance_after",
+          "depends_on_marks",
+          "lessons_paid_before",
+          "advance_before",
+          "debt_after",
+          "advance_text"
         ],
         "title": "RegimeSpecial",
         "type": "object"

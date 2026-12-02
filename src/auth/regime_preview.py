@@ -15,11 +15,12 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-from src.models.auth import Group, Student, StudentGroup
+from src.models.auth import Group, GroupAttendance, Student, StudentGroup
 
 from . import billing_ledger as bl
 from . import business_clock as bc
 from . import ledger_service as ls
+from . import lesson_state
 from . import money_whatif as mw
 from . import payment_status as ps
 from . import payments_views as pv
@@ -37,6 +38,7 @@ EMPTY_CENTRE_TEXT = "В центре ещё нет учеников и опла�
 NOBODY_TEXT = "Способ оплаты не изменит деньги ни у одного ученика"
 ALL_PACKAGES_TEXT = "У всех учеников идёт пакет — новый способ начнётся, когда он закончится"
 CANCEL_TEXT = "Смена, сохранённая сегодня, отменяется — ни у кого ничего не изменится"
+CANCEL_CHANGES_TEXT = "Смена, сохранённая сегодня, отменяется."
 CANCEL_JOURNAL_TEXT = "Смена способа оплаты, сохранённая сегодня, отменена"       # the record of the journal of a cancel
 
 
@@ -149,6 +151,15 @@ class _Fact:
     pause_until: Optional[date] = None             # reason «pause»: the last day of the pause that moved the switch
     basis: Optional[str] = None
     full_first: bool = False
+    depends_on_marks: bool = False                 # А5: a lesson before the moment of the saving waits for its mark - the day of the switch can still move
+    lessons_paid_before: Optional[int] = None      # А6: a package payer paid ahead: the lessons and the money of the old way that stay unused, the debt of the new way and the words
+    advance_before: Optional[int] = None
+    debt_after: Optional[int] = None
+    advance_text: Optional[str] = None
+
+    @property
+    def prepaid(self) -> bool:
+        return self.paid_before is not None or self.lessons_paid_before is not None
 
     @property
     def per_delta(self) -> Optional[int]:
@@ -211,6 +222,66 @@ def _switch_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: dat
         days = [starts[-1] for _first, last, starts in bl.regime_starts(big, new_regimes).pieces if last is None]
         sw.forecast_on = max((d for d in days if d != date.max), default=None)
     return sw
+
+
+def _lessons_begin(inp: bl.LedgerInput) -> Optional[date]:
+    """The first day whose lessons can count for a package of the student: from the first version «пакет», the accounting start and the start of his stay.  ``None``: the history has no package."""
+    floor = min((r.effective_from for r in inp.regimes if r.mode == bl.LESSONS), default=None)
+    return None if floor is None or not inp.stays else max(floor, inp.accounting_start, min(s.first for s in inp.stays))
+
+
+class _Waiting:
+    """А5: the lessons of the schedule that WAIT FOR A MARK - by the schedule, with a price, inside the stay of the student, not on a pause, not cancelled (any kind: ``lesson_state``), begun before the moment of the calculation, with no
+    closed attendance - and that would be counted for him if he is marked «был».  ONE query of the attendance of all the groups (the schedule is the loader's, read once).  Asked only for a student on PACKAGES: a mark that comes
+    late moves the day his package began, so it moves the day of the switch."""
+
+    def __init__(self, loader: ls.LedgerLoader, inputs: Dict[Any, bl.LedgerInput], now: datetime) -> None:
+        from .service import AuthService  # lazy: service is heavy
+
+        self.now = now
+        self.by_group: Dict[str, List[Tuple[date, str, datetime]]] = {}
+        groups: Dict[Any, Group] = {}
+        low: Dict[Any, date] = {}
+        for mid, inp in inputs.items():
+            begin = _lessons_begin(inp)
+            if begin is not None:
+                group = loader.members[mid][2]
+                groups[group.id] = group
+                low[group.id] = min(low.get(group.id, begin), begin)
+        if not groups:
+            return
+        today = loader.today
+        rows = loader.db.query(GroupAttendance.group_id, GroupAttendance.lesson_date, GroupAttendance.lesson_id, GroupAttendance.status).filter(
+            GroupAttendance.org_id == loader.org_id, GroupAttendance.group_id.in_(list(groups)), GroupAttendance.lesson_date >= min(low.values()).isoformat(),
+            GroupAttendance.lesson_date <= today.isoformat()).all()
+        states = {(r.group_id, r.lesson_date, r.lesson_id or ""): lesson_state.of_row(r) for r in rows}
+        service = AuthService(loader.db)
+        for gid, group in groups.items():
+            for occurrence in loader._occurrences(group, low[gid], today):
+                day, lesson_id = date.fromisoformat(occurrence["occurrenceDate"]), str(occurrence["id"])
+                if occurrence.get("purpose") == "extra" or states.get((gid, day.isoformat(), lesson_id), lesson_state.OPEN) != lesson_state.OPEN:
+                    continue
+                try:
+                    minutes, _ = service._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
+                except ValueError:
+                    continue
+                start = bc.lesson_instant_utc(day, minutes)
+                if start < now:
+                    self.by_group.setdefault(str(gid), []).append((day, lesson_id, start))
+
+    def waits(self, group_id: str, inp: bl.LedgerInput, c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> bool:
+        """Does a lesson that counts for him wait for its mark before the moment ``at`` of the saving of day ``c`` (the days before ``c``, and the lessons of ``c`` that began before ``at``)?"""
+        from .service import membership_covers_instant  # lazy: service is heavy
+
+        begin = _lessons_begin(inp)
+        if begin is None:
+            return False
+        for day, _lesson_id, start in self.by_group.get(group_id, ()):
+            if day < begin or day > c or (day == c and start >= at) or _paused(pauses, day) or bl.lesson_price(inp, day).amount is None:
+                continue
+            if any(s.first <= day and (s.last is None or day <= s.last) and membership_covers_instant(s.joined_at, s.left_at, start) for s in inp.stays):
+                return True
+        return False
 
 
 @dataclass
@@ -309,9 +380,43 @@ def _price_of_a_lesson(fact: _Fact, books: _Books, real: Sequence[Tuple[date, da
         fact.unit_before, fact.unit_after = _unit_words(old_reg, size_before), _unit_words(new_reg, size_after)
 
 
-def _paid_ahead(fact: _Fact, books: _Books) -> None:
-    """A student PAID AHEAD («оплачено до» of the old book lies after the day of the switch): the dates of the old and of the new book and the rest of the money (a package: the lessons paid and the rest).  Whatever the reason of the line is."""
-    if books.old.mode == bl.LESSONS or fact.switch_on is None:
+def _package_without(regime: bl.Regime, amount: int) -> Dict[str, Any]:
+    """А6: what the old way «пакет» has for a student whose package has not begun: the price and the words of the server."""
+    size = regime.package_size
+    return {"kind": "package", "package_size": size, "amount": amount, "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(amount)}, начнётся с первого урока"}
+
+
+def _joined_today(inp: bl.LedgerInput, replaced: Optional[Any], today: date) -> bool:
+    """А4: «пришёл сегодня» is told by the predicate of the BOOK (``joined_after_moment``) with the moment of the FIRST saving of the day: the student joined today after it.  A student whose period began today because of the first
+    saving is an ordinary row.  An entry without a moment (an old one) tells nobody."""
+    return isinstance(replaced, datetime) and bl.joined_after_moment(inp.stays, today, replaced)
+
+
+def _advance_words(fact: _Fact) -> str:
+    """А6: «оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум / долг 50 000 сум»."""
+    tail = f"долг {tx.money(fact.debt_after)}" if fact.debt_after else f"остаток {tx.money(fact.advance_after)}" if fact.advance_after else "остатка нет"
+    return f"оплата пакета {tx.money(fact.advance_before or 0)} — в счёт нового способа, {tail}"
+
+
+def _paid_ahead(fact: _Fact, books: _Books, inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], sw: _Switch) -> None:
+    """A student PAID AHEAD («оплачено до» of the old book lies after the day of the switch; a package payer: lessons paid and not used): the dates of the old and of the new book and the rest of the money (a package: the lessons paid and the rest).
+    Whatever the reason of the line is."""
+    if fact.switch_on is None:
+        return
+    if books.old.mode == bl.LESSONS:
+        if sw.on is None:
+            return                                       # the package is running: the money is in it, nothing is paid ahead of the switch that has no day
+        real = bl.run_ledger(replace(inp, today=books.base.today))        # the REAL lessons: the planned ones would eat the paid package
+        if real.lessons is None or real.lessons.left <= 0 or real.advance <= 0:
+            return
+        fact.lessons_paid_before, fact.advance_before = real.lessons.left, real.advance
+        if books.new.mode == bl.LESSONS:
+            fact.lessons_paid_after = books.new.lessons.covered if books.new.lessons is not None else None
+            fact.advance_after = books.new.partial_credit
+        else:
+            after = bl.run_ledger(replace(inp, regimes=tuple(new_regimes), today=fact.first["to"] if fact.first else books.base.today))      # the account at the end of the first period of the new way
+            fact.advance_after, fact.debt_after = after.advance, after.debt
+        fact.advance_text = _advance_words(fact)
         return
     before = pv.cover_day(books.old)
     if before is None or before <= fact.switch_on:
@@ -324,21 +429,22 @@ def _paid_ahead(fact: _Fact, books: _Books) -> None:
         fact.paid_after, fact.advance_after = pv.cover_day(books.new), _advance(books.new)
 
 
-def _reason_of(fact: _Fact, sw: _Switch, books: _Books, price: pricing.Price, *, replaced: bool, meaning: bool, differing: Optional[int], today: date) -> Optional[str]:
+def _reason_of(fact: _Fact, sw: _Switch, books: _Books, price: pricing.Price, *, joined: bool, meaning: bool, today: date) -> Optional[str]:
     """Why the student is told apart: the FIRST of ``REASONS`` that applies (one list is the order of the chips and the precedence)."""
     holds = {
         "no_price": price.amount is None,
-        "joined_today": replaced and differing is not None and fact.first["from"] <= today,
+        "joined_today": joined,
         "package_running": sw.running or fact.forecast,
         "pause": bool(_pauses_touching(sw, fact, books.periods_old)),
-        "prepaid": fact.paid_before is not None,
+        "prepaid": fact.prepaid,
         "override_price": price.source == pricing.SOURCE_OVERRIDE,
     }
     return next((r for r in REASONS if holds[r]), None)
 
 
-def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date, today_entry: bool, replaced: bool, fact: _Fact) -> _Outcome:
-    """One membership: who he is for the window and the facts of his line (``fact`` comes with the person and is filled)."""
+def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date, today_entry: bool, replaced: Optional[Any], fact: _Fact, waiting: Optional[_Waiting] = None) -> _Outcome:
+    """One membership: who he is for the window and the facts of his line (``fact`` comes with the person and is filled).  ``replaced``: the moment ``at`` of the entry of today that this saving replaces (``datetime``) or ``True`` without a
+    moment (an old entry), ``None`` = nothing is replaced; ``waiting``: the lessons that wait for a mark (А5)."""
     sw = _switch_of(inp, new_regimes, today, today_entry)
     out = _Outcome(already_on_new=sw.already, running=sw.running)
     windows_old = bl.regime_windows(inp.regimes)
@@ -361,6 +467,10 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
         fact.forecast = _forecast_first(inp, new_regimes, books, sw, fact, differing)       # whatever the way he comes from: a date that the schedule gives is never an exact one
     if has_switch and amount and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and new_pkg and old_reg.package_size != new_reg.package_size)):
         _price_of_a_lesson(fact, books, sw.real_pauses, new_reg, old_reg, amount, sw.day or today, differing)
+    if differing is not None and has_switch and amount and old_reg.mode == bl.LESSONS and sw.on == today and fact.without is None:
+        fact.without = _package_without(old_reg, amount)                 # А6: a package that has not begun is what the old way would charge: the word, not «—»
+    if has_switch and waiting is not None and old_reg.mode == bl.LESSONS:
+        fact.depends_on_marks = waiting.waits(fact.group_id, inp, today, new_regimes[-1].at or waiting.now, sw.real_pauses)
     if new_pkg and sw.day is not None and not sw.running:
         fact.package_from = f"с первого урока после {tx.ddmm(sw.day - timedelta(days=1))}"
 
@@ -370,8 +480,8 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
         out.status = "unchanged"
         return out
     out.status, out.fact = "changed", fact
-    _paid_ahead(fact, books)
-    fact.reason = _reason_of(fact, sw, books, price, replaced=replaced, meaning=meaning, differing=differing, today=today)
+    _paid_ahead(fact, books, inp, new_regimes, sw)
+    fact.reason = _reason_of(fact, sw, books, price, joined=_joined_today(inp, replaced, today) and differing is not None, meaning=meaning, today=today)
     if fact.reason == "pause":
         fact.pause_until = max(b for _a, b in _pauses_touching(sw, fact, books.periods_old))
     if fact.reason == "no_price":
@@ -386,7 +496,7 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
 
 def _row_key(f: _Fact) -> Tuple:
     return (f.switch_on, f.group_id, tuple(sorted((f.without or {}).items(), key=str)), tuple(sorted((f.first or {}).items(), key=str)), tuple(sorted((f.nxt or {}).items(), key=str)),
-            f.per_before, f.per_after, f.price_amount, f.unit_before, f.unit_after, f.package_from)
+            f.per_before, f.per_after, f.price_amount, f.unit_before, f.unit_after, f.package_from, f.depends_on_marks)
 
 
 def _closed_today(loader: ls.LedgerLoader, today: date) -> List[Any]:
@@ -411,10 +521,73 @@ def _sections(general: Sequence[_Fact]) -> List[Dict[str, Any]]:
             rows.append({"group_id": head.group_id, "group_name": head.group_name, "students": len(names), "student_names": sorted(names.values(), key=name_key),
                          "without": head.without, "after_first": head.first, "after_next": head.nxt, "per_lesson_before": head.per_before, "per_lesson_after": head.per_after,
                          "per_lesson_delta": head.per_delta, "per_lesson_percent": head.per_percent, "price_amount": head.price_amount, "unit_before": head.unit_before, "unit_after": head.unit_after,
-                         "package_from": head.package_from})
+                         "package_from": head.package_from, "depends_on_marks": head.depends_on_marks})
         rows.sort(key=lambda r: (name_key(r["group_name"]), -r["students"]))
         sections.append({"switch_on": day, "students": len({m.student_id for ms in by_day[day].values() for m in ms}), "rows": rows})
     return sections
+
+
+# ---------------------------------------------------------------------------------------------------------------- the cancel of today's saving (А3)
+
+
+def _charge_key(seg: bl.Segment) -> Tuple:
+    return (seg.kind, seg.days[0] if seg.days else seg.period_start, seg.days[-1] if seg.days else seg.period_end, seg.amount)
+
+
+def _begun_charges(ledger: bl.Ledger) -> List[bl.Segment]:
+    """What the book has CHARGED by its day: the periods and the packages that have begun (a package is charged at its first lesson; a period of a future day is not begun)."""
+    return sorted((s for s in ledger.segments if s.kind in ("period", "package") and s.begun and not s.unpriced), key=_charge_key)
+
+
+def _cancel_side(seg: Optional[bl.Segment], regime: bl.Regime, price: Optional[int]) -> Dict[str, Any]:
+    """The side of a line of the cancel: the first charge that differs, or - when the way is a package and none has begun - the package that begins with the first lesson, else «nothing is charged»."""
+    if seg is not None and seg.kind == "period":
+        first, last = _charge_key(seg)[1:3]
+        part = _part_text(seg)
+        return {"kind": "period", "from": first, "to": last, "amount": seg.amount, "part_text": part, "package_size": None, "state": None,
+                "text": f"{tx.period_text(first, last)}: {tx.money(seg.amount)}" + (f" ({part})" if part else "")}
+    if seg is not None:                                                   # a package that has begun
+        size = regime.package_size
+        full = bool(seg.complete_package)
+        state = "full" if full else "running"
+        tail = "закончился" if full else f"идёт, {len(seg.days)} из {size}"
+        return {"kind": "package", "from": None, "to": None, "amount": seg.price.amount, "part_text": "", "package_size": size, "state": state,
+                "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(seg.price.amount or 0)}, {tail}"}
+    if regime.mode == bl.LESSONS and price:
+        size = regime.package_size
+        return {"kind": "package", "from": None, "to": None, "amount": price, "part_text": "", "package_size": size, "state": "not_begun",
+                "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(price)}, начнётся с первого урока"}
+    return {"kind": "nothing", "from": None, "to": None, "amount": None, "part_text": "", "package_size": None, "state": None, "text": "ничего не начислено"}
+
+
+def _cancel_answer(loader: ls.LedgerLoader, ids: List[Any], new_regimes: Sequence[bl.Regime], today: date, summary: Dict[str, Any]) -> Dict[str, Any]:
+    """А3: the window of the cancel of today's saving.  For every student the book is read TWICE on the REAL lessons (no planned ones) as of today: «now» = with today's saving, «after the cancel» = without it; whoever has a charge begun by
+    today that differs is a line («Сейчас → После отмены»); the lines of one group with the same two sides are one line.  Nothing differs - one sentence."""
+    lines: Dict[Tuple, Dict[str, Any]] = {}
+    students: Set[Any] = set()
+    for mid in ids:
+        if mid not in loader.members:
+            continue
+        membership, student, group, _teacher = loader.members[mid]
+        inp = loader.build_input(mid)
+        now_charges, after_charges = _begun_charges(bl.run_ledger(replace(inp, today=today))), _begun_charges(bl.run_ledger(replace(inp, regimes=tuple(new_regimes), today=today)))
+        keys_now, keys_after = {_charge_key(s) for s in now_charges}, {_charge_key(s) for s in after_charges}
+        only_now, only_after = [s for s in now_charges if _charge_key(s) not in keys_after], [s for s in after_charges if _charge_key(s) not in keys_now]
+        if not only_now and not only_after:
+            continue
+        price = inp.price_at(today).amount
+        now_side = _cancel_side(only_now[0] if only_now else None, inp.regimes[-1], price)
+        after_side = _cancel_side(only_after[0] if only_after else None, new_regimes[-1], price)
+        key = (str(group.id), tuple(sorted(now_side.items(), key=str)), tuple(sorted(after_side.items(), key=str)))
+        line = lines.setdefault(key, {"group_id": str(group.id), "group_name": group.name or "—", "now": now_side, "after_cancel": after_side, "names": {}})
+        line["names"][student.id] = person_name(student.last_name, student.first_name) or "—"
+        students.add(student.id)
+    rows = [{"group_id": ln["group_id"], "group_name": ln["group_name"], "students": len(ln["names"]), "student_names": sorted(ln["names"].values(), key=name_key), "now": ln["now"], "after_cancel": ln["after_cancel"]}
+            for ln in lines.values()]
+    rows.sort(key=lambda r: (name_key(r["group_name"]), name_key(r["student_names"][0]), -r["students"]))
+    summary.update(cancel_rows=rows, students_affected=len(students), empty_reason=None if students else "nobody_changes")
+    summary["text"] = _header(summary, True)
+    return summary
 
 
 def _students_after_touch(n: int) -> str:
@@ -433,6 +606,7 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
         "students_affected": 0, "unchanged_students": 0, "already_on_new_students": 0, "first_switch": None, "latest_switch": None, "all_pay_from": None, "all_pay_day": None, "partial_basis": "none",
         "per_lesson_changes": False, "computed_on": today, "pending_package_students": 0, "no_forecast_students": 0, "replaces_today": mode_words(replaced) if replaced and not cancelled else None,
         "cancel_today": cancelled, "empty_reason": None, "text": "", "sections": [], "special": [], "special_total": 0, "special_truncated": False, "special_by_reason": {},
+        "unmarked_before_students": 0, "cancel_rows": [],
     }
     ids = loader.select(scope="tracked")
     if replaced is not None:
@@ -443,6 +617,12 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
         return summary
     has_today_entry = not cancelled and new_regimes[-1].effective_from == today and new_regimes[-1].defer and len(new_regimes) > 1
     loader.load_facts(ids)
+    if cancelled:
+        return _cancel_answer(loader, ids, new_regimes, today, summary)
+    now = bc.utc_now()
+    inputs = {mid: loader.build_input(mid) for mid in ids if mid in loader.members}
+    waiting = _Waiting(loader, inputs, now) if has_today_entry and any(r.mode == bl.LESSONS for r in loader.settings.regimes) else None        # А5: only for a centre that has packages in its history
+    replaced_at = ls._moment(replaced.get("at")) if replaced is not None else None
     facts: List[_Fact] = []
     unchanged: Set[Any] = set()
     already: Set[Any] = set()
@@ -452,7 +632,7 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
             continue
         membership, student, group, _teacher = loader.members[mid]
         person = _Fact(str(mid), student.id, person_name(student.last_name, student.first_name) or "—", str(group.id), group.name or "—")
-        outcome = _analyse(loader.build_input(mid), new_regimes, today, has_today_entry, replaced is not None, person)
+        outcome = _analyse(inputs[mid], new_regimes, today, has_today_entry, (replaced_at or True) if replaced is not None else None, person, waiting)
         if outcome.already_on_new:
             already.add(student.id)
         if outcome.running:
@@ -479,7 +659,9 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
                            "without": f.without, "after_first": f.first, "after_next": f.nxt, "per_lesson_before": f.per_before, "per_lesson_after": f.per_after, "per_lesson_delta": f.per_delta,
                            "per_lesson_percent": f.per_percent, "price_amount": f.price_amount, "unit_before": f.unit_before, "unit_after": f.unit_after, "pause_until": f.pause_until,
                            "package_from": f.package_from, "paid_until_before": f.paid_before, "paid_until_after": f.paid_after,
-                           "lessons_paid_after": f.lessons_paid_after, "advance_after": f.advance_after} for f in special[:LIST_CAP]]
+                           "lessons_paid_after": f.lessons_paid_after, "advance_after": f.advance_after, "depends_on_marks": f.depends_on_marks, "lessons_paid_before": f.lessons_paid_before,
+                           "advance_before": f.advance_before, "debt_after": f.debt_after, "advance_text": f.advance_text} for f in special[:LIST_CAP]]
+    summary["unmarked_before_students"] = len({f.student_id for f in facts if f.depends_on_marks})
     days = [f.switch_on for f in facts if f.switch_on is not None]
     summary["first_switch"], summary["latest_switch"] = (min(days), max(days)) if days else (None, None)
     summary["per_lesson_changes"] = any(f.per_before is not None and f.per_after is not None and f.per_before != f.per_after for f in facts)
@@ -499,10 +681,12 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
 def _header(s: Dict[str, Any], cancelled: bool) -> str:
     """The sentence over the window: who, when, and from which day everybody pays on the same day (no sums, no «полная цена»)."""
     n = s["students_affected"]
+    if cancelled:
+        return CANCEL_TEXT if not n else f"{CANCEL_CHANGES_TEXT} У {n} {_students_after_touch(n)} изменятся начисления после смены"
     if s["empty_reason"] == "all_packages_running":
         return ALL_PACKAGES_TEXT
     if not n:
-        return CANCEL_TEXT if cancelled else NOBODY_TEXT
+        return NOBODY_TEXT
     first, last = s["first_switch"], s["latest_switch"]
     span = "" if first is None else f", с {tx.ddmm(first)}" if first == last else f", {tx.ddmm(first)}–{tx.ddmm(last)}"
     text = f"Смена коснётся {n} {_students_after_touch(n)}{span}."
@@ -517,4 +701,5 @@ def journal_details(preview: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: v for k, v in preview.items() if k not in ("sections", "special")}
     out["sections"] = [{**sec, "rows": [{**row, "student_names": row["student_names"][:JOURNAL_NAMES], "names_more": max(0, len(row["student_names"]) - JOURNAL_NAMES)} for row in sec["rows"]]} for sec in preview["sections"]]
     out["special"] = preview["special"][:JOURNAL_NAMES]
+    out["cancel_rows"] = [{**row, "student_names": row["student_names"][:JOURNAL_NAMES], "names_more": max(0, len(row["student_names"]) - JOURNAL_NAMES)} for row in preview.get("cancel_rows", [])]
     return out

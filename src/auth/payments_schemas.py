@@ -1833,6 +1833,16 @@ class RegimeWithout(PayModel):
     next_charge_on: Optional[date_type] = None
 
 
+class RegimePackageWithout(PayModel):
+    """Правка 3 (А6): a student on PACKAGES whose package has not begun - the old way has no period to show: the price of the package and the server's words («пакет из 10 уроков — 500 000 сум, начнётся с первого урока»).
+    The screen tells the two shapes of ``without`` by ``kind`` (a period has no such key) and shows ``text`` as it is."""
+
+    kind: Literal["package"] = "package"
+    package_size: int
+    amount: int
+    text: str
+
+
 class RegimeFirst(PayModel):
     """The first period of the NEW way that differs from the old book: its borders, its sum (may be 0) and the words of the book for a part («9 уроков из 13», «21 день из 31»; empty for a full period)."""
 
@@ -1857,7 +1867,7 @@ class RegimeRow(PayModel):
     group_name: str
     students: int
     student_names: List[str] = Field(default_factory=list)
-    without: Optional[RegimeWithout] = None
+    without: Optional[Union[RegimeWithout, RegimePackageWithout]] = None
     after_first: Optional[RegimeFirst] = None
     after_next: Optional[RegimeNext] = None
     per_lesson_before: Optional[int] = None
@@ -1868,6 +1878,7 @@ class RegimeRow(PayModel):
     unit_before: Optional[str] = None
     unit_after: Optional[str] = None
     package_from: Optional[str] = None
+    depends_on_marks: bool = False                    # правка 3 (А5): the day of the switch can still move - a lesson before the moment of the saving waits for its mark (part of the key of the row)
 
 
 class RegimeSection(PayModel):
@@ -1890,7 +1901,7 @@ class RegimeSpecial(PayModel):
     reason: RegimeReason
     switch_on: Optional[date_type] = None
     switch_is_forecast: bool = False
-    without: Optional[RegimeWithout] = None
+    without: Optional[Union[RegimeWithout, RegimePackageWithout]] = None
     after_first: Optional[RegimeFirst] = None
     after_next: Optional[RegimeNext] = None
     per_lesson_before: Optional[int] = None
@@ -1907,6 +1918,38 @@ class RegimeSpecial(PayModel):
     paid_until_after: Optional[date_type] = None      # a package has no date: ``lessons_paid_after`` instead
     lessons_paid_after: Optional[int] = None          # a package: how many lessons the money covers
     advance_after: Optional[int] = None               # the money that lies beyond the last period (a package: beyond the last whole package); it is kept
+    depends_on_marks: bool = False                    # правка 3 (А5): see ``RegimeRow``
+    # правка 3 (А6): a student on PACKAGES who has paid ahead (a package not begun or the rest of a cut one): the lessons and the money of the old way that stay unused, the debt of the new way at the end of its first period and the
+    # server's sentence («оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум» / «…, долг 50 000 сум»)
+    lessons_paid_before: Optional[int] = None
+    advance_before: Optional[int] = None
+    debt_after: Optional[int] = None
+    advance_text: Optional[str] = None
+
+
+class RegimeCancelSide(PayModel):
+    """A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``amount`` = the price, ``package_size``,
+    ``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``text`` is the server's sentence of the side - the screen shows it as it is."""
+
+    kind: Literal["period", "package", "nothing"]
+    from_: Optional[date_type] = Field(None, alias="from")
+    to: Optional[date_type] = None
+    amount: Optional[int] = None
+    part_text: str = ""
+    package_size: Optional[int] = None
+    state: Optional[Literal["not_begun", "running", "full"]] = None
+    text: str = ""
+
+
+class RegimeCancelRow(PayModel):
+    """One group with ONE outcome of the cancel: the students (names complete), what the book charges now (with today's saving) and what it will charge after the cancel."""
+
+    group_id: str
+    group_name: str
+    students: int
+    student_names: List[str] = Field(default_factory=list)
+    now: RegimeCancelSide
+    after_cancel: RegimeCancelSide
 
 
 class RegimeImpact(PayModel):
@@ -1933,6 +1976,8 @@ class RegimeImpact(PayModel):
     special_total: int = 0
     special_truncated: bool = False
     special_by_reason: Dict[str, int] = Field(default_factory=dict)      # by ALL the special before the cut of the list: {reason: number}, in the order of the reasons, only the ones that occur
+    unmarked_before_students: int = 0                 # правка 3 (А5): the students of the list whose day of the switch can still move because a lesson before the moment of the saving has no mark yet (``depends_on_marks``)
+    cancel_rows: List[RegimeCancelRow] = Field(default_factory=list)      # правка 3 (А3): a cancel of today's saving - the students whose charges begun by today differ (the sections and the special are empty then)
 
 
 # ---- lesson type of a group (F14) -------------------------------------------------------------------

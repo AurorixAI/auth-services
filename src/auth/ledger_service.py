@@ -815,8 +815,8 @@ class LedgerLoader:
             self.counted[mid] = [bl.CountedLesson(day, str(lesson_id or ""), starts.get((groups[mid].id, day), {}).get(str(lesson_id or ""))) for day, lesson_id, _ in detail.get(mid, [])]
 
     def _starts_of(self, group: Group, day: date) -> Dict[str, datetime]:
-        """``{lesson id: start by the schedule}`` (naive UTC, ``lesson_start_as_naive_utc``) of the lessons of the group on ``day``; a lesson whose time cannot be read is left out (it counts as «before»)."""
-        from .service import AuthService, lesson_start_as_naive_utc  # lazy: service is heavy
+        """``{lesson id: start by the schedule}`` (naive UTC, ``business_clock.lesson_instant_utc``) of the lessons of the group on ``day``; a lesson whose time cannot be read is left out (it counts as «before»)."""
+        from .service import AuthService  # lazy: service is heavy
 
         service = AuthService(self.db)
         found: Dict[str, datetime] = {}
@@ -825,7 +825,7 @@ class LedgerLoader:
                 minutes, _ = service._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
             except ValueError:
                 continue
-            found[str(occurrence.get("id"))] = lesson_start_as_naive_utc(day, minutes)
+            found[str(occurrence.get("id"))] = bc.lesson_instant_utc(day, minutes)
         return found
 
     # ---------------------------------------------------------------- the schedule (incomplete periods)

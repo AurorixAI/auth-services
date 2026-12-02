@@ -91,7 +91,8 @@ class Regime:
     # LOGIC-A (F12): the version acts for a run from the START OF ITS NEXT PERIOD under the previous regime (see ``_window_starts``)
     # instead of from ``effective_from``; a version without the flag acts from its date as before.
     defer: bool = False
-    # the moment the deferred version was saved (naive UTC): a student who JOINS after it, even on the same day, has no running period and goes by the new mode at once
+    # the moment the deferred version was saved (naive UTC): a student who JOINS after it, even on the same day, has no running period and goes by the new mode at once; and (правка 3) the lessons of the day of the saving that began
+    # by the schedule BEFORE it are the ones that can have begun his package (``_lessons_switch``)
     at: Optional[datetime] = None
 
 
@@ -1036,7 +1037,7 @@ def _window_starts(windows, piece_first: date, priced: List[Tuple[date, Optional
     A version without ``defer`` starts on its date.  A deferred one starts at the first day of the NEXT PERIOD of the regime that
     was in force for the piece on that date (the later decision wins: a deferred version that has not begun yet is not "the
     previous regime"): ``fixed_day`` - the next cell of the grid; ``payment_date`` - the next month of the piece's chain;
-    ``lessons`` - after the package in progress is finished.  A piece that had nothing charged by then switches at once; so does a student
+    ``lessons`` - after the package in progress is finished (it has begun when a lesson that began BY THE SCHEDULE before the moment ``at`` of the saving was held: ``_lessons_switch``).  A piece that had nothing charged by then switches at once; so does a student
     who came after the version was saved (``joined_after(at)``, batch 25.10: he has no running period, his first period goes by the mode in
     force when he came - a student who came EARLIER the same day keeps the running period).
     """
