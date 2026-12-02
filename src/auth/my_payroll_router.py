@@ -2,7 +2,7 @@
 the teacher is the one of the token)."""
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -10,6 +10,7 @@ from uuid import UUID
 from src.core.database import get_db
 
 from .dependencies import require_org_member
+from .lesson_remarks import LessonRemarkCreateBody, LessonRemarks, LessonRemarkTeacherOut
 from .my_payroll import MyPayroll
 from .my_payroll_profile import MyPayrollProfile, ProfileOut
 from .payroll_service import PayrollError
@@ -74,3 +75,19 @@ def my_payroll_months(user: dict = Depends(require_org_member), db: Session = De
         return {"items": MyPayroll(db).months(user["org_id"], teacher)}
     except PayrollError as exc:
         raise HTTPException(exc.status_code, exc.detail)
+
+
+@router.post("/org/me/payroll/remarks", response_model=LessonRemarkTeacherOut, status_code=201)
+def create_lesson_remark(
+    body: LessonRemarkCreateBody,
+    response: Response,
+    idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
+    user: dict = Depends(require_org_member),
+    db: Session = Depends(get_db),
+):
+    """«Сообщить о неточности»: замечание преподавателя к уроку своего месяца (или «Урока нет в списке»).  201 — создано; 200 — повтор того же запроса с тем же ключом (то же замечание).  Отказ — код и готовая фраза."""
+    teacher = _teacher(user)
+    remark, created = LessonRemarks(db).create(user["org_id"], teacher, body, idempotency_key)
+    if not created:
+        response.status_code = 200
+    return remark

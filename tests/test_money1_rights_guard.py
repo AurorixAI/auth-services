@@ -110,6 +110,7 @@ NOT_MONEY = {
     ("POST", f"{P}/org/substitutions/{{request_id}}/withdraw"): "the same",
     ("POST", f"{P}/org/groups/{{group_id}}/lessons/withdraw-cancellation"): "LESSON-RULES С3: the teacher takes back HIS OWN waiting cancellation (``unconfirmed``, neutral for the money: no account moved yet) inside the window of the centre; the answer carries no money",
     ("PUT", f"{P}/org"): "the name and the contacts of the centre", ("PUT", f"{P}/me"): "the profile of the person",
+    ("POST", f"{P}/org/me/payroll/remarks"): "TEACHER-PAYROLL step 2: a remark of a teacher about a lesson of his month is a TEXT for the centre; it neither pays nor changes a lesson or a sum (the close of it is under ``/org/payroll/``, owner only)",
 }
 
 # the owner only (the money of the teachers: LESSONS 45) - stricter than the money right
