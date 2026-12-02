@@ -5849,6 +5849,18 @@
               }
             ],
             "title": "Period Mode"
+          },
+          "preview_computed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Computed On"
           }
         },
         "title": "PaymentSettingsUpdate",
@@ -8434,6 +8446,13 @@
             "title": "Special",
             "type": "array"
           },
+          "special_by_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Special By Reason",
+            "type": "object"
+          },
           "special_total": {
             "default": 0,
             "title": "Special Total",
@@ -8480,7 +8499,8 @@
           "sections",
           "special",
           "special_total",
-          "special_truncated"
+          "special_truncated",
+          "special_by_reason"
         ],
         "title": "RegimeImpact",
         "type": "object"
@@ -8575,6 +8595,39 @@
             ],
             "title": "Per Lesson Before"
           },
+          "per_lesson_delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Lesson Delta"
+          },
+          "per_lesson_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Lesson Percent"
+          },
+          "price_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Amount"
+          },
           "student_names": {
             "items": {
               "type": "string"
@@ -8585,6 +8638,28 @@
           "students": {
             "title": "Students",
             "type": "integer"
+          },
+          "unit_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit After"
+          },
+          "unit_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Before"
           },
           "without": {
             "anyOf": [
@@ -8607,6 +8682,11 @@
           "after_next",
           "per_lesson_before",
           "per_lesson_after",
+          "per_lesson_delta",
+          "per_lesson_percent",
+          "price_amount",
+          "unit_before",
+          "unit_after",
           "package_from"
         ],
         "title": "RegimeRow",
@@ -8678,6 +8758,17 @@
             "title": "Group Name",
             "type": "string"
           },
+          "lessons_paid_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessons Paid After"
+          },
           "membership_id": {
             "title": "Membership Id",
             "type": "string"
@@ -8717,6 +8808,18 @@
             ],
             "title": "Paid Until Before"
           },
+          "pause_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Until"
+          },
           "per_lesson_after": {
             "anyOf": [
               {
@@ -8739,14 +8842,47 @@
             ],
             "title": "Per Lesson Before"
           },
+          "per_lesson_delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Lesson Delta"
+          },
+          "per_lesson_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Lesson Percent"
+          },
+          "price_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Amount"
+          },
           "reason": {
             "enum": [
-              "override_price",
-              "prepaid",
-              "pause",
               "no_price",
+              "joined_today",
               "package_running",
-              "joined_today"
+              "pause",
+              "prepaid",
+              "override_price"
             ],
             "title": "Reason",
             "type": "string"
@@ -8772,6 +8908,28 @@
             ],
             "title": "Switch On"
           },
+          "unit_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit After"
+          },
+          "unit_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Before"
+          },
           "without": {
             "anyOf": [
               {
@@ -8795,9 +8953,16 @@
           "after_next",
           "per_lesson_before",
           "per_lesson_after",
+          "per_lesson_delta",
+          "per_lesson_percent",
+          "price_amount",
+          "unit_before",
+          "unit_after",
+          "pause_until",
           "package_from",
           "paid_until_before",
           "paid_until_after",
+          "lessons_paid_after",
           "advance_after"
         ],
         "title": "RegimeSpecial",

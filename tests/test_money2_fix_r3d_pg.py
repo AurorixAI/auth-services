@@ -426,7 +426,7 @@ def test_d4_a_centre_with_students_keeps_the_old_words_from_today(world, fixed_t
     r = owner(world).put(f"{API}/org/settings/payments", json={"billing_anchor": "payment_date"})
     assert r.status_code == 200
     (row,) = [i for i in journal_of(owner(world)) if i["action"] == "billing_regime_changed"]
-    assert row["details"]["from"] == ps.business_today().isoformat() and "с начала его следующего периода" in row["text"] and EMPTY_TEXT not in row["text"]
+    assert row["details"]["from"] == ps.business_today().isoformat() and row["text"].startswith("Способ оплаты: «Общий месяц для всех» → «Свой месяц у каждого ученика». Смена коснётся 3 ученика") and "Начнёт" not in row["text"] and EMPTY_TEXT not in row["text"]       # FIX1 п. 18: the rule of the next period is the window's words, the record names the way and the outcome
 
 
 # ============================================================================================================ Д5: the small things

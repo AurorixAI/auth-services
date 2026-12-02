@@ -285,6 +285,12 @@ class VoidBreaksRefund(PaymentConflict):
     code = "VOID_BREAKS_REFUND"
 
 
+class RegimePreviewStale(PaymentConflict):
+    """REGIME-PREVIEW FIX1 п. 1: the window the owner confirmed was counted on ANOTHER business day (a saving of the next day is not what the window promised): 409, nothing written, «пересчитайте»."""
+
+    code = "REGIME_PREVIEW_STALE"
+
+
 class PaymentInvalid(PaymentError):
     status_code = 422
 
@@ -539,6 +545,21 @@ class PaymentService:
             "billing_day": settings.billing_day, "lessons_per_payment": settings.lessons_per_payment,
         }
 
+    @staticmethod
+    def _regime_differs(was: Dict[str, Any], now: Dict[str, Any]) -> bool:
+        """Whether the two sets of the fields of the way of counting MEAN another way (``ledger_service.regime_key``): the day of the shared month does not act in a personal month, the size of a package does not act in a
+        calendar way.  A change of a field that does not act writes no entry (a twin entry with ``defer`` would restart every personal chain) and gives no window (FIX1 п. 2)."""
+        return ls.regime_key(ls.regime_from_block(was, date.min)) != ls.regime_key(ls.regime_from_block(now, date.min))
+
+    def _wanted_settings(self, before: PaymentSettings, changes: Dict[str, Any]) -> PaymentSettings:
+        merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "centre_cancel_recalc", "recalc_hint")}
+        return PaymentSettings(**merged)
+
+    def _regime_changes(self, org_id: str, changes: Dict[str, Any]) -> bool:
+        """Whether this PUT changes the way of counting (by meaning)."""
+        before = self.get_settings(org_id)
+        return self._regime_differs(self._regime_fields(before), self._regime_fields(self._wanted_settings(before, changes)))
+
     def update_settings(
         self, org_id: str, actor_id: str, patch: PaymentSettingsUpdate, *, dry_run: bool = False
     ) -> PaymentSettingsChanged:
@@ -546,7 +567,10 @@ class PaymentService:
         to ``billing_history`` from TODAY (what was charged before is never recalculated); ``accounting_start_date`` is
         the owner's (not later than today + 31 days).  ``dry_run``: nothing is written, the result carries the ``impact``."""
         changes = patch.model_dump(exclude_none=True)
+        computed_on = changes.pop("preview_computed_on", None)
         today = ps.business_today()
+        if computed_on is not None and computed_on != today and not dry_run and self._regime_changes(org_id, changes):
+            raise RegimePreviewStale("Расчёт устарел — пересчитайте.")      # the border of the day: the window = the saving (LESSONS 104)
         due_impact = None if dry_run else self._safe_pay_due_impact(org_id, changes)
         pre = None if dry_run else self._precomputed_regime_audit(org_id, {k: v for k, v in changes.items() if k not in ("accounting_start_date", "centre_cancel_recalc")}, today)
         query = self.db.query(Organization).filter(Organization.id == org_id)
@@ -569,7 +593,7 @@ class PaymentService:
             merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "pay_due_example")}
             regime_impact = None
             wanted = PaymentSettings(**{**merged})
-            if self._regime_fields(wanted) != self._regime_fields(before):
+            if self._regime_differs(self._regime_fields(wanted), self._regime_fields(before)):
                 regime_impact = self._regime_impact(org_id, before, wanted, today, block)
             return PaymentSettingsChanged(**{**before.model_dump(), "pay_due_example": self.pay_due_example(org_id, wanted.pay_due_days, wanted.pay_due_lessons)}, dry_run=True, impact=impact or AccountingStartImpact(),
                                           regime_impact=regime_impact,
@@ -587,7 +611,7 @@ class PaymentService:
             now = {"days": after.pay_due_days, "lessons": after.pay_due_lessons}
             audit.append(("pay_due_changed", {"before": was, "after": now, "to_due": due_impact.to_due if due_impact else None, "to_debt": due_impact.to_debt if due_impact else None,
                                               "text": tx.pay_due_changed_text(was, now, due_impact.to_due if due_impact else None, due_impact.to_debt if due_impact else None)}))
-        if self._regime_fields(after) != self._regime_fields(before):
+        if self._regime_differs(self._regime_fields(after), self._regime_fields(before)):
             ready = pre if pre is not None and pre[0] == self._regime_fields(before) and pre[1] == self._regime_fields(after) else None      # worked out before the lock (R3 №12)
             audit.append(("billing_regime_changed", ready[2] if ready is not None else self._safe_regime_audit(org_id, before, after, today)))       # the sums are read BEFORE the new settings are written
             if self._centre_is_empty(org_id):
@@ -680,27 +704,30 @@ class PaymentService:
         """R3d Д4: ``(the day the new mode acts from, the sentence about it)`` for the journal: an empty centre - from the start (as its history says), otherwise from the start of the next period of every student."""
         if self._centre_is_empty(org_id):
             return "min", self.EMPTY_CENTRE_REGIME_TEXT
-        return today.isoformat(), "Начнёт действовать для каждого ученика с начала его следующего периода"
+        return today.isoformat(), ""            # a centre with a past: the rule «с начала следующего периода» is said by the window, the record does not repeat it
 
     def _regime_headline(self, before: PaymentSettings, after: PaymentSettings) -> str:
         was, now = self._regime_fields(before), self._regime_fields(after)
         what = []
         if was["period_mode"] != now["period_mode"] or (now["period_mode"] == "calendar" and was["billing_anchor"] != now["billing_anchor"]):
-            what.append(f"способ «{tx.mode_title(self._mode_key(was))}» → «{tx.mode_title(self._mode_key(now))}»")
+            what.append(f"«{tx.mode_title(self._mode_key(was))}» → «{tx.mode_title(self._mode_key(now))}»")
         if now["period_mode"] == "calendar" and now["billing_anchor"] == "fixed_day" and was["billing_day"] != now["billing_day"] and was["billing_anchor"] == "fixed_day":
             what.append(f"день общего месяца {was['billing_day']}-е → {now['billing_day']}-е")
         if now["period_mode"] == "lessons" and was["lessons_per_payment"] != now["lessons_per_payment"] and was["period_mode"] == "lessons":
             what.append(f"уроков в пакете {was['lessons_per_payment']} → {now['lessons_per_payment']}")
-        return "Изменён способ оплаты: " + "; ".join(what) if what else "Изменены настройки способа оплаты"
+        return "Способ оплаты: " + "; ".join(what) if what else "Изменены настройки способа оплаты"
 
     def _regime_audit(self, org_id: str, before: PaymentSettings, after: PaymentSettings, today: date) -> Dict[str, Any]:
         """The record of a change of the way the centre counts the payments (Money-1 B9): from what to what and the SAME answer the window gave (REGIME-PREVIEW А4: the summary, the sections, the special students)."""
         impact = self._regime_impact(org_id, before, after, today)
         was, now = self._regime_fields(before), self._regime_fields(after)
+        details = rp.journal_details(impact.model_dump(mode="json", by_alias=True))
+        if impact.cancel_today:                    # FIX1 п. 12: the record says it is a cancel: today's version is deleted, there is no entry of the history to name a day of
+            return {"kind": "cancel", "before": was, "after": now, **details, "text": rp.CANCEL_JOURNAL_TEXT}
         from_day, when = self._regime_when(org_id, today)
         head = self._regime_headline(before, after)
-        text = f"{head}. {when}" if from_day == "min" else (f"{head}. {impact.text}" if impact.cancel_today else f"{head}. {when}. {impact.text}")
-        return {"before": was, "after": now, "from": from_day, **rp.journal_details(impact.model_dump(mode="json", by_alias=True)), "text": text}
+        text = f"{head}. {when}" if from_day == "min" else f"{head}. {impact.text}"            # FIX1 п. 18: the rule «начнёт действовать …» is said by the window, not repeated in the record
+        return {"kind": "change", "before": was, "after": now, "from": from_day, **details, "text": text}
 
     def _safe_regime_audit(self, org_id: str, before: PaymentSettings, after: PaymentSettings, today: date) -> Dict[str, Any]:
         """R3 code №1 / №12: the journal never stops the owner from saving the settings - a failure of the sums gives a record WITHOUT sums (and says so)."""
@@ -710,16 +737,15 @@ class PaymentService:
         except Exception:
             logger.exception("the sums of the change of the billing mode could not be worked out org=%s", org_id)
             from_day, when = self._regime_when(org_id, today)
-            return {"before": self._regime_fields(before), "after": self._regime_fields(after), "from": from_day, "sums_available": False,
-                    "text": f"{self._regime_headline(before, after)}. {when}" + ("" if from_day == "min" else ". Суммы по ученикам не посчитаны")}
+            return {"kind": "change", "before": self._regime_fields(before), "after": self._regime_fields(after), "from": from_day, "sums_available": False,
+                    "text": f"{self._regime_headline(before, after)}. " + (when if from_day == "min" else "Суммы по ученикам не посчитаны")}
 
     def _precomputed_regime_audit(self, org_id: str, changes: Dict[str, Any], today: date) -> Optional[Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]]:
         """R3 code №12: the sums of the journal are worked out BEFORE the row of the centre is locked (they read every account of the centre; under ``FOR UPDATE`` every insert with a foreign key
         to the centre - a payment, a mark - waited for them).  ``(fields before, fields after, the record)`` or ``None`` when the way of counting does not change."""
         before = self.get_settings(org_id)
-        merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "centre_cancel_recalc", "recalc_hint")}
-        wanted = PaymentSettings(**merged)
-        if self._regime_fields(wanted) == self._regime_fields(before):
+        wanted = self._wanted_settings(before, changes)
+        if not self._regime_differs(self._regime_fields(wanted), self._regime_fields(before)):
             return None
         return self._regime_fields(before), self._regime_fields(wanted), self._safe_regime_audit(org_id, before, wanted, today)
 

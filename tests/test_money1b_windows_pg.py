@@ -123,11 +123,14 @@ def test_b3_d1_month_to_package_every_student_is_listed_with_the_price_per_lesso
     w = world
     mode_world(w, fixed_today)
     impact = put_settings(w, period_mode="lessons", lessons_per_payment=12)["regime_impact"]
-    assert impact["students_affected"] == 3 and impact["special"] == [] and [(sec["switch_on"], sec["students"], len(sec["rows"])) for sec in impact["sections"]] == [("2026-10-25", 3, 1)]
+    # FIX1 п. 4: the first student PAID AHEAD (600 000 = two months: «оплачено до» 24.11 is after the switch 25.10) - a package keeps that too: he is a line of his own, «prepaid».  The old month 300 000 is charged as it was;
+    # the package of 12 costs 300 000: (600 000 - 300 000) / 300 000 = 1 package = 12 lessons paid, nothing left over.  The other two are ONE row
+    assert impact["students_affected"] == 3 and [(sp["reason"], sp["paid_until_before"], sp["paid_until_after"], sp["lessons_paid_after"], sp["advance_after"]) for sp in impact["special"]] == [("prepaid", "2026-11-24", None, 12, 0)]
+    assert [(sec["switch_on"], sec["students"], len(sec["rows"])) for sec in impact["sections"]] == [("2026-10-25", 2, 1)]
     (row,) = impact["sections"][0]["rows"]
-    assert (row["per_lesson_before"], row["per_lesson_after"]) == ((2 * 300_000 + 13) // 26, 25_000) == (23_077, 25_000) and row["students"] == 3 and len(row["student_names"]) == 3
+    assert (row["per_lesson_before"], row["per_lesson_after"]) == ((2 * 300_000 + 13) // 26, 25_000) == (23_077, 25_000) and row["students"] == 2 and len(row["student_names"]) == 2
     assert row["without"] is None and row["after_first"] is None and row["after_next"] is None and row["package_from"] == "с первого урока после 24.10"       # a package has no dates of periods
-    assert impact["per_lesson_changes"] is True and impact["computed_on"] == "2026-10-21" and impact["text"] == "Смена коснётся 3 ученика, 25.10."
+    assert impact["per_lesson_changes"] is True and impact["computed_on"] == "2026-10-21" and impact["text"] == "Смена коснётся 3 ученика, с 25.10."
 
 
 def test_b3_d1_a_student_with_an_individual_price_is_told_apart(world, fixed_today):
@@ -135,9 +138,11 @@ def test_b3_d1_a_student_with_an_individual_price_is_told_apart(world, fixed_tod
     mode_world(w, fixed_today)
     give_price(w.db, membership(w, w.students[1]), 220_000, reason="скидка")
     impact = put_settings(w, period_mode="lessons", lessons_per_payment=12)["regime_impact"]
-    (only,) = impact["special"]
+    # the first student is paid ahead (FIX1 п. 4: «prepaid» comes before «override_price» only for HIM); the second has the individual price
+    assert [sp["reason"] for sp in impact["special"]] == ["prepaid", "override_price"]
+    only = impact["special"][1]
     assert only["reason"] == "override_price" and (only["per_lesson_before"], only["per_lesson_after"]) == (16_923, 18_333)           # the number 220 000 is the same, its meaning is another: 220 000 / 13 and 220 000 / 12
-    assert impact["special_total"] == 1 and impact["sections"][0]["students"] == 2
+    assert impact["special_total"] == 2 and impact["sections"][0]["students"] == 1
 
 
 def test_b3_h1_the_day_of_the_shared_month_1_to_10_tells_the_transitional_cell(world, fixed_today):
@@ -157,14 +162,18 @@ def test_b3_h1_the_day_of_the_shared_month_1_to_10_tells_the_transitional_cell(w
     assert row["without"] == {"from": "2026-11-01", "to": "2026-11-30", "amount": 300_000, "next_charge_on": "2026-12-01"}
     assert row["after_first"] == {"from": "2026-11-01", "to": "2026-11-09", "amount": 92_000, "part_text": "4 урока из 13"}
     assert row["after_next"] == {"from": "2026-11-10", "amount": 300_000, "unit_text": "за общий месяц с 10-го числа"}
-    assert impact["text"] == "Смена коснётся 3 ученика, 01.11. С 10.11.2026 все платят 10-го числа." and impact["partial_basis"] == "lessons"
+    assert impact["text"] == "Смена коснётся 3 ученика, с 01.11. С 10.11.2026 все платят 10-го числа." and impact["partial_basis"] == "lessons"
 
 
 def test_b3_a_change_that_moves_nobody_has_an_empty_list(world, fixed_today):
     w = world
     mode_world(w, fixed_today)
-    impact = put_settings(w, lessons_per_payment=10)["regime_impact"]                   # the package size of a centre that counts by months moves nothing
-    assert impact["students_affected"] == 0 and impact["sections"] == [] and impact["special"] == [] and impact["unchanged_students"] == 3        # the same periods and sums: nobody is listed, the count says so
+    before = w.org.settings["payments"].get("billing_history")
+    impact = put_settings(w, lessons_per_payment=10)["regime_impact"]                   # the package size of a centre that counts by months moves nothing (FIX1 п. 2: it MEANS the same way - no window at all)
+    assert impact is None                                                                # the same periods and sums for everybody: nothing to tell
+    put_settings(w, lessons_per_payment=10, dry_run=False)
+    w.db.expire_all()
+    assert w.org.settings["payments"].get("billing_history") == before                  # and no twin entry is written
 
 
 # ---- B9: the journal of the money settings ----------------------------------------------------------------------------------------------------
@@ -182,10 +191,11 @@ def test_b9_a_change_of_the_mode_the_day_and_the_recalculation_go_to_the_journal
     assert [r.action for r in rows] == ["billing_regime_changed", "centre_cancel_recalc_changed"]
     first = rows[0].details
     assert first["students_affected"] == 3 and first["before"]["period_mode"] == "calendar" and first["after"]["period_mode"] == "lessons"
-    assert first["text"].startswith("Изменён способ оплаты: способ «Свой месяц у каждого ученика» → «Пакет уроков»")
-    assert "Смена коснётся 3 ученика, 25.10." in first["text"] and rows[0].actor_id == w.owner.id
+    assert first["text"].startswith("Способ оплаты: «Свой месяц у каждого ученика» → «Пакет уроков». Смена коснётся 3 ученика, с 25.10.")
+    assert "Смена коснётся 3 ученика, с 25.10." in first["text"] and rows[0].actor_id == w.owner.id
     (sec,) = first["sections"]                                                                    # REGIME-PREVIEW А4: the SAME answer as the window: sections by the day, the price of a lesson (23 077 -> 25 000), no sums of a 30-day line
-    assert sec["switch_on"] == "2026-10-25" and sec["students"] == 3 and (sec["rows"][0]["per_lesson_before"], sec["rows"][0]["per_lesson_after"]) == (23_077, 25_000) and len(sec["rows"][0]["student_names"]) == 3
+    assert sec["switch_on"] == "2026-10-25" and sec["students"] == 2 and (sec["rows"][0]["per_lesson_before"], sec["rows"][0]["per_lesson_after"]) == (23_077, 25_000) and len(sec["rows"][0]["student_names"]) == 2
+    assert [sp["reason"] for sp in first["special"]] == ["prepaid"] and first["special_by_reason"] == {"prepaid": 1}                # the first student is paid ahead (FIX1 п. 4): his line is apart, the journal keeps it
     assert "charged_before_total" not in first and "horizon_days" not in first and "sums_available" not in first and "items" not in first
     assert rows[1].details["text"].startswith("Перерасчёт за уроки, отменённые центром: выключен → включён; действует на уроки с 21.10.2026")
     shown = owner(w).get(f"{API}/org/settings/payments/history").json()["items"]

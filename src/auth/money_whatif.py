@@ -66,13 +66,13 @@ def forecast_input(inp: bl.LedgerInput, today: date, horizon: date) -> Tuple[bl.
     return replace(inp, counted_lessons=tuple(sorted(tuple(inp.counted_lessons) + extra, key=lambda c: c.day))), len(days)
 
 
-def next_period(inp_old: bl.LedgerInput, inp_new: bl.LedgerInput, reach: date) -> Optional[Dict[str, Any]]:
+def next_period(inp_old: bl.LedgerInput, inp_new: bl.LedgerInput, reach: date, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """Money-1 R3 №4: the FIRST period (cell) of the student that begins on or after ``reach`` and is priced differently, when it begins AFTER ``reach`` (one that begins on it is already in the account of that day) - the first one the change prices differently - as ``{period_from, period_to, amount_before,
     amount_after, difference}``, or ``None`` (no such period, the same sum).  A student on PACKAGES gets the same answer from ``_next_package`` (A5, with ``package: True``).  The ledgers are read at a later day so that the period has BEGUN and is generated even for a student
-    who has paid exactly up to ``reach`` (a period that is not yet begun and not paid for is not built)."""
+    who has paid exactly up to ``reach`` (a period that is not yet begun and not paid for is not built).  ``today``: the REAL today (the inputs are read at ``reach``): the lessons of a package are forecast from it (A5)."""
     probe = reach + timedelta(days=PROBE_DAYS)
     if bl.regime_at(inp_new.regimes, probe).mode == bl.LESSONS:
-        return _next_package(inp_old, inp_new, reach, probe)
+        return _next_package(inp_old, inp_new, reach, probe, today or inp_old.today)
     led_old, led_new = bl.run_ledger(replace(inp_old, today=probe)), bl.run_ledger(replace(inp_new, today=probe))
     if led_new.mode == bl.LESSONS:
         return None
@@ -94,11 +94,12 @@ def next_period(inp_old: bl.LedgerInput, inp_new: bl.LedgerInput, reach: date) -
     return None
 
 
-def _next_package(inp_old: bl.LedgerInput, inp_new: bl.LedgerInput, reach: date, probe: date) -> Optional[Dict[str, Any]]:
+def _next_package(inp_old: bl.LedgerInput, inp_new: bl.LedgerInput, reach: date, probe: date, today: date) -> Optional[Dict[str, Any]]:
     """REGIME-PREVIEW А5 (П-8): the same question for a student on PACKAGES - the first package whose first lesson is on or after ``reach`` and whose price differs.  A package that has begun before ``reach`` keeps the price of its first
-    lesson (Q2), the next one is priced by the new price: the lessons the group has not held yet count as held (``forecast_input``), the same for both books.  The dates are a FORECAST by the schedule (the sentence says «≈»)."""
-    led_old = bl.run_ledger(replace(forecast_input(inp_old, inp_old.today, probe)[0], today=probe))
-    led_new = bl.run_ledger(replace(forecast_input(inp_new, inp_new.today, probe)[0], today=probe))
+    lesson (Q2), the next one is priced by the new price: the lessons the group has not held yet count as held (``forecast_input``) FROM THE REAL TODAY (not from ``reach``: the lessons between today and the day of the price belong to the packages before it), the same for both
+    books.  The dates are a FORECAST by the schedule (the sentence says «≈»)."""
+    led_old = bl.run_ledger(replace(forecast_input(inp_old, today, probe)[0], today=probe))
+    led_new = bl.run_ledger(replace(forecast_input(inp_new, today, probe)[0], today=probe))
     old_by = {s.package_no: s for s in led_old.segments if s.kind == "package"}
     for seg in sorted((s for s in led_new.segments if s.kind == "package"), key=lambda s: s.package_no or 0):
         if seg.period_start < reach:
@@ -163,6 +164,6 @@ def summary_text(count: int, debt_delta: int, advance_delta: int, days_lost: int
         bits.append(f"оплаченных уроков станет меньше на {lessons_lost}")
     if next_count:
         who = tx.plural(next_count, "ученика", "учеников", "учеников")
-        bits.append(f"следующий период {'дороже' if next_delta > 0 else 'дешевле'} на {tx.money(abs(next_delta))} у {next_count} {who}")
+        bits.append(f"следующий период или пакет {'дороже' if next_delta > 0 else 'дешевле'} на {tx.money(abs(next_delta))} у {next_count} {who}")
     tail = ": " + ", ".join(bits) if bits else ""
     return f"Изменится у {count} {word}{tail}"

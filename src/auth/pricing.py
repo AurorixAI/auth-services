@@ -1017,7 +1017,7 @@ class PricingService:
             if before.covered_through and after.covered_through and after.covered_through < before.covered_through:
                 lost = (before.covered_through - after.covered_through).days
             snap_before, snap_after = mw.snapshot(before), mw.snapshot(after)
-            nxt = mw.next_period(inp_old, inp_new, reach) if membership.is_active else None     # R3 №4: the student who pays in time and whose NEXT period costs another sum
+            nxt = mw.next_period(inp_old, inp_new, reach, today) if membership.is_active else None     # R3 №4: the student who pays in time and whose NEXT period costs another sum
             if not mw.changed(snap_before, snap_after) and nxt is None:
                 continue
             if after.debt > before.debt:

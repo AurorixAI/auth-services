@@ -4,11 +4,14 @@ LESSONS 104 / 221: the window does not compare two accounts on a service day.  F
 (``history after``, the SAME function the saving uses: ``ledger_service.regime_history_after``) - on ONE day ``probe`` (the day of the switch + two periods, the same for both), and tells the PERIODS of
 the new book: the first one that differs (its dates, its sum, «9 уроков из 13»), the next one, and what the old book would have charged from that day.  Every date is a border of a period of the book.
 Students with the same outcome in one group are one row; the groups are made BEFORE any cut (the count of students never depends on the size of the list).
+The days a new way begins for a piece of the stay are asked of ``billing_ledger.regime_starts`` - the one function of the book (no copy of its core lives here).
 
-Pure of the schema: ``build_preview`` returns a dict that ``payments_schemas.RegimeImpact`` validates; ``journal_details`` is the same answer for the journal of the settings (names cut to 50 per row)."""
+The module reads the facts through the loader (the memberships closed today too); it writes nothing.  ``build_preview`` returns a dict that ``payments_schemas.RegimeImpact`` validates; ``journal_details`` is
+the same answer for the journal of the settings (names cut to 50 per row)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -21,6 +24,7 @@ from . import money_whatif as mw
 from . import payment_status as ps
 from . import payments_views as pv
 from . import payments_texts as tx
+from . import pricing
 from .payments_files import person_name
 
 PROBE_DAYS = 62                  # «the day of the switch + two periods» (a period is at most 31 days; a pause is added on top)
@@ -33,6 +37,7 @@ EMPTY_CENTRE_TEXT = "В центре ещё нет учеников и опла�
 NOBODY_TEXT = "Способ оплаты не изменит деньги ни у одного ученика"
 ALL_PACKAGES_TEXT = "У всех учеников идёт пакет — новый способ начнётся, когда он закончится"
 CANCEL_TEXT = "Смена, сохранённая сегодня, отменяется — ни у кого ничего не изменится"
+CANCEL_JOURNAL_TEXT = "Смена способа оплаты, сохранённая сегодня, отменена"       # the record of the journal of a cancel
 
 
 # ---------------------------------------------------------------------------------------------------------------- words
@@ -57,6 +62,11 @@ def unit_text(regime: bl.Regime) -> str:
     return "за месяц"
 
 
+def _unit_words(regime: bl.Regime, lessons: int) -> str:
+    """The unit of a price for the columns «Было / Станет»: «месяц, 13 уроков» / «пакет, 12 уроков» (the lessons of the month are those the price of a lesson is counted by)."""
+    return f"{'пакет' if regime.mode == bl.LESSONS else 'месяц'}, {lessons} {tx.lessons_word(lessons)}"
+
+
 def _part_text(seg: bl.Segment) -> str:
     """The words of the book for an incomplete period; empty for a full one."""
     if seg.basis == "lessons" and seg.lessons_in_part is not None and seg.lessons_in_period is not None:
@@ -75,21 +85,42 @@ def _ddmm_range(first: Optional[date], last: Optional[date]) -> str:
 # ---------------------------------------------------------------------------------------------------------------- the facts of one membership
 
 
-def _first(seg: bl.Segment) -> date:
-    """The first day of the period of the student: a cell of the shared month is entered on the first day of HIS part; a personal period begins on its own border."""
-    return seg.days[0] if seg.by_cell and seg.days else seg.period_start
+def _paused(pauses: Sequence[Tuple[date, date]], day: date) -> bool:
+    return any(a <= day <= b for a, b in pauses)
 
 
-def _last(seg: bl.Segment) -> date:
-    return seg.days[-1] if seg.days else seg.period_end
+def _edges(seg: bl.Segment, pauses: Sequence[Tuple[date, date]], not_before: Optional[date] = None) -> Tuple[date, date]:
+    """The BORDERS of the period of the student (FIX1 п. 10): a cell of the shared month is entered on the first day of HIS part, a personal period begins on its own border; the paused days at the edge of the part are
+    inside it (a pause does not move a border: it is told by the reason «pause»).  ``not_before``: the day the new way begins for him - the days before it belong to the old book."""
+    first = seg.days[0] if seg.by_cell and seg.days else seg.period_start
+    floor = max(seg.period_start, not_before or seg.period_start)
+    while seg.by_cell and seg.days and first > floor and _paused(pauses, first - timedelta(days=1)):
+        first -= timedelta(days=1)
+    last = seg.days[-1] if seg.days else seg.period_end
+    while seg.days and last < seg.period_end and _paused(pauses, last + timedelta(days=1)):
+        last += timedelta(days=1)
+    return first, last
 
 
-def _key(seg: bl.Segment) -> Tuple[date, date, int]:
-    return _first(seg), _last(seg), seg.amount
+def _key(seg: bl.Segment, pauses: Sequence[Tuple[date, date]], not_before: Optional[date] = None) -> Tuple[date, date, int]:
+    first, last = _edges(seg, pauses, not_before)
+    return first, last, seg.amount
+
+
+def name_key(name: str) -> str:
+    """The order of the Russian alphabet: «ё» stands with «е» (by the code point it would be the first letter of the alphabet and «ё» the one after «я»); the rest of the letters (including «й») are in order already."""
+    return name.casefold().replace("ё", "е")
 
 
 def _half_up(price: int, size: int) -> Optional[int]:
     return (2 * price + size) // (2 * size) if size else None
+
+
+def _percent(before: Optional[int], after: Optional[int]) -> Optional[int]:
+    """The change of the price of a lesson in whole percent, the half goes UP (4 487 / 53 846 = 8.3 -> 8; 33 654 / 53 846 = 62.5005 -> 63; -2.5 -> -2)."""
+    if not before or after is None:
+        return None
+    return (200 * (after - before) + before) // (2 * before)
 
 
 @dataclass
@@ -108,11 +139,24 @@ class _Fact:
     per_before: Optional[int] = None
     per_after: Optional[int] = None
     package_from: Optional[str] = None
-    paid_before: Optional[date] = None
+    paid_before: Optional[date] = None             # «оплачено до» of the old book, when it lies after the day of the switch (a student paid ahead)
     paid_after: Optional[date] = None
+    lessons_paid_after: Optional[int] = None       # a package: the lessons covered by the money
     advance_after: Optional[int] = None
+    price_amount: Optional[int] = None             # a package takes part: the price (the number) and the words of its unit before / after for the columns «Было / Станет»
+    unit_before: Optional[str] = None
+    unit_after: Optional[str] = None
+    pause_until: Optional[date] = None             # reason «pause»: the last day of the pause that moved the switch
     basis: Optional[str] = None
     full_first: bool = False
+
+    @property
+    def per_delta(self) -> Optional[int]:
+        return None if self.per_before is None or self.per_after is None else self.per_after - self.per_before
+
+    @property
+    def per_percent(self) -> Optional[int]:
+        return _percent(self.per_before, self.per_after)
 
 
 @dataclass
@@ -123,124 +167,77 @@ class _Outcome:
     running: bool = False                # a package is in progress: the new way begins when it is finished
 
 
-def _pieces(inp: bl.LedgerInput, windows_new: Sequence, windows_old: Sequence, today: date, today_entry: bool):
-    """For every open or later-closing piece of the stay: the first day of the new way (``date.max`` = never until the package is finished), and the day it acts for HIM in the old history.
-    ``(ons, running, already, old_regime_before)``: the days, a package in progress, the new way already acts for somebody today, the regime that acted for him before the switch."""
-    _, _, _, pauses, spans, _ = bl._pieces_of(inp)
-    priced = sorted(c.day for c in bl.held_lessons(inp) if bl.lesson_price(inp, c.day).amount is not None)
+@dataclass
+class _Switch:
+    """Which pieces of the stay of ONE membership change the way, and on which day (the selection; ``_switch_of``)."""
+
+    on: Optional[date] = None                      # the last of the first days of the new way over the pieces that switch
+    starts_old: Optional[Sequence[date]] = None    # the starts of the old history for that piece (or for the piece with a package in progress)
+    running: bool = False                          # no piece switches, a package is in progress: the new way begins when it is finished
+    already: bool = False                          # the new way already acts for somebody today
+    forecast_on: Optional[date] = None             # the end of the package in progress by the schedule (the lessons not held yet count as held)
+    pauses: Sequence[Tuple[date, date]] = ()       # with the gaps of a bridged return: they prolong the probe
+    real_pauses: Sequence[Tuple[date, date]] = ()  # the ones the student asked for
+
+    @property
+    def day(self) -> Optional[date]:
+        return self.on or self.forecast_on
+
+
+def _switch_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date, today_entry: bool) -> _Switch:
+    """The selection and the day of the switch.  Without today's entry (a cancel) nobody switches.  A piece of the stay switches on the day ``regime_starts`` gives it for the NEW history; ``date.max`` is
+    «when the package in progress is finished» - then the schedule gives the forecast (``mw.forecast_input``)."""
+    windows_old = bl.regime_windows(inp.regimes)
+    old = bl.regime_starts(inp, inp.regimes)
+    sw = _Switch(pauses=old.pauses, real_pauses=old.real_pauses)
+    if not today_entry:
+        return sw
+    new_key = ls.regime_key(bl.regime_windows(new_regimes)[-1][0])
     ons: List[Tuple[date, Sequence[date]]] = []
     running_old: Optional[Sequence[date]] = None
-    already = False
-    new_key = ls.regime_key(windows_new[-1][0])
-    for first, last in spans:
-        check = bl._fresh_stay_check(inp.stays, first)
-        if not today_entry:
-            continue
-        starts_old = bl._window_starts(windows_old, first, priced, pauses, check)
+    for (_first, last, starts_old), (_f, _l, starts_new) in zip(old.pieces, bl.regime_starts(inp, new_regimes).pieces):
         if ls.regime_key(windows_old[max(i for i, d in enumerate(starts_old) if d <= today)][0]) == new_key:
-            already = True
-        day = bl._window_starts(windows_new, first, priced, pauses, check)[-1]
+            sw.already = True
+        day = starts_new[-1]
         if day == date.max:
             running_old = starts_old
         elif last is None or day <= last:
             ons.append((day, starts_old))
-    return ons, running_old, already, spans, pauses
-
-
-def _old_regime(windows_old: Sequence, starts_old: Sequence[date], before: date) -> bl.Regime:
-    """The regime of the OLD history that acted for the piece on the day ``before`` (a window acts from the start the history gives HIM, not from its date)."""
-    return windows_old[max(i for i, d in enumerate(starts_old) if d <= before)][0]
-
-
-def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date, has_today_entry: bool, replaced: bool, student_name: str, group_id: str, group_name: str,
-             membership_id: str, student_id: Any) -> _Outcome:
-    windows_new, windows_old = bl.regime_windows(new_regimes), bl.regime_windows(inp.regimes)
-    new_reg = windows_new[-1][0]
-    ons, running_old, already, spans, pauses = _pieces(inp, windows_new, windows_old, today, has_today_entry)
-    out = _Outcome(already_on_new=already)
-    on = max((d for d, _ in ons), default=None)
-    starts_old = next((s for d, s in ons if d == on), None) if on else running_old
-    running = on is None and running_old is not None
-    out.running = running
-    # a package in progress: the end of it by the schedule is the forecast of the switch (the lessons not held yet count as held)
-    fc_on: Optional[date] = None
-    if running:
+    sw.on = max((d for d, _ in ons), default=None)
+    sw.running = sw.on is None and running_old is not None
+    sw.starts_old = next((s for d, s in ons if d == sw.on), None) if sw.on else running_old
+    if sw.running:
         big, _planned = mw.forecast_input(inp, today, today + timedelta(days=FORECAST_DAYS))
-        priced = sorted(c.day for c in bl.held_lessons(big) if bl.lesson_price(big, c.day).amount is not None)
-        days = [bl._window_starts(windows_new, first, priced, pauses, bl._fresh_stay_check(inp.stays, first))[-1] for first, last in spans if last is None]
-        days = [d for d in days if d != date.max]
-        fc_on = max(days, default=None)
-    switch_on = on or fc_on
-    has_switch = has_today_entry and (on is not None or running)
-    probe = (switch_on or today) + timedelta(days=PROBE_DAYS + sum((b - a).days + 1 for a, b in pauses))
-    old_reg = _old_regime(windows_old, starts_old, (switch_on or today) - timedelta(days=1)) if starts_old else windows_old[-1][0]
+        days = [starts[-1] for _first, last, starts in bl.regime_starts(big, new_regimes).pieces if last is None]
+        sw.forecast_on = max((d for d in days if d != date.max), default=None)
+    return sw
+
+
+@dataclass
+class _Books:
+    """The OLD and the NEW account of the membership on the ONE day-probe, and their periods (the new ones only for a calendar way: a package has no periods)."""
+
+    base: bl.LedgerInput
+    old: bl.Ledger
+    new: bl.Ledger
+    periods_old: List[bl.Segment]
+    periods_new: List[bl.Segment]
+
+
+def _books_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], sw: _Switch, today: date, new_pkg: bool) -> _Books:
+    probe = (sw.day or today) + timedelta(days=PROBE_DAYS + sum((b - a).days + 1 for a, b in sw.pauses))
     uses_packages = any(r.mode == bl.LESSONS for r in (*inp.regimes, *new_regimes))
     base = replace(mw.forecast_input(inp, today, probe)[0] if uses_packages else inp, today=probe)
-    new_pkg = new_reg.mode == bl.LESSONS
-    ledger_old = bl.run_ledger(base)
-    ledger_new = None if new_pkg else bl.run_ledger(replace(base, regimes=tuple(new_regimes)))
-    periods_old = sorted((s for s in ledger_old.segments if s.kind == "period"), key=lambda s: (_first(s), s.period_start))
-    periods_new = sorted((s for s in ledger_new.segments if s.kind == "period"), key=lambda s: (_first(s), s.period_start)) if ledger_new else []
+    old, new = bl.run_ledger(base), bl.run_ledger(replace(base, regimes=tuple(new_regimes)))
+    real = sw.real_pauses
+    periods_old = sorted((s for s in old.segments if s.kind == "period"), key=lambda s: (_edges(s, real)[0], s.period_start))
+    periods_new = [] if new_pkg else sorted((s for s in new.segments if s.kind == "period"), key=lambda s: (_edges(s, real, sw.day)[0], s.period_start))
+    return _Books(base, old, new, periods_old, periods_new)
 
-    price_ref = switch_on or today
-    price = inp.price_at(price_ref)
-    if price.amount is None and inp.first_priced_day(price_ref) is not None:
-        price = inp.price_at(inp.first_priced_day(price_ref))
-    amount = price.amount
-    meaning = bool(amount) and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and ls.regime_key(old_reg) != ls.regime_key(new_reg)))
-    fact = _Fact(str(membership_id), student_id, student_name, str(group_id), group_name, switch_on=switch_on, forecast=running and fc_on is not None)
 
-    differing: Optional[int] = None
-    if periods_new and (has_switch or not has_today_entry) and (switch_on is not None or not has_today_entry):
-        keys_old = {_key(s) for s in periods_old}
-        # a cancel of today's saving: the version never began for anybody, so what it would have given later is not «changed»; only a period already begun (a student who came after it) is recalculated
-        differing = next((i for i, s in enumerate(periods_new) if _key(s) not in keys_old and (has_today_entry or _first(s) <= today)), None)
-    if differing is not None:
-        seg = periods_new[differing]
-        fact.switch_on = _first(seg)
-        fact.first = {"from": _first(seg), "to": _last(seg), "amount": seg.amount, "part_text": _part_text(seg)}
-        fact.basis, fact.full_first = seg.basis, seg.basis == "full"
-        after = periods_new[differing + 1] if differing + 1 < len(periods_new) else None
-        fact.nxt = {"from": _first(after), "amount": after.amount, "unit_text": unit_text(new_reg)} if after else None
-        old_seg = next((s for s in periods_old if _first(s) <= fact.switch_on <= _last(s)), None) or next((s for s in periods_old if _first(s) >= fact.switch_on), None)
-        if old_seg is not None and old_reg.mode != bl.LESSONS:
-            later = next((s for s in periods_old if _first(s) > _last(old_seg)), None)
-            fact.without = {"from": _first(old_seg), "to": _last(old_seg), "amount": old_seg.amount,
-                            "next_charge_on": _first(later) if later else _last(old_seg) + timedelta(days=1)}
-    # the price of a lesson: only when the KIND of the way changes or the size of a package (the same rule as before)
-    if has_switch and amount and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and new_pkg and old_reg.package_size != new_reg.package_size)):
-        size_before = old_reg.package_size if old_reg.mode == bl.LESSONS else _lessons_of(base, next((s for s in periods_old if _first(s) <= (switch_on or today) <= _last(s)), None))
-        size_after = new_reg.package_size if new_pkg else _lessons_of(base, next((s for s in periods_new[differing or 0:] if s.basis == "full"), None))
-        fact.per_before, fact.per_after = _half_up(amount, size_before or 0), _half_up(amount, size_after or 0)
-    if new_pkg and switch_on is not None and not running:
-        fact.package_from = f"с первого урока после {tx.ddmm(switch_on - timedelta(days=1))}"
-
-    if not has_switch and differing is None:
-        return out
-    if differing is None and not (meaning or amount is None):
-        out.status = "unchanged"
-        return out
-    out.status, out.fact = "changed", fact
-    if ledger_new is not None and ledger_old.mode != bl.LESSONS and ledger_new.mode != bl.LESSONS and fact.first:
-        fact.paid_before, fact.paid_after = pv.cover_day(ledger_old), pv.cover_day(ledger_new)
-    if replaced and differing is not None and fact.first["from"] <= today:
-        fact.reason = "joined_today"
-    elif amount is None:
-        fact.reason = "no_price"
-    elif running and (meaning or differing is not None):
-        fact.reason = "package_running"
-    elif fact.first and _pause_touches(inp, fact, periods_old):
-        fact.reason = "pause"
-    elif fact.paid_before and fact.switch_on and fact.paid_before > fact.switch_on:
-        fact.reason = "prepaid"
-        fact.advance_after = _advance(ledger_new)
-    elif price.source == "override":
-        fact.reason = "override_price"
-    if fact.reason == "no_price":
-        fact.without = fact.first = fact.nxt = None
-    if running and fact.reason is None:
-        out.status, out.fact = "unchanged", None                    # a package in progress and the meaning of the price is the same: only counted (``pending_package_students``)
-    return out
+def _old_regime(windows_old: Sequence, starts_old: Optional[Sequence[date]], before: date) -> bl.Regime:
+    """The regime of the OLD history that acted for the piece on the day ``before`` (a window acts from the start the history gives HIM, not from its date)."""
+    return windows_old[max(i for i, d in enumerate(starts_old) if d <= before)][0] if starts_old else windows_old[-1][0]
 
 
 def _lessons_of(inp: bl.LedgerInput, seg: Optional[bl.Segment]) -> Optional[int]:
@@ -256,15 +253,121 @@ def _advance(ledger: bl.Ledger) -> int:
     return ledger.cover_ahead[1] if ledger.cover_ahead is not None else 0
 
 
-def _pause_touches(inp: bl.LedgerInput, fact: _Fact, periods_old: Sequence[bl.Segment]) -> bool:
-    """A pause lies inside the period that ends before the switch, or inside the first period of the new way: it moved a border of the book."""
-    real = bl._merge_pauses(inp.pauses)
-    if not real or not fact.first:
-        return False
-    before = [s for s in periods_old if _last(s) < fact.switch_on]
-    lo = _first(before[-1]) if before else fact.switch_on - timedelta(days=31)
+def _pauses_touching(sw: _Switch, fact: _Fact, periods_old: Sequence[bl.Segment]) -> List[Tuple[date, date]]:
+    """The pauses that lie inside the period that ends before the switch, or inside the first period of the new way: they moved a border of the book."""
+    if not sw.real_pauses or not fact.first:
+        return []
+    before = [s for s in periods_old if _edges(s, sw.real_pauses)[1] < fact.switch_on]
+    lo = _edges(before[-1], sw.real_pauses)[0] if before else fact.switch_on - timedelta(days=31)
     hi = fact.first["to"]
-    return any(a <= hi and b >= lo for a, b in real)
+    return [(a, b) for a, b in sw.real_pauses if a <= hi and b >= lo]
+
+
+def _first_period(fact: _Fact, books: _Books, sw: _Switch, new_reg: bl.Regime, old_reg: bl.Regime, today: date, today_entry: bool, has_switch: bool) -> Optional[int]:
+    """The first period of the new book that differs from the old one (its borders, its sum, «9 уроков из 13»), the next one and what the old book charges from that day.  Returns its index, ``None`` = no difference."""
+    real = sw.real_pauses
+    periods_new = books.periods_new
+    if not periods_new or not ((has_switch or not today_entry) and (sw.day is not None or not today_entry)):
+        return None
+    keys_old = {_key(s, real) for s in books.periods_old}
+    # a cancel of today's saving: the version never began for anybody, so what it would have given later is not «changed»; only a period already begun (a student who came after it) is recalculated
+    differing = next((i for i, s in enumerate(periods_new) if _key(s, real, sw.day) not in keys_old and (today_entry or _edges(s, real, sw.day)[0] <= today)), None)
+    if differing is None:
+        return None
+    seg = periods_new[differing]
+    first, last = _edges(seg, real, sw.day)
+    fact.switch_on = first
+    fact.first = {"from": first, "to": last, "amount": seg.amount, "part_text": _part_text(seg)}
+    fact.basis, fact.full_first = seg.basis, seg.basis == "full"
+    after = periods_new[differing + 1] if differing + 1 < len(periods_new) else None
+    fact.nxt = {"from": _edges(after, real, sw.day)[0], "amount": after.amount, "unit_text": unit_text(new_reg)} if after else None
+    old_seg = next((s for s in books.periods_old if _edges(s, real)[0] <= first <= _edges(s, real)[1]), None) or next((s for s in books.periods_old if _edges(s, real)[0] >= first), None)
+    if old_seg is not None and old_reg.mode != bl.LESSONS:
+        o_first, o_last = _edges(old_seg, real)
+        later = next((s for s in books.periods_old if _edges(s, real)[0] > o_last), None)
+        fact.without = {"from": o_first, "to": o_last, "amount": old_seg.amount, "next_charge_on": _edges(later, real)[0] if later else o_last + timedelta(days=1)}
+    return differing
+
+
+def _price_of_a_lesson(fact: _Fact, books: _Books, real: Sequence[Tuple[date, date]], new_reg: bl.Regime, old_reg: bl.Regime, amount: int, switch_on: date, differing: Optional[int]) -> None:
+    """The price of a lesson: only when the KIND of the way changes or the size of a package (the same rule as before); the periods give the lessons of a month."""
+    new_pkg = new_reg.mode == bl.LESSONS
+    size_before = old_reg.package_size if old_reg.mode == bl.LESSONS else _lessons_of(books.base, next((s for s in books.periods_old if _edges(s, real)[0] <= switch_on <= _edges(s, real)[1]), None))
+    size_after = new_reg.package_size if new_pkg else _lessons_of(books.base, next((s for s in books.periods_new[differing or 0:] if s.basis == "full"), None))
+    fact.per_before, fact.per_after = _half_up(amount, size_before or 0), _half_up(amount, size_after or 0)
+    if size_before and size_after:
+        fact.price_amount = amount
+        fact.unit_before, fact.unit_after = _unit_words(old_reg, size_before), _unit_words(new_reg, size_after)
+
+
+def _paid_ahead(fact: _Fact, books: _Books) -> None:
+    """A student PAID AHEAD («оплачено до» of the old book lies after the day of the switch): the dates of the old and of the new book and the rest of the money (a package: the lessons paid and the rest).  Whatever the reason of the line is."""
+    if books.old.mode == bl.LESSONS or fact.switch_on is None:
+        return
+    before = pv.cover_day(books.old)
+    if before is None or before <= fact.switch_on:
+        return
+    fact.paid_before = before
+    if books.new.mode == bl.LESSONS:
+        fact.lessons_paid_after = books.new.lessons.covered if books.new.lessons is not None else None
+        fact.advance_after = books.new.partial_credit
+    else:
+        fact.paid_after, fact.advance_after = pv.cover_day(books.new), _advance(books.new)
+
+
+def _reason_of(fact: _Fact, sw: _Switch, books: _Books, price: pricing.Price, *, replaced: bool, meaning: bool, differing: Optional[int], today: date) -> Optional[str]:
+    """Why the student is told apart: the FIRST of ``REASONS`` that applies (one list is the order of the chips and the precedence)."""
+    holds = {
+        "no_price": price.amount is None,
+        "joined_today": replaced and differing is not None and fact.first["from"] <= today,
+        "package_running": sw.running and (meaning or differing is not None),
+        "pause": bool(_pauses_touching(sw, fact, books.periods_old)),
+        "prepaid": fact.paid_before is not None,
+        "override_price": price.source == pricing.SOURCE_OVERRIDE,
+    }
+    return next((r for r in REASONS if holds[r]), None)
+
+
+def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date, today_entry: bool, replaced: bool, fact: _Fact) -> _Outcome:
+    """One membership: who he is for the window and the facts of his line (``fact`` comes with the person and is filled)."""
+    sw = _switch_of(inp, new_regimes, today, today_entry)
+    out = _Outcome(already_on_new=sw.already, running=sw.running)
+    windows_old = bl.regime_windows(inp.regimes)
+    new_reg = bl.regime_windows(new_regimes)[-1][0]
+    has_switch = today_entry and (sw.on is not None or sw.running)
+    new_pkg = new_reg.mode == bl.LESSONS
+    old_reg = _old_regime(windows_old, sw.starts_old, (sw.day or today) - timedelta(days=1))
+    books = _books_of(inp, new_regimes, sw, today, new_pkg)
+
+    price_ref = sw.day or today
+    price = inp.price_at(price_ref)
+    if price.amount is None and inp.first_priced_day(price_ref) is not None:
+        price = inp.price_at(inp.first_priced_day(price_ref))
+    amount = price.amount
+    meaning = bool(amount) and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and ls.regime_key(old_reg) != ls.regime_key(new_reg)))
+    fact.switch_on, fact.forecast = sw.day, sw.running and sw.forecast_on is not None
+
+    differing = _first_period(fact, books, sw, new_reg, old_reg, today, today_entry, has_switch)
+    if has_switch and amount and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and new_pkg and old_reg.package_size != new_reg.package_size)):
+        _price_of_a_lesson(fact, books, sw.real_pauses, new_reg, old_reg, amount, sw.day or today, differing)
+    if new_pkg and sw.day is not None and not sw.running:
+        fact.package_from = f"с первого урока после {tx.ddmm(sw.day - timedelta(days=1))}"
+
+    if not has_switch and differing is None:
+        return out
+    if differing is None and not (meaning or amount is None):
+        out.status = "unchanged"
+        return out
+    out.status, out.fact = "changed", fact
+    _paid_ahead(fact, books)
+    fact.reason = _reason_of(fact, sw, books, price, replaced=replaced, meaning=meaning, differing=differing, today=today)
+    if fact.reason == "pause":
+        fact.pause_until = max(b for _a, b in _pauses_touching(sw, fact, books.periods_old))
+    if fact.reason == "no_price":
+        fact.without = fact.first = fact.nxt = None
+    if sw.running and fact.reason is None:
+        out.status, out.fact = "unchanged", None                    # a package in progress and the meaning of the price is the same: only counted (``pending_package_students``)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------- the answer
@@ -272,7 +375,7 @@ def _pause_touches(inp: bl.LedgerInput, fact: _Fact, periods_old: Sequence[bl.Se
 
 def _row_key(f: _Fact) -> Tuple:
     return (f.switch_on, f.group_id, tuple(sorted((f.without or {}).items(), key=str)), tuple(sorted((f.first or {}).items(), key=str)), tuple(sorted((f.nxt or {}).items(), key=str)),
-            f.per_before, f.per_after, f.package_from)
+            f.per_before, f.per_after, f.price_amount, f.unit_before, f.unit_after, f.package_from)
 
 
 def _closed_today(loader: ls.LedgerLoader, today: date) -> List[Any]:
@@ -281,6 +384,26 @@ def _closed_today(loader: ls.LedgerLoader, today: date) -> List[Any]:
     rows = (loader.db.query(StudentGroup.id).join(Student, Student.id == StudentGroup.student_id).join(Group, Group.id == StudentGroup.group_id)
             .filter(Student.org_id == loader.org_id, Group.org_id == loader.org_id, StudentGroup.is_active.is_(False), StudentGroup.left_at >= since))
     return [r[0] for r in rows.all()]
+
+
+def _sections(general: Sequence[_Fact]) -> List[Dict[str, Any]]:
+    """The students by the general rule: sections by the day of the switch, rows = a group with ONE outcome.  A student is counted ONCE in a row and in a section (the names are his, not the facts')."""
+    by_day: Dict[Optional[date], Dict[Tuple, List[_Fact]]] = {}
+    for f in general:
+        by_day.setdefault(f.switch_on, {}).setdefault(_row_key(f), []).append(f)
+    sections = []
+    for day in sorted(by_day, key=lambda d: (d is None, d)):
+        rows = []
+        for members in by_day[day].values():
+            head = members[0]
+            names = {m.student_id: m.student_name for m in members}
+            rows.append({"group_id": head.group_id, "group_name": head.group_name, "students": len(names), "student_names": sorted(names.values(), key=name_key),
+                         "without": head.without, "after_first": head.first, "after_next": head.nxt, "per_lesson_before": head.per_before, "per_lesson_after": head.per_after,
+                         "per_lesson_delta": head.per_delta, "per_lesson_percent": head.per_percent, "price_amount": head.price_amount, "unit_before": head.unit_before, "unit_after": head.unit_after,
+                         "package_from": head.package_from})
+        rows.sort(key=lambda r: (name_key(r["group_name"]), -r["students"]))
+        sections.append({"switch_on": day, "students": len({m.student_id for ms in by_day[day].values() for m in ms}), "rows": rows})
+    return sections
 
 
 def _plural_students(n: int) -> str:
@@ -296,12 +419,13 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
     new_reg = new_regimes[-1]
     summary: Dict[str, Any] = {
         "students_affected": 0, "unchanged_students": 0, "already_on_new_students": 0, "first_switch": None, "latest_switch": None, "all_pay_from": None, "all_pay_day": None, "partial_basis": "none",
-        "per_lesson_changes": False, "computed_on": today, "pending_package_students": 0, "no_forecast_students": 0, "replaces_today": mode_words(replaced) if replaced else None,
-        "cancel_today": cancelled, "empty_reason": None, "text": "", "sections": [], "special": [], "special_total": 0, "special_truncated": False,
+        "per_lesson_changes": False, "computed_on": today, "pending_package_students": 0, "no_forecast_students": 0, "replaces_today": mode_words(replaced) if replaced and not cancelled else None,
+        "cancel_today": cancelled, "empty_reason": None, "text": "", "sections": [], "special": [], "special_total": 0, "special_truncated": False, "special_by_reason": {},
     }
     ids = loader.select(scope="tracked")
     if replaced is not None:
         ids += _closed_today(loader, today)             # a student who came after the first saving and left the same day: his closed stay is recounted too
+    ids = list(dict.fromkeys(ids))                      # one membership is one fact, whichever list named it
     if not ids and centre_is_empty():                  # asked only when nobody is tracked: a live membership means the centre is not empty
         summary.update(empty_reason="empty_centre", text=EMPTY_CENTRE_TEXT)
         return summary
@@ -315,7 +439,8 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
         if mid not in loader.members:
             continue
         membership, student, group, _teacher = loader.members[mid]
-        outcome = _analyse(loader.build_input(mid), new_regimes, today, has_today_entry, replaced is not None, person_name(student.last_name, student.first_name) or "—", group.id, group.name or "—", mid, student.id)
+        person = _Fact(str(mid), student.id, person_name(student.last_name, student.first_name) or "—", str(group.id), group.name or "—")
+        outcome = _analyse(loader.build_input(mid), new_regimes, today, has_today_entry, replaced is not None, person)
         if outcome.already_on_new:
             already.add(student.id)
         if outcome.running:
@@ -332,26 +457,17 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
     summary["no_forecast_students"] = len({f.student_id for f in facts if f.reason == "package_running" and f.switch_on is None})
 
     general = [f for f in facts if f.reason is None]
-    special = sorted((f for f in facts if f.reason is not None), key=lambda f: (REASONS.index(f.reason), f.student_name.casefold(), f.group_name))
-    by_day: Dict[Optional[date], Dict[Tuple, List[_Fact]]] = {}
-    for f in general:
-        by_day.setdefault(f.switch_on, {}).setdefault(_row_key(f), []).append(f)
-    sections = []
-    for day in sorted(by_day, key=lambda d: (d is None, d)):
-        rows = []
-        for members in by_day[day].values():
-            head = members[0]
-            rows.append({"group_id": head.group_id, "group_name": head.group_name, "students": len({m.student_id for m in members}), "student_names": sorted((m.student_name for m in members), key=str.casefold),
-                         "without": head.without, "after_first": head.first, "after_next": head.nxt, "per_lesson_before": head.per_before, "per_lesson_after": head.per_after, "package_from": head.package_from})
-        rows.sort(key=lambda r: (r["group_name"].casefold(), -r["students"]))
-        sections.append({"switch_on": day, "students": len({m.student_id for ms in by_day[day].values() for m in ms}), "rows": rows})
-    summary["sections"] = sections
+    special = sorted((f for f in facts if f.reason is not None), key=lambda f: (REASONS.index(f.reason), name_key(f.student_name), name_key(f.group_name)))
+    summary["sections"] = _sections(general)
     summary["special_total"] = len(special)
     summary["special_truncated"] = len(special) > LIST_CAP
+    counts = Counter(f.reason for f in special)                                  # by ALL the special, before the cut of the list
+    summary["special_by_reason"] = {reason: counts[reason] for reason in REASONS if counts[reason]}
     summary["special"] = [{"membership_id": f.membership_id, "student_name": f.student_name, "group_name": f.group_name, "reason": f.reason, "switch_on": f.switch_on, "switch_is_forecast": f.forecast,
-                           "without": f.without, "after_first": f.first, "after_next": f.nxt, "per_lesson_before": f.per_before, "per_lesson_after": f.per_after, "package_from": f.package_from,
-                           "paid_until_before": f.paid_before if f.reason == "prepaid" else None, "paid_until_after": f.paid_after if f.reason == "prepaid" else None,
-                           "advance_after": f.advance_after} for f in special[:LIST_CAP]]
+                           "without": f.without, "after_first": f.first, "after_next": f.nxt, "per_lesson_before": f.per_before, "per_lesson_after": f.per_after, "per_lesson_delta": f.per_delta,
+                           "per_lesson_percent": f.per_percent, "price_amount": f.price_amount, "unit_before": f.unit_before, "unit_after": f.unit_after, "pause_until": f.pause_until,
+                           "package_from": f.package_from, "paid_until_before": f.paid_before, "paid_until_after": f.paid_after,
+                           "lessons_paid_after": f.lessons_paid_after, "advance_after": f.advance_after} for f in special[:LIST_CAP]]
     days = [f.switch_on for f in facts if f.switch_on is not None]
     summary["first_switch"], summary["latest_switch"] = (min(days), max(days)) if days else (None, None)
     summary["per_lesson_changes"] = any(f.per_before is not None and f.per_after is not None and f.per_before != f.per_after for f in facts)
@@ -376,7 +492,7 @@ def _header(s: Dict[str, Any], cancelled: bool) -> str:
     if not n:
         return CANCEL_TEXT if cancelled else NOBODY_TEXT
     first, last = s["first_switch"], s["latest_switch"]
-    span = "" if first is None else f", {tx.ddmm(first)}" if first == last else f", {tx.ddmm(first)}–{tx.ddmm(last)}"
+    span = "" if first is None else f", с {tx.ddmm(first)}" if first == last else f", {tx.ddmm(first)}–{tx.ddmm(last)}"
     text = f"Смена коснётся {n} {_plural_students(n)}{span}."
     if s["all_pay_from"] is not None:
         text += f" С {s['all_pay_from'].strftime('%d.%m.%Y')} все платят {s['all_pay_day']}-го числа."

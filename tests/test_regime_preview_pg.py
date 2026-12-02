@@ -92,7 +92,7 @@ def test_row1_personal_to_common_1_the_transition_period_is_485000_of_9_lessons_
     assert row["after_next"] == nxt("2027-01-01", 700_000)
     assert (imp["students_affected"], imp["first_switch"], imp["latest_switch"], imp["partial_basis"], imp["per_lesson_changes"]) == (3, "2026-12-11", "2026-12-11", "lessons", False)
     assert (imp["all_pay_from"], imp["all_pay_day"], imp["computed_on"], imp["empty_reason"]) == ("2027-01-01", 1, "2026-12-02", None)
-    assert imp["text"] == "Смена коснётся 3 ученика, 11.12. С 01.01.2027 все платят 1-го числа."
+    assert imp["text"] == "Смена коснётся 3 ученика, с 11.12. С 01.01.2027 все платят 1-го числа."
     assert "полн" not in imp["text"] and "30 дней" not in json.dumps(imp, ensure_ascii=False)                     # the line of the old window is gone
 
 
@@ -222,7 +222,7 @@ def test_row13_a_period_that_began_today_all_pay_from_01_02_not_from_01_01(world
     imp = preview(w, COMMON_1)
     (row,) = imp["sections"][0]["rows"]
     assert imp["sections"][0]["switch_on"] == "2027-01-02" and row["after_first"] == first("2027-01-02", "2027-01-31", 646_000, "12 уроков из 13")
-    assert (imp["all_pay_from"], imp["text"]) == ("2027-02-01", "Смена коснётся 3 ученика, 02.01. С 01.02.2027 все платят 1-го числа.") and "01.01" not in imp["text"]
+    assert (imp["all_pay_from"], imp["text"]) == ("2027-02-01", "Смена коснётся 3 ученика, с 02.01. С 01.02.2027 все платят 1-го числа.") and "01.01" not in imp["text"]
 
 
 def test_row14_the_price_of_the_group_rises_on_01_01_the_first_period_is_priced_by_its_first_day(world, fixed_today):
@@ -331,6 +331,9 @@ def test_i1_after_the_real_saving_the_book_has_the_periods_and_the_sums_the_prev
     m, body = builder(w, fixed_today)
     imp = preview(w, body)
     where, fact = fact_of(imp) if imp["students_affected"] else (None, None)
+    old_book = None
+    if fact is not None:
+        old_book = account(w, m.id, date.fromisoformat(fact["switch_on"] if "switch_on" in fact and fact["switch_on"] else where) + timedelta(days=62))        # the OLD book, read BEFORE the saving
     put(w, body, dry=False)
     if fact is None:
         return
@@ -344,8 +347,14 @@ def test_i1_after_the_real_saving_the_book_has_the_periods_and_the_sums_the_prev
     seg = periods[date.fromisoformat(f["from"])]
     assert (seg.days[-1] if seg.days else seg.period_end, seg.amount) == (date.fromisoformat(f["to"]), f["amount"])
     assert periods[date.fromisoformat(nx["from"])].amount == nx["amount"]
-    if fact["without"]:                                                                           # what the old book charged from that day is what the book of the old way charged (read BEFORE the saving: the preview is the check)
-        assert fact["without"]["from"] <= f["from"]
+    if fact["without"]:                                                                           # FIX1 п. 14: ``without`` is what the OLD book (read before the saving) charges from that day: the borders, the sum, the day of the next charge
+        wo = fact["without"]
+        old_periods = sorted((s for s in old_book.segments if s.kind == "period"), key=lambda s: s.period_start)
+        seg_old = next(s for s in old_periods if (s.days[0] if s.by_cell and s.days else s.period_start) == date.fromisoformat(wo["from"]))
+        later = next((s for s in old_periods if (s.days[0] if s.by_cell and s.days else s.period_start) > seg_old.period_end), None)
+        assert (seg_old.days[-1] if seg_old.days else seg_old.period_end, seg_old.amount) == (date.fromisoformat(wo["to"]), wo["amount"])
+        assert (later.period_start.isoformat() if later else None) == wo["next_charge_on"]
+        assert wo["from"] <= f["from"]
 
 
 # ============================================================================================================ И5: one base for the preview and the saving, in the SAME day
@@ -417,7 +426,7 @@ def test_i5_the_cancel_of_todays_saving_deletes_it_and_the_book_is_the_book_befo
     put(w, COMMON_15, dry=False)
     assert book(w, m) != before                                                                 # the switch did change the book
     imp = preview(w, PERSONAL)
-    assert imp["cancel_today"] is True and imp["replaces_today"] == "общий месяц с 15-го числа" and imp["sections"] == [] and imp["special"] == []
+    assert imp["cancel_today"] is True and imp["replaces_today"] is None and imp["sections"] == [] and imp["special"] == []
     assert imp["text"] == "Смена, сохранённая сегодня, отменяется — ни у кого ничего не изменится" and imp["students_affected"] == 0 and imp["already_on_new_students"] == 0
     put(w, PERSONAL, dry=False)
     assert [h["from"] for h in history_of(w)] == ["min"] and "defer" not in history_of(w)[0] and book(w, m) == before            # no entry of today, no twin: the book is the one before the first saving
@@ -687,7 +696,7 @@ def test_the_journal_of_a_cancel_says_it_is_a_return(world, fixed_today):
     put(w, COMMON_15, dry=False)
     put(w, PERSONAL, dry=False)
     rows = [i for i in journal(w) if i["action"] == "billing_regime_changed"]
-    assert len(rows) == 2 and rows[0]["details"]["cancel_today"] is True and "отменяется" in rows[0]["text"] and "Начнёт действовать" not in rows[0]["text"]
+    assert len(rows) == 2 and rows[0]["details"]["cancel_today"] is True and rows[0]["text"] == "Смена способа оплаты, сохранённая сегодня, отменена" and "Начнёт действовать" not in rows[0]["text"]
 
 
 def test_a_second_student_of_the_same_outcome_in_two_groups_is_two_rows_in_one_section(world, fixed_today):
@@ -719,6 +728,7 @@ def test_the_example_answers_for_the_screens(world, fixed_today):
     paused = make_student(w.db, w.org, w.group, "Бахтиёр", "Бекмуратов")
     stay(w, membership(w, paused), D(2026, 11, 11))
     assert owner(w).post(f"{API}/org/memberships/{membership(w, paused).id}/pauses", json={"first_day": "2026-12-01", "last_day": "2026-12-20"}).status_code == 201     # row 9
+    seed_payment(w, membership(w, paused), 1_400_000, D(2026, 11, 11))      # FIX1 п. 4: the paused student is ALSO paid ahead: the reason stays «pause», the dates and the rest are in his line (paid until 30.01 -> 31.01)
     tts = make_group(w.db, w.org, w.teacher, "Математика 7 (вт, чт, сб)")
     free = make_group(w.db, w.org, w.teacher, "Шахматы без расписания")
     bare = make_group(w.db, w.org, w.teacher, "Группа без цены")

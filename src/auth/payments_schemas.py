@@ -238,6 +238,9 @@ class PaymentSettingsUpdate(BaseModel):
     centre_cancel_recalc: Optional[bool] = None
     # PAY-2, the owner only; not later than today + 31 days (422 ``ACCOUNTING_START_RANGE``).
     accounting_start_date: Optional[date_type] = None
+    # REGIME-PREVIEW FIX1 п. 1: the day (``computed_on``) of the answer of the window «Изменить способ оплаты?» the owner confirms.  A change of the way of counting saved on ANOTHER business day is refused (409
+    # ``REGIME_PREVIEW_STALE``, nothing written); absent = an old client, the saving goes as before.
+    preview_computed_on: Optional[date_type] = None
 
 
 class CarriedFromOut(BaseModel):
@@ -1859,6 +1862,11 @@ class RegimeRow(PayModel):
     after_next: Optional[RegimeNext] = None
     per_lesson_before: Optional[int] = None
     per_lesson_after: Optional[int] = None
+    per_lesson_delta: Optional[int] = None            # after - before, ready (the screen does not count)
+    per_lesson_percent: Optional[int] = None          # a whole percent, the half goes up (4 487 / 53 846 -> 8; 33 654 / 53 846 -> 63)
+    price_amount: Optional[int] = None                # a package takes part (the old way or the new one): the price and the words of its unit before / after («месяц, 13 уроков» / «пакет, 12 уроков»); null for calendar rows
+    unit_before: Optional[str] = None
+    unit_after: Optional[str] = None
     package_from: Optional[str] = None
 
 
@@ -1870,7 +1878,7 @@ class RegimeSection(PayModel):
     rows: List[RegimeRow] = Field(default_factory=list)
 
 
-RegimeReason = Literal["override_price", "prepaid", "pause", "no_price", "package_running", "joined_today"]
+RegimeReason = Literal["no_price", "joined_today", "package_running", "pause", "prepaid", "override_price"]      # the order of the chips = the precedence of the reasons (``regime_preview.REASONS``)
 
 
 class RegimeSpecial(PayModel):
@@ -1887,10 +1895,18 @@ class RegimeSpecial(PayModel):
     after_next: Optional[RegimeNext] = None
     per_lesson_before: Optional[int] = None
     per_lesson_after: Optional[int] = None
+    per_lesson_delta: Optional[int] = None
+    per_lesson_percent: Optional[int] = None
+    price_amount: Optional[int] = None
+    unit_before: Optional[str] = None
+    unit_after: Optional[str] = None
+    pause_until: Optional[date_type] = None           # reason «pause»: the last day of the pause that moved the switch
     package_from: Optional[str] = None
+    # a student paid ahead («оплачено до» of the old book is after the day of the switch) - with ANY reason
     paid_until_before: Optional[date_type] = None
-    paid_until_after: Optional[date_type] = None
-    advance_after: Optional[int] = None
+    paid_until_after: Optional[date_type] = None      # a package has no date: ``lessons_paid_after`` instead
+    lessons_paid_after: Optional[int] = None          # a package: how many lessons the money covers
+    advance_after: Optional[int] = None               # the money that lies beyond the last period (a package: beyond the last whole package); it is kept
 
 
 class RegimeImpact(PayModel):
@@ -1908,14 +1924,15 @@ class RegimeImpact(PayModel):
     computed_on: date_type
     pending_package_students: int = 0
     no_forecast_students: int = 0
-    replaces_today: Optional[str] = None              # the way saved earlier TODAY that this saving replaces (words)
-    cancel_today: bool = False                        # the saving returns the way that acted before today's one: today's version is deleted
+    replaces_today: Optional[str] = None              # the way saved earlier TODAY that this saving REPLACES (words); null for a cancel (one meaning: «заменяет»)
+    cancel_today: bool = False                        # the saving returns the way that acted before today's one: today's version is deleted (``replaces_today`` is null then)
     empty_reason: Optional[Literal["empty_centre", "nobody_changes", "all_packages_running"]] = None
     text: str = ""
     sections: List[RegimeSection] = Field(default_factory=list)
     special: List[RegimeSpecial] = Field(default_factory=list)
     special_total: int = 0
     special_truncated: bool = False
+    special_by_reason: Dict[str, int] = Field(default_factory=dict)      # by ALL the special before the cut of the list: {reason: number}, in the order of the reasons, only the ones that occur
 
 
 # ---- lesson type of a group (F14) -------------------------------------------------------------------

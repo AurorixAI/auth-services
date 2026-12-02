@@ -264,7 +264,7 @@ def test_r3_4_a_price_from_01_12_names_the_student_who_paid_in_time_and_the_cost
     assert (one["debt_before"], one["debt_after"], one["advance_before"], one["advance_after"]) == (0, 0, 0, 0)         # the account on 01.12 is the same ...
     assert one["next_period"] == {"period_from": "2026-12-05", "period_to": "2027-01-04", "amount_before": 300_000, "amount_after": 400_000, "difference": 100_000}      # ... the next period is not
     assert one["text"].endswith("(на 01.12): следующий период с 05.12: 300 000 → 400 000 сум (+100 000)")
-    assert money["text"] == "Изменится у 3 учеников: следующий период дороже на 300 000 сум у 3 учеников"
+    assert money["text"] == "Изменится у 3 учеников: следующий период или пакет дороже на 300 000 сум у 3 учеников"
 
 
 def test_r3_4_a_cheaper_price_and_a_student_whose_next_period_costs_the_same(world, fixed_today):
@@ -404,7 +404,7 @@ def test_r3_r5_the_line_over_the_list_names_the_lessons_the_packages_lose(world,
     w = world
     package_world(w, fixed_today)
     money = put_price(w, 700_000, valid_from=D(2026, 12, 1), dry_run=True)["impact"]["money"]
-    assert money["lessons_lost_total"] == 2 and money["text"] == "Изменится у 3 учеников: оплаченных уроков станет меньше на 2, следующий период дороже на 300\u00a0000\u00a0сум у 3 учеников"       # А5: the next package of all three costs 100 000 more
+    assert money["lessons_lost_total"] == 2 and money["text"] == "Изменится у 3 учеников: оплаченных уроков станет меньше на 2, следующий период или пакет дороже на 300\u00a0000\u00a0сум у 3 учеников"       # А5: the next package of all three costs 100 000 more
 
 
 # ---- №16: a list cut at the limit says so (the students with an individual price) ----------------------------------------------------------------------------------
