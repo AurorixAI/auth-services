@@ -74,39 +74,45 @@ def only_specials(imp, reason="package_running"):
 # ============================================================================================================ 1. the package is paid and not begun: the real case
 
 
-@pytest.mark.parametrize("body, to, amount, part, next_from, next_unit", [
-    # package of 10 from the first lesson of the plan: 02.12, 04, 07, 09, 11, 14, 16, 18, 21, 23 = 10 -> ends Wednesday 23.12, the new way begins 24.12.  Lessons from 24.12: Fri 25, Mon 28, Wed 30 = 3 of 13:
-    # 700 000 x 3 / 13 = 161 538 -> 162 000; the next cell is 01.01 = 700 000
-    (COMMON_1, "2026-12-31", 162_000, "3 урока из 13", "2027-01-01", "за общий месяц"),
-    # the cell 15.12-14.01 has 13 lessons (16, 18, 21, 23, 25, 28, 30, 01.01, 04, 06, 08, 11, 13); from 24.12: 25, 28, 30, 01.01, 04, 06, 08, 11, 13 = 9 of 13: 700 000 x 9 / 13 = 484 615 -> 485 000
-    (COMMON_15, "2027-01-14", 485_000, "9 уроков из 13", "2027-01-15", "за общий месяц с 15-го числа"),
+@pytest.mark.parametrize("body, to, amount, part, next_from, next_unit, rest", [
+    # правка 3 (А1/А6, 03.12): a package that is PAID and NOT BEGUN is not «in progress» - nothing of the old way is left to finish, the new way acts from the day of the saving (02.12): the shared month 02.12-31.12 holds all 13 lessons of December
+    # (2, 4, 7, 9, 11, 14, 16, 18, 21, 23, 25, 28, 30) = 700 000; the paid package (700 000) is money of the new way: nothing left, no debt.  The next cell is 01.01 = 700 000.  (Before the fix: a forecast line «с 24.12», the day after the last lesson of the
+    # package by the PLAN.)
+    (COMMON_1, "2026-12-31", 700_000, "13 уроков из 13", "2027-01-01", "за общий месяц", 0),
+    # the cell 15.11-14.12 has 13 lessons (16, 18, 20, 23, 25, 27, 30, 2, 4, 7, 9, 11, 14); from 02.12: 2, 4, 7, 9, 11, 14 = 6 of 13: 700 000 x 6 / 13 = 323 077 -> 323 000; the rest of the paid package: 700 000 - 323 000 = 377 000 (an advance, kept)
+    (COMMON_15, "2026-12-14", 323_000, "6 уроков из 13", "2026-12-15", "за общий месяц с 15-го числа", 377_000),
 ])
-def test_f2_a_package_paid_and_not_begun_is_a_forecast_line_not_a_row_with_an_exact_date(world, fixed_today, body, to, amount, part, next_from, next_unit):
+def test_f2_a_package_paid_and_not_begun_switches_on_the_day_of_the_saving_and_is_told_as_paid_ahead(world, fixed_today, body, to, amount, part, next_from, next_unit, rest):
     w = world
     centre_of(w, fixed_today, H_CALENDAR_THEN_PACKAGE, D(2026, 11, 16), ())
     imp = preview(w, body)
-    sp = only_specials(imp)
-    assert (sp["switch_on"], sp["switch_is_forecast"]) == ("2026-12-24", True)
-    assert sp["after_first"] == first("2026-12-24", to, amount, part) and sp["after_next"] == nxt(next_from, 700_000, next_unit)
-    assert (imp["students_affected"], imp["unchanged_students"], imp["no_forecast_students"]) == (3, 0, 0) and imp["first_switch"] == imp["latest_switch"] == "2026-12-24"
-    # I1 under the SAME forecast: the book of the saving, the lessons planned as held, has exactly this period; the book of the real lessons (nothing is held yet) has not: the date IS a forecast
+    sp = only_specials(imp, "prepaid")
+    assert (sp["switch_on"], sp["switch_is_forecast"]) == ("2026-12-02", False)
+    assert sp["after_first"] == first("2026-12-02", to, amount, part) and sp["after_next"] == nxt(next_from, 700_000, next_unit)
+    assert sp["without"] == {"kind": "package", "package_size": 10, "amount": 700_000, "text": "пакет из 10 уроков — 700\u00a0000\u00a0сум, начнётся с первого урока"}
+    assert (sp["lessons_paid_before"], sp["advance_before"], sp["advance_after"], sp["debt_after"]) == (10, 700_000, rest, 0)
+    nb_money = lambda n: f"{n:,}".replace(",", "\u00a0") + "\u00a0сум"
+    assert sp["advance_text"] == "оплата пакета " + nb_money(700_000) + " — в счёт нового способа, " + (f"остаток {nb_money(rest)}" if rest else "остатка нет")
+    assert (imp["students_affected"], imp["unchanged_students"], imp["no_forecast_students"], imp["pending_package_students"]) == (3, 0, 0, 0) and imp["first_switch"] == imp["latest_switch"] == "2026-12-02"
+    # the lesson of 02.12 (10:00) began BEFORE the saving (12:00) and has no mark: the day can still move with the mark - the window says so (А5)
+    assert sp["depends_on_marks"] is True and imp["unmarked_before_students"] == 3
+    # I1: the book of the saving has exactly this period (the real lessons: nothing is held yet)
     put(w, body, dry=False)
-    day = D(2027, 2, 24)
-    assert forecast_book(w, day)[D(2026, 12, 24)] == (D.fromisoformat(to), amount)
-    assert D(2026, 12, 24) not in real_book(w, day)
+    assert real_book(w, D(2027, 2, 24))[D(2026, 12, 2)] == (D.fromisoformat(to), amount)
 
 
 def test_f2_the_same_world_with_no_schedule_the_date_is_by_days_and_exact(world, fixed_today):
-    # no schedule: nothing is planned, the package has no lessons to end by, the new way acts from today and the first period is counted by DAYS: 02.12-31.12 = 30 days of 31: 700 000 x 30 / 31 = 677 419 -> 677 000.
-    # The date does not come from a plan, the real book has the same period: an ordinary row, no flag (the forecast flag is about the schedule, not about the package)
+    # no schedule: nothing is planned and no lesson waits for a mark, the new way acts from today and the first period is counted by DAYS: 02.12-31.12 = 30 days of 31: 700 000 x 30 / 31 = 677 419 -> 677 000.
+    # The date does not come from a plan, the real book has the same period; the package (700 000) was paid ahead (правка 3, А6): the line says so (``prepaid``), the rest of the money after the period 700 000 - 677 000 = 23 000
     w = world
     centre_of(w, fixed_today, H_CALENDAR_THEN_PACKAGE, D(2026, 11, 16), ())
     set_schedule(w, [])
     imp = preview(w, COMMON_1)
-    assert imp["special"] == [] and [(sec["switch_on"], sec["students"]) for sec in imp["sections"]] == [("2026-12-02", 3)]
-    assert imp["sections"][0]["rows"][0]["after_first"] == first("2026-12-02", "2026-12-31", 677_000, "30 дней из 31")
+    sp = only_specials(imp, "prepaid")
+    assert sp["switch_is_forecast"] is False and sp["switch_on"] == "2026-12-02" and sp["depends_on_marks"] is False and imp["unmarked_before_students"] == 0
+    assert sp["after_first"] == first("2026-12-02", "2026-12-31", 677_000, "30 дней из 31") and (sp["advance_after"], sp["debt_after"]) == (23_000, 0)
     put(w, COMMON_1, dry=False)
-    assert real_book(w, D(2027, 2, 24))[D(2026, 12, 2)] == (D(2026, 12, 31), 677_000)
+    assert real_book(w, D(2027, 2, 1))[D(2026, 12, 2)] == (D(2026, 12, 31), 677_000)
 
 
 # ============================================================================================================ 2. the package is in progress (the spec world: a package of 12 -> a deferred personal month -> today's probe)

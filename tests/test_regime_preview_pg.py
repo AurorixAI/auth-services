@@ -441,9 +441,14 @@ def test_i5_the_cancel_with_a_student_who_came_in_between_recalculates_his_perio
     newcomer = fresh_student(w, "Новенький")
     add(w, newcomer)
     imp = preview(w, PERSONAL)
-    reason, sp = fact_of(imp, "Ученик Новенький")
-    assert imp["cancel_today"] is True and reason == "joined_today" and imp["special_total"] == 1 and imp["sections"] == [] and imp["students_affected"] == 1
-    assert sp["without"]["amount"] == 323_000 and sp["after_first"] == first("2026-12-02", "2027-01-01", 700_000)
+    # правка 3 (А3): the window of a cancel is the lines «Сейчас → После отмены» on the real lessons as of today (not the lines of a switch): the newcomer's period of the 15th (02.12-14.12: lessons 2, 4, 7, 9, 11, 14 = 6 of 13 =
+    # 700 000 x 6 / 13 = 323 077 -> 323 000) becomes a full personal period 02.12-01.01 = 700 000; nobody else has a charge that differs
+    assert imp["cancel_today"] is True and imp["special_total"] == 0 and imp["special"] == [] and imp["sections"] == [] and imp["students_affected"] == 1
+    (row,) = imp["cancel_rows"]
+    assert row["student_names"] == ["Ученик Новенький"] and row["students"] == 1 and row["group_name"] == w.group.name
+    assert row["now"] == {"kind": "period", "from": "2026-12-02", "to": "2026-12-14", "amount": 323_000, "part_text": "6 уроков из 13", "package_size": None, "state": None, "text": "02.12–14.12: 323\u00a0000\u00a0сум (6 уроков из 13)"}
+    assert row["after_cancel"] == {"kind": "period", "from": "2026-12-02", "to": "2027-01-01", "amount": 700_000, "part_text": "", "package_size": None, "state": None, "text": "02.12–01.01: 700\u00a0000\u00a0сум"}
+    assert imp["text"] == "Смена, сохранённая сегодня, отменяется. У 1 ученика изменятся начисления после смены"
     put(w, PERSONAL, dry=False)
     assert [s.amount for s in account(w, membership(w, newcomer).id, D(2027, 2, 1)).segments if s.kind == "period"][0] == 700_000
 
