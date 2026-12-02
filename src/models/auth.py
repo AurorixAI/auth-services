@@ -2044,6 +2044,52 @@ class PayrollPayout(Base):
     )
 
 
+_REMARK_OPEN = text("status = 'open'")                                   # the class body below has a column called ``text``: the SQL pieces are made before it
+_REMARK_OPEN_NO_LESSON = text("status = 'open' AND group_id IS NULL")
+_REMARK_HAS_KEY = text("idempotency_key IS NOT NULL")
+
+
+class LessonRemark(Base):
+    """TEACHER-PAYROLL step 2: «Сообщить о неточности» - a teacher tells the centre that a lesson of his month is wrong (or missing).  The row itself is the trace: the author, the time, who closed it and when
+    (one irreversible change ``open`` -> ``resolved``), the reply of the owner.  Nothing here is money: a remark neither pays nor changes a lesson.  The lesson is a SNAPSHOT (the name of the group, the start and the
+    end are copied at the creation) so the owner's list and the teacher's trace do not depend on whether the lesson or the group is alive; ``group_id`` has no cascade.  All of ``group_id`` / ``lesson_date`` /
+    ``lesson_id`` are set («по занятию») or none («урока нет в списке»)."""
+
+    __tablename__ = "lesson_remarks"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    org_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    author_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    month = Column(String(7), nullable=False)
+    group_id = Column(UUID(as_uuid=True), ForeignKey("groups.id"), nullable=True)
+    lesson_date = Column(String(10), nullable=True)
+    lesson_id = Column(String(100), nullable=True)
+    group_name = Column(String(255), nullable=True)
+    start_time = Column(String(5), nullable=True)
+    end_time = Column(String(5), nullable=True)
+    text = Column(String(500), nullable=False)
+    status = Column(String(8), nullable=False, default="open", server_default="open")
+    reply = Column(String(500), nullable=True)
+    resolved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    resolved_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=bc.utc_now, server_default=func.now())
+    idempotency_key = Column(UUID(as_uuid=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'resolved')", name="ck_lesson_remarks_status"),
+        CheckConstraint("month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'", name="ck_lesson_remarks_month"),
+        CheckConstraint("char_length(btrim(text)) >= 3", name="ck_lesson_remarks_text"),
+        CheckConstraint("(group_id IS NULL) = (lesson_date IS NULL) AND (group_id IS NULL) = (lesson_id IS NULL)", name="ck_lesson_remarks_lesson_all_or_none"),
+        CheckConstraint("lesson_date IS NULL OR substr(lesson_date, 1, 7) = month", name="ck_lesson_remarks_date_in_month"),
+        CheckConstraint("(status = 'open') = (resolved_at IS NULL) AND (status = 'open') = (resolved_by IS NULL)", name="ck_lesson_remarks_resolved_all_or_none"),
+        Index("uq_lesson_remarks_open_lesson", "author_id", "group_id", "lesson_id", "lesson_date", unique=True, postgresql_where=_REMARK_OPEN),
+        Index("uq_lesson_remarks_open_no_lesson", "author_id", "month", unique=True, postgresql_where=_REMARK_OPEN_NO_LESSON),
+        Index("uq_lesson_remarks_idem", "org_id", "idempotency_key", unique=True, postgresql_where=_REMARK_HAS_KEY),
+        Index("ix_lesson_remarks_org_month_status", "org_id", "month", "status"),
+        Index("ix_lesson_remarks_author_created", "author_id", "created_at"),
+    )
+
+
 class PayrollPeriodReopening(Base):
     """Money-1 (A1): the owner / an administrator with the payments right REOPENED a closed month of a teacher, with a reason (the journal of the closed period).
 
