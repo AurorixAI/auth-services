@@ -235,6 +235,15 @@ def _books_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], sw: _Switch
     return _Books(base, old, new, periods_old, periods_new)
 
 
+def _forecast_first(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], books: _Books, sw: _Switch, fact: _Fact, differing: int) -> bool:
+    """Does the date of the first period depend on lessons that are NOT held yet?  The books of a membership that touches a package count the planned lessons as held (``mw.forecast_input``); the same
+    new book on the REAL lessons only must have the same first period - if it has not, the date is a forecast by the schedule (a package paid and not begun, or in progress, whose end moves the first day)."""
+    if tuple(books.base.counted_lessons) == tuple(inp.counted_lessons):                 # nothing was planned: the books are the real ones
+        return False
+    real = [s for s in bl.run_ledger(replace(inp, regimes=tuple(new_regimes), today=books.base.today)).segments if s.kind == "period"]
+    return _key(books.periods_new[differing], sw.real_pauses, sw.day) not in {_key(s, sw.real_pauses, sw.day) for s in real}
+
+
 def _old_regime(windows_old: Sequence, starts_old: Optional[Sequence[date]], before: date) -> bl.Regime:
     """The regime of the OLD history that acted for the piece on the day ``before`` (a window acts from the start the history gives HIM, not from its date)."""
     return windows_old[max(i for i, d in enumerate(starts_old) if d <= before)][0] if starts_old else windows_old[-1][0]
@@ -320,7 +329,7 @@ def _reason_of(fact: _Fact, sw: _Switch, books: _Books, price: pricing.Price, *,
     holds = {
         "no_price": price.amount is None,
         "joined_today": replaced and differing is not None and fact.first["from"] <= today,
-        "package_running": sw.running and (meaning or differing is not None),
+        "package_running": sw.running or fact.forecast,
         "pause": bool(_pauses_touching(sw, fact, books.periods_old)),
         "prepaid": fact.paid_before is not None,
         "override_price": price.source == pricing.SOURCE_OVERRIDE,
@@ -348,6 +357,8 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
     fact.switch_on, fact.forecast = sw.day, sw.running and sw.forecast_on is not None
 
     differing = _first_period(fact, books, sw, new_reg, old_reg, today, today_entry, has_switch)
+    if differing is not None and not new_pkg and not fact.forecast:
+        fact.forecast = _forecast_first(inp, new_regimes, books, sw, fact, differing)       # whatever the way he comes from: a date that the schedule gives is never an exact one
     if has_switch and amount and (old_reg.mode != new_reg.mode or (old_reg.mode == bl.LESSONS and new_pkg and old_reg.package_size != new_reg.package_size)):
         _price_of_a_lesson(fact, books, sw.real_pauses, new_reg, old_reg, amount, sw.day or today, differing)
     if new_pkg and sw.day is not None and not sw.running:
@@ -365,8 +376,8 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
         fact.pause_until = max(b for _a, b in _pauses_touching(sw, fact, books.periods_old))
     if fact.reason == "no_price":
         fact.without = fact.first = fact.nxt = None
-    if sw.running and fact.reason is None:
-        out.status, out.fact = "unchanged", None                    # a package in progress and the meaning of the price is the same: only counted (``pending_package_students``)
+    if fact.reason == "no_price" and not sw.running:
+        fact.forecast = False
     return out
 
 
