@@ -70,6 +70,7 @@ from . import payment_status as ps
 from . import payments_texts as tx
 from . import payments_views as pv
 from . import pricing
+from . import regime_preview as rp
 from .money_words import amount_words
 from .payments_files import (
     MAX_FILE_BYTES,
@@ -569,7 +570,7 @@ class PaymentService:
             regime_impact = None
             wanted = PaymentSettings(**{**merged})
             if self._regime_fields(wanted) != self._regime_fields(before):
-                regime_impact = self._regime_impact(org_id, wanted, today)
+                regime_impact = self._regime_impact(org_id, before, wanted, today, block)
             return PaymentSettingsChanged(**{**before.model_dump(), "pay_due_example": self.pay_due_example(org_id, wanted.pay_due_days, wanted.pay_due_lessons)}, dry_run=True, impact=impact or AccountingStartImpact(),
                                           regime_impact=regime_impact,
                                           pay_due_impact=self._pay_due_impact(org_id, wanted.pay_due_days, wanted.pay_due_lessons) if due_wanted else None)
@@ -593,16 +594,8 @@ class PaymentService:
                 # R3c Г3: nobody was ever written, paid or opened in this centre: no past exists to keep - the new regime is the ONLY one, from the start (no «defer»)
                 block["billing_history"] = [{"from": "min", **self._regime_fields(after)}]
             else:
-                history = [dict(h) for h in (block.get("billing_history") or []) if isinstance(h, dict)]
-                if not history:
-                    history = [{"from": "min", **self._regime_fields(before)}]
-                # LOGIC-A (F12): the new regime acts for every student from the start of HIS next period - a running period is never cut
-                entry = {"from": today.isoformat(), "defer": True, "at": bc.utc_now().isoformat(), **self._regime_fields(after)}
-                if history[-1].get("from") == today.isoformat():
-                    history[-1] = entry
-                else:
-                    history.append(entry)
-                block["billing_history"] = history
+                # LOGIC-A (F12): the new regime acts for every student from the start of HIS next period - a running period is never cut.  REGIME-PREVIEW А1: the SAME function gives the preview its history
+                block["billing_history"] = ls.regime_history_after(block.get("billing_history"), self._regime_fields(before), self._regime_fields(after), today, bc.utc_now())[0]
         if recalc is not None and recalc != before.centre_cancel_recalc:
             # PAY-F: acts for the lessons dated from today; what was cancelled before is never recalculated
             history = [dict(h) for h in (block.get("recalc_history") or []) if isinstance(h, dict)]
@@ -681,7 +674,7 @@ class PaymentService:
             return False
         return self.db.query(MembershipOpeningBalance.id).filter(MembershipOpeningBalance.org_id == org_id).first() is None
 
-    EMPTY_CENTRE_REGIME_TEXT = "В центре ещё нет учеников и оплат — способ оплаты действует с начала учёта"      # R3d Д4: the words of the journal and of the trial of an empty centre (``_centre_is_empty``)
+    EMPTY_CENTRE_REGIME_TEXT = rp.EMPTY_CENTRE_TEXT      # R3d Д4: the words of the journal and of the trial of an empty centre (``_centre_is_empty``)
 
     def _regime_when(self, org_id: str, today: date) -> Tuple[str, str]:
         """R3d Д4: ``(the day the new mode acts from, the sentence about it)`` for the journal: an empty centre - from the start (as its history says), otherwise from the start of the next period of every student."""
@@ -701,20 +694,13 @@ class PaymentService:
         return "Изменён способ оплаты: " + "; ".join(what) if what else "Изменены настройки способа оплаты"
 
     def _regime_audit(self, org_id: str, before: PaymentSettings, after: PaymentSettings, today: date) -> Dict[str, Any]:
-        """The record of a change of the way the centre counts the payments (Money-1 B9): from what to what, how many students move and what it does to their accounts (the sums)."""
-        impact = self._regime_impact(org_id, after, today)
+        """The record of a change of the way the centre counts the payments (Money-1 B9): from what to what and the SAME answer the window gave (REGIME-PREVIEW А4: the summary, the sections, the special students)."""
+        impact = self._regime_impact(org_id, before, after, today)
         was, now = self._regime_fields(before), self._regime_fields(after)
         from_day, when = self._regime_when(org_id, today)
-        return {
-            "before": was, "after": now, "from": from_day, "students_affected": impact.students_affected, "sums_available": impact.charged_after_total is not None,
-            "first_switch": impact.first_switch.isoformat() if impact.first_switch else None, "latest_switch": impact.latest_switch.isoformat() if impact.latest_switch else None,
-            "charged_before_total": impact.charged_before_total, "charged_after_total": impact.charged_after_total, "horizon_days": impact.horizon_days,
-            "pending_package_students": impact.pending_package_students,
-            "items": [{"membership_id": i.membership_id, "student_name": i.student_name, "text": i.text, "charged_before": i.charged_before, "charged_after": i.charged_after,
-                       "switch_on": i.switch_on.isoformat() if i.switch_on else None} for i in impact.items[:50]],
-            "items_total": impact.items_total,
-            "text": f"{self._regime_headline(before, after)}. {when}" if from_day == "min" else f"{self._regime_headline(before, after)}. {when}. {impact.text}",
-        }
+        head = self._regime_headline(before, after)
+        text = f"{head}. {when}" if from_day == "min" else (f"{head}. {impact.text}" if impact.cancel_today else f"{head}. {when}. {impact.text}")
+        return {"before": was, "after": now, "from": from_day, **rp.journal_details(impact.model_dump(mode="json", by_alias=True)), "text": text}
 
     def _safe_regime_audit(self, org_id: str, before: PaymentSettings, after: PaymentSettings, today: date) -> Dict[str, Any]:
         """R3 code №1 / №12: the journal never stops the owner from saving the settings - a failure of the sums gives a record WITHOUT sums (and says so)."""
@@ -749,142 +735,14 @@ class PaymentService:
         return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None,
                            "actor_name": names.get(r.actor_id), "action": r.action, "text": (r.details or {}).get("text") or "", "details": r.details or {}} for r in rows]}
 
-    REGIME_HORIZON_DAYS = 30           # Money-1 B3: the accounts are compared this many days after the day the new way reaches a student
-    REGIME_ITEMS = 200
+    def _regime_impact(self, org_id: str, before: PaymentSettings, wanted: PaymentSettings, today: date, block: Optional[Dict[str, Any]] = None) -> RegimeImpact:
+        """REGIME-PREVIEW: dry run of a change of the billing mode / of the day of the shared month / of the size of a package - the periods and the sums of the NEW book against the OLD one (``regime_preview``).
 
-    @staticmethod
-    def _unit_text(regime: bl.Regime) -> str:
-        """What the number of a price means in a billing mode (the words of the settings; the dictionary of the money words)."""
-        if regime.mode == bl.LESSONS:
-            return f"за пакет из {regime.package_size} {tx.lessons_word(regime.package_size)}"
-        if regime.anchor == ps.FIXED_DAY:
-            return "за общий месяц" if regime.billing_day == 1 else f"за общий месяц с {regime.billing_day}-го числа"
-        return "за месяц"
-
-    @staticmethod
-    def _forecast(inp: bl.LedgerInput, today: date, horizon: date) -> Tuple[bl.LedgerInput, int]:
-        """Walk Д2 (06.11): the lessons the group has NOT held yet are planned: for a window that looks 30 days ahead the scheduled lessons of the stay count as held (a package is charged at the first of them).
-        The same input is used for «было» and «станет».  Returns the input and the number of forecast lessons added."""
-        have = {c.day for c in inp.counted_lessons}
-        days = [d for d in inp.lesson_days(today, horizon) if d not in have and any(st.first <= d and (st.last is None or d <= st.last) for st in inp.stays)]
-        extra = tuple(bl.CountedLesson(d, f"forecast:{d.isoformat()}") for d in days)
-        return replace(inp, counted_lessons=tuple(sorted(tuple(inp.counted_lessons) + extra, key=lambda c: c.day))), len(days)
-
-    @staticmethod
-    def _first_month_lessons(inp: bl.LedgerInput, regime: bl.Regime, from_day: date) -> int:
-        """Walk З3: the lessons of the FIRST month by the schedule after ``from_day`` (December has 9 lessons of a group, not 8): the cell of the shared month that begins on or after the day, else 31 days."""
-        if regime.mode == bl.CALENDAR and regime.anchor == ps.FIXED_DAY:
-            day = regime.billing_day
-            first = date(from_day.year, from_day.month, day) if from_day.day <= day else (date(from_day.year + (from_day.month == 12), from_day.month % 12 + 1, day))
-            nxt = date(first.year + (first.month == 12), first.month % 12 + 1, day)
-            return len(inp.lesson_days(first, nxt - timedelta(days=1)))
-        return len(inp.lesson_days(from_day, from_day + timedelta(days=30)))
-
-    def _regime_impact(self, org_id: str, wanted: PaymentSettings, today: date) -> RegimeImpact:
-        """Dry run of a change of the billing mode / of the day of the shared month / of the size of a package: who switches, when, and WHAT IT DOES TO HIM in sums and lessons.
-
-        The running period of a student is never cut: the new way reaches him on his own switch day (``bl.regime_switch_days``).  For every student who switches the accounts are read on the last
-        of the first ``REGIME_HORIZON_DAYS`` days of the new way twice - as they are and as they would be (the same facts, the same ledger function: LESSONS 104).  ``charged_*`` is what is charged IN
-        THOSE 30 DAYS (the account on the last day minus the account the day before the switch), not the history since the accounting began (R3 money R-2); the debt / advance / «оплачено до» / lessons are the
-        STATE on that day, and the sentence names the day.  A student with a package in progress (``regime_switch_days`` = never until the lessons are held) switches when the package ends: he is
-        listed with ``switch_on = null`` and the price in its new meaning, no figures of a date that does not exist (R3 code №1: ``date.max + 29`` was an OverflowError = HTTP 500).  When the meaning of the number of the
-        price changes (a month <-> a package of 12; 12 -> 8) the price per lesson is told, as an approximation («≈»); a student with an individual price is listed apart."""
-        from dataclasses import replace
-
-        from . import money_whatif as mw
-
-        loader = self._loader(org_id, today)
-        new = ls.regime_from_block(self._regime_fields(wanted), today)
-        moment = bc.utc_now()
-        days: List[date] = []
-        students: set = set()
-        items: List[Dict[str, Any]] = []
-        overrides: List[Dict[str, Any]] = []
-        pending = 0
-        mode_changes = bool(loader.settings.regimes) and new.mode != loader.settings.regimes[-1].mode
-        for e in loader.load(scope="tracked"):
-            switch = bl.regime_switch_days(e.inp, new, moment)
-            if not switch:
-                continue
-            students.add(e.student.id)
-            days.extend(switch)
-            real = [d for d in switch if d != date.max]
-            on = max(real) if real else None                      # None: a package in progress - the new way begins when it is finished (a day nobody knows yet)
-            start_day = on or today
-            horizon = start_day + timedelta(days=self.REGIME_HORIZON_DAYS - 1) if on else None      # the last day of the first 30 days of the new way (both accounts end the same day)
-            later = replace(new, defer=True, effective_from=today, at=moment)
-            name = person_name(e.student.last_name, e.student.first_name) or "—"
-            old_regime = bl.regime_at(e.inp.regimes, start_day)
-            price = e.inp.price_at(start_day).amount
-            unit_before, unit_after = self._unit_text(old_regime), self._unit_text(later)
-            from_day = start_day
-            if on is None:                                         # a package in progress: the new way begins after the last lesson of the package by the schedule
-                left = (mw.snapshot(bl.run_ledger(replace(e.inp, today=today)))["lessons"] or {}).get("left") or 0
-                ahead = list(e.inp.lesson_days(today + timedelta(days=1), today + timedelta(days=400))) if left else []
-                from_day = ahead[left - 1] + timedelta(days=1) if left and len(ahead) >= left else today
-            size_before = old_regime.package_size if old_regime.mode == bl.LESSONS else self._first_month_lessons(e.inp, old_regime, from_day)
-            size_after = later.package_size if later.mode == bl.LESSONS else self._first_month_lessons(e.inp, later, from_day)
-            per_before = per_after = None
-            if price and (mode_changes or (old_regime.mode == bl.LESSONS and later.mode == bl.LESSONS and size_before != size_after)):
-                per_before = (2 * price + size_before) // (2 * size_before) if size_before else None            # half up: 300 000 / 13 = 23 077
-                per_after = (2 * price + size_after) // (2 * size_after) if size_after else None
-            meaning_changes = bool(price) and unit_before != unit_after
-            if on is None:
-                pending += 1
-                if not meaning_changes:
-                    continue
-                snap = mw.snapshot(bl.run_ledger(replace(e.inp, today=today)))
-                item = mw.item(e.membership.id, name, snap, snap, has_money=bool(e.inp.credits or e.inp.outflows))
-                charged_before = charged_after = 0
-            else:
-                fin, planned = self._forecast(e.inp, today, horizon)          # Д2: the planned lessons count as held, for both accounts
-                before = bl.run_ledger(replace(fin, today=horizon))
-                after = bl.run_ledger(replace(fin, today=horizon, regimes=tuple(e.inp.regimes) + (later,)))
-                base = bl.run_ledger(replace(fin, today=on - timedelta(days=1))).charged                       # what the account had charged the day BEFORE the switch
-                snap_before, snap_after = mw.snapshot(before), mw.snapshot(after)
-                no_forecast = later.mode == bl.LESSONS and not planned and not any(on <= c.day <= horizon for c in bl.held_lessons(e.inp))       # a package with no lesson in sight: nothing to forecast
-                if no_forecast:
-                    snap_after = snap_before
-                item = mw.item(e.membership.id, name, snap_before, snap_after, has_money=bool(e.inp.credits or e.inp.outflows), on=horizon)
-                charged_before, charged_after = (None, None) if no_forecast else (before.charged - base, after.charged - base)
-                if not (no_forecast or meaning_changes or mw.parts_of(snap_before, snap_after)):
-                    continue                                       # the day of the shared month moves and this student's accounts do not
-            item.update({"switch_on": on, "as_of": horizon, "price_amount": price, "price_unit_before": unit_before if price else None, "price_unit_after": unit_after if price else None,
-                         "per_lesson_before": per_before, "per_lesson_after": per_after, "charged_before": charged_before, "charged_after": charged_after})
-            pieces = []
-            if meaning_changes:
-                pieces.append(f"цена {tx.money(price)} {unit_before} → {unit_after}")
-                if per_before and per_after:
-                    pieces.append(f"≈ за урок {tx.num(per_before)} → {tx.money(per_after)}")
-            if on is None:
-                pieces.append("начнёт действовать, когда закончится пакет")
-                item["text"] = f"{name} (когда закончится пакет): " + "; ".join(pieces)
-            else:
-                pieces.extend(["начисления по пакету начнутся с первого урока"] if no_forecast else mw.parts_of(snap_before, snap_after))
-                item["text"] = f"{name} (с {tx.ddmm(on)}, на {tx.ddmm(horizon)}): " + "; ".join(pieces)
-            items.append(item)
-            if e.price.source == pricing.SOURCE_OVERRIDE and e.price.amount is not None:
-                overrides.append({"membership_id": str(e.membership.id), "student_name": name, "price": e.price.amount, "reason": e.price.reason,
-                                  "text": f"{name}: индивидуальная цена {tx.money(e.price.amount)} {unit_before} → {unit_after}; число не меняется, смысл — другой" if meaning_changes
-                                  else f"{name}: индивидуальная цена {tx.money(e.price.amount)} не меняется"})
-        items.sort(key=lambda i: (-((i["charged_after"] or 0) - (i["charged_before"] or 0)), i["student_name"]))
-        counted = [i for i in items if i["switch_on"] is not None]
-        unforecast = any(i["charged_after"] is None for i in counted)
-        charged_before, charged_after = (None, None) if unforecast else (sum(i["charged_before"] for i in counted), sum(i["charged_after"] for i in counted))
-        if not items:
-            text = self.EMPTY_CENTRE_REGIME_TEXT if self._centre_is_empty(org_id) else "Способ оплаты не изменит деньги ни у одного ученика"
-        else:
-            who = f"Перейдут на новый способ {len(items)} {tx.plural(len(items), 'ученик', 'ученика', 'учеников')}"
-            text = (f"{who}. Начисления по пакету начнутся с первого урока" if unforecast else
-                    f"{who}: за первые {self.REGIME_HORIZON_DAYS} дней после перехода начислено {tx.money(charged_before)} → {tx.money(charged_after)}")
-            if pending:
-                text += f"; у {pending} {tx.plural(pending, 'ученика', 'учеников', 'учеников')} идёт пакет — новый способ начнётся, когда он закончится"
-        overrides.sort(key=lambda i: i["student_name"])
-        return RegimeImpact(students_affected=len(students), first_switch=min(days) if days else None,
-                            latest_switch=max(days) if days else None, defer=True, horizon_days=self.REGIME_HORIZON_DAYS, pending_package_students=pending,
-                            items_total=len(items), truncated=len(items) > self.REGIME_ITEMS, charged_before_total=charged_before, charged_after_total=charged_after, text=text,
-                            items=items[: self.REGIME_ITEMS], override_students=overrides[: self.REGIME_ITEMS], override_total=len(overrides),
-                            override_truncated=len(overrides) > self.REGIME_ITEMS)
+        The history after the saving is made by the function the saving uses (``ledger_service.regime_history_after``): a second saving of the same day replaces or cancels today's version exactly as the saving will."""
+        block = self._org_settings(org_id)[0] if block is None else block
+        history, replaced, cancelled = ls.regime_history_after(block.get("billing_history"), self._regime_fields(before), self._regime_fields(wanted), today, bc.utc_now())
+        data = rp.build_preview(self._loader(org_id, today), today=today, history=history, replaced=replaced, cancelled=cancelled, centre_is_empty=lambda: self._centre_is_empty(org_id))
+        return RegimeImpact.model_validate(data)
 
     def _check_accounting_start(self, org_id: str, new_start: date, today: date) -> None:
         """The start is not before 01.01.2020, not later than today + 31 days, and never later than the earliest live money

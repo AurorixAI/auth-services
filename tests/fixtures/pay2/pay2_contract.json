@@ -1242,42 +1242,6 @@
         "title": "MoneyRow",
         "type": "object"
       },
-      "NextPeriod": {
-        "description": "Money-1 R3 №4: the first period of the student that begins on or after the day the change reaches him, and what it costs before -> after (a student who pays in time shows no\ndifference in his account that day, but the next period costs another sum).",
-        "properties": {
-          "amount_after": {
-            "title": "Amount After",
-            "type": "integer"
-          },
-          "amount_before": {
-            "title": "Amount Before",
-            "type": "integer"
-          },
-          "difference": {
-            "title": "Difference",
-            "type": "integer"
-          },
-          "period_from": {
-            "format": "date",
-            "title": "Period From",
-            "type": "string"
-          },
-          "period_to": {
-            "format": "date",
-            "title": "Period To",
-            "type": "string"
-          }
-        },
-        "required": [
-          "period_from",
-          "period_to",
-          "amount_before",
-          "amount_after",
-          "difference"
-        ],
-        "title": "NextPeriod",
-        "type": "object"
-      },
       "OpenPart": {
         "description": "PAY-DUE 10.11 (lead 20.11, decision 6): one named part of what is open on a statement row (``paid`` / ``due`` / ``debt`` / ``advance``) with its words.",
         "properties": {
@@ -5282,9 +5246,42 @@
         "title": "RefundVoided",
         "type": "object"
       },
-      "RegimeImpact": {
+      "RegimeFirst": {
+        "description": "The first period of the NEW way that differs from the old book: its borders, its sum (may be 0) and the words of the book for a part («9 уроков из 13», «21 день из 31»; empty for a full period).",
         "properties": {
-          "charged_after_total": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "part_text": {
+            "default": "",
+            "title": "Part Text",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "amount",
+          "part_text"
+        ],
+        "title": "RegimeFirst",
+        "type": "object"
+      },
+      "RegimeImpact": {
+        "description": "REGIME-PREVIEW: the answer of the window «Изменить способ оплаты?» - sections by the day of the switch (groups with one outcome, names complete), the special students and the summary.",
+        "properties": {
+          "all_pay_day": {
             "anyOf": [
               {
                 "type": "integer"
@@ -5293,25 +5290,50 @@
                 "type": "null"
               }
             ],
-            "default": 0,
-            "title": "Charged After Total"
+            "title": "All Pay Day"
           },
-          "charged_before_total": {
+          "all_pay_from": {
             "anyOf": [
               {
-                "type": "integer"
+                "format": "date",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "default": 0,
-            "title": "Charged Before Total"
+            "title": "All Pay From"
           },
-          "defer": {
-            "default": true,
-            "title": "Defer",
+          "already_on_new_students": {
+            "default": 0,
+            "title": "Already On New Students",
+            "type": "integer"
+          },
+          "cancel_today": {
+            "default": false,
+            "title": "Cancel Today",
             "type": "boolean"
+          },
+          "computed_on": {
+            "format": "date",
+            "title": "Computed On",
+            "type": "string"
+          },
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "empty_centre",
+                  "nobody_changes",
+                  "all_packages_running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
           },
           "first_switch": {
             "anyOf": [
@@ -5325,23 +5347,6 @@
             ],
             "title": "First Switch"
           },
-          "horizon_days": {
-            "default": 30,
-            "title": "Horizon Days",
-            "type": "integer"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RegimeItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "items_total": {
-            "default": 0,
-            "title": "Items Total",
-            "type": "integer"
-          },
           "latest_switch": {
             "anyOf": [
               {
@@ -5354,27 +5359,66 @@
             ],
             "title": "Latest Switch"
           },
-          "override_students": {
-            "items": {
-              "$ref": "#/components/schemas/RegimeOverride"
-            },
-            "title": "Override Students",
-            "type": "array"
-          },
-          "override_total": {
+          "no_forecast_students": {
             "default": 0,
-            "title": "Override Total",
+            "title": "No Forecast Students",
             "type": "integer"
           },
-          "override_truncated": {
-            "default": false,
-            "title": "Override Truncated",
-            "type": "boolean"
+          "partial_basis": {
+            "default": "none",
+            "enum": [
+              "lessons",
+              "days",
+              "mixed",
+              "none"
+            ],
+            "title": "Partial Basis",
+            "type": "string"
           },
           "pending_package_students": {
             "default": 0,
             "title": "Pending Package Students",
             "type": "integer"
+          },
+          "per_lesson_changes": {
+            "default": false,
+            "title": "Per Lesson Changes",
+            "type": "boolean"
+          },
+          "replaces_today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces Today"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "special": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeSpecial"
+            },
+            "title": "Special",
+            "type": "array"
+          },
+          "special_total": {
+            "default": 0,
+            "title": "Special Total",
+            "type": "integer"
+          },
+          "special_truncated": {
+            "default": false,
+            "title": "Special Truncated",
+            "type": "boolean"
           },
           "students_affected": {
             "default": 0,
@@ -5386,58 +5430,106 @@
             "title": "Text",
             "type": "string"
           },
-          "truncated": {
-            "default": false,
-            "title": "Truncated",
-            "type": "boolean"
+          "unchanged_students": {
+            "default": 0,
+            "title": "Unchanged Students",
+            "type": "integer"
           }
         },
         "required": [
           "students_affected",
+          "unchanged_students",
+          "already_on_new_students",
           "first_switch",
           "latest_switch",
-          "defer",
-          "horizon_days",
+          "all_pay_from",
+          "all_pay_day",
+          "partial_basis",
+          "per_lesson_changes",
+          "computed_on",
           "pending_package_students",
-          "items_total",
-          "truncated",
-          "charged_before_total",
-          "charged_after_total",
+          "no_forecast_students",
+          "replaces_today",
+          "cancel_today",
+          "empty_reason",
           "text",
-          "items",
-          "override_students",
-          "override_total",
-          "override_truncated"
+          "sections",
+          "special",
+          "special_total",
+          "special_truncated"
         ],
         "title": "RegimeImpact",
         "type": "object"
       },
-      "RegimeItem": {
-        "description": "One student of the window of the billing mode / the day of the shared month (Money-1 B3): the account on the last of the first ``horizon_days`` days of the new way, before -> after.",
+      "RegimeNext": {
+        "description": "The next period of the new way (always given): the screen shows it only when its sum differs from ``without.amount``.",
         "properties": {
-          "advance_after": {
-            "default": 0,
-            "title": "Advance After",
+          "amount": {
+            "title": "Amount",
             "type": "integer"
           },
-          "advance_before": {
-            "default": 0,
-            "title": "Advance Before",
-            "type": "integer"
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
           },
-          "as_of": {
+          "unit_text": {
+            "default": "",
+            "title": "Unit Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "amount",
+          "unit_text"
+        ],
+        "title": "RegimeNext",
+        "type": "object"
+      },
+      "RegimeRow": {
+        "description": "One group with ONE outcome: the students, the old book and the new one.  A package has no dates: ``per_lesson_*`` and ``package_from``.",
+        "properties": {
+          "after_first": {
             "anyOf": [
               {
-                "format": "date",
+                "$ref": "#/components/schemas/RegimeFirst"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after_next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeNext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "package_from": {
+            "anyOf": [
+              {
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "As Of"
+            "title": "Package From"
           },
-          "charged_after": {
+          "per_lesson_after": {
             "anyOf": [
               {
                 "type": "integer"
@@ -5446,9 +5538,9 @@
                 "type": "null"
               }
             ],
-            "title": "Charged After"
+            "title": "Per Lesson After"
           },
-          "charged_before": {
+          "per_lesson_before": {
             "anyOf": [
               {
                 "type": "integer"
@@ -5457,56 +5549,125 @@
                 "type": "null"
               }
             ],
-            "title": "Charged Before"
+            "title": "Per Lesson Before"
           },
-          "debt_after": {
-            "default": 0,
-            "title": "Debt After",
+          "student_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Student Names",
+            "type": "array"
+          },
+          "students": {
+            "title": "Students",
             "type": "integer"
           },
-          "debt_before": {
-            "default": 0,
-            "title": "Debt Before",
-            "type": "integer"
-          },
-          "has_money": {
-            "default": false,
-            "title": "Has Money",
-            "type": "boolean"
-          },
-          "lessons_after": {
+          "without": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/WhatIfLessons"
+                "$ref": "#/components/schemas/RegimeWithout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group_id",
+          "group_name",
+          "students",
+          "student_names",
+          "without",
+          "after_first",
+          "after_next",
+          "per_lesson_before",
+          "per_lesson_after",
+          "package_from"
+        ],
+        "title": "RegimeRow",
+        "type": "object"
+      },
+      "RegimeSection": {
+        "description": "The students whose new way begins on ONE day.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "switch_on": {
+            "format": "date",
+            "title": "Switch On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "switch_on",
+          "students",
+          "rows"
+        ],
+        "title": "RegimeSection",
+        "type": "object"
+      },
+      "RegimeSpecial": {
+        "description": "One student whose outcome is not by the general rule (the chip says why); the facts are those of a row, a package in progress carries the forecast of the switch.",
+        "properties": {
+          "advance_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance After"
+          },
+          "after_first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeFirst"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "lessons_before": {
+          "after_next": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/WhatIfLessons"
+                "$ref": "#/components/schemas/RegimeNext"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
           },
           "membership_id": {
             "title": "Membership Id",
             "type": "string"
           },
-          "next_period": {
+          "package_from": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NextPeriod"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Package From"
           },
           "paid_until_after": {
             "anyOf": [
@@ -5554,42 +5715,26 @@
             ],
             "title": "Per Lesson Before"
           },
-          "price_amount": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
+          "reason": {
+            "enum": [
+              "override_price",
+              "prepaid",
+              "pause",
+              "no_price",
+              "package_running",
+              "joined_today"
             ],
-            "title": "Price Amount"
-          },
-          "price_unit_after": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price Unit After"
-          },
-          "price_unit_before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price Unit Before"
+            "title": "Reason",
+            "type": "string"
           },
           "student_name": {
             "title": "Student Name",
             "type": "string"
+          },
+          "switch_is_forecast": {
+            "default": false,
+            "title": "Switch Is Forecast",
+            "type": "boolean"
           },
           "switch_on": {
             "anyOf": [
@@ -5603,79 +5748,74 @@
             ],
             "title": "Switch On"
           },
-          "text": {
-            "default": "",
-            "title": "Text",
-            "type": "string"
+          "without": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeWithout"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "membership_id",
           "student_name",
-          "debt_before",
-          "debt_after",
-          "advance_before",
-          "advance_after",
+          "group_name",
+          "reason",
+          "switch_on",
+          "switch_is_forecast",
+          "without",
+          "after_first",
+          "after_next",
+          "per_lesson_before",
+          "per_lesson_after",
+          "package_from",
           "paid_until_before",
           "paid_until_after",
-          "has_money",
-          "charged_before",
-          "charged_after",
-          "lessons_before",
-          "lessons_after",
-          "next_period",
-          "text",
-          "switch_on",
-          "as_of",
-          "price_amount",
-          "price_unit_before",
-          "price_unit_after",
-          "per_lesson_before",
-          "per_lesson_after"
+          "advance_after"
         ],
-        "title": "RegimeItem",
+        "title": "RegimeSpecial",
         "type": "object"
       },
-      "RegimeOverride": {
-        "description": "A student with an individual price: his number stays what it is, in the new mode it means another thing (B4 of the devil: they are listed apart, not hidden).",
+      "RegimeWithout": {
+        "description": "REGIME-PREVIEW: the period the OLD way would charge from the day of the switch - its borders, its sum and the day of the next charge.",
         "properties": {
-          "membership_id": {
-            "title": "Membership Id",
-            "type": "string"
-          },
-          "price": {
-            "title": "Price",
+          "amount": {
+            "title": "Amount",
             "type": "integer"
           },
-          "reason": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "next_charge_on": {
             "anyOf": [
               {
+                "format": "date",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Reason"
+            "title": "Next Charge On"
           },
-          "student_name": {
-            "title": "Student Name",
-            "type": "string"
-          },
-          "text": {
-            "default": "",
-            "title": "Text",
+          "to": {
+            "format": "date",
+            "title": "To",
             "type": "string"
           }
         },
         "required": [
-          "membership_id",
-          "student_name",
-          "price",
-          "reason",
-          "text"
+          "from",
+          "to",
+          "amount",
+          "next_charge_on"
         ],
-        "title": "RegimeOverride",
+        "title": "RegimeWithout",
         "type": "object"
       },
       "RestRow": {
@@ -7075,39 +7215,6 @@
           "type"
         ],
         "title": "ValidationError",
-        "type": "object"
-      },
-      "WhatIfLessons": {
-        "description": "The package view of an account in a window: paid lessons, used, left (the lessons mode only).",
-        "properties": {
-          "covered": {
-            "default": 0,
-            "title": "Covered",
-            "type": "integer"
-          },
-          "left": {
-            "default": 0,
-            "title": "Left",
-            "type": "integer"
-          },
-          "package_size": {
-            "default": 0,
-            "title": "Package Size",
-            "type": "integer"
-          },
-          "used": {
-            "default": 0,
-            "title": "Used",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "covered",
-          "used",
-          "left",
-          "package_size"
-        ],
-        "title": "WhatIfLessons",
         "type": "object"
       },
       "WriteoffCreate": {

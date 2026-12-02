@@ -256,7 +256,7 @@ def test_f12_the_running_period_is_not_cut_and_the_dry_run_says_who_switches(wor
     r = c.put(f"{API}/org/settings/payments", params={"dry_run": True}, json={"period_mode": "lessons", "lessons_per_payment": 12})
     assert r.status_code == 200, r.text
     ri = r.json()["regime_impact"]
-    assert ri["defer"] is True and ri["students_affected"] == 3 and (ri["first_switch"], ri["latest_switch"]) == ("2026-11-01", "2026-11-15")
+    assert ri["students_affected"] == 3 and (ri["first_switch"], ri["latest_switch"]) == ("2026-11-01", "2026-11-15")
     world.db.expire_all()
     assert (world.org.settings or {}).get("payments", {}).get("billing_history") is None                # the dry run wrote nothing
     assert c.put(f"{API}/org/settings/payments", json={"period_mode": "lessons", "lessons_per_payment": 12}).status_code == 200
@@ -265,8 +265,12 @@ def test_f12_the_running_period_is_not_cut_and_the_dry_run_says_who_switches(wor
     assert hist[-1]["defer"] is True and hist[-1]["from"] == "2026-10-21" and hist[-1]["period_mode"] == "lessons" and "defer" not in hist[0]
     row = c.get(f"{API}/org/students/{m.student_id}/memberships").json()[0]
     assert (row["unpaid"], row["advance"], row["paid_until"], row["period_mode"]) == (0, 0, "2026-11-14", "calendar")     # the running period goes on
-    # two identical saves on one day replace the entry of the day
+    # REGIME-PREVIEW А1: a saving that returns the way which acted BEFORE today's entry DELETES today's entry (it used to put a twin with ``defer`` that restarted the chains); another way REPLACES it
     assert c.put(f"{API}/org/settings/payments", json={"period_mode": "calendar"}).status_code == 200
+    world.db.expire_all()
+    assert [h["from"] for h in world.org.settings["payments"]["billing_history"]] == ["min"]
+    assert c.put(f"{API}/org/settings/payments", json={"period_mode": "lessons", "lessons_per_payment": 12}).status_code == 200
+    assert c.put(f"{API}/org/settings/payments", json={"period_mode": "lessons", "lessons_per_payment": 8}).status_code == 200
     world.db.expire_all()
     assert len([h for h in world.org.settings["payments"]["billing_history"] if h["from"] == "2026-10-21"]) == 1
 

@@ -271,6 +271,36 @@ def parse_regimes(block: Dict[str, Any]) -> Tuple[bl.Regime, ...]:
     return tuple(regimes)
 
 
+def regime_key(regime: bl.Regime) -> Tuple[Any, ...]:
+    """What a version of the billing settings MEANS (fields that do not act in its mode are left out): a package of N lessons, the personal month, the shared month with its day."""
+    if regime.mode == ps.LESSONS:
+        return (ps.LESSONS, regime.package_size)
+    if regime.anchor == ps.FIXED_DAY:
+        return (ps.CALENDAR, ps.FIXED_DAY, regime.billing_day)
+    return (ps.CALENDAR, ps.PAYMENT_DATE)
+
+
+def regime_history_after(history: Any, before: Dict[str, Any], after: Dict[str, Any], today: date, at: datetime) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]], bool]:
+    """REGIME-PREVIEW А0/А1: THE history of the billing regimes after the owner saves ``after`` today - the one function of the saving AND of its preview (LESSONS 104, 156).
+
+    ``(history, replaced, cancelled)``.  A new version is appended with ``defer`` (acts from the start of the NEXT period of every student).  The second saving of the SAME day:
+    * replaces today's pending version and KEEPS its moment ``at`` (the moment of the decision of the centre: a student who joined between the two savings is still «after the decision», his period
+      begun today goes by the new mode at once), ``replaced`` is that old version;
+    * returns to the mode that acted BEFORE today's version: today's version is DELETED (``cancelled``) - a twin entry with ``defer`` would restart the personal chain of every student from the start of his next
+      period (his day of the charge «31st» would slide to the 28th for good).
+    ``before`` / ``after`` are the dicts of the regime fields (``period_mode`` / ``billing_anchor`` / ``billing_day`` / ``lessons_per_payment``)."""
+    versions = [dict(h) for h in (history or []) if isinstance(h, dict)] or [{"from": "min", **before}]
+    day = today.isoformat()
+    entry = {"from": day, "defer": True, "at": at.isoformat(), **after}
+    if versions[-1].get("from") != day:
+        return versions + [entry], None, False
+    replaced = versions[-1]
+    if len(versions) >= 2 and regime_key(regime_from_block(versions[-2], date.min)) == regime_key(regime_from_block(after, date.min)):
+        return versions[:-1], replaced, True
+    entry["at"] = replaced.get("at") or entry["at"]
+    return versions[:-1] + [entry], replaced, False
+
+
 def parse_recalc(block: Dict[str, Any]) -> Tuple[bl.RecalcVersion, ...]:
     """PAY-F: ``recalc_history`` = ``[{"from": "2026-10-25", "on": true}, ...]`` (the setting «уроки, отменённые центром» with the day each value began)."""
     out: List[bl.RecalcVersion] = []

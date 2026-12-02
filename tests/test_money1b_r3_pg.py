@@ -34,8 +34,8 @@ def test_r3_1_from_a_package_in_progress_to_the_calendar_the_window_and_the_save
         dry = put_settings(w, **body)                                                       # before the round: HTTP 500 (OverflowError on 9999-12-31)
         impact = dry["regime_impact"]
         assert impact["students_affected"] == 3 and impact["pending_package_students"] >= 1
-        first = next(i for i in impact["items"] if i["switch_on"] is None)                  # «когда закончится пакет»
-        assert first["text"].endswith("начнёт действовать, когда закончится пакет") or "когда закончится пакет" in first["text"]
+        running = next(sp for sp in impact["special"] if sp["reason"] == "package_running")                # «когда закончится пакет»: the switch is the forecast by the schedule, never 9999-12-31
+        assert running["switch_is_forecast"] is True and running["switch_on"] and "9999" not in str(impact) and impact["latest_switch"] != "9999-12-31"
     before = w.db.query(OrgMoneyAudit).filter_by(org_id=w.org.id).count()
     put_settings(w, dry_run=False, period_mode="calendar")                                  # the real save too
     w.db.expire_all()
@@ -404,14 +404,14 @@ def test_r3_r5_the_line_over_the_list_names_the_lessons_the_packages_lose(world,
     w = world
     package_world(w, fixed_today)
     money = put_price(w, 700_000, valid_from=D(2026, 12, 1), dry_run=True)["impact"]["money"]
-    assert money["lessons_lost_total"] == 2 and money["text"] == "Изменится у 1 ученика: оплаченных уроков станет меньше на 2"
+    assert money["lessons_lost_total"] == 2 and money["text"] == "Изменится у 3 учеников: оплаченных уроков станет меньше на 2, следующий период дороже на 300\u00a0000\u00a0сум у 3 учеников"       # А5: the next package of all three costs 100 000 more
 
 
 # ---- №16: a list cut at the limit says so (the students with an individual price) ----------------------------------------------------------------------------------
 
 
 def test_r3_16_the_individual_price_list_is_cut_with_a_flag_in_both_windows(world, fixed_today, monkeypatch):
-    from src.auth import payments_service, pricing
+    from src.auth import pricing, regime_preview
     from tests.pg_world import give_price
     from tests.test_money1b_price_pg import everybody_from, put_price
     from tests.test_money1b_windows_pg import put_settings
@@ -426,9 +426,9 @@ def test_r3_16_the_individual_price_list_is_cut_with_a_flag_in_both_windows(worl
     monkeypatch.setattr(pricing, "IMPACT_ITEMS", 2)
     money = put_price(w, 400_000, valid_from=D(2026, 12, 1), dry_run=True)["impact"]["money"]
     assert (len(money["override_students"]), money["override_total"], money["override_truncated"]) == (2, 3, True)         # before: three students, the third was silently not shown
-    monkeypatch.setattr(payments_service.PaymentService, "REGIME_ITEMS", 2)
+    monkeypatch.setattr(regime_preview, "LIST_CAP", 2)
     impact = put_settings(w, period_mode="lessons", lessons_per_payment=12)["regime_impact"]
-    assert (len(impact["override_students"]), impact["override_total"], impact["override_truncated"]) == (2, 3, True)
+    assert (len(impact["special"]), impact["special_total"], impact["special_truncated"]) == (2, 3, True) and {sp["reason"] for sp in impact["special"]} == {"override_price"}     # the list is cut and says so
 
 
 def test_r3_4_a_period_that_begins_on_the_day_of_the_price_is_in_the_account_of_that_day_not_a_second_time_in_the_next_period(world, fixed_today):

@@ -153,11 +153,21 @@ def test_logicA_f9_a_the_opening_debt_stays_the_debt_of_the_student_who_left(wor
 def test_logicA_f12_c_two_regime_saves_on_one_day_keep_one_history_entry_and_the_last_wins(world, fixed_today):
     settings_block(world, accounting_start_date="2026-09-01")
     c = owner(world)
+    for body in ({"period_mode": "lessons", "lessons_per_payment": 12}, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1}):
+        assert c.put(f"{API}/org/settings/payments", json=body).status_code == 200
+    world.db.expire_all()
+    today = [h for h in world.org.settings["payments"]["billing_history"] if h["from"] == "2026-10-21"]
+    assert len(today) == 1 and today[0]["period_mode"] == "calendar" and today[0]["billing_anchor"] == "fixed_day"
+
+
+def test_logicA_f12_c_the_second_save_that_returns_the_old_way_deletes_the_entry_of_the_day(world, fixed_today):
+    # REGIME-PREVIEW А1: «lessons», then back to the way that acted before (the personal month): today's entry is DELETED, not replaced by a twin with ``defer``
+    settings_block(world, accounting_start_date="2026-09-01")
+    c = owner(world)
     for mode in ("lessons", "calendar"):
         assert c.put(f"{API}/org/settings/payments", json={"period_mode": mode, "lessons_per_payment": 12}).status_code == 200
     world.db.expire_all()
-    today = [h for h in world.org.settings["payments"]["billing_history"] if h["from"] == "2026-10-21"]
-    assert len(today) == 1 and today[0]["period_mode"] == "calendar"
+    assert [h["from"] for h in world.org.settings["payments"]["billing_history"]] == ["min"]
 
 
 # ============================================================ F13 ================================================================

@@ -1821,47 +1821,101 @@ class PriceImpactMoney(PayModel):
 # ---- billing mode change (F12) ----------------------------------------------------------------------
 
 
-class RegimeItem(PriceImpactItem):
-    """One student of the window of the billing mode / the day of the shared month (Money-1 B3): the account on the last of the first ``horizon_days`` days of the new way, before -> after."""
+class RegimeWithout(PayModel):
+    """REGIME-PREVIEW: the period the OLD way would charge from the day of the switch - its borders, its sum and the day of the next charge."""
 
-    switch_on: Optional[date_type] = None             # the first day the new way counts for him (the running period is never cut)
-    as_of: Optional[date_type] = None                 # the day his accounts are compared on (``switch_on`` + ``horizon_days`` - 1); null with ``switch_on`` null (a package in progress)
-    price_amount: Optional[int] = None                # the SAME number of his price: it means another thing in another mode (ДЫРА-02)
-    price_unit_before: Optional[str] = None           # «за месяц» / «за общий месяц с 10-го числа» / «за пакет из 12 уроков»
-    price_unit_after: Optional[str] = None
-    per_lesson_before: Optional[int] = None           # ≈ sum per lesson (the price over the lessons of a month by the schedule / of a package): an APPROXIMATION, the text says «≈»; null: not told
+    from_: date_type = Field(..., alias="from")
+    to: date_type
+    amount: int
+    next_charge_on: Optional[date_type] = None
+
+
+class RegimeFirst(PayModel):
+    """The first period of the NEW way that differs from the old book: its borders, its sum (may be 0) and the words of the book for a part («9 уроков из 13», «21 день из 31»; empty for a full period)."""
+
+    from_: date_type = Field(..., alias="from")
+    to: date_type
+    amount: int
+    part_text: str = ""
+
+
+class RegimeNext(PayModel):
+    """The next period of the new way (always given): the screen shows it only when its sum differs from ``without.amount``."""
+
+    from_: date_type = Field(..., alias="from")
+    amount: int
+    unit_text: str = ""
+
+
+class RegimeRow(PayModel):
+    """One group with ONE outcome: the students, the old book and the new one.  A package has no dates: ``per_lesson_*`` and ``package_from``."""
+
+    group_id: str
+    group_name: str
+    students: int
+    student_names: List[str] = Field(default_factory=list)
+    without: Optional[RegimeWithout] = None
+    after_first: Optional[RegimeFirst] = None
+    after_next: Optional[RegimeNext] = None
+    per_lesson_before: Optional[int] = None
     per_lesson_after: Optional[int] = None
-    charged_before: Optional[int] = None              # null: the forecast is impossible (the group has no schedule) - the screen shows no sum, only the sentence
-    charged_after: Optional[int] = None
+    package_from: Optional[str] = None
 
 
-class RegimeOverride(PayModel):
-    """A student with an individual price: his number stays what it is, in the new mode it means another thing (B4 of the devil: they are listed apart, not hidden)."""
+class RegimeSection(PayModel):
+    """The students whose new way begins on ONE day."""
+
+    switch_on: date_type
+    students: int
+    rows: List[RegimeRow] = Field(default_factory=list)
+
+
+RegimeReason = Literal["override_price", "prepaid", "pause", "no_price", "package_running", "joined_today"]
+
+
+class RegimeSpecial(PayModel):
+    """One student whose outcome is not by the general rule (the chip says why); the facts are those of a row, a package in progress carries the forecast of the switch."""
 
     membership_id: str
     student_name: str
-    price: int
-    reason: Optional[str] = None
-    text: str = ""
+    group_name: str
+    reason: RegimeReason
+    switch_on: Optional[date_type] = None
+    switch_is_forecast: bool = False
+    without: Optional[RegimeWithout] = None
+    after_first: Optional[RegimeFirst] = None
+    after_next: Optional[RegimeNext] = None
+    per_lesson_before: Optional[int] = None
+    per_lesson_after: Optional[int] = None
+    package_from: Optional[str] = None
+    paid_until_before: Optional[date_type] = None
+    paid_until_after: Optional[date_type] = None
+    advance_after: Optional[int] = None
 
 
 class RegimeImpact(PayModel):
+    """REGIME-PREVIEW: the answer of the window «Изменить способ оплаты?» - sections by the day of the switch (groups with one outcome, names complete), the special students and the summary."""
+
     students_affected: int = 0
+    unchanged_students: int = 0                       # they switch but their sums and days of the charge are the same: no row
+    already_on_new_students: int = 0                  # the new way already acts for them (a return after a part of the students has moved)
     first_switch: Optional[date_type] = None
     latest_switch: Optional[date_type] = None
-    defer: bool = True
-    # Money-1 B3 (ДЫРА-02 / ДЫРА-06): every student who switches, before -> after, in sums and lessons
-    horizon_days: int = 30                            # the accounts are compared on the last of this many days from the switch day of each student
-    pending_package_students: int = 0                 # R3 code №1: students with a package IN PROGRESS - the new way begins when it ends (``switch_on`` null); the dates ``first_switch`` / ``latest_switch`` are 9999-12-31 for them, as before
-    items_total: int = 0
-    truncated: bool = False
-    charged_before_total: Optional[int] = 0           # null: no forecast for some student (the group has no schedule) - no total is shown. Σ CHARGED IN the first ``horizon_days`` days of the new way (not the history since the accounting began), the students with a switch day
-    charged_after_total: Optional[int] = 0
+    all_pay_from: Optional[date_type] = None          # the shared month only: the day from which EVERY student pays the whole shared period (null: not a shared month / a package in progress)
+    all_pay_day: Optional[int] = None
+    partial_basis: Literal["lessons", "days", "mixed", "none"] = "none"
+    per_lesson_changes: bool = False
+    computed_on: date_type
+    pending_package_students: int = 0
+    no_forecast_students: int = 0
+    replaces_today: Optional[str] = None              # the way saved earlier TODAY that this saving replaces (words)
+    cancel_today: bool = False                        # the saving returns the way that acted before today's one: today's version is deleted
+    empty_reason: Optional[Literal["empty_centre", "nobody_changes", "all_packages_running"]] = None
     text: str = ""
-    items: List[RegimeItem] = Field(default_factory=list)
-    override_students: List[RegimeOverride] = Field(default_factory=list)
-    override_total: int = 0
-    override_truncated: bool = False
+    sections: List[RegimeSection] = Field(default_factory=list)
+    special: List[RegimeSpecial] = Field(default_factory=list)
+    special_total: int = 0
+    special_truncated: bool = False
 
 
 # ---- lesson type of a group (F14) -------------------------------------------------------------------

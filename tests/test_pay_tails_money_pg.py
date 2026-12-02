@@ -348,10 +348,10 @@ def test_o3_the_change_of_the_mode_in_the_middle_of_a_period_is_deferred_by_the_
     body = {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1}
     r = owner(world).put(f"{API}/org/settings/payments", params={"dry_run": True}, json=body)
     assert r.status_code == 200, r.text
-    items = r.json()["regime_impact"]["items"]
-    (mine,) = [i for i in items if i["membership_id"] == str(membership(world, s, g).id)]
-    assert mine["switch_on"] == "2026-12-01" and (mine["charged_before"], mine["charged_after"]) == (420_000, 420_000)
-    assert "неоплаченная сумма" not in mine["text"] and "аванс" not in mine["text"], mine["text"]
+    impact = r.json()["regime_impact"]
+    # REGIME-PREVIEW: the personal chain from 01.11 (01.12-31.12) and the shared month 1 are the SAME periods and sums (420 000 -> 420 000): nobody is listed, his debt does not grow; the count says «те же»
+    listed = [n for sec in impact["sections"] for row in sec["rows"] for n in row["student_names"]] + [sp["student_name"] for sp in impact["special"]]
+    assert f"{s.last_name} {s.first_name}" not in listed and impact["unchanged_students"] >= 1
     check(world, s, g, D(2026, 11, 16), charged=420_000, debt=0, advance=0, used=220_000, granted=220_000)
     assert owner(world).put(f"{API}/org/settings/payments", json=body).status_code == 200
     check(world, s, g, D(2026, 11, 16), charged=420_000, debt=0, advance=0, used=220_000, granted=220_000)             # saved: the running period is not cut

@@ -491,7 +491,7 @@ def settings_chain(store):
         period_mode="calendar", billing_anchor="payment_date", billing_day=1, lessons_per_payment=12, expiring_days=3,
         expiring_lessons=3, excuse_deadline_days=5, excuse_deadline_lessons=2, admin_can_manage=False,
         accounting_start_date=AS, updated_by="Арслан", updated_at="2026-10-01T08:00:00", dry_run=True, impact=None,
-        regime_impact=RegimeImpact(students_affected=38, first_switch=D(2026, 11, 1), latest_switch=D(2026, 11, 14), defer=True)), store)
+        regime_impact=RegimeImpact(students_affected=38, first_switch=D(2026, 11, 1), latest_switch=D(2026, 11, 14), computed_on=D(2026, 10, 1))), store)
     # chain 5 numbers: payment_date, joined 15.10, price 600 000 paid; the running period (15.10-14.11) is untouched
     h = Hand(today=TODAY, accounting_start=AS, stays=[(D(2026, 10, 15), None)], price=price_flat(600_000), payments=[(D(2026, 10, 15), 600_000)])
     # (the hand calculator has calendar months; the payment_date chain is checked by tests/test_logicA_ledger.py)
