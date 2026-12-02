@@ -50,7 +50,7 @@ def day_lesson(w, group, people, day: str, lesson_id: str, *, who: str = "A", ma
     save(w, group, people, day, lesson_id, who=who, marks=marks if marks is not None else marks_of(people, first_present=len(people)), **({"excuseReasons": reasons} if reasons else {}))
 
 
-def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool = False, day_off: bool = False, archive: bool = False, replace: bool = True) -> SimpleNamespace:
+def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool = False, day_off: bool = False, archive: bool = False, replace: bool = True, decide_extra: bool = True) -> SimpleNamespace:
     """``w`` with ``w.math`` ``w.azizov`` ``w.physics`` (groups), ``w.people`` (the nine of Math: ``u`` = [8], ``p`` = [7], ``c1`` = [6], ``c2`` = [5]), ``w.aziz``, ``w.phys``, ``w.extra_id`` (the paid additional lesson).
     ``replace=False``: nobody is replaced (Li holds his Physics of 10.11, Kamol his Math of 16.11) - the same month without the two replacements.
     ``unpaid_tail``: the FIRST of Math paid 255 000 on 01.11 = 17 days of the shared month at 15 000: his lessons up to 17.11 are paid, the lesson of 18.11 is the only one nobody paid for (a calendar
@@ -87,7 +87,7 @@ def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool =
     if basis is not None:                                  # None: the centre has not chosen what it pays for (the door of the payroll answers 409)
         r = owner.put(f"{ORG}/payroll/basis", json=basis_body(owner, basis))
         assert r.status_code == 200, r.text
-    live(w, day_off=day_off, replace=replace)
+    live(w, day_off=day_off, replace=replace, decide_extra=decide_extra)
     if archive:                                          # the individual group is archived on the last day: its held lessons stay held
         w.clock.set("2026-11-26 12:30")
         leave_group(w.db, w.org.id, w.azizov.id, w.aziz.id, w.owner.id)
@@ -112,7 +112,7 @@ def _confirm_excuse(w, student, day: str) -> None:
     assert client(w, "owner").post(f"{ORG}/attendance/excuses/{item['id']}/review", json={"decision": "confirmed"}).status_code == 200
 
 
-def live(w, *, day_off: bool = False, replace: bool = True) -> None:
+def live(w, *, day_off: bool = False, replace: bool = True, decide_extra: bool = True) -> None:
     """The days of the table in the docstring; the clock ends on Thu 26.11.2026 12:00."""
     clock, p, math = w.clock, w.people, w.math
     u, pend, c1, c2 = p[8], p[7], p[6], p[5]
@@ -150,5 +150,6 @@ def live(w, *, day_off: bool = False, replace: bool = True) -> None:
     w.extra_id = extra.json()["id"]
     day_lesson(w, w.azizov, [w.aziz], "2026-11-24", w.extra_id, at="17:30")
     clock.set("2026-11-26 12:00")
-    r = client(w, "owner").post(f"{ORG}/one-off-lessons/{w.extra_id}/money-decision", json={"decision": "pay"})
-    assert r.status_code == 200, r.text
+    if decide_extra:                                      # False: the additional lesson of 24.11 is held and its money is NOT decided (the lesson waits for the centre: ``pay_undecided``)
+        r = client(w, "owner").post(f"{ORG}/one-off-lessons/{w.extra_id}/money-decision", json={"decision": "pay"})
+        assert r.status_code == 200, r.text

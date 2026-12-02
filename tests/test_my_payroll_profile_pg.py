@@ -71,7 +71,7 @@ def test_the_world_of_the_mock_gives_the_numbers_of_the_mock(pg_session, clock):
     math = {l["date"]: l for l in p["groups"][0]["lessons"]}
     assert list(math) == ["2026-11-04", "2026-11-06", "2026-11-09", "2026-11-11", "2026-11-13", "2026-11-18"]
     assert math["2026-11-06"] == {"date": "2026-11-06", "start": "17:00", "end": "18:00", "lesson_id": "lesson-fri", "one_off": False, "present": 8, "roster": 9, "counted": 9,
-                                   "extra": [{"kind": "unexcused", "count": 1}], "amount": 168_750}          # 8 present + 1 absent without a reason = 9 x 18 750
+                                   "extra": [{"kind": "unexcused", "count": 1}], "amount": 168_750, "can_remark": True, "remark_blocked_text": None}          # 8 present + 1 absent without a reason = 9 x 18 750
     assert (math["2026-11-09"]["present"], math["2026-11-09"]["counted"], math["2026-11-09"]["extra"], math["2026-11-09"]["amount"]) == (7, 8, [{"kind": "excuse_pending", "count": 1}], 150_000)
     assert (math["2026-11-18"]["present"], math["2026-11-18"]["counted"], math["2026-11-18"]["extra"], math["2026-11-18"]["amount"]) == (8, 8, [], 150_000)        # a confirmed excuse: out of both
     assert (math["2026-11-04"]["present"], math["2026-11-04"]["counted"], math["2026-11-04"]["extra"]) == (9, 9, [])
@@ -150,7 +150,8 @@ ALLOWED_KEYS = {"month", "title", "state", "preliminary", "text", "pay_basis", "
                 "advance_taken", "note", "groups", "not_counted", "payouts",
                 "name", "kind", "kind_label", "substitution", "lessons_count", "attended", "roster", "unit", "lessons", "label", "min", "max",
                 "date", "start", "end", "lesson_id", "one_off", "present", "counted", "extra", "amount", "kind", "count",
-                "group_id", "group_name", "reason_code", "reason_text", "next_text", "can_mark", "method"}
+                "group_id", "group_name", "reason_code", "reason_text", "next_text", "can_mark", "method",
+                "can_remark", "remark_blocked_text", "remarks", "remarks_left_today"}          # step 2: the right to write a remark and his own remarks (the keys inside a remark: ``test_lesson_remarks_answers_pg``)
 
 
 def test_the_answer_is_a_white_list_no_students_no_prices_no_other_teachers(pg_session, clock):
@@ -299,7 +300,7 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 66                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»): the same for 5 and 10 groups, with and without the groups of the others;
+QUERIES = 67                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»; +1: the own remarks of the month and the count of the day, ONE query, step 2): the same for 5 and 10 groups, with and without the groups of the others;
                                      # FIX3: and for the world that grows every object (``growth_world``).  The ledger of the money (lessons regime, transfers between groups) adds its own reads per hop of a transfer - real data only, see the report
 
 
