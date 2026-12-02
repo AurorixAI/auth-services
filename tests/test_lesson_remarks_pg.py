@@ -103,10 +103,10 @@ def test_p1_the_replaced_and_the_replacing_teacher_both_write_and_each_sees_only
 
 
 @pytest.mark.payroll_basis_unset
-def test_p1a_a_remark_without_a_lesson_one_open_per_month_and_it_needs_no_basis(pg_session, clock):
+def test_p1a_a_remark_without_a_lesson_one_open_per_month_and_a_centre_without_the_basis_refuses_it(pg_session, clock):
     """П1а, by hand.  «Урока нет в списке» is accepted with no group, date or lesson id; the second OPEN one of the same month is ``REMARK_EXISTS`` with its own phrase; after the owner closes the first a new one is accepted;
-    another month (the previous: October) has its own place.  In a centre that has NOT chosen what it pays for (the profile answers 409) the remark without a lesson is accepted all the same; a remark about a lesson is
-    not (the lessons of the month cannot be listed: ``REMARK_LESSON_NOT_YOURS``)."""
+    another month (the previous: October) has its own place.  In a centre that has NOT chosen what it pays for (the profile answers 409 ``PAYROLL_BASIS_REQUIRED``) NO remark is accepted - neither without a lesson nor
+    about one: the same code and the same phrase as the profile, nothing is written (review 02.12; before it the remark without a lesson was accepted and its author never saw it)."""
     w = build_world(pg_session, clock, "held")
     first = send(w, "A", free_body())
     assert (first["group_id"], first["date"], first["lesson_id"], first["group_name"], first["start"], first["end"]) == (None, None, None, None, None, None)
@@ -118,10 +118,11 @@ def test_p1a_a_remark_without_a_lesson_one_open_per_month_and_it_needs_no_basis(
     (card_open, card_done) = owner_list(w, w.A)["items"]
     assert (card_open["id"], card_done["id"]) == (second["id"], first["id"]) and card_open["now_in_pay"] is None and card_open["lesson_link"] is None
     bare = build_world(pg_session, clock, None)
-    assert client(bare, "A").get(f"{API}/org/me/payroll/profile", params={"month": MONTH}).status_code == 409
-    free = send(bare, "A", free_body())
-    assert free["status"] == "open"
-    refused(bare, "A", lesson_body(bare.math, "2026-11-04", "lesson-wed"), 422, "REMARK_LESSON_NOT_YOURS")
+    asked = client(bare, "A").get(f"{API}/org/me/payroll/profile", params={"month": MONTH})
+    assert asked.status_code == 409
+    for body in (free_body(), lesson_body(bare.math, "2026-11-04", "lesson-wed")):
+        detail = refused(bare, "A", body, 409, "PAYROLL_BASIS_REQUIRED")
+        assert detail == asked.json()["detail"]
 
 
 def test_p1_a_teacher_without_a_rate_writes_about_a_lesson_and_about_none(pg_session, clock):

@@ -1175,6 +1175,11 @@ class PayrollService:
 
     # ---------------------------------------------------------------- month
 
+    @staticmethod
+    def _has_month_work(teacher: Optional[TeacherSeed]) -> bool:
+        """The teacher has a lesson (held or unfinished) in the month: something to calculate."""
+        return teacher is not None and bool(teacher.lines or teacher.lessons_count or teacher.open_lessons)
+
     def month_overview(self, org_id: str, month: str) -> MonthOverview:
         from . import lesson_remarks  # lazy: that module imports this one
 
@@ -1274,6 +1279,7 @@ class PayrollService:
                     ),
                     payout=payout,
                     carry_in=carries.get(tid, 0), member_active=tid in active, open_remarks=remarks.get(tid, 0),
+                    remark_only=sheet is None and not self._has_month_work(teacher),       # listed only because of an open remark (the same test as the one that lists a row)
                     warnings=MonthWarnings(
                         open_lessons=None if seed.open_unknown else (teacher.open_lessons if teacher else 0),
                         open_lessons_unknown=seed.open_unknown,
@@ -1349,7 +1355,19 @@ class PayrollService:
             if known != wanted:
                 raise PayrollNotFound("Преподаватель не найден")
         seed = self._collect(org_id, first, last, teacher_ids=wanted, with_open=True)
-        targets = [t for t in seed.teachers.values() if t.lines or wanted]
+        idle: Set[UUID] = set()
+        if wanted and len(wanted) > 1:
+            # a bulk calculation («рассчитать всех» sends the ids of the rows of the month) makes no preview for a ROW THAT IS THERE FOR A REMARK ALONE (an open remark, no lesson, no sheet in the month).  Every other
+            # teacher asked by name - and ONE teacher alone - is calculated as before (a zero preview of a teacher with no lessons stays).
+            from . import lesson_remarks  # lazy: that module imports this one
+
+            remarked = lesson_remarks.open_counts(self.db, org_id, first)
+            sheeted = {r[0] for r in self.db.query(PayrollSheet.teacher_id).filter(PayrollSheet.org_id == org_id, PayrollSheet.period_month == first, PayrollSheet.teacher_id.in_(wanted))}
+            idle = {tid for tid in wanted - sheeted if tid in remarked and not self._has_month_work(seed.teachers.get(tid))}
+            wanted = wanted - idle
+            if not wanted:
+                return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), sheets=[])
+        targets = [t for t in seed.teachers.values() if (t.lines or wanted) and t.teacher_id not in idle]
         names = self._names(
             [t.teacher_id for t in targets] + list(wanted or ())
         )

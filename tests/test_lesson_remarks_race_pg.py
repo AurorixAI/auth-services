@@ -80,6 +80,21 @@ def test_two_parallel_creates_about_one_lesson_with_different_keys_make_one_rema
         assert len(rows(w, group_id=k[0], lesson_date=k[1], lesson_id=k[2], status="open")) == 1
 
 
+def free_creator(w, *, key=None, who=None, text="Урока нет в моём списке"):
+    body = LessonRemarkCreateBody(month="2026-11", text=text)
+    return lambda session: LessonRemarks(session).create(str(w.org.id), (who or w.A).id, body, key)
+
+
+def test_two_parallel_remarks_without_a_lesson_of_one_author_in_one_centre_make_one(pg_session, clock, engine):
+    """Review 02.12, item 1: the second «урока нет в списке» of one author in one centre at the same moment is ``REMARK_EXISTS`` (3 rounds, a round with the open one closed between)."""
+    w = build_world(pg_session, clock, "held")
+    for number in range(3):
+        outcomes = parallel(engine, free_creator(w, text=f"Нет урока, раз {number}"), free_creator(w, text=f"Нет урока, два {number}"))
+        assert codes(outcomes) == ["REMARK_EXISTS", "created"], codes(outcomes)
+        (open_one,) = rows(w, group_id=None, month="2026-11", status="open")
+        LessonRemarks(pg_session).resolve(str(w.org.id), open_one.id, w.owner.id, None)
+
+
 def test_the_same_key_twice_at_once_is_one_remark_and_a_repeat(pg_session, clock, engine):
     w = build_world(pg_session, clock, "held")
     k = remarkable(profile(w))[0]

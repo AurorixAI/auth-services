@@ -2047,6 +2047,7 @@ class PayrollPayout(Base):
 _REMARK_OPEN = text("status = 'open'")                                   # the class body below has a column called ``text``: the SQL pieces are made before it
 _REMARK_OPEN_NO_LESSON = text("status = 'open' AND group_id IS NULL")
 _REMARK_HAS_KEY = text("idempotency_key IS NOT NULL")
+_REMARK_NOW = text("timezone('utc', now())")                              # the default of the migration (the same text)
 
 
 class LessonRemark(Base):
@@ -2072,7 +2073,7 @@ class LessonRemark(Base):
     reply = Column(String(500), nullable=True)
     resolved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     resolved_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, nullable=False, default=bc.utc_now, server_default=func.now())
+    created_at = Column(DateTime, nullable=False, default=bc.utc_now, server_default=_REMARK_NOW)
     idempotency_key = Column(UUID(as_uuid=True), nullable=True)
 
     __table_args__ = (
@@ -2083,7 +2084,7 @@ class LessonRemark(Base):
         CheckConstraint("lesson_date IS NULL OR substr(lesson_date, 1, 7) = month", name="ck_lesson_remarks_date_in_month"),
         CheckConstraint("(status = 'open') = (resolved_at IS NULL) AND (status = 'open') = (resolved_by IS NULL)", name="ck_lesson_remarks_resolved_all_or_none"),
         Index("uq_lesson_remarks_open_lesson", "author_id", "group_id", "lesson_id", "lesson_date", unique=True, postgresql_where=_REMARK_OPEN),
-        Index("uq_lesson_remarks_open_no_lesson", "author_id", "month", unique=True, postgresql_where=_REMARK_OPEN_NO_LESSON),
+        Index("uq_lesson_remarks_open_no_lesson", "org_id", "author_id", "month", unique=True, postgresql_where=_REMARK_OPEN_NO_LESSON),
         Index("uq_lesson_remarks_idem", "org_id", "idempotency_key", unique=True, postgresql_where=_REMARK_HAS_KEY),
         Index("ix_lesson_remarks_org_month_status", "org_id", "month", "status"),
         Index("ix_lesson_remarks_author_created", "author_id", "created_at"),

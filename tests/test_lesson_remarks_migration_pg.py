@@ -173,3 +173,29 @@ def test_the_chain_ends_at_the_remarks():
 
     script = ScriptDirectory.from_config(config())
     assert script.get_heads() == [HEAD] and script.get_revision(HEAD).down_revision == BEFORE
+
+
+def test_the_open_no_lesson_remark_is_one_per_centre_author_and_month(engine):
+    """Review 02.12, item 1: the same author, the same month, two centres - two open «no lesson» remarks are fine; the second in the same centre is not."""
+    command.upgrade(config(), HEAD)
+    with engine.begin() as c:
+        seed(c)
+        add(c, group=None, day=None, lesson=None)
+        add(c, org=ORG2, group=None, day=None, lesson=None)                                                 # the same author and month in the other centre
+    refused(engine, group=None, day=None, lesson=None)
+    refused(engine, org=ORG2, group=None, day=None, lesson=None)
+
+
+def test_the_model_is_the_migration_indexes_and_the_default_of_created_at(engine):
+    """Review 02.12, item 6: what the model says (``create_all`` of a test or a new database) is what the migration builds: the columns and the uniqueness of every index, the default of ``created_at``."""
+    from src.models.auth import LessonRemark
+
+    command.upgrade(config(), HEAD)
+    built = {i["name"]: (list(i["column_names"]), bool(i["unique"])) for i in inspect(engine).get_indexes("lesson_remarks")}
+    modelled = {i.name: ([c.name for c in i.columns], bool(i.unique)) for i in LessonRemark.__table__.indexes}
+    assert built == modelled
+    assert built["uq_lesson_remarks_open_no_lesson"][0] == ["org_id", "author_id", "month"]
+    with engine.connect() as c:
+        stored = c.execute(text("SELECT column_default FROM information_schema.columns WHERE table_name = 'lesson_remarks' AND column_name = 'created_at'")).scalar_one()
+    default = LessonRemark.__table__.c.created_at.server_default
+    assert default is not None and stored.replace("::text", "").replace(" ", "") == str(default.arg).replace(" ", "")

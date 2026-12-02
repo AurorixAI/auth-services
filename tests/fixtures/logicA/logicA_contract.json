@@ -3354,6 +3354,11 @@
             "title": "Rates",
             "type": "object"
           },
+          "remark_only": {
+            "default": false,
+            "title": "Remark Only",
+            "type": "boolean"
+          },
           "sheet": {
             "anyOf": [
               {

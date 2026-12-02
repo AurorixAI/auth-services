@@ -11,6 +11,7 @@ Refusals are the project's «code + ready phrase» (``OpsError``): 422 ``REMARK_
 409 ``REMARK_WAITS_FOR_CENTRE`` / ``REMARK_EXISTS`` / ``IDEMPOTENCY_MISMATCH``, 429 ``REMARK_LIMIT``, 404 ``REMARK_NOT_FOUND``.  The answer to the teacher is a white list (the owner's reply is in it, the name of the one who closed it is not)."""
 from __future__ import annotations
 
+import unicodedata
 from datetime import date, datetime, time as dtime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from uuid import UUID
@@ -28,7 +29,7 @@ from .closed_period import month_first
 from .my_payroll import previous_month
 from .ops_rules import OpsError, conflict, not_found, unprocessable
 from .payments_files import staff_name
-from .payroll_service import PayrollError, PayrollService, parse_month
+from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, PayrollError, PayrollService, parse_month
 
 DAILY_LIMIT = 10
 TEXT_MIN, TEXT_MAX, REPLY_MAX = 3, 500, 500
@@ -47,6 +48,10 @@ REPLY_INVALID_TEXT = f"Ответ — не длиннее {REPLY_MAX} симво
 MISMATCH_TEXT = "Этот ключ уже использован для другого замечания"
 NOT_FOUND_TEXT = "Замечание не найдено"
 GONE_FROM_PAY_TEXT = "урока сейчас нет в расчёте месяца"        # the owner reads it after «Сейчас в зарплате: »
+BASIS_NOT_SET_TEXT = "расчёт зарплаты центра не настроен"      # ... when the centre has not chosen what it pays for: there is no list of lessons to look in
+OPEN_INDEXES = ("uq_lesson_remarks_open_lesson", "uq_lesson_remarks_open_no_lesson")      # the indexes that mean «already sent»
+IDEM_INDEX = "uq_lesson_remarks_idem"
+_BLANKS = "\u3164\u2800\u115f\u1160\u17b4\u17b5\u180e"       # signs that draw nothing (Hangul filler, braille blank, ...)
 
 
 # ------------------------------------------------------------------------------------------------------ the answers (unique names: the contract is frozen by the name of a class)
@@ -154,6 +159,21 @@ def _clean(value: Optional[str]) -> str:
     return (value or "").strip()
 
 
+def has_control(value: Optional[str]) -> bool:
+    """A control character (``\\x00``, the bell, ``\\x85`` ...) is not a text: the database refuses ``\\x00`` and a person never types the others.  A line break and a tab are allowed."""
+    return any(unicodedata.category(ch) == "Cc" and ch not in "\n\r\t" for ch in value or "")
+
+
+def visible_length(value: str) -> int:
+    """The characters of a text that can be SEEN: no spaces, no zero-width or format characters, no blanks (a text of those is not a text)."""
+    return sum(1 for ch in value if not ch.isspace() and ch not in _BLANKS and unicodedata.category(ch) not in ("Cc", "Cf", "Zs", "Zl", "Zp", "Cs", "Co", "Cn"))
+
+
+def _constraint(exc: IntegrityError) -> Optional[str]:
+    """The name of the constraint (the index) the database refused on, ``None`` when the driver does not say."""
+    return getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+
+
 def lesson_key(group_id: Any, day: Any, lesson_id: Any) -> Tuple[str, str, str]:
     return str(group_id), str(day), str(lesson_id)
 
@@ -220,10 +240,11 @@ class LessonRemarks:
         now = bc.business_now()                                           # ONE moment for the whole request
         today = now.date()
         words = _clean(body.text)
-        if not TEXT_MIN <= len(words) <= TEXT_MAX:
+        if has_control(body.text) or visible_length(words) < TEXT_MIN or len(words) > TEXT_MAX:
             raise unprocessable("REMARK_TEXT_INVALID", TEXT_INVALID_TEXT)
         try:
             first, _last = parse_month(body.month, today)
+            PayrollService(self.db).require_basis(org_id, first, BASIS_REQUIRED_TEACHER_TEXT)       # the centre has not chosen what it pays for: no remark of any kind, with the words of the profile
         except PayrollError as exc:
             raise _ops(exc)
         month = first.strftime("%Y-%m")
@@ -259,7 +280,7 @@ class LessonRemarks:
                 if lesson.reason_code in WAITING_CODES:
                     raise conflict("REMARK_WAITS_FOR_CENTRE", WAITS_TEXT)
                 snapshot = {"group_name": lesson.group_name, "start_time": lesson.start, "end_time": lesson.end}
-            if self._open_exists(author_id, month, group, day, lesson_id):
+            if self._open_exists(org_id, author_id, month, group, day, lesson_id):
                 raise conflict("REMARK_EXISTS", EXISTS_LESSON_TEXT if group is not None else EXISTS_NO_LESSON_TEXT)
             row = LessonRemark(org_id=UUID(str(org_id)), author_id=author_id, month=month, group_id=group, lesson_date=day, lesson_id=lesson_id, text=words, status=OPEN, idempotency_key=key,
                                created_at=bc.utc_now(), **snapshot)
@@ -268,11 +289,14 @@ class LessonRemarks:
             self.db.commit()
         except IntegrityError as exc:                                     # the backstop of the indexes: another key or another road took the place meanwhile
             self.db.rollback()
-            if "uq_lesson_remarks_idem" in str(exc.orig) and key is not None:
+            name = _constraint(exc)
+            if name == IDEM_INDEX and key is not None:                    # the key was used meanwhile: the stored remark (or the mismatch)
                 known = self._by_key(org_id, key)
                 if known is not None:
                     return self._replay(known, author_id, month, group, day, lesson_id, words), False
-            raise conflict("REMARK_EXISTS", EXISTS_LESSON_TEXT if group is not None else EXISTS_NO_LESSON_TEXT)
+            elif name in OPEN_INDEXES:                                    # only the place of an open remark means «already sent»
+                raise conflict("REMARK_EXISTS", EXISTS_LESSON_TEXT if group is not None else EXISTS_NO_LESSON_TEXT)
+            raise                                                         # any other refusal of the database is not «already sent»
         except OpsError:
             self.db.rollback()
             raise
@@ -291,8 +315,8 @@ class LessonRemarks:
         self.db.rollback()                                                # nothing was written: let go of the lock
         return teacher_view(known)
 
-    def _open_exists(self, author_id: UUID, month: str, group: Optional[UUID], day: Optional[str], lesson_id: Optional[str]) -> bool:
-        query = self.db.query(LessonRemark.id).filter(LessonRemark.author_id == author_id, LessonRemark.status == OPEN)
+    def _open_exists(self, org_id: str, author_id: UUID, month: str, group: Optional[UUID], day: Optional[str], lesson_id: Optional[str]) -> bool:
+        query = self.db.query(LessonRemark.id).filter(LessonRemark.org_id == org_id, LessonRemark.author_id == author_id, LessonRemark.status == OPEN)
         if group is None:
             query = query.filter(LessonRemark.month == month, LessonRemark.group_id.is_(None))
         else:
@@ -326,10 +350,11 @@ class LessonRemarks:
         for r in rows:
             item = {**teacher_view(r), "author_id": str(r.author_id), "author_name": names.get(r.author_id), "now_in_pay": None, "lesson_link": None}
             if r.group_id is not None:
-                lessons = known[(r.author_id, r.month)].lessons
-                found = lessons.get(lesson_key(r.group_id, r.lesson_date, r.lesson_id))
+                listed = known[(r.author_id, r.month)]
+                found = listed.lessons.get(lesson_key(r.group_id, r.lesson_date, r.lesson_id))
+                gone = BASIS_NOT_SET_TEXT if listed.basis_required else GONE_FROM_PAY_TEXT
                 item["now_in_pay"] = ({"in_pay": True, "text": tx.money(int(found.amount or 0))} if found is not None and found.in_pay else
-                                      {"in_pay": False, "text": found.reason_text or GONE_FROM_PAY_TEXT} if found is not None else {"in_pay": None, "text": GONE_FROM_PAY_TEXT})
+                                      {"in_pay": False, "text": found.reason_text or gone} if found is not None else {"in_pay": None, "text": gone})
                 item["lesson_link"] = {"group_id": str(r.group_id), "date": r.lesson_date, "lesson_id": r.lesson_id}
             out.append(item)
         return out
@@ -337,9 +362,10 @@ class LessonRemarks:
     def resolve(self, org_id: str, remark_id: UUID, actor_id: UUID, reply: Optional[str]) -> Dict[str, Any]:
         """П8: ``UPDATE ... WHERE status = 'open'`` - the first close wins, the second answer is the stored remark (its reply stays); a remark of another centre or of nobody is a 404."""
         now = bc.business_now()
-        words = _clean(reply) or None
-        if words is not None and len(words) > REPLY_MAX:
+        words = _clean(reply)
+        if has_control(reply) or len(words) > REPLY_MAX:
             raise unprocessable("REMARK_REPLY_INVALID", REPLY_INVALID_TEXT)
+        words = words if visible_length(words) else None                  # a reply of nothing visible is no reply
         moment = bc.utc_now()
         self.db.query(LessonRemark).filter(LessonRemark.id == remark_id, LessonRemark.org_id == org_id, LessonRemark.status == OPEN).update(
             {"status": RESOLVED, "reply": words, "resolved_by": actor_id, "resolved_at": moment}, synchronize_session=False)

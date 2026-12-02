@@ -222,16 +222,17 @@ class MonthLesson:
     amount: Optional[int] = None
     reason_code: Optional[str] = None
     reason_text: Optional[str] = None
-    can_mark: bool = False
 
 
 @dataclass
 class MonthLessons:
     """``lessons``: every lesson of the month that stands in exactly ONE place, by ``(group id, date, lesson id)`` - the one rule the profile, the remark of a teacher and the owner's «сейчас в зарплате» share.
-    ``available`` is False when nothing can be said about the lessons of the month (the centre has not chosen the basis; an old finished month nobody saved)."""
+    ``available`` is False when nothing can be said about the lessons of the month: the centre has not chosen the basis (``basis_required`` is True too - the owner is told so) or an old finished
+    month nobody saved."""
 
     lessons: Dict[Tuple[str, str, str], MonthLesson] = field(default_factory=dict)
     available: bool = True
+    basis_required: bool = False
 
 
 @dataclass
@@ -262,7 +263,7 @@ class MyPayrollProfile:
         try:
             ctx = self.my.context(org_id, teacher_id, month, now)
         except PayrollBasisRequired:
-            return MonthLessons(available=False)
+            return MonthLessons(available=False, basis_required=True)
         _base, calc = self.my.build(ctx)
         if calc.lines is None and calc.seed is None:
             return MonthLessons(available=False)
@@ -272,7 +273,7 @@ class MyPayrollProfile:
             lessons[key] = MonthLesson(key[0], key[1], key[2], f["group_name"], f["start"], f["end"], True, amount=f["amount"])
         for item in facts.items or []:
             key = (item["group_id"], item["date"], item["lesson_id"])
-            lessons[key] = MonthLesson(key[0], key[1], key[2], item["group_name"], item["start"], item["end"], False, reason_code=item["reason_code"], reason_text=item["reason_text"], can_mark=item["can_mark"])
+            lessons[key] = MonthLesson(key[0], key[1], key[2], item["group_name"], item["start"], item["end"], False, reason_code=item["reason_code"], reason_text=item["reason_text"])
         return MonthLessons(lessons)
 
     def _facts(self, ctx: Any, calc: Any, now: datetime, *, no_rate: bool = False) -> Facts:

@@ -7,7 +7,7 @@ Create Date: 2026-12-02
 * ``lesson_remarks``: a remark of a teacher about a lesson of his month (or «урока нет в списке»), the SNAPSHOT of the lesson (name of the group, start, end), the text (3-500), the state
   ``open`` / ``resolved``, the reply of the owner, who and when resolved it, the idempotency key.  The foreign key to the group has NO cascade (the snapshot outlives the group).
 * CHECKs: the state, the month format, the length of the text, the lesson is all-or-none (group, date, lesson id), the date is inside the month, a resolved row has who and when (an open one has not).
-* Indexes: the partial unique one open remark per (author, group, lesson, date) and one open «no lesson» remark per (author, month); the unique key of idempotency per centre; the list of the owner
+* Indexes: the partial unique one open remark per (author, group, lesson, date) and one open «no lesson» remark per (centre, author, month); the unique key of idempotency per centre; the list of the owner
   ``(org_id, month, status)``; the count per day ``(author_id, created_at)``.
 Idempotent (a table / an index that is there is left as it is).  Rollback (downgrade): the table is dropped; no other table is touched.
 """
@@ -59,7 +59,7 @@ def upgrade() -> None:
     existing = {i["name"] for i in sa.inspect(bind).get_indexes(TABLE)}
     for name, cols, where in (
         ("uq_lesson_remarks_open_lesson", ["author_id", "group_id", "lesson_id", "lesson_date"], "status = 'open'"),
-        ("uq_lesson_remarks_open_no_lesson", ["author_id", "month"], "status = 'open' AND group_id IS NULL"),
+        ("uq_lesson_remarks_open_no_lesson", ["org_id", "author_id", "month"], "status = 'open' AND group_id IS NULL"),
         ("uq_lesson_remarks_idem", ["org_id", "idempotency_key"], "idempotency_key IS NOT NULL"),
     ):
         if name not in existing:
