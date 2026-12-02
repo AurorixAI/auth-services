@@ -180,7 +180,9 @@ def test_g10_a_deferred_regime_leaves_the_begun_periods_as_they_were(chunk):
         have = {key(s) for s in lg_new.segments}
         for s in lg_old.segments:
             began = (s.days[0] if s.days else s.period_start)
-            if began <= c and s.begun and not (old.mode == bl.LESSONS and not s.complete_package and any(x.day > c for x in lessons[:0])):
+            # правка 3 (А1): a PACKAGE (the old way «пакет») that begins ON the day of the change is not left as it was: a lesson of ``c`` does not begin a package that the change cuts (the change acts from the moment of the saving; these lessons
+            # have no moment here, so «the end of the day»: the package that holds the lesson of c is finished first, one that is full before c gives the day to the new way).  A calendar period is left as it was whenever it began (``began <= c``)
+            if (began < c if old.mode == bl.LESSONS else began <= c) and s.begun:
                 if old.mode == bl.LESSONS:
                     # a package in progress on the change day is finished under the old regime: compare the ones that are full
                     if not s.complete_package:

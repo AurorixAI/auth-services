@@ -804,8 +804,29 @@ class LedgerLoader:
         ids = [m.id for m, _, _ in members]
         detail: Dict[UUID, List[tuple]] = {}
         PaymentService(self.db)._counted_lesson_dates(self.org_id, members, since=since, detail_out=detail)      # Б7.8 п. 2: the lessons of the days of a pause are IN the input - the ledger takes out the days of the pauses it knows (one place)
+        asked = {r.effective_from for r in self.settings.regimes if r.defer and r.at is not None} | {self.today}       # REGIME-PREVIEW правка 3 (А1): only the lessons of the day of a saving need their start by the schedule (today: the saving that the window is about)
+        groups = {m.id: g for m, _, g in members}
+        starts: Dict[Tuple[UUID, date], Dict[str, datetime]] = {}
         for mid in ids:
-            self.counted[mid] = [bl.CountedLesson(day, str(lesson_id or "")) for day, lesson_id, _ in detail.get(mid, [])]
+            for day, lesson_id, _ in detail.get(mid, []):
+                if day in asked and (groups[mid].id, day) not in starts:
+                    starts[(groups[mid].id, day)] = self._starts_of(groups[mid], day)
+        for mid in ids:
+            self.counted[mid] = [bl.CountedLesson(day, str(lesson_id or ""), starts.get((groups[mid].id, day), {}).get(str(lesson_id or ""))) for day, lesson_id, _ in detail.get(mid, [])]
+
+    def _starts_of(self, group: Group, day: date) -> Dict[str, datetime]:
+        """``{lesson id: start by the schedule}`` (naive UTC, ``lesson_start_as_naive_utc``) of the lessons of the group on ``day``; a lesson whose time cannot be read is left out (it counts as «before»)."""
+        from .service import AuthService, lesson_start_as_naive_utc  # lazy: service is heavy
+
+        service = AuthService(self.db)
+        found: Dict[str, datetime] = {}
+        for occurrence in self._occurrences(group, day, day):
+            try:
+                minutes, _ = service._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
+            except ValueError:
+                continue
+            found[str(occurrence.get("id"))] = lesson_start_as_naive_utc(day, minutes)
+        return found
 
     # ---------------------------------------------------------------- the schedule (incomplete periods)
 

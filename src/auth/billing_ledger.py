@@ -21,7 +21,7 @@ money line like a write-off, but it is never stored and it is not cash (no refun
 from __future__ import annotations
 
 import calendar as _calendar
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
@@ -135,6 +135,12 @@ class CountedLesson:
 
     day: date
     lesson_id: Optional[str] = None
+    # REGIME-PREVIEW правка 3 (А1): the start of the lesson BY THE SCHEDULE (naive UTC, the same clock as ``Regime.at``); ``None`` = unknown: the lesson counts as BEFORE any moment (like ``_order_by_start``).  A planned (not held)
+    # lesson of a forecast has ``PLANNED`` - it is after every moment.  Only the lessons of the day of a deferred change are asked for it (``_lessons_switch``)
+    start: Optional[datetime] = None
+
+
+PLANNED = datetime.max                       # the start of a lesson that is only planned (money_whatif.forecast_input): never before the moment of a saving
 
 
 @dataclass(frozen=True)
@@ -986,17 +992,30 @@ def _chain_periods(lo: date, pauses: List[Tuple[date, date]]):
         k += 1
 
 
-def _lessons_switch(size: int, priced_days: List[date], start: date, c: date) -> date:
-    """A package under the old regime that has begun by ``c`` is finished first: the switch is the day after its last lesson
-    (``c + 1`` when every package is full, ``c`` when none has begun, never while the package is open)."""
-    held = [d for d in priced_days if d >= start]
-    n = bisect_right(held, c)
+def _lessons_switch(size: int, priced: List[Tuple[date, Optional[datetime]]], start: date, c: date, at: Optional[datetime] = None) -> date:
+    """The day a package under the old regime stops acting when a version is saved on day ``c`` at the moment ``at`` (REGIME-PREVIEW правка 3, А1: «the change acts from the moment of the saving»).
+
+    ``priced`` = ``(day, scheduled start)`` of the lessons that carry a price, in hand-out order.  The package has BEGUN when a lesson that began BY THE SCHEDULE before ``at`` was held: the lessons of the days before ``c``
+    and the lessons of ``c`` that began before ``at`` (a lesson of ``c`` that begins after the moment of the saving is not counted: what the owner saves in the morning does not depend on when the teacher marks the evening
+    lesson).  No ``at`` (an old entry) = the end of day ``c``: every lesson of ``c`` counts, as before.  Then: nothing has begun -> ``c``; the packages are all full -> ``c`` when no counted lesson is of ``c``, else ``c + 1``
+    (the lesson of ``c`` began the next package: it is finished first); otherwise the day after the last lesson of the package that has begun (``date.max`` while it is open)."""
+    held = [(d, s) for d, s in priced if d >= start]
+    days = [d for d, _ in held]
+    before = bisect_left(days, c)
+    on_c = held[before:bisect_right(days, c)]
+    on_c_counted = sum(1 for _, s in on_c if at is None or s is None or s < at)         # sorted by start, an unknown start first: the counted ones are a prefix of the day
+    n = before + on_c_counted
     if n == 0:
         return c
     if n % size == 0:
-        return c + timedelta(days=1)
+        return c + timedelta(days=1) if on_c_counted else c
     end = ((n + size - 1) // size) * size
-    return held[end - 1] + timedelta(days=1) if len(held) >= end else date.max
+    return held[end - 1][0] + timedelta(days=1) if len(held) >= end else date.max
+
+
+def _priced_lessons(inp: "LedgerInput") -> List[Tuple[date, Optional[datetime]]]:
+    """The held lessons with a price as ``(day, start by the schedule)``, by day and start (an unknown start first)."""
+    return sorted(((c.day, c.start) for c in held_lessons(inp) if lesson_price(inp, c.day).amount is not None), key=lambda t: (t[0], t[1] or datetime.min))
 
 
 def _fresh_stay_check(stays: Sequence[Stay], first: date):
@@ -1006,7 +1025,12 @@ def _fresh_stay_check(stays: Sequence[Stay], first: date):
     return lambda at: not earlier and any(s.joined_at > at for s in own)
 
 
-def _window_starts(windows, piece_first: date, priced_days: List[date], pauses: Optional[List[Tuple[date, date]]] = None, joined_after=None) -> List[date]:
+def joined_after_moment(stays: Sequence[Stay], first: date, at: datetime) -> bool:
+    """REGIME-PREVIEW правка 3 (А4): did the student JOIN on ``first`` after the moment ``at`` (the one predicate of the book, ``_fresh_stay_check``) - the window of a second saving of the day says «пришёл сегодня» by it."""
+    return _fresh_stay_check(stays, first)(at)
+
+
+def _window_starts(windows, piece_first: date, priced: List[Tuple[date, Optional[datetime]]], pauses: Optional[List[Tuple[date, date]]] = None, joined_after=None) -> List[date]:
     """The first day of every regime version FOR ONE PIECE of the stay (spec §1.5).
 
     A version without ``defer`` starts on its date.  A deferred one starts at the first day of the NEXT PERIOD of the regime that
@@ -1030,7 +1054,7 @@ def _window_starts(windows, piece_first: date, priced_days: List[date], pauses: 
         elif regime.at is not None and joined_after is not None and piece_first == c and begin == c and joined_after(regime.at):
             starts.append(c)
         elif prev.mode == LESSONS:
-            starts.append(_lessons_switch(max(1, prev.package_size), priced_days, begin, c))
+            starts.append(_lessons_switch(max(1, prev.package_size), priced, begin, c, regime.at))
         elif prev.anchor == ps.FIXED_DAY:
             day = prev.billing_day
             starts.append(ps.billing_period_end(ps.billing_period_start(c, day), day) + timedelta(days=1))
@@ -1140,7 +1164,7 @@ def regime_starts(inp: LedgerInput, regimes: Sequence[Regime]) -> RegimeStarts:
     ``inp`` (its own regimes decide how a return is bridged); ``regimes`` are the versions whose starts are asked - the ones of ``inp`` or a history that does not exist yet (the preview of a change of the billing mode)."""
     windows = regime_windows(regimes)
     _, _, _, pause_days, spans, _ = _pieces_of(inp)
-    priced = sorted(c.day for c in held_lessons(inp) if lesson_price(inp, c.day).amount is not None)
+    priced = _priced_lessons(inp)
     pieces = tuple((first, last, _window_starts(windows, first, priced, pause_days, _fresh_stay_check(inp.stays, first))) for first, last in spans)
     return RegimeStarts(pieces, tuple(pause_days), tuple(_merge_pauses(inp.pauses)))
 
@@ -1553,7 +1577,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
     gen = _Gen(inp, total, flags)
     windows = regime_windows(inp.regimes)
     deferred = any(w[0].defer for w in windows[1:])
-    priced_days = sorted(c.day for c in held_lessons(inp) if lesson_price(inp, c.day).amount is not None) if deferred else []
+    priced_days = _priced_lessons(inp) if deferred else []
     bounds = [_window_bounds(_window_starts(windows, first, priced_days, pause_days, _fresh_stay_check(inp.stays, first)) if deferred else [w[1] for w in windows])
               for first, _ in spans_of_stay]
     # the piece that tells which version is in force today (the one that holds today, else the last before it)

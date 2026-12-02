@@ -245,9 +245,10 @@ def test_defer_lessons_to_calendar_waits_for_the_package():
     held = [bl.CountedLesson(D(2026, 10, d), f"l{d}") for d in (2, 5, 8, 9, 12, 14, 16, 19)]
     mk = lambda today, n: bl.run_ledger(bl.LedgerInput(today=today, accounting_start=AS, stays=(bl.Stay(D(2026, 10, 1)),),
                                                       regimes=(old, new), price_at=flat(400_000), counted_lessons=tuple(held[:n])))
-    # c = 10.10: 4 lessons held (2, 5, 8, 9) -> the package is full: calendar from 11.10 (the day after c)
+    # c = 10.10: 4 lessons held (2, 5, 8, 9), all BEFORE the day of the change -> the package is full and no lesson of c is counted: the calendar way acts from c itself, 10.10 (правка 3, А1: it was 11.10 - the day after c -
+    # when «by the day inclusive» counted c as a day of the old way; with no lesson on c there is nothing of the old way left on that day)
     lg = mk(D(2026, 10, 20), 8)
-    assert [s.kind for s in lg.segments] == ["package", "period"] and lg.segments[1].days[0] == D(2026, 10, 11)
+    assert [s.kind for s in lg.segments] == ["package", "period"] and lg.segments[1].days[0] == D(2026, 10, 10)
     assert lg.segments[0].days == tuple(D(2026, 10, d) for d in (2, 5, 8, 9))
     # c = 10.10 with only 3 lessons held by then and the 4th held on 12.10: the package closes on 12.10, calendar from 13.10
     held2 = [bl.CountedLesson(D(2026, 10, d), f"l{d}") for d in (2, 5, 8, 12, 14)]

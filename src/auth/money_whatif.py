@@ -62,7 +62,7 @@ def forecast_input(inp: bl.LedgerInput, today: date, horizon: date) -> Tuple[bl.
     The same input is used for «было» and «станет».  Returns the input and the number of forecast lessons added."""
     have = {c.day for c in inp.counted_lessons}
     days = [d for d in inp.lesson_days(today, horizon) if d not in have and any(st.first <= d and (st.last is None or d <= st.last) for st in inp.stays)]
-    extra = tuple(bl.CountedLesson(d, f"forecast:{d.isoformat()}") for d in days)
+    extra = tuple(bl.CountedLesson(d, f"forecast:{d.isoformat()}", bl.PLANNED) for d in days)      # a planned lesson is after every moment of a saving: it never says «the package has begun» (правка 3, А1)
     return replace(inp, counted_lessons=tuple(sorted(tuple(inp.counted_lessons) + extra, key=lambda c: c.day))), len(days)
 
 
