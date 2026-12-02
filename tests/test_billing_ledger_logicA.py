@@ -1,5 +1,6 @@
 """LOGIC-A core: the opening balance, pauses, the deferred change of the billing regime and ``lesson_cover`` - the golden chains of the
 spec (``logicA_spec.md`` §2-§3, hand-calculated in ``scripts/logicA_gen_fixtures.py``) as independent examples."""
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -219,8 +220,10 @@ def test_defer_a_student_who_joined_after_the_change_the_same_day_has_no_running
     assert legacy.mode == bl.CALENDAR
     stays = (bl.Stay(D(2026, 10, 21), None, DT(2026, 10, 21, 9, 30)),)
     inp = bl.LedgerInput(today=D(2026, 10, 21), accounting_start=AS, stays=stays, regimes=(old,), price_at=flat(600_000))
-    assert bl.regime_switch_days(inp, new, DT(2026, 10, 21, 8, 0)) == [D(2026, 10, 21)]
-    assert bl.regime_switch_days(inp, new, DT(2026, 10, 21, 12, 0)) == [D(2026, 11, 21)]
+    # FIX1 п. 6: «who switches when» is ``regime_starts`` (the one function the preview of a change reads too): the last start of every open piece of the stay (the old ``regime_switch_days`` had no caller)
+    switch_days = lambda at: [starts[-1] for _first, last, starts in bl.regime_starts(inp, [*inp.regimes, replace(new, defer=True, effective_from=inp.today, at=at)]).pieces if last is None]
+    assert switch_days(DT(2026, 10, 21, 8, 0)) == [D(2026, 10, 21)]
+    assert switch_days(DT(2026, 10, 21, 12, 0)) == [D(2026, 11, 21)]
 
 
 def test_defer_two_changes_in_one_period_meet_in_one_boundary():

@@ -1125,14 +1125,24 @@ def _pieces_of(inp: LedgerInput):
     return opening, floor, runs, pause_days, spans, gaps
 
 
-def regime_switch_days(inp: LedgerInput, new: Regime, at: Optional[datetime] = None) -> List[date]:
-    """F12 «who switches when»: the first day under ``new`` (a version that begins today, ``defer``) of every piece of the stay that is still
-    open - ``max`` / ``min`` of the list are the last / first switch.  Closed stays do not switch."""
-    regimes = list(inp.regimes) + [replace(new, defer=True, effective_from=inp.today, at=at)]
+@dataclass(frozen=True)
+class RegimeStarts:
+    """``regime_starts``: for every piece of the stay ``(first, last, starts)`` - ``starts`` is the first day of every version of the regimes FOR THAT PIECE (``date.max`` = the version never begins until the package in progress is finished) -
+    and the pauses of the stay: ``pauses`` with the gaps of a bridged return (a payment-date chain is extended by them), ``real_pauses`` only the ones the student asked for."""
+
+    pieces: Tuple[Tuple[date, Optional[date], List[date]], ...]
+    pauses: Tuple[Tuple[date, date], ...]
+    real_pauses: Tuple[Tuple[date, date], ...]
+
+
+def regime_starts(inp: LedgerInput, regimes: Sequence[Regime]) -> RegimeStarts:
+    """THE one place that tells the days a version of the regimes begins for each piece of the stay (spec §1.5: ``_window_starts``), by the SAME pieces, pauses and priced lessons the ledger itself reads.  The pieces are those of
+    ``inp`` (its own regimes decide how a return is bridged); ``regimes`` are the versions whose starts are asked - the ones of ``inp`` or a history that does not exist yet (the preview of a change of the billing mode)."""
     windows = regime_windows(regimes)
     _, _, _, pause_days, spans, _ = _pieces_of(inp)
     priced = sorted(c.day for c in held_lessons(inp) if lesson_price(inp, c.day).amount is not None)
-    return [_window_starts(windows, first, priced, pause_days, _fresh_stay_check(inp.stays, first))[-1] for first, last in spans if last is None]
+    pieces = tuple((first, last, _window_starts(windows, first, priced, pause_days, _fresh_stay_check(inp.stays, first))) for first, last in spans)
+    return RegimeStarts(pieces, tuple(pause_days), tuple(_merge_pauses(inp.pauses)))
 
 
 def _version_on(versions: Sequence[RecalcVersion], day: date) -> Optional[RecalcVersion]:
