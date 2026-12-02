@@ -130,7 +130,7 @@ def test_b3_d1_month_to_package_every_student_is_listed_with_the_price_per_lesso
     (row,) = impact["sections"][0]["rows"]
     assert (row["per_lesson_before"], row["per_lesson_after"]) == ((2 * 300_000 + 13) // 26, 25_000) == (23_077, 25_000) and row["students"] == 2 and len(row["student_names"]) == 2
     assert row["without"] is None and row["after_first"] is None and row["after_next"] is None and row["package_from"] == "с первого урока после 24.10"       # a package has no dates of periods
-    assert impact["per_lesson_changes"] is True and impact["computed_on"] == "2026-10-21" and impact["text"] == "Смена коснётся 3 ученика, с 25.10."
+    assert impact["per_lesson_changes"] is True and impact["computed_on"] == "2026-10-21" and impact["text"] == "Смена коснётся 3 учеников, с 25.10."
 
 
 def test_b3_d1_a_student_with_an_individual_price_is_told_apart(world, fixed_today):
@@ -162,7 +162,7 @@ def test_b3_h1_the_day_of_the_shared_month_1_to_10_tells_the_transitional_cell(w
     assert row["without"] == {"from": "2026-11-01", "to": "2026-11-30", "amount": 300_000, "next_charge_on": "2026-12-01"}
     assert row["after_first"] == {"from": "2026-11-01", "to": "2026-11-09", "amount": 92_000, "part_text": "4 урока из 13"}
     assert row["after_next"] == {"from": "2026-11-10", "amount": 300_000, "unit_text": "за общий месяц с 10-го числа"}
-    assert impact["text"] == "Смена коснётся 3 ученика, с 01.11. С 10.11.2026 все платят 10-го числа." and impact["partial_basis"] == "lessons"
+    assert impact["text"] == "Смена коснётся 3 учеников, с 01.11. С 10.11.2026 все платят 10-го числа." and impact["partial_basis"] == "lessons"
 
 
 def test_b3_a_change_that_moves_nobody_has_an_empty_list(world, fixed_today):
@@ -191,8 +191,8 @@ def test_b9_a_change_of_the_mode_the_day_and_the_recalculation_go_to_the_journal
     assert [r.action for r in rows] == ["billing_regime_changed", "centre_cancel_recalc_changed"]
     first = rows[0].details
     assert first["students_affected"] == 3 and first["before"]["period_mode"] == "calendar" and first["after"]["period_mode"] == "lessons"
-    assert first["text"].startswith("Способ оплаты: «Свой месяц у каждого ученика» → «Пакет уроков». Смена коснётся 3 ученика, с 25.10.")
-    assert "Смена коснётся 3 ученика, с 25.10." in first["text"] and rows[0].actor_id == w.owner.id
+    assert first["text"].startswith("Способ оплаты: «Свой месяц у каждого ученика» → «Пакет уроков». Смена коснётся 3 учеников, с 25.10.")
+    assert "Смена коснётся 3 учеников, с 25.10." in first["text"] and rows[0].actor_id == w.owner.id
     (sec,) = first["sections"]                                                                    # REGIME-PREVIEW А4: the SAME answer as the window: sections by the day, the price of a lesson (23 077 -> 25 000), no sums of a 30-day line
     assert sec["switch_on"] == "2026-10-25" and sec["students"] == 2 and (sec["rows"][0]["per_lesson_before"], sec["rows"][0]["per_lesson_after"]) == (23_077, 25_000) and len(sec["rows"][0]["student_names"]) == 2
     assert [sp["reason"] for sp in first["special"]] == ["prepaid"] and first["special_by_reason"] == {"prepaid": 1}                # the first student is paid ahead (FIX1 п. 4): his line is apart, the journal keeps it

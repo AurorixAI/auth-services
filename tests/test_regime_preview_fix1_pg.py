@@ -440,7 +440,7 @@ def test_p18_the_record_of_a_change_does_not_repeat_the_rule_of_the_window(world
     centre(w, fixed_today)
     put(w, COMMON_1, dry=False)
     (row,) = regime_rows(w)
-    assert row["text"] == "Способ оплаты: «Свой месяц у каждого ученика» → «Общий месяц для всех». Смена коснётся 3 ученика, с 11.12. С 01.01.2027 все платят 1-го числа."
+    assert row["text"] == "Способ оплаты: «Свой месяц у каждого ученика» → «Общий месяц для всех». Смена коснётся 3 учеников, с 11.12. С 01.01.2027 все платят 1-го числа."
     assert "Начнёт" not in row["text"] and row["details"]["text"] == row["text"]
 
 
@@ -456,9 +456,9 @@ def test_p19_one_day_is_with_c_and_a_range_is_as_before(world, fixed_today):
     w = world
     centre(w, fixed_today)
     stay(w, membership(w, w.students[2]), D(2026, 11, 25))
-    assert preview(w, COMMON_1)["text"] == "Смена коснётся 3 ученика, 11.12–25.12. С 01.01.2027 все платят 1-го числа."
+    assert preview(w, COMMON_1)["text"] == "Смена коснётся 3 учеников, 11.12–25.12. С 01.01.2027 все платят 1-го числа."
     stay(w, membership(w, w.students[2]), D(2026, 11, 11))
-    assert preview(w, COMMON_1)["text"] == "Смена коснётся 3 ученика, с 11.12. С 01.01.2027 все платят 1-го числа."
+    assert preview(w, COMMON_1)["text"] == "Смена коснётся 3 учеников, с 11.12. С 01.01.2027 все платят 1-го числа."
 
 
 def test_p19_the_names_are_in_the_order_of_the_russian_alphabet():

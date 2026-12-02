@@ -417,8 +417,9 @@ def _sections(general: Sequence[_Fact]) -> List[Dict[str, Any]]:
     return sections
 
 
-def _plural_students(n: int) -> str:
-    return tx.plural(n, "ученик", "ученика", "учеников")
+def _students_after_touch(n: int) -> str:
+    """«Смена коснётся N …» governs the genitive: 1 ученика, 2–4 учеников, 5 учеников, 21 ученика."""
+    return tx.plural(n, "ученика", "учеников", "учеников")
 
 
 def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[str, Any]], replaced: Optional[Dict[str, Any]], cancelled: bool, centre_is_empty: Callable[[], bool]) -> Dict[str, Any]:
@@ -504,7 +505,7 @@ def _header(s: Dict[str, Any], cancelled: bool) -> str:
         return CANCEL_TEXT if cancelled else NOBODY_TEXT
     first, last = s["first_switch"], s["latest_switch"]
     span = "" if first is None else f", с {tx.ddmm(first)}" if first == last else f", {tx.ddmm(first)}–{tx.ddmm(last)}"
-    text = f"Смена коснётся {n} {_plural_students(n)}{span}."
+    text = f"Смена коснётся {n} {_students_after_touch(n)}{span}."
     if s["all_pay_from"] is not None:
         text += f" С {s['all_pay_from'].strftime('%d.%m.%Y')} все платят {s['all_pay_day']}-го числа."
     return text

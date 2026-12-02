@@ -92,7 +92,7 @@ def test_row1_personal_to_common_1_the_transition_period_is_485000_of_9_lessons_
     assert row["after_next"] == nxt("2027-01-01", 700_000)
     assert (imp["students_affected"], imp["first_switch"], imp["latest_switch"], imp["partial_basis"], imp["per_lesson_changes"]) == (3, "2026-12-11", "2026-12-11", "lessons", False)
     assert (imp["all_pay_from"], imp["all_pay_day"], imp["computed_on"], imp["empty_reason"]) == ("2027-01-01", 1, "2026-12-02", None)
-    assert imp["text"] == "Смена коснётся 3 ученика, с 11.12. С 01.01.2027 все платят 1-го числа."
+    assert imp["text"] == "Смена коснётся 3 учеников, с 11.12. С 01.01.2027 все платят 1-го числа."
     assert "полн" not in imp["text"] and "30 дней" not in json.dumps(imp, ensure_ascii=False)                     # the line of the old window is gone
 
 
@@ -222,7 +222,7 @@ def test_row13_a_period_that_began_today_all_pay_from_01_02_not_from_01_01(world
     imp = preview(w, COMMON_1)
     (row,) = imp["sections"][0]["rows"]
     assert imp["sections"][0]["switch_on"] == "2027-01-02" and row["after_first"] == first("2027-01-02", "2027-01-31", 646_000, "12 уроков из 13")
-    assert (imp["all_pay_from"], imp["text"]) == ("2027-02-01", "Смена коснётся 3 ученика, с 02.01. С 01.02.2027 все платят 1-го числа.") and "01.01" not in imp["text"]
+    assert (imp["all_pay_from"], imp["text"]) == ("2027-02-01", "Смена коснётся 3 учеников, с 02.01. С 01.02.2027 все платят 1-го числа.") and "01.01" not in imp["text"]
 
 
 def test_row14_the_price_of_the_group_rises_on_01_01_the_first_period_is_priced_by_its_first_day(world, fixed_today):
