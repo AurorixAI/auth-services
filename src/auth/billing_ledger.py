@@ -999,7 +999,7 @@ def _lessons_switch(size: int, priced: List[Tuple[date, Optional[datetime]]], st
     ``priced`` = ``(day, scheduled start)`` of the lessons that carry a price, in hand-out order.  The package has BEGUN when a lesson that began BY THE SCHEDULE before ``at`` was held: the lessons of the days before ``c``
     and the lessons of ``c`` that began before ``at`` (a lesson of ``c`` that begins after the moment of the saving is not counted: what the owner saves in the morning does not depend on when the teacher marks the evening
     lesson).  No ``at`` (an old entry) = the end of day ``c``: every lesson of ``c`` counts, as before.  Then: nothing has begun -> ``c``; the packages are all full -> ``c`` when no counted lesson is of ``c``, else ``c + 1``
-    (the lesson of ``c`` began the next package: it is finished first); otherwise the day after the last lesson of the package that has begun (``date.max`` while it is open)."""
+    (the lesson of ``c`` began the next package: it is finished first; an entry with NO moment keeps its old answer ``c + 1`` whether or not ``c`` has a lesson); otherwise the day after the last lesson of the package that has begun (``date.max`` while it is open)."""
     held = [(d, s) for d, s in priced if d >= start]
     days = [d for d, _ in held]
     before = bisect_left(days, c)
@@ -1009,7 +1009,7 @@ def _lessons_switch(size: int, priced: List[Tuple[date, Optional[datetime]]], st
     if n == 0:
         return c
     if n % size == 0:
-        return c + timedelta(days=1) if on_c_counted else c
+        return c + timedelta(days=1) if on_c_counted or at is None else c      # an entry with no moment: as before, the lesson of ``c`` (if any) or not, the package is finished through the day ``c``
     end = ((n + size - 1) // size) * size
     return held[end - 1][0] + timedelta(days=1) if len(held) >= end else date.max
 

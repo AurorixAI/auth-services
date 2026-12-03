@@ -330,29 +330,22 @@ def test_a8_17_a_forgiveness_or_a_transfer_in_goes_to_the_period_of_the_new_way(
     assert (lg.debt, lg.advance) == (debt, advance)
 
 
-# ====================================================================================================== 18.  an old entry without a moment: the rule of before, except the one case the fix names
+# ====================================================================================================== 18.  an old entry without a moment: exactly the rule of before
 
 
-def test_a8_18_an_entry_without_a_moment_is_counted_by_the_old_rule_except_for_full_packages_with_no_lesson_of_the_day():
+def test_a8_18_an_entry_without_a_moment_is_counted_exactly_by_the_old_rule():
     rng = random.Random(1203)
-    changed = same = 0
+    full_without_day = 0
     for _ in range(400):
         size = rng.choice([4, 8, 10])
         c = D(2026, 12, 1) + timedelta(days=rng.randint(0, 20))
         begin = D(2026, 10, 1)
         days = sorted(rng.sample(mwf(D(2026, 10, 1), D(2027, 1, 31)), rng.randint(0, 30)))
         priced = [(d, utc(d, 15)) for d in days]
-        new = bl._lessons_switch(size, priced, begin, c, None)
-        old = old_rule(size, days, begin, c)
         n_before = sum(1 for d in days if d < c)
-        full_without_day = n_before > 0 and n_before % size == 0 and not any(d == c for d in days)
-        if full_without_day:
-            assert (old, new) == (c + timedelta(days=1), c)
-            changed += 1
-        else:
-            assert new == old, (size, c, days)
-            same += 1
-    assert changed > 5 and same > 100                  # both branches are really visited
+        full_without_day += n_before > 0 and n_before % size == 0 and not any(d == c for d in days)
+        assert bl._lessons_switch(size, priced, begin, c, None) == old_rule(size, days, begin, c), (size, c, days)
+    assert full_without_day > 5                  # the case the moment changes (full packages, no lesson of the day) is really visited: here it stays «the day after c»
 
 
 def test_a8_the_moment_decides_only_the_day_of_the_saving():

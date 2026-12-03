@@ -180,9 +180,7 @@ def test_g10_a_deferred_regime_leaves_the_begun_periods_as_they_were(chunk):
         have = {key(s) for s in lg_new.segments}
         for s in lg_old.segments:
             began = (s.days[0] if s.days else s.period_start)
-            # правка 3 (А1): a PACKAGE (the old way «пакет») that begins ON the day of the change is not left as it was: a lesson of ``c`` does not begin a package that the change cuts (the change acts from the moment of the saving; these lessons
-            # have no moment here, so «the end of the day»: the package that holds the lesson of c is finished first, one that is full before c gives the day to the new way).  A calendar period is left as it was whenever it began (``began <= c``)
-            if (began < c if old.mode == bl.LESSONS else began <= c) and s.begun:
+            if began <= c and s.begun:
                 if old.mode == bl.LESSONS:
                     # a package in progress on the change day is finished under the old regime: compare the ones that are full
                     if not s.complete_package:
@@ -190,6 +188,45 @@ def test_g10_a_deferred_regime_leaves_the_begun_periods_as_they_were(chunk):
                 assert key(s) in have, (seed, s.id)
                 checked += 1
     assert checked > 100
+
+
+@pytest.mark.parametrize("chunk", range(3))
+def test_g10_with_a_moment_the_package_begun_before_the_moment_is_kept_and_the_one_begun_after_it_is_not(chunk):
+    """REGIME-PREVIEW правка 3 (А1): the old way «пакет», a deferred change saved on day c at the moment ``at``, lessons with a start by the schedule.  A full package whose FIRST lesson began before ``at`` (a day before c, or c before
+    the moment) stays as it was; one whose first lesson is a lesson of c that begins at or after ``at`` is the new way - it is not in the new book (the new way is a calendar one: it has no packages of its own)."""
+    kept = cut = 0
+    for seed in list(range(RUNS))[chunk::3]:
+        rng = random.Random(seed + 4000)
+        today = date(2026, 9, 1) + timedelta(days=rng.randint(30, 200))
+        first = today - timedelta(days=rng.randint(10, 150))
+        c = today - timedelta(days=rng.randint(0, (today - first).days))
+        at = datetime(c.year, c.month, c.day) + timedelta(minutes=rng.randint(0, 24 * 60 - 1))
+        old = bl.Regime(mode=bl.LESSONS, package_size=rng.choice([2, 3, 4]))
+        new = bl.Regime(effective_from=c, mode=bl.CALENDAR, anchor=rng.choice([ps.PAYMENT_DATE, ps.FIXED_DAY]), billing_day=rng.choice([1, 15]), defer=True, at=at)
+        lessons, d = [], first
+        while d <= today:
+            if rng.random() < 0.4:
+                lessons.append(bl.CountedLesson(d, f"l{len(lessons)}", datetime(d.year, d.month, d.day) + timedelta(hours=rng.randint(3, 15))))
+            d += timedelta(days=1)
+        by_day = {x.day: x for x in lessons}
+        base = bl.LedgerInput(today=today, accounting_start=first - timedelta(days=3), stays=(bl.Stay(first),), regimes=(old,),
+                              price_at=flat(rng.choice([300_000, 600_000])), counted_lessons=tuple(lessons), lesson_days=lambda a, b: ())
+        lg_old = bl.run_ledger(base)
+        lg_new = bl.run_ledger(replace(base, regimes=(old, new)))
+        assert lg_new.reconciles, seed
+        key = lambda s: (s.kind, s.period_start, s.days, s.amount, s.price.amount)
+        have = {key(s) for s in lg_new.segments}
+        for s in lg_old.segments:
+            if s.kind != "package" or not s.complete_package or not s.days:
+                continue
+            opening = by_day[s.days[0]]
+            if opening.day < c or (opening.day == c and opening.start < at):
+                assert key(s) in have, (seed, s.id)
+                kept += 1
+            elif opening.day == c:
+                assert key(s) not in have, (seed, s.id)
+                cut += 1
+    assert kept > 20 and cut > 5
 
 
 def test_lessons_inside_a_pause_are_not_in_any_package():
