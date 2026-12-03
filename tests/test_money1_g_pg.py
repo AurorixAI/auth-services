@@ -664,6 +664,16 @@ def test_c1_a_student_who_left_without_a_transfer_corrects_an_advance_down_but_n
 
 # ---- С3: the money taken away from another group of the student leaves no debt there yet (its charge begins tomorrow) - the sentence still says the advance falls ----
 
+@pytest.fixture
+def after_lessons(fixed_today, monkeypatch):
+    """The frozen clock stands at 12:00 of the frozen day, after the 10:00 lessons of the groups, whatever ``ALGO_TEST_CLOCK`` says: «moved TODAY» means «after today's lessons», so B charges from tomorrow.
+    The test asks this fixture BEFORE ``two``.  It failed on a machine between 00:00 and 10:00 Tashkent (the hour, not the midnight): the lesson of 10:00 was still to come and by the rule А3 B charged from today."""
+    from tests.test_pay2_api_pg import CLOCK_AT
+
+    monkeypatch.setitem(CLOCK_AT, "hhmm", "12:00")
+    return fixed_today
+
+
 def _c3_world(two, own_advance_in_b=0):
     billing(two)
     p = pay(two, paid_on=day(-10), amount=3_000_000)["payment"]
@@ -687,7 +697,7 @@ def _c3_journal(two, kind):
     return row["consequence"]
 
 
-def test_c3_a_cancellation_that_takes_the_whole_advance_of_the_new_group_says_so_in_the_three_places(two):
+def test_c3_a_cancellation_that_takes_the_whole_advance_of_the_new_group_says_so_in_the_three_places(after_lessons, two):
     p = _c3_world(two)
     carried = statement(two, two.second)["advance"]
     assert carried > 0 and statement(two, two.second)["unpaid"] == 0
@@ -699,7 +709,7 @@ def test_c3_a_cancellation_that_takes_the_whole_advance_of_the_new_group_says_so
     assert _c3_journal(two, "payment_void") == sentence.replace("останется", "осталось")        # before: the three places were empty
 
 
-def test_c3_a_correction_leaves_the_rest_of_the_advance_in_the_sentence(two):
+def test_c3_a_correction_leaves_the_rest_of_the_advance_in_the_sentence(after_lessons, two):
     p = _c3_world(two, own_advance_in_b=100_000)
     in_b = statement(two, two.second)
     assert in_b["unpaid"] == 0
