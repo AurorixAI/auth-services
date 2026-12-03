@@ -593,10 +593,8 @@ def test_f4_a_stay_of_one_day_is_judged_by_the_lessons_between_its_moments_in_th
     assert [(x.first, x.last) for x in full.stays[mb.id]] == [(x.first, x.last) for x in stays_table] == [(D(2026, 12, 2), D(2026, 12, 2))]
 
 
-def test_f5_the_day_of_the_leaving_has_no_weekly_slots_the_rest_is_the_lessons_of_the_schedule_as_it_is(pg_session, clock):
-    # A's Mon / Wed / Fri slots are closed from 01.12, Tue / Thu / Sat begin 05.12 (edited 26.11); leaving Wed 02.12 08:00: no template of that day.  9 began before (11 13 16 18 20 23 25 27 30 November); the rest by the schedule as it is
-    # (the new slots act from 05.12): 05.12 08.12 10.12 = 3 -> 9 of 12 = 700 000 x 9 / 12 = 525 000 (it was 9 of 9 = the full 700 000).
-    w = build_org(pg_session)
+def f5_world(w, clock):
+    """A's Mon / Wed / Fri slots are closed from 01.12 (edited 26.11), Tue / Thu / Sat begin 05.12: the day Wed 02.12 has no template."""
     a, b, s, ma = world3(w, clock)
     clock.set("2026-11-26 12:00")
     c = client(w, "owner")
@@ -606,10 +604,50 @@ def test_f5_the_day_of_the_leaving_has_no_weekly_slots_the_rest_is_the_lessons_o
     for dow in (2, 4, 6):
         r = c.post(f"{API}/org/schedule/lessons", json={"groupId": str(a.id), "dayOfWeek": dow, "startTime": "18:00", "endTime": "19:00", "validFrom": "2026-12-05"})
         assert r.status_code == 201, r.text
+    return a, b, s, ma
+
+
+def test_f5_the_day_of_the_leaving_has_no_weekly_slots_the_rest_is_the_lessons_of_the_last_template_before_it(pg_session, clock):
+    # П3: A's Mon / Wed / Fri slots are closed from 01.12, Tue / Thu / Sat begin 05.12 (edited 26.11); leaving Wed 02.12 08:00: no template of that day.  9 began before (11 13 16 18 20 23 25 27 30 November); the rest is the LAST template
+    # that acted before the day (Mon / Wed / Fri of 30.11): 02.12 (18:00, after the moment) 04.12 07.12 09.12 = 4 -> 9 of 13 = 700 000 x 9 / 13 = 484 615 -> 485 000 (it was 9 of 9 = the full 700 000, then 9 of 12 by the schedule as it is now).
+    w = build_org(pg_session)
+    a, b, s, ma = f5_world(w, clock)
     clock.set("2026-12-02 08:00")
     leave(w, s, a)
     old, seg = book(w, clock, s, a)
-    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (525_000, 9, 12)
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (485_000, 9, 13)
+
+
+def test_f5_a_slot_added_after_the_leaving_moves_neither_part_of_the_share(pg_session, clock):
+    w = build_org(pg_session)
+    a, b, s, ma = f5_world(w, clock)
+    clock.set("2026-12-02 08:00")
+    leave(w, s, a)
+    assert book(w, clock, s, a)[1].amount == 485_000
+    clock.set("2026-12-03 12:00")
+    r = client(w, "owner").post(f"{API}/org/schedule/lessons", json={"groupId": str(a.id), "dayOfWeek": 7, "startTime": "18:00", "endTime": "19:00", "validFrom": "2026-12-06"})
+    assert r.status_code == 201, r.text
+    seg = book(w, clock, s, a)[1]
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (485_000, 9, 13)
+
+
+def test_f5_no_template_before_the_day_either_the_share_goes_by_days(pg_session, clock):
+    # the Mon / Wed / Fri slots of A are closed from 11.11 (the day he joined), Tue / Thu / Sat begin 05.12: no template acted on 02.12 or on any day of the period before it, and the stay has no lesson either:
+    # by days, 11.11 - 02.12 = 22 days of 30 -> 700 000 x 22 / 30 = 513 333 -> 513 000
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-11-10 12:00")
+    c = client(w, "owner")
+    for lesson in ("a1", "a3", "a5"):
+        r = c.post(f"{API}/org/schedule/lessons/{lesson}/recurrence/end", json={"effectiveFrom": "2026-11-11", "reason": "Новое расписание", "groupId": str(a.id)})
+        assert r.status_code == 200, r.text
+    for dow in (2, 4, 6):
+        r = c.post(f"{API}/org/schedule/lessons", json={"groupId": str(a.id), "dayOfWeek": dow, "startTime": "18:00", "endTime": "19:00", "validFrom": "2026-12-05"})
+        assert r.status_code == 201, r.text
+    clock.set("2026-12-02 08:00")
+    leave(w, s, a)
+    seg = book(w, clock, s, a)[1]
+    assert (seg.basis, seg.amount) == ("days", 513_000)
 
 
 def test_f6_a_pay_from_chosen_today_goes_with_the_student_to_the_group_of_a_transfer_on_the_same_day(pg_session, clock):

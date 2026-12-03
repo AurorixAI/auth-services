@@ -790,8 +790,17 @@ class _Gen:
         if template is not None:
             tail = [(d, at) for d, at in template(leave_day, leave_day, max(whole_days)) if d in whole and (d > leave_day or (at is not None and at >= upper))]
             if not tail and not template(leave_day, min(whole_days), max(whole_days)):
-                # the weekly slots of the day of the leaving give no lesson at all (the old slots were closed before it, the new ones begin later): the day has no template - the lessons of the schedule as it is now are the rest
-                tail = [(d, None) for d in self.pattern_days(leave_day + timedelta(days=1), max(whole_days), regular=True) if d in whole]
+                # the weekly slots of the day of the leaving give no lesson at all (the old slots were closed before it, the new ones begin later): the day has no template - П3: the template is the LAST one that acted on an earlier day of the period
+                # (the nearest day before the leaving that has slots), never the schedule as it is now (a later edit would move the denominator of a closed leaving); no template before it either - the caller goes by days
+                tail = None
+                earlier = leave_day - timedelta(days=1)
+                while earlier >= min(whole_days):
+                    if template(earlier, min(whole_days), max(whole_days)):
+                        tail = [(d, at) for d, at in template(earlier, leave_day, max(whole_days)) if d in whole and (d > leave_day or (at is not None and at >= upper))]
+                        break
+                    earlier -= timedelta(days=1)
+                if tail is None:
+                    return None
         else:
             tail = [(d, None) for d in self.pattern_days(leave_day + timedelta(days=1), max(whole_days), regular=True) if d in whole]
         total = len(took) + len(tail)
