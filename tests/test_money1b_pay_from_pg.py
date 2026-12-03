@@ -6,7 +6,7 @@ from datetime import date
 
 from src.models.auth import StudentGroup, StudentGroupPeriod
 
-from tests.money1b_helpers import DAILY, OPENS, account, add, fresh_student, opening_world, set_schedule, slot
+from tests.money1b_helpers import MWF, OPENS, account, add, fresh_student, opening_world, set_schedule, slot
 from tests.pg_world import give_group_price, make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block, stay  # noqa: F401  (fixtures)
 
@@ -165,19 +165,19 @@ def test_b5_in_the_real_flow_taken_out_on_14_10_and_back_on_16_10_is_one_period(
     fixed_today(D(2026, 10, 5))
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 300_000)
-    set_schedule(w, DAILY)                     # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson every day (10:00) = «10 of 31 days» (the default group has one more «live» slot that makes some days two lessons)
+    set_schedule(w, MWF)                     # TRANSFER-PRORATION: a leaving cuts the period by lessons; Mon / Wed / Fri 10:00: the period 05.10 - 04.11 has 14 lessons (Oct 5, 7, 9, 12, 14, 16, 19, 21, 23, 26, 28, 30, Nov 2, 4)
     s = fresh_student(w, "Вернувшийся")
-    add(w, s)                                                                       # the test group meets every day: the first lesson is today, he is charged from 05.10
+    add(w, s)                                                                       # the first lesson is today (Mon 05.10, 10:00), he is written down in the morning: charged from 05.10
     m, _ = stay_of(w, s)
     seed_payment(w, m, 300_000, D(2026, 10, 5))
     fixed_today(D(2026, 10, 14))
     LeaveService(w.db).leave(str(w.org.id), str(w.group.id), str(s.id), str(w.owner.id), "owner", None, money=True)
     w.db.expire_all()
-    assert account(w, m.id, D(2026, 10, 14)).charged == 97_000                     # 10 of 31 days: he is out
+    assert account(w, m.id, D(2026, 10, 14)).charged == 107_000                    # he is out on Wed 14.10 (12:00): the lessons that began are Oct 5, 7, 9, 12, 14 = 5 of 14: 300 000 x 5 / 14 = 107 143 -> 107 000
     fixed_today(D(2026, 10, 16))
     add(w, s)
     led = account(w, m.id, D(2026, 10, 20))
-    assert led.charged == 300_000 and led.debt == 0 and led.reconciles              # before the pack: 397 000 and a debt of 97 000 for a second full period from 16.10
+    assert led.charged == 300_000 and led.debt == 0 and led.reconciles              # before the pack: 407 000 and a debt of 107 000 for a second full period from 16.10
     assert len([x for x in led.segments if x.kind == "period"]) == 1
 
 

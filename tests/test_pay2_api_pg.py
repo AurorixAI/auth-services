@@ -135,11 +135,11 @@ def seed_payment(w, m, amount, paid_on, receipt_no=None, method="cash"):
 
 def e1_world(w):
     """The owner's example: payment_date, price 500 000 from 01.01, joined 15.09, 231 000 paid on 20.09, today 21.10."""
-    from tests.money1b_helpers import DAILY, set_schedule
+    from tests.money1b_helpers import MWF, set_schedule
 
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
-    set_schedule(w, DAILY)             # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson a day = the owner's «N дней из M»
+    set_schedule(w, MWF)             # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson a day = the owner's «N дней из M»
     m = membership(w)
     stay(w, m, D(2026, 9, 15))
     seed_payment(w, m, 231_000, D(2026, 9, 20), receipt_no=17)
@@ -406,22 +406,23 @@ def test_e7_refund_flow(world, fixed_today):
     stay(world, m, D(2026, 9, 15), D(2026, 10, 25))
     c = owner(world)
     row = c.get(f"{API}/org/students/{world.students[0].id}/memberships").json()[0]
-    assert (row["advance"], row["refundable"]) == (344_000, 344_000)
-    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 344_001, "method": "cash", "reason": "ученик ушёл"})
-    assert r.status_code == 422 and r.json()["detail"]["code"] == "REFUND_EXCEEDS_ADVANCE" and r.json()["detail"]["refundable"] == 344_000
-    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 344_000})
+    # MWF: paid 231 000 + 790 000 = 1 021 000; charged 500 000 (13 of 13 lessons of 15.09 - 14.10) + 500 000 x 4 / 13 (lessons Oct 16, 19, 21, 23 of the 13 of 15.10 - 13.11, left Sun 25.10) = 153 846 -> 154 000 = 654 000
+    assert (row["advance"], row["refundable"]) == (367_000, 367_000)
+    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 367_001, "method": "cash", "reason": "ученик ушёл"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "REFUND_EXCEEDS_ADVANCE" and r.json()["detail"]["refundable"] == 367_000
+    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 367_000})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "METHOD_REQUIRED"
-    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 344_000, "method": "cash", "reason": "ученик ушёл"})
+    r = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 367_000, "method": "cash", "reason": "ученик ушёл"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert (body["advance_before"], body["advance_after"]) == (344_000, 0) and body["row"]["advance"] == 0
+    assert (body["advance_before"], body["advance_after"]) == (367_000, 0) and body["row"]["advance"] == 0
     # voiding the payment now would leave the refund without money: refused
     pid = world.db.query(StudentPayment).filter_by(membership_id=m.id, amount=790_000).one().id
     r = c.post(f"{API}/org/payments/{pid}/void", json={"reason": "ошибка"})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "VOID_BREAKS_REFUND"
     assert world.db.get(StudentPayment, pid).voided_at is None
     # cancel the refund: the advance is back; then the payment can go
-    assert c.post(f"{API}/org/refunds/{body['refund']['id']}/void", json={"reason": "ошибка"}).json()["row"]["advance"] == 344_000
+    assert c.post(f"{API}/org/refunds/{body['refund']['id']}/void", json={"reason": "ошибка"}).json()["row"]["advance"] == 367_000
     assert c.post(f"{API}/org/payments/{pid}/void", json={"reason": "ошибка"}).status_code == 200
     assert {a.action for a in world.db.query(GroupAudit).filter(GroupAudit.org_id == world.org.id, GroupAudit.action.like("payment_refund%"))} == {
         "payment_refund", "payment_refund_void"}
@@ -521,15 +522,15 @@ def test_transfer_through_add_student_to_group_makes_a_link(world, fixed_today):
 def report_world(w):
     """The centre of the report fixture: B (E1 student) 790 000 cash on 21.10, E (student 2) 200 000 card on 12.10 and a
     write-off of 30 000 on 20.10, F (student 3) 550 000 cash on 01.10 refunded 324 000 on 15.10 after leaving on 14.10."""
-    from tests.money1b_helpers import DAILY, set_schedule
+    from tests.money1b_helpers import MWF, set_schedule
 
     settings_block(w, accounting_start_date="2026-09-01")
     w.group.name = "Математика 7А"
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
     g2 = make_group(w.db, w.org, w.teacher2, "Алгебра 9Б")
     w.db.commit()
-    set_schedule(w, DAILY)             # TRANSFER-PRORATION: one lesson a day (see ``DAILY``)
-    set_schedule(w, DAILY, g2)
+    set_schedule(w, MWF)             # TRANSFER-PRORATION: one lesson a day (see ``MWF``)
+    set_schedule(w, MWF, g2)
     give_group_price(w.db, g2, 300_000, valid_from=D(2026, 1, 1))
     m1 = membership(w)
     stay(w, m1, D(2026, 9, 15))
