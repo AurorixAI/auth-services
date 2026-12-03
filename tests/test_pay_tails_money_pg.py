@@ -14,7 +14,8 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings
 
 pytestmark = needs_pg
 D = date
-TTF = [slot("s2", 2, "2026-01-01", "14:00", "15:00"), slot("s4", 4, "2026-01-01", "14:00", "15:00"), slot("s5", 5, "2026-01-01", "14:00", "15:00")]
+DAILY = [slot(f"d{n}", n, "2026-01-01") for n in range(1, 8)]
+TTF = [slot("s2", 2, "2026-01-01", "10:00", "11:00"), slot("s4", 4, "2026-01-01", "10:00", "11:00"), slot("s5", 5, "2026-01-01", "10:00", "11:00")]      # TRANSFER-PRORATION: 10:00 (was 14:00): the tests clock stands at 12:00, a lesson of the day of the leaving that began BEFORE the leaving is the stay's (it was counted by the day before); the numbers of the file are the same
 
 
 def lp(w, fixed_today, name="Личный", price=420_000, joined=D(2026, 11, 1), accounting="2026-10-01"):
@@ -23,6 +24,7 @@ def lp(w, fixed_today, name="Личный", price=420_000, joined=D(2026, 11, 1)
     settings_block(w, accounting_start_date=accounting, billing_anchor="payment_date")
     g = make_group(w.db, w.org, w.teacher, name)
     give_group_price(w.db, g, price)
+    set_schedule(w, DAILY, g)               # TRANSFER-PRORATION: a leaving cuts the period by LESSONS now; one lesson every day (10:00) keeps «N дней из 30» = N lessons of 30 (the default group of the world has one more «live» slot of today's weekday)
     ensure_billing(w, g, price=None)
     s = fresh_student(w, "Ученик ЛП")
     add(w, s, group=g, mode="add")

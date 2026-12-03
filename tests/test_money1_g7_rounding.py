@@ -51,8 +51,9 @@ def test_dyra07_added_and_removed_the_same_day_without_a_lesson_owes_nothing():
 
 
 def test_dyra07_the_same_day_with_a_lesson_is_still_a_day_of_the_student():
+    # TRANSFER-PRORATION: the period 10.10 - 09.11 is cut by the leaving of the 10th: a share by LESSONS - the Saturdays 10 17 24 31.10 and 07.11 = 5 lessons, one of them (the 10th) is the stay's: 300 000 x 1 / 5 = 60 000 (it was 1 day of 31 = 10 000)
     came = led(today=D(2026, 10, 20), stays=[bl.Stay(D(2026, 10, 10), D(2026, 10, 10))], price_at=flat(300_000), lesson_days=weekly({5}))
-    assert came.debt == 10_000
+    assert came.debt == 60_000
 
 
 # ---- G-7b: an even price of a lesson is exact (owner, 13.11) ------------------------------------------------------------------------------------------------

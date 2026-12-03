@@ -67,7 +67,8 @@ def test_a_group_that_began_earlier_is_not_moved(world, fixed_today):
     assert probe(world, a, s)["others"] == []
 
 
-def test_lp_the_period_of_the_second_group_begins_the_next_day_the_sum_is_the_same(world, fixed_today):
+def test_lp_the_period_of_the_second_group_begins_today_the_old_group_keeps_the_lessons_up_to_the_moment(world, fixed_today):
+    # TRANSFER-PRORATION А3: no DAY is handed over any more - the old group keeps the lessons that began before the moment of the leaving, the second group (written down today) charges its whole period from today: nothing moves, no sentence
     fixed_today(D(2026, 11, 1))
     settings_block(world, accounting_start_date="2026-10-01", billing_anchor="payment_date")
     a, b = make_group(world.db, world.org, world.teacher, "Личная А"), make_group(world.db, world.org, world.teacher, "Личная Б")
@@ -80,7 +81,7 @@ def test_lp_the_period_of_the_second_group_begins_the_next_day_the_sum_is_the_sa
     add(world, s, group=b, mode="add")
     assert account(world, membership(world, s, b).id, D(2026, 11, 20)).first_billable == D(2026, 11, 20)
     m = probe(world, a, s)
-    assert m["others"] == ["В группе «Личная Б» период начнётся с 21.11: сегодняшний день оплачен в группе «Личная А»"]
+    assert m["others"] == []
 
 
 def test_the_archive_probe_and_the_write_agree_for_a_group_added_today(world, fixed_today):
@@ -95,7 +96,7 @@ def test_the_archive_probe_and_the_write_agree_for_a_group_added_today(world, fi
 
 
 def test_a_transfer_says_when_the_new_group_begins_to_charge(world, fixed_today):
-    # a student only in A (since 02.11) moves to B on Friday 20.11: A keeps the day (it has a lesson), B begins to charge on Monday 23.11 (the first lesson after today: «с 21.11» is the first BILLABLE day, a Saturday)
+    # a student only in A (since 02.11) moves to B on Friday 20.11 12:00: A keeps its lesson of 10:00, B begins to charge from its first lesson from the moment of the transfer - Monday 23.11 (TRANSFER-PRORATION А3: the sentence names that lesson; it said «с 21.11», the Saturday, the day after)
     a, b, s = om_pair(world, fixed_today)
     t = fresh_student(world, "Один")
     fixed_today(D(2026, 11, 2))
@@ -103,11 +104,11 @@ def test_a_transfer_says_when_the_new_group_begins_to_charge(world, fixed_today)
     fixed_today(D(2026, 11, 20))
     r = owner(world).post(f"{API}/org/groups/{b.id}/students/{t.id}", params={"mode": "transfer", "dry_run": "true"}, json={"from_group_id": str(a.id)})
     assert r.status_code == 200, r.text
-    assert r.json()["others"] == ["Начисление в группе «Английский 7» начнётся с 21.11"] and r.json()["recalc"]["lines"][0]["text"] == f"Ноябрь: {N(600_000)} → {M(450_000)}"
+    assert r.json()["others"] == ["Начисление в группе «Английский 7» начнётся с 23.11"] and r.json()["recalc"]["lines"][0]["text"] == f"Ноябрь: {N(600_000)} → {M(450_000)}"
 
 
-def test_the_forecast_of_the_second_group_says_why_it_begins_tomorrow(world, fixed_today):
-    # ЛП: B was written down today, A (the student left it today) holds the day: B begins on 21.11, its forecast is the whole period 420 000 and its sub-line says the reason
+def test_the_second_group_written_down_today_begins_today_and_has_no_forecast_after_the_leaving_of_the_first(world, fixed_today):
+    # ЛП: B was written down today, the student left A today.  TRANSFER-PRORATION А3: no day is handed over - A keeps the lessons that began before the leaving, B charges its whole period from today: it has begun (no «Начнётся», no forecast, no reason line)
     fixed_today(D(2026, 11, 1))
     settings_block(world, accounting_start_date="2026-10-01", billing_anchor="payment_date")
     a, b = make_group(world.db, world.org, world.teacher, "Личная А"), make_group(world.db, world.org, world.teacher, "Личная Б")
@@ -119,10 +120,10 @@ def test_the_forecast_of_the_second_group_says_why_it_begins_tomorrow(world, fix
     fixed_today(D(2026, 11, 20))
     add(world, s, group=b, mode="add")
     assert owner(world).post(f"{API}/org/groups/{a.id}/students/{s.id}/leave", json={}).status_code == 200
-    page = owner(world).get(f"{API}/org/payments/status", params={"bucket": "active", "limit": 50}).json()
+    page = owner(world).get(f"{API}/org/payments/status", params={"bucket": "all", "scope": "all", "limit": 50}).json()
     (row,) = [x for x in page["items"] if x["group_id"] == str(b.id)]
-    assert (row["state"], row["state_text"], row["upcoming"]["from"], row["upcoming"]["amount"]) == ("starts", "Начнётся 21.11", "2026-11-21", 420_000)
-    assert row["upcoming"]["terms_note"] == "сегодня ученик ещё числился в «Личная А»"
+    assert row["state"] != "starts" and row["upcoming"] is None
+    assert account(world, membership(world, s, b).id, D(2026, 11, 20)).first_billable == D(2026, 11, 20)
 
 
 def test_b6_7_a_caller_without_the_right_to_money_gets_the_words_about_the_second_group_without_a_sum(world, fixed_today):
@@ -154,4 +155,4 @@ def test_b6_7_the_personal_period_sentence_is_the_same_for_a_caller_without_the_
     fixed_today(D(2026, 11, 20))
     add(world, s, group=b, mode="add")
     r = make_client(world, user=world.admin).get(f"{API}/org/groups/{a.id}/students/{s.id}/leave-preview")
-    assert r.json()["memberships"][0]["others"] == ["В группе «Личная Б» период начнётся с 21.11: сегодняшний день оплачен в группе «Личная А»"]
+    assert r.json()["memberships"][0]["others"] == []          # TRANSFER-PRORATION А3: nothing moves in a personal period (see ``test_lp_the_period_of_the_second_group_begins_today...``)

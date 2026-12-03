@@ -1,7 +1,8 @@
-"""Money-1, stage walk D-6: a transfer of a student who paid in advance - the window says what the NEW account looks like after it, and the money is conserved (PostgreSQL).
+"""(TRANSFER-PRORATION 03.12: the old group keeps the lessons that BEGAN before the transfer - Thursday 05.11 18:00 is after 11:00, so the old group has ONE lesson of November (40 000), 680 000 go away, 320 000 are charged at once on the way back; before it was the day: 2 lessons, 640 000, 280 000.)
+Money-1, stage walk D-6: a transfer of a student who paid in advance - the window says what the NEW account looks like after it, and the money is conserved (PostgreSQL).
 
 The world of the stage walk (05.11.2026, a monthly mode with the common billing day 1): U5 pays «Геометрия 8» (360 000 a month, Mon / Thu) September, October and November + December (720 000) and is
-transferred to «Алгебра 7» (400 000 a month, Tue / Fri) on Thursday 05.11 and back the same day.  What looked like an asymmetry (a window of 640 000 both times, an advance of 640 000 after the first
+transferred to «Алгебра 7» (400 000 a month, Tue / Fri) on Thursday 05.11 and back the same day.  What looked like an asymmetry (a window of 680 000 both times, an advance of 680 000 after the first
 transfer and of 360 000 after the second) is two different ACCOUNTS: the new membership starts being charged the day AFTER the transfer (``first_billable_floor``: that day belongs to the old group), the
 group the student comes back to still has its own history (its payments, its full month).  Neither is a loss: paid = spent + advance, on every day."""
 from datetime import date, datetime
@@ -63,20 +64,20 @@ def test_d6_the_window_of_the_first_transfer_says_the_new_account_and_is_the_sta
     preview = _transfer(w, w.g1, dry_run=True)
     assert changed_tables(before, db_fingerprint(w.db)) == []                                              # the preview writes nothing
     real = _transfer(w, w.g1)
-    # 1 440 000 paid - Sep 360 000 - Oct 360 000 - Nov 2 lessons of 9 (02.11, 05.11) 80 000 = 640 000 leave the old group
-    assert [x["message"] for x in real["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 640 000 сум — перешли в группу «Алгебра 7 (вт/пт)»"]
+    # 1 440 000 paid - Sep 360 000 - Oct 360 000 - Nov 2 lessons of 9 (02.11, 05.11) 80 000 = 680 000 leave the old group
+    assert [x["message"] for x in real["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 680 000 сум — перешли в группу «Алгебра 7 (вт/пт)»"]
     window = preview["carry_after"]
     assert window == real["carry_after"]                                                                    # I-5: the window is what the transfer then says
-    assert (window["carried"], window["charged_now"], window["advance"], window["debt"]) == (640_000, 0, 640_000, 0)
-    assert (window["charged_tomorrow"], window["advance_tomorrow"]) == (350_000, 290_000)                  # 7 of the 8 lessons of November in the new group (06.11 ... 27.11) x 50 000, from tomorrow
-    assert window["text"] == ("Деньги ученика — 640 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 640 000 сум. Со следующего дня начислят ещё 350 000 сум (аванс останется 290 000 сум)")
+    assert (window["carried"], window["charged_now"], window["advance"], window["debt"]) == (680_000, 0, 680_000, 0)
+    assert (window["charged_tomorrow"], window["advance_tomorrow"]) == (350_000, 330_000)                  # 7 of the 8 lessons of November in the new group (06.11 ... 27.11) x 50 000, from tomorrow
+    assert window["text"] == ("Деньги ученика — 680 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 680 000 сум. Со следующего дня начислят ещё 350 000 сум (аванс останется 330 000 сум)")
     assert any(x["code"] == "transfer_balance_after" and x["message"] == window["text"] for x in real["warnings"])
     now = _account(w, w.g1, D(2026, 11, 5), tomorrow=True)                                                  # what the screens say, read after the commit
-    assert (now["advance"], now["charged"], now["advance_tomorrow"], now["charged_tomorrow"]) == (640_000, 0, 290_000, 350_000)
+    assert (now["advance"], now["charged"], now["advance_tomorrow"], now["charged_tomorrow"]) == (680_000, 0, 330_000, 350_000)
 
 
 def test_d6_the_way_back_the_same_day_charges_the_rest_of_the_month_at_once_and_the_account_is_what_it_was(pg_session, clock):
-    """The walk: the window said 640 000 and the advance after was 360 000 - 280 000 = 7/9 x 360 000 of the rest of November went at once to the group the student came back to."""
+    """The walk: the window said 680 000 and the advance after was 360 000 - 320 000 = 8/9 x 360 000 of the rest of November went at once to the group the student came back to."""
     w = _world(pg_session, clock)
     clock.set(THU_5_NOV)
     _transfer(w, w.g1)
@@ -87,8 +88,8 @@ def test_d6_the_way_back_the_same_day_charges_the_rest_of_the_month_at_once_and_
     real = _transfer(w, w.g2)
     window = preview["carry_after"]
     assert window == real["carry_after"]
-    assert (window["carried"], window["charged_now"], window["advance"], window["debt"], window["charged_tomorrow"]) == (640_000, 280_000, 360_000, 0, 0)       # 7 lessons of 9 x 40 000 at once
-    assert window["text"] == "Деньги ученика — 640 000 сум — переходят в группу «Геометрия 8 (пн/чт)»: сразу 280 000 сум пойдут на остаток месяца; аванс останется 360 000 сум"
+    assert (window["carried"], window["charged_now"], window["advance"], window["debt"], window["charged_tomorrow"]) == (680_000, 320_000, 360_000, 0, 0)       # 8 lessons of 9 x 40 000 at once (the lesson of Thursday 18:00 is the old group's again: the student is back before it)
+    assert window["text"] == "Деньги ученика — 680 000 сум — переходят в группу «Геометрия 8 (пн/чт)»: сразу 320 000 сум пойдут на остаток месяца; аванс останется 360 000 сум"
     back = _account(w, w.g2, D(2026, 11, 5))
     assert (back["advance"], back["charged"]) == (360_000, 1_080_000)                                      # the account is exactly what it was before the first transfer: nothing is lost
     gone = _account(w, w.g1, D(2026, 11, 5), tomorrow=True)
@@ -142,7 +143,7 @@ def test_d6_the_bulk_preview_names_the_new_account_of_every_student(pg_session, 
     assert r.status_code == 200, r.text
     assert changed_tables(before, db_fingerprint(w.db)) == []
     (line,) = [x for x in r.json()["warnings"] if x["code"] == "transfer_balance_after"]
-    assert line["student_id"] == str(w.u5.id) and line["message"].startswith("Деньги ученика — 640 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 640 000 сум")
+    assert line["student_id"] == str(w.u5.id) and line["message"].startswith("Деньги ученика — 680 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 680 000 сум")
 
 
 # ================================================================================================ two transfers at the SAME instant (a frozen clock): the order of the links is the chain, not a random uuid
@@ -162,8 +163,8 @@ def test_two_transfers_at_the_same_instant_each_carry_their_own_money_whatever_t
     clock.set(THU_5_NOV)
     first = _transfer(w, w.g1)
     second = _transfer(w, w.g2)
-    assert [x["message"] for x in first["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 640 000 сум — перешли в группу «Алгебра 7 (вт/пт)»"]
-    assert [x["message"] for x in second["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 640 000 сум — перешли в группу «Геометрия 8 (пн/чт)»"]
+    assert [x["message"] for x in first["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 680 000 сум — перешли в группу «Алгебра 7 (вт/пт)»"]
+    assert [x["message"] for x in second["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 680 000 сум — перешли в группу «Геометрия 8 (пн/чт)»"]
     w.db.expire_all()
     links = {(t.from_membership_id, t.to_membership_id): t for t in w.db.query(MembershipTransfer).filter(MembershipTransfer.student_id == w.u5.id).all()}
     assert len(links) == 2
@@ -180,7 +181,7 @@ def test_two_transfers_at_the_same_instant_each_carry_their_own_money_whatever_t
     w.db.expire_all()
     books = {m.group_id: list(PaymentService(w.db)._loader(str(w.org.id), D(2026, 11, 5), recalc=True).run([m.id]))[0].ledger for m in w.db.query(StudentGroup).filter_by(student_id=w.u5.id).all()}
     g2, g1 = books[w.g2.id], books[w.g1.id]
-    assert (g2.transferred_out, g2.transferred_in, g1.transferred_in, g1.transferred_out) == (640_000, 640_000, 640_000, 640_000)       # every link carries its own money
+    assert (g2.transferred_out, g2.transferred_in, g1.transferred_in, g1.transferred_out) == (680_000, 680_000, 680_000, 680_000)       # every link carries its own money
     assert (g2.advance, g2.charged, g2.debt, g1.advance, g1.charged, g1.debt) == (360_000, 1_080_000, 0, 0, 0, 0)                         # the account is what it was before the first transfer
     assert g2.reconciles and g1.reconciles
     assert g2.paid + g1.paid == 1_440_000 == g2.charged + g1.charged + g2.advance + g1.advance - g2.debt - g1.debt                            # paid = charged + advance - debt

@@ -6763,6 +6763,16 @@
             ],
             "title": "To Membership Id"
           },
+          "transfer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransferExplainedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "used": {
             "anyOf": [
               {
@@ -6803,6 +6813,7 @@
           "text",
           "from_group_name",
           "from_membership_id",
+          "transfer",
           "to_group_name",
           "to_membership_id",
           "recalc",
@@ -7117,6 +7128,17 @@
             "title": "Seq",
             "type": "integer"
           },
+          "sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub"
+          },
           "text": {
             "anyOf": [
               {
@@ -7193,6 +7215,7 @@
           "balance_after",
           "balance_text",
           "text",
+          "sub",
           "open_amount",
           "open_name",
           "open_text",
@@ -7515,6 +7538,152 @@
           "reconciles"
         ],
         "title": "StatementSummary",
+        "type": "object"
+      },
+      "TransferExplainedOut": {
+        "description": "TRANSFER-PRORATION А8: how the sum of a transfer is made (one function with the sum: ``LedgerLoader.explain_transfer``).  ``carried_amount`` = ``paid_amount - kept_amount`` when above 0 and always equals the sum of the transfer; the\nshare of the cut period is lessons (``lessons_in_part`` / ``lessons_in_period``) or, for a group with no schedule, days.",
+        "properties": {
+          "carried_amount": {
+            "title": "Carried Amount",
+            "type": "integer"
+          },
+          "days_in_part": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days In Part"
+          },
+          "days_in_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days In Period"
+          },
+          "debt_amount": {
+            "default": 0,
+            "title": "Debt Amount",
+            "type": "integer"
+          },
+          "from_group_name": {
+            "default": "",
+            "title": "From Group Name",
+            "type": "string"
+          },
+          "kept_amount": {
+            "title": "Kept Amount",
+            "type": "integer"
+          },
+          "lessons_in_part": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessons In Part"
+          },
+          "lessons_in_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessons In Period"
+          },
+          "paid_amount": {
+            "title": "Paid Amount",
+            "type": "integer"
+          },
+          "part_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Amount"
+          },
+          "part_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part From"
+          },
+          "part_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part To"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "sub": {
+            "default": "",
+            "title": "Sub",
+            "type": "string"
+          },
+          "to_group_name": {
+            "default": "",
+            "title": "To Group Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paid_amount",
+          "kept_amount",
+          "carried_amount",
+          "debt_amount",
+          "part_from",
+          "part_to",
+          "lessons_in_part",
+          "lessons_in_period",
+          "days_in_part",
+          "days_in_period",
+          "part_amount",
+          "price",
+          "from_group_name",
+          "to_group_name",
+          "sub"
+        ],
+        "title": "TransferExplainedOut",
         "type": "object"
       },
       "UpcomingOut": {

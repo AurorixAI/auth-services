@@ -444,6 +444,7 @@ def test_r2_9_money_carried_to_another_group_is_a_debt_on_the_account_it_went_to
     assert r.status_code in (200, 201), r.text
     from src.models.auth import StudentGroup
 
+    clock.set("2026-11-30 15:00")      # TRANSFER-PRORATION А3: «Г2» begins with its first lesson from the moment of the transfer - Mon 30.11 14:00 (it began «the next day»): the debt of «Г2» is read on the day its period has begun (the numbers are the same: the lessons of «Г2» from 30.11 = 1 of 5 Mondays = 90 000)
     w.db.expire_all()
     new = w.db.query(StudentGroup).filter_by(group_id=g2.id, student_id=people[0].id).one()
     before_new = account(w, new)
@@ -603,6 +604,7 @@ def test_sf2_the_debt_of_a_transfer_falls_on_the_new_membership_and_the_statemen
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     r = client(w, "owner").post(f"{API}/org/groups/{g2.id}/students/bulk", params={"mode": "transfer"}, json={"student_ids": [str(people[0].id)], "from_group_id": str(g.id)})
     assert r.status_code in (200, 201), r.text
+    clock.set("2026-11-30 15:00")      # TRANSFER-PRORATION А3: «Г2» begins with its first lesson from the moment of the transfer - Mon 30.11 14:00 (it began «the next day»): the debt of «Г2» is read on the day its period has begun (the numbers are the same: the lessons of «Г2» from 30.11 = 1 of 5 Mondays = 90 000)
     w.db.expire_all()
     new = w.db.query(StudentGroup).filter_by(group_id=g2.id, student_id=people[0].id).one()
     block = window(w, g)["issued"]
@@ -633,6 +635,7 @@ def test_sf2_a_refund_from_the_new_membership_waits_for_the_change_and_does_not_
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     r = client(w, "owner").post(f"{API}/org/groups/{g2.id}/students/bulk", params={"mode": "transfer"}, json={"student_ids": [str(people[0].id)], "from_group_id": str(g.id)})
     assert r.status_code in (200, 201), r.text
+    clock.set("2026-11-30 15:00")      # TRANSFER-PRORATION А3: «Г2» begins with its first lesson from the moment of the transfer - Mon 30.11 14:00 (it began «the next day»): the debt of «Г2» is read on the day its period has begun (the numbers are the same: the lessons of «Г2» from 30.11 = 1 of 5 Mondays = 90 000)
     w.db.expire_all()
     new = w.db.query(StudentGroup).filter_by(group_id=g2.id, student_id=people[0].id).one()
     block = window(w, g)["issued"]

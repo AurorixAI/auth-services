@@ -18,11 +18,13 @@ pytestmark = needs_pg
 WED = date(2026, 11, 18)
 
 
-def _left_with_a_lesson(w, fixed_today, mode="shared", paid=0):
+def _left_with_a_lesson(w, fixed_today, monkeypatch, mode="shared", paid=0):
+    # TRANSFER-PRORATION А7: the stay of one day charges the lessons that BEGAN between its two moments (by the schedule, no mark): written down at 09:00, the lesson of Tuesday is at 10:00, the leaving is at 12:00
+    monkeypatch.setenv("ALGO_TEST_CLOCK", "09:00")
     a, b, c = three(w, fixed_today, mode)
     s = w.students[1]
     add(w, s, group=b, mode="add")
-    hold_lessons(w, s, [TUE], group=b)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", "12:00")
     if paid:
         pay(w, s, b, amount=paid)
     assert owner(w).post(f"{API}/org/groups/{b.id}/students/{s.id}/leave", json={}).status_code == 200
@@ -34,8 +36,8 @@ def _window(w, b, s, **kw):
     return add(w, s, group=b, mode="add", dry_run=True, **kw)
 
 
-def test_the_returning_debtor_sees_his_old_debt_of_this_group_and_what_this_adding_brings(world, fixed_today):
-    b, s = _left_with_a_lesson(world, fixed_today)
+def test_the_returning_debtor_sees_his_old_debt_of_this_group_and_what_this_adding_brings(world, fixed_today, monkeypatch):
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)
     assert numbers(world, s, b)[3] == 38_000                       # the debt of the first stay
     dry = _window(world, b, s)
     (row,) = dry["past_balances"]
@@ -52,8 +54,8 @@ def test_the_returning_debtor_sees_his_old_debt_of_this_group_and_what_this_addi
     assert numbers(world, s, b)[3] == 225_000 == 38_000 + imm["amount"]                 # the window = the adding
 
 
-def test_the_forgiven_debt_of_the_first_stay_is_not_shown_and_the_adding_brings_the_rest(world, fixed_today):
-    b, s = _left_with_a_lesson(world, fixed_today)
+def test_the_forgiven_debt_of_the_first_stay_is_not_shown_and_the_adding_brings_the_rest(world, fixed_today, monkeypatch):
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)
     r = owner(world).post(f"{API}/org/memberships/{membership(world, s, b).id}/writeoffs", json={"all": True, "reason": "Договорённость"})
     assert r.status_code == 201, r.text
     dry = _window(world, b, s)
@@ -65,31 +67,32 @@ def test_the_forgiven_debt_of_the_first_stay_is_not_shown_and_the_adding_brings_
     assert numbers(world, s, b)[3] == 187_000                      # 225 000 charged - 38 000 forgiven
 
 
-def test_an_advance_left_by_the_first_stay_is_named_as_an_advance(world, fixed_today):
+def test_an_advance_left_by_the_first_stay_is_named_as_an_advance(world, fixed_today, monkeypatch):
     # paid 500 000, charged 38 000 -> advance 462 000 (what can be returned is the same number: nothing is spent yet)
-    b, s = _left_with_a_lesson(world, fixed_today, paid=500_000)
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch, paid=500_000)
     (row,) = _window(world, b, s)["past_balances"]
     assert (row["kind"], row["amount"]) == ("advance", 462_000)
     assert row["text"] == "Уже был в этой группе, ушёл 17.11.2026 — остался аванс 462\xa0000\xa0сум"
 
 
-def test_personal_period_the_adding_brings_the_rest_of_the_period(world, fixed_today):
-    # «Личный период»: the period of the first payment day, 17.11 - 17.12 = 450 000; the first stay charged 15 000 for its one day (450 000 x 1/30 = 15 000); the return charges the whole period: 450 000 - 15 000 = 435 000
-    b, s = _left_with_a_lesson(world, fixed_today, mode="personal")
-    assert numbers(world, s, b)[0] == 15_000
+def test_personal_period_the_adding_brings_the_rest_of_the_period(world, fixed_today, monkeypatch):
+    # «Личный период»: the period of the first payment day, 17.11 - 16.12 = 450 000 (B: Tue / Thu / Sat: the lessons of the period 17 19 21 24 26 28 November, 1 3 5 8 10 12 15 December = 13); the first stay charged ONE lesson (Tue 17.11 10:00 began between its two moments) = 450 000 x 1/13 = 34 615 -> 35 000
+    # (TRANSFER-PRORATION: it was «1 day of 30 = 15 000»); the return charges the whole period: 450 000 - 35 000 = 415 000
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch, mode="personal")
+    assert numbers(world, s, b)[0] == 35_000
     dry = _window(world, b, s)
     imm = dry["billing"]["immediate"]
-    assert imm["amount"] == 435_000 and imm["text"].startswith("К оплате до 21.11: 435\xa0000\xa0сум (за ")
+    assert imm["amount"] == 415_000 and imm["text"].startswith("К оплате до 21.11: 415\xa0000\xa0сум (за ")
     (row,) = dry["past_balances"]
-    assert (row["kind"], row["amount"]) == ("due", 15_000)          # the period 17.11-17.12 began on 17.11: the term is 21.11
+    assert (row["kind"], row["amount"]) == ("due", 35_000)          # the period 17.11-16.12 began on 17.11: the term is 21.11
     add(world, s, group=b, mode="add")
     assert numbers(world, s, b)[3] == 450_000
 
 
-def test_without_the_money_right_the_row_has_no_sum_and_nothing_is_charged_at_once(world, fixed_today):
+def test_without_the_money_right_the_row_has_no_sum_and_nothing_is_charged_at_once(world, fixed_today, monkeypatch):
     from tests.pg_world import make_client
 
-    b, s = _left_with_a_lesson(world, fixed_today)
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)
     admin = make_client(world, user=world.admin, org_role="admin")
     dry = add(world, s, client=admin, group=b, mode="add", dry_run=True)
     (row,) = dry["past_balances"]
@@ -107,8 +110,8 @@ def test_a_new_student_gets_the_answers_as_before(world, fixed_today):
     assert "ещё" not in imm["text"]
 
 
-def test_the_bulk_window_says_the_same_for_the_returning_student(world, fixed_today):
-    b, s = _left_with_a_lesson(world, fixed_today)
+def test_the_bulk_window_says_the_same_for_the_returning_student(world, fixed_today, monkeypatch):
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)
     r = owner(world).post(f"{API}/org/groups/{b.id}/students/bulk", params={"mode": "add", "dry_run": "true"}, json={"student_ids": [str(s.id)]})
     assert r.status_code == 200, r.text
     (item,) = r.json()["students"]
@@ -118,12 +121,12 @@ def test_the_bulk_window_says_the_same_for_the_returning_student(world, fixed_to
     assert r.json()["immediate_total"]["amount"] == 187_000
 
 
-def test_n1_two_versions_of_the_rules_in_one_month_the_window_gives_one_part_that_adds_up(world, fixed_today):
+def test_n1_two_versions_of_the_rules_in_one_month_the_window_gives_one_part_that_adds_up(world, fixed_today, monkeypatch):
     """Stage 7 Н1 through the API: the rules of the centre got a new version (same mode) on the day of the return, so November has TWO cells of the ledger with one start (the closed stay under v1, the return under v2).
     The window of the return said the sum 188 000 but a part 150 000 (the old cell taken off twice).  Now: ONE part, the sum of the parts = the sum."""
     from tests.test_pay2_api_pg import settings_block
 
-    b, s = _left_with_a_lesson(world, fixed_today)
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)
     base = {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1}
     settings_block(world, billing_history=[{"from": "min", **base}, {"from": WED.isoformat(), **base}])
     imm = _window(world, b, s, pay_from=WED.isoformat())["billing"]["immediate"]      # the return starts charging today: both cells of November have begun

@@ -75,7 +75,7 @@
         "period_from": "2026-10-01",
         "period_to": "2026-10-31",
         "amount": 323000,
-        "days": 16,
+        "days": 7,
         "bucket": "current",
         "closes": true,
         "label": "На текущий период 01.10–31.10",

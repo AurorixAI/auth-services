@@ -126,8 +126,11 @@ def seed_payment(w, m, amount, paid_on, receipt_no=None, method="cash"):
 
 def e1_world(w):
     """The owner's example: payment_date, price 500 000 from 01.01, joined 15.09, 231 000 paid on 20.09, today 21.10."""
+    from tests.money1b_helpers import DAILY, set_schedule
+
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
+    set_schedule(w, DAILY)             # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson a day = the owner's «N дней из M»
     m = membership(w)
     stay(w, m, D(2026, 9, 15))
     seed_payment(w, m, 231_000, D(2026, 9, 20), receipt_no=17)
@@ -425,7 +428,7 @@ def test_e1_statement_endpoint_equals_the_fixture(world, fixed_today):
     assert r.status_code == 200, r.text
     got, want = r.json(), fx("e1_statement_790000")
     assert norm(got["summary"]) == norm(want["summary"]) and norm(got["upcoming"]) == norm(want["upcoming"]) and got["accounting_start"] == "2026-09-01"
-    strip = lambda rows: [{k: v for k, v in row.items() if k not in ("details", "open_amount", "open_name", "open_text")} | {"alloc": [(a["amount"], a["days"], a["bucket"], a["closes"]) for a in row["details"]["allocations"]]}
+    strip = lambda rows: [{k: v for k, v in row.items() if k not in ("details", "open_amount", "open_name", "open_text", "sub")} | {"alloc": [(a["amount"], a["days"], a["bucket"], a["closes"]) for a in row["details"]["allocations"]]}
                           for row in rows]
     assert strip(got["rows"]) == strip(want["rows"])
     assert got["rows"][-1]["balance_after"] == got["summary"]["advance"] - got["summary"]["unpaid"]
@@ -509,11 +512,15 @@ def test_transfer_through_add_student_to_group_makes_a_link(world, fixed_today):
 def report_world(w):
     """The centre of the report fixture: B (E1 student) 790 000 cash on 21.10, E (student 2) 200 000 card on 12.10 and a
     write-off of 30 000 on 20.10, F (student 3) 550 000 cash on 01.10 refunded 324 000 on 15.10 after leaving on 14.10."""
+    from tests.money1b_helpers import DAILY, set_schedule
+
     settings_block(w, accounting_start_date="2026-09-01")
     w.group.name = "Математика 7А"
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
     g2 = make_group(w.db, w.org, w.teacher2, "Алгебра 9Б")
     w.db.commit()
+    set_schedule(w, DAILY)             # TRANSFER-PRORATION: one lesson a day (see ``DAILY``)
+    set_schedule(w, DAILY, g2)
     give_group_price(w.db, g2, 300_000, valid_from=D(2026, 1, 1))
     m1 = membership(w)
     stay(w, m1, D(2026, 9, 15))

@@ -14,25 +14,38 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner, stay  # 
 
 pytestmark = needs_pg
 
+# TRANSFER-PRORATION А7 / А3: in a calendar mode a stay of ONE day charges the lessons that BEGAN between its two moments (by the schedule: never by a mark) and the lessons of a group that began before the moment a student came are not his.
+# The lessons of the groups here are at 10:00: a student written down at 09:00 and taken out / moved at 12:00 holds the lesson of 10:00 (``MORNING`` -> ``NOON``); one written down at 10:30 holds none (``LATE`` -> ``NOON``);
+# a student written down at 09:00 and moved at 09:30 (``MORNING`` -> ``EARLY``) is gone before the lesson, and the new group's lesson of 10:00 is the new group's.
+MORNING, EARLY, LATE, NOON = "09:00", "09:30", "10:30", "12:00"
+
+
+def at(monkeypatch, hhmm):
+    monkeypatch.setenv("ALGO_TEST_CLOCK", hhmm)
+
 
 @pytest.mark.parametrize("mode", ["shared", "personal"])
-def test_u1_wrong_group_and_moved_the_same_day_the_new_group_charges_todays_lesson(world, fixed_today, mode):
-    # written down into B (a lesson today) by mistake and moved the same day into C (a lesson today): B had a stay of no day -> it holds no day -> C charges from TODAY
+def test_u1_wrong_group_and_moved_the_same_day_the_new_group_charges_todays_lesson(world, fixed_today, mode, monkeypatch):
+    # written down into B (a lesson today at 10:00) by mistake at 09:00 and moved at 09:30 - before the lesson - into C (a lesson today at 10:00): B had a stay of no day -> C charges from its lesson of TODAY
+    at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today, mode)
     s = fresh_student(world, "Ошибся")
     add(world, s, group=b, mode="add")
+    at(monkeypatch, EARLY)
     add(world, s, group=c, mode="transfer")
     nb, nc = numbers(world, s, b), numbers(world, s, c)
     assert nb[0] == 0 and nb[3] == 0, nb
     assert nc[0] == (250_000 if mode == "shared" else 500_000), nc      # shared: 4 of 8 lessons; a personal period: the whole period of 500 000 from today
 
 
-def test_u1_a_to_b_to_c_the_same_day_c_charges_todays_lesson_b_nothing_and_the_money_is_whole_in_c(world, fixed_today):
+def test_u1_a_to_b_to_c_the_same_day_c_charges_todays_lesson_b_nothing_and_the_money_is_whole_in_c(world, fixed_today, monkeypatch):
+    at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today)
     s0 = world.students[0]
     settle(world, s0, a)
     add(world, s0, group=b, mode="transfer")
     carried_to_b = numbers(world, s0, b)[5]
+    at(monkeypatch, EARLY)
     add(world, s0, group=c, mode="transfer")
     nb, nc = numbers(world, s0, b), numbers(world, s0, c)
     assert nb[0] == 0 and nb[3] == 0 and nb[5] == 0, nb
@@ -116,51 +129,54 @@ def test_u2_an_ordinary_old_student_with_a_debt_the_window_equals_the_record(wor
 # ---- У3: a one-day stay charges its day when the student has a COUNTED mark of a lesson of that day ------------------------------------------------------------------------------
 
 
-def one_day(w, student, group, marked):
-    """Written down today and taken out today; ``marked``: a held lesson of the group today with the student «present»."""
+def one_day(w, student, group, lesson, monkeypatch):
+    """Written down today and taken out today; ``lesson``: the lesson of the group today (10:00) BEGAN between the two moments (written down at 09:00, taken out at 12:00) - else written down at 10:30 (after it)."""
+    at(monkeypatch, MORNING if lesson else LATE)
     add(w, student, group=group, mode="add")
-    if marked:
-        hold_lessons(w, student, [TUE], group=group)
+    at(monkeypatch, NOON)
     leave(w, student, group)
 
 
-@pytest.mark.parametrize("mode,expected", [("shared", 38_000), ("personal", 15_000)])
-def test_u3_a_one_day_stay_with_a_mark_charges_its_day_without_one_nothing(world, fixed_today, mode, expected):
-    # shared month: B (12 lessons, 450 000) charges the one lesson he was marked at: 37 500 -> 38 000; a personal period is 30 days: one day = 450 000 / 30 = 15 000
+@pytest.mark.parametrize("mode,expected", [("shared", 38_000), ("personal", 35_000)])
+def test_u3_a_one_day_stay_with_a_lesson_inside_it_charges_that_lesson_without_one_nothing(world, fixed_today, mode, expected, monkeypatch):
+    # shared month: B (12 lessons, 450 000) charges the one lesson that began inside his stay: 37 500 -> 38 000; a personal period 17.11 - 16.12 has 13 lessons of B (Tue / Thu / Sat: 17 19 21 24 26 28 November, 1 3 5 8 10 12 15 December):
+    # one lesson = 450 000 / 13 = 34 615 -> 35 000 (TRANSFER-PRORATION: it was «one day of 30 = 15 000» by a mark).  Written down at 10:30, after the lesson: nothing.
     a, b, c = three(world, fixed_today, mode)
-    marked, bare = fresh_student(world, "С отметкой"), fresh_student(world, "Без отметки")
-    one_day(world, marked, b, True)
-    one_day(world, bare, b, False)
+    marked, bare = fresh_student(world, "С уроком"), fresh_student(world, "Без урока")
+    one_day(world, marked, b, True, monkeypatch)
+    one_day(world, bare, b, False, monkeypatch)
     nm, nb = numbers(world, marked, b), numbers(world, bare, b)
     assert nm[0] == expected and nm[3] == expected, nm
     assert nb[0] == 0 and nb[3] == 0, nb
 
 
-def test_u3_a_mark_that_appears_the_day_after_the_closing_brings_the_charge_and_the_debt_is_seen_in_the_past_balances(world, fixed_today):
+def test_u3_a_mark_that_appears_the_day_after_the_closing_changes_nothing_a_calendar_mode_counts_by_the_schedule(world, fixed_today, monkeypatch):
+    # TRANSFER-PRORATION А7: a stay of one day in a calendar mode is judged by the lessons that began between its moments, never by a mark (LESSONS 226): a mark of a lesson he was not there for, entered the day after, charges nothing
     from src.auth.leave_effects import past_balances
 
     a, b, c = three(world, fixed_today)
     s = fresh_student(world, "Отметка потом")
-    one_day(world, s, b, False)
+    one_day(world, s, b, False, monkeypatch)
     assert numbers(world, s, b)[0] == 0
     fixed_today(date(2026, 11, 18))
     hold_lessons(world, s, [TUE], group=b)
-    assert numbers(world, s, b)[0] == 38_000
-    rows = past_balances(world.db, world.org.id, s.id, c.id, money=True)
-    assert [(r["group_name"], r["kind"], r["amount"]) for r in rows] == [("Бета", "due", 38_000)], rows      # PAY-DUE: within the term of 5 days from the lesson of 17.11
+    assert numbers(world, s, b)[0] == 0
+    assert past_balances(world.db, world.org.id, s.id, c.id, money=True) == []
 
 
-def test_u3_payroll_a_marked_one_day_stay_is_a_lesson_covered_by_the_money_and_an_unmarked_one_is_no_lesson_at_all(world, fixed_today):
+def test_u3_payroll_a_one_day_stay_with_a_lesson_inside_it_is_a_lesson_covered_by_the_money_and_one_without_is_no_lesson_at_all(world, fixed_today, monkeypatch):
     from src.auth.payments_service import PaymentService
     from tests.test_payments_service_pg import pay
 
+    at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today)
-    marked, bare = fresh_student(world, "Оплачен с отметкой"), fresh_student(world, "Нет отметки")
+    marked, bare = fresh_student(world, "Оплачен с уроком"), fresh_student(world, "Нет урока")
     add(world, marked, group=b, mode="add")
     pay(world, marked, b, amount=450_000)
-    hold_lessons(world, marked, [TUE], group=b)
+    hold_lessons(world, marked, [TUE], group=b)             # the lesson is held (the sheet of the teacher lists the lessons that were marked)
+    at(monkeypatch, NOON)
     leave(world, marked, b)
-    one_day(world, bare, b, False)
+    one_day(world, bare, b, False, monkeypatch)
     cover = PaymentService(world.db).lesson_coverage(str(world.org.id), [membership(world, marked, b).id, membership(world, bare, b).id], TUE, TUE)
     # the marked one: counted and covered by the MONEY of the student (before У3 the ledger had no stay there: «before_start», the teacher was paid for a lesson the student was not charged); the bare one: not in the sheet at all
     assert {(k[0] == membership(world, marked, b).id, v.paid, v.cover_source) for k, v in cover.items()} == {(True, True, "money")}, cover
@@ -183,13 +199,15 @@ def writeoffs_of(w, m):
     return w.db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == m.id).all()
 
 
-def test_u4_forgiven_while_in_the_group_taken_out_the_same_day_without_a_mark_the_forgiveness_is_cancelled_with_a_journal_line(world, fixed_today):
+def test_u4_forgiven_while_in_the_group_taken_out_the_same_day_with_no_lesson_inside_the_stay_the_forgiveness_is_cancelled_with_a_journal_line(world, fixed_today, monkeypatch):
     from src.auth import money_reconcile as mr
     from src.models.auth import GroupAudit
 
+    at(monkeypatch, LATE)                                  # written down at 10:30, after the lesson of 10:00; the window and the leaving at 12:00
     a, b, c = three(world, fixed_today)
     s = fresh_student(world, "Простили")
     add(world, s, group=b, mode="add")
+    at(monkeypatch, NOON)
     m, wid = forgive(world, s, b)
     row = window(world, s, b)
     assert row["money"]["advance"] == 0 and row["money"]["unpaid"] == 0 and row["has_open_balance"] is False, row      # the window reads the account as the closing will leave it
@@ -204,12 +222,13 @@ def test_u4_forgiven_while_in_the_group_taken_out_the_same_day_without_a_mark_th
     assert result["failed"] == [] and [i for i in result["items"] if i["org"] == str(world.org.id)] == []
 
 
-def test_u4_with_a_counted_mark_the_forgiveness_stays(world, fixed_today):
+def test_u4_with_a_lesson_inside_the_stay_the_forgiveness_stays(world, fixed_today, monkeypatch):
+    at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today)
-    s = fresh_student(world, "С отметкой")
+    s = fresh_student(world, "С уроком")
     add(world, s, group=b, mode="add")
+    at(monkeypatch, NOON)
     m, _ = forgive(world, s, b)
-    hold_lessons(world, s, [TUE], group=b)
     leave(world, s, b)
     (row,) = writeoffs_of(world, m)
     assert row.voided_at is None
@@ -233,14 +252,15 @@ def test_u4_a_forgiveness_of_an_earlier_stay_is_not_touched_by_the_one_day_retur
     assert [r.voided_at is None for r in writeoffs_of(world, m)] == [True]
 
 
-def test_u1b_a_wrong_group_with_a_mark_holds_the_day_the_new_group_starts_tomorrow(world, fixed_today):
+def test_u1b_a_wrong_group_with_a_lesson_inside_the_stay_keeps_that_lesson_the_new_group_starts_with_its_next_one(world, fixed_today, monkeypatch):
+    at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today)
     s = fresh_student(world, "Был на уроке")
     add(world, s, group=b, mode="add")
-    hold_lessons(world, s, [TUE], group=b)
+    at(monkeypatch, NOON)
     add(world, s, group=c, mode="transfer")
     nb, nc = numbers(world, s, b), numbers(world, s, c)
-    assert nb[0] == 38_000 and nc[0] == 0, (nb, nc)      # the lesson he got is B's; C starts tomorrow
+    assert nb[0] == 38_000 and nc[0] == 0, (nb, nc)      # the lesson he got (10:00, between 09:00 and 12:00) is B's; C (Tue / Fri) begins with its first lesson from the moment: Fri 20.11 - not begun today
 
 
 # ---- У5: the small ones --------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -274,11 +294,11 @@ def test_u5b_a_row_that_is_not_editable_because_the_launch_is_closed_says_why(wo
     assert rows and all(r["editable"] is False and r["reason_not_editable"] == OpeningOwnerOnly.TEXT for r in rows), rows
 
 
-def test_u5c_pay_from_is_not_limited_by_a_stay_that_charged_nothing(world, fixed_today):
+def test_u5c_pay_from_is_not_limited_by_a_stay_that_charged_nothing(world, fixed_today, monkeypatch):
     a, b, c = three(world, fixed_today)
-    bare, marked = fresh_student(world, "Без отметки"), fresh_student(world, "С отметкой")
-    one_day(world, bare, b, False)
-    one_day(world, marked, b, True)
+    bare, marked = fresh_student(world, "Без урока"), fresh_student(world, "С уроком")
+    one_day(world, bare, b, False, monkeypatch)
+    one_day(world, marked, b, True, monkeypatch)
     fixed_today(date(2026, 11, 18))                                                         # (the same day it would be a cancelled leaving, not a return)
     add(world, bare, group=b, mode="add", pay_from=TUE.isoformat())                       # the earlier stay charged nothing: 17.11 is allowed
     r = owner(world).post(f"{API}/org/groups/{b.id}/students/{marked.id}", params={"mode": "add"}, json={"pay_from": TUE.isoformat()})

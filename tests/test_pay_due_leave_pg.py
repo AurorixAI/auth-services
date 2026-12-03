@@ -13,6 +13,7 @@ from src.auth import payments_texts as tx
 
 pytestmark = needs_pg
 TODAY = date(2026, 11, 20)
+MORNING, NOON = "09:00", "12:00"      # TRANSFER-PRORATION А7: a stay of one day charges the lessons that BEGAN between its two moments (by the schedule, never by a mark): the student is written down at 09:00, the lesson of every day is at 10:00, the window / the leaving is at 12:00
 
 
 def preview(w, group, student):
@@ -27,11 +28,12 @@ def archive_preview(w, student):
     return {m["group_name"]: m for m in r.json()["memberships"]}
 
 
-def test_the_only_group_leaving_in_the_term_says_the_sum_becomes_a_debt_and_after_it_is_one(world, fixed_today):
+def test_the_only_group_leaving_in_the_term_says_the_sum_becomes_a_debt_and_after_it_is_one(world, fixed_today, monkeypatch):
+    monkeypatch.setenv("ALGO_TEST_CLOCK", MORNING)
     a, b, c = groups3(world, fixed_today)
     s = fresh_student(world, "Единственная")
     add(world, s, group=a, mode="add")
-    hold_lessons(world, s, [TODAY], group=a)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", NOON)            # the lesson of 10:00 began after the student was written down (09:00) and before the window (12:00)
     m = preview(world, a, s)
     n = m["money"]["unpaid"]
     assert n == 10_000 and (m["money"]["debt_amount"], m["money"]["due_amount"], m["money"]["becomes_debt"]) == (10_000, 0, 10_000)      # the lesson of today; all of it turns into a debt
@@ -49,12 +51,13 @@ def test_the_only_group_leaving_in_the_term_says_the_sum_becomes_a_debt_and_afte
     assert after["debt_amount"] == 10_000 and not after["overdue_days"] and "просрочено" not in (after["debt_sub"] or "")      # a debt without «просрочено»: K = 0 (the term was 24.11)
 
 
-def test_a_leaving_from_one_of_two_groups_keeps_the_term_of_the_sum(world, fixed_today):
+def test_a_leaving_from_one_of_two_groups_keeps_the_term_of_the_sum(world, fixed_today, monkeypatch):
+    monkeypatch.setenv("ALGO_TEST_CLOCK", MORNING)
     a, b, c = groups3(world, fixed_today)
     s = fresh_student(world, "Две группы")
     add(world, s, group=a, mode="add")
     add(world, s, group=b, mode="add")
-    hold_lessons(world, s, [TODAY], group=a)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", NOON)
     m = preview(world, a, s)
     assert (m["money"]["debt_amount"], m["money"]["due_amount"], m["money"]["becomes_debt"], m["money"]["due_until"]) == (0, 10_000, 0, "2026-11-24")
     (stay,) = [x for x in m["effects"]["stays"] if x["code"] == "due"]
@@ -100,22 +103,24 @@ def rows_of(w, student, bucket="all"):
     return [x for x in r.json()["items"] if x["student_id"] == str(student.id)]
 
 
-def test_a_transfer_keeps_the_term_of_the_periods_of_the_old_group(world, fixed_today):
+def test_a_transfer_keeps_the_term_of_the_periods_of_the_old_group(world, fixed_today, monkeypatch):
+    monkeypatch.setenv("ALGO_TEST_CLOCK", MORNING)
     a, b, c = groups3(world, fixed_today)
     s = fresh_student(world, "Переходит")
     add(world, s, group=a, mode="add")
-    hold_lessons(world, s, [TODAY], group=a)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", NOON)
     add(world, s, group=b, mode="transfer", from_group_id=str(a.id))
     (old,) = [r for r in rows_of(world, s, "to_pay") if r["group_id"] == str(a.id)]
     # the student stays in the centre: the part of the old group goes on to its term (20, 21, 22, 23, 24.11) - «к оплате», not a debt
     assert (old["state"], old["due_amount"], old["debt_amount"], old["due_until"]) == ("to_pay", 10_000, 0, "2026-11-24")
 
 
-def test_a_return_on_the_day_of_leaving_gives_back_the_sum_to_pay_with_the_same_term(world, fixed_today):
+def test_a_return_on_the_day_of_leaving_gives_back_the_sum_to_pay_with_the_same_term(world, fixed_today, monkeypatch):
+    monkeypatch.setenv("ALGO_TEST_CLOCK", MORNING)
     a, b, c = groups3(world, fixed_today)
     s = fresh_student(world, "Вернулся")
     add(world, s, group=a, mode="add")
-    hold_lessons(world, s, [TODAY], group=a)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", NOON)
     (before,) = rows_of(world, s, "to_pay")
     assert (before["state"], before["due_until"]) == ("to_pay", "2026-11-24")
     assert owner(world).post(f"{API}/org/groups/{a.id}/students/{s.id}/leave", json={}).status_code == 200

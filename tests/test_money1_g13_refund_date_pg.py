@@ -2,6 +2,7 @@
 
 Numbers (price 500 000 from 01.01, joined 15.09, today 21.10): paid 600 000 on 16.09, 500 000 on 25.09, 1 000 000 on 20.10; a refund of 500 000 is dated 20.09."""
 from src.models.auth import StudentRefund
+from tests.money1b_helpers import DAILY, set_schedule
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, D, fixed_today, give_group_price, membership, owner, seed_payment, settings_block, stay  # noqa: F401
 
@@ -19,6 +20,7 @@ def n13_world(w, fixed_today, later_refund=500_000):
     fixed_today(D(2026, 10, 21))
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
+    set_schedule(w, DAILY)             # TRANSFER-PRORATION: a refund after a leaving is judged on the period cut by lessons; one lesson every day = the days of the numbers above
     m = membership(w)
     stay(w, m, D(2026, 9, 15))
     for number, (amount, day) in enumerate(((600_000, D(2026, 9, 16)), (500_000, D(2026, 9, 25)), (1_000_000, D(2026, 10, 20))), start=1):

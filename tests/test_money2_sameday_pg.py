@@ -123,7 +123,7 @@ def test_a_transfer_back_the_next_day_is_ordinary_b_charges_its_own_day(world, f
     add(world, s0, group=b, mode="transfer")
     fixed_today(date(2026, 11, 18))
     add(world, s0, group=a, mode="transfer")
-    assert numbers(world, s0, b)[0] == 38_000                                    # Tuesday 17th: his one day in B is charged
+    assert numbers(world, s0, b)[0] == 0                                         # TRANSFER-PRORATION: his stay in B is Tue 17.11 12:00 - Wed 18.11 12:00: no lesson of B (Tue / Thu / Sat) BEGAN inside it (the lesson of Tuesday was at 10:00, the next is Thursday) -> nothing is charged (it was «Tuesday 17th: one day = 38 000»)
 
 
 def test_a_package_centre_a_one_day_stay_without_a_mark_charges_nothing_and_with_a_mark_keeps_the_lesson(world, fixed_today):

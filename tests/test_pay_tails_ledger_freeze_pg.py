@@ -12,8 +12,8 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings
 
 pytestmark = needs_pg
 D = date
-TT = [slot("s2", 2, "2026-01-01", "14:00", "15:00"), slot("s4", 4, "2026-01-01", "14:00", "15:00")]
-WED = slot("s3", 3, "2026-11-14", "14:00", "15:00")
+TT = [slot("s2", 2, "2026-01-01", "10:00", "11:00"), slot("s4", 4, "2026-01-01", "10:00", "11:00")]      # TRANSFER-PRORATION: 10:00 (was 14:00): the clock of the tests is 12:00 and the lesson of the day of the transfer is the old group's when it began BEFORE the moment (the numbers are the same)
+WED = slot("s3", 3, "2026-11-14", "10:00", "11:00")
 
 
 def stand(w, fixed_today, **block):

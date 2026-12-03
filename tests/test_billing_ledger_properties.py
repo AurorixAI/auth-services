@@ -166,7 +166,7 @@ def test_invariants_hold_on_random_accounts(chunk, logic_a):
             assert s.partial_credit >= 0, ctx
             if s.covered_days < len(s.days) and s.amount and not s.unpriced:
                 # a partial day is less than the price of the next day (a unit of rounding apart)
-                assert s.partial_credit <= (s.amount + len(s.days) - 1) // len(s.days) + 1 or s.kind == "package", (ctx, s.id)
+                assert s.partial_credit <= (s.amount + len(s.cells) - 1) // len(s.cells) + 1 or s.kind == "package", (ctx, s.id)
         # I6
         assert l.refundable == l.advance, ctx                                   # PAY-TAILS Р4 / И1: an advance is money only - one number
         money_net = sum(v for k, v in l.net_money.items() if next(c.kind for c in inp.credits if c.id == k) != bl.WRITEOFF)

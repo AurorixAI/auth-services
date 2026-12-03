@@ -65,14 +65,14 @@ EXPECTED = {
 HEAD_PIECES = {
     ("W1", D(2026, 11, 25)): [("probe", 200000, "current", 16)],
     ("W1b", D(2026, 11, 25)): [("probe", 150000, "current", 12)],
-    ("W2", D(2026, 11, 25)): [("probe", 15000, "current", 1)],
+    ("W2", D(2026, 11, 25)): [("probe", 15000, "current", 0)],      # TRANSFER-PRORATION А6: the part of November from 25.11 is a share by LESSONS (26.11 and 30.11 = 2 of 9 = 80 000): the deduction 40 000 + 15 000 = 55 000 cover 1 lesson of 2 (55 000 x 2 // 80 000) - the same 1 as the deduction alone: the payment adds 0 lessons (was 1 day of 6)
     ("W3", D(2026, 11, 25)): [("probe", 100000, "current", 8), ("w", 50000, "current", 4)],
     ("W4", D(2026, 11, 25)): [("probe", 150000, "current", 12), ("w", 50000, "current", 4)],
     ("W5", D(2026, 11, 25)): [("p0", 100000, "current", 8), ("probe", 100000, "current", 8)],
     ("W6", D(2026, 11, 25)): [("probe", 200000, "current", 17)],
     ("W1", D(2026, 11, 26)): [("probe", 200000, "current", 17)],
     ("W1b", D(2026, 11, 26)): [("probe", 150000, "current", 12)],
-    ("W2", D(2026, 11, 26)): [("probe", 15000, "current", 1)],
+    ("W2", D(2026, 11, 26)): [("probe", 15000, "current", 0)],      # TRANSFER-PRORATION А6: the part of November from 25.11 is a share by LESSONS (26.11 and 30.11 = 2 of 9 = 80 000): the deduction 40 000 + 15 000 = 55 000 cover 1 lesson of 2 (55 000 x 2 // 80 000) - the same 1 as the deduction alone: the payment adds 0 lessons (was 1 day of 6)
     ("W3", D(2026, 11, 26)): [("probe", 100000, "current", 8), ("w", 50000, "current", 4)],
     ("W4", D(2026, 11, 26)): [("probe", 150000, "current", 13), ("w", 50000, "current", 4)],
     ("W5", D(2026, 11, 26)): [("p0", 100000, "current", 8), ("probe", 100000, "current", 9)],

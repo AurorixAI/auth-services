@@ -96,10 +96,12 @@ T = D(2026, 10, 27)                                                      # a Tue
 SHARED_MONTH = dict(accounting_start_date="2026-09-01", period_mode="calendar", billing_anchor="fixed_day", billing_day=1)
 
 
-def _by_lessons(world, a_weekdays, b_weekdays):
+def _by_lessons(world, a_weekdays, b_weekdays, b_start="10:00"):
+    """``b_start`` (TRANSFER-PRORATION А3): the time of the lessons of B.  The student is taken out of A and written into B at 11:00 Tashkent (the fixtures) / 12:00 (the transfer): a lesson of B at 10:00 of that day began BEFORE he
+    came and is not his; a lesson at 14:00 is his."""
     group_a, group_b = world.group, make_group(world.db, world.org, world.teacher, "Группа B")
     set_schedule(world, [slot(f"a{d}", d, "2026-01-01") for d in a_weekdays], group_a)
-    set_schedule(world, [slot(f"b{d}", d, "2026-01-01") for d in b_weekdays], group_b)
+    set_schedule(world, [slot(f"b{d}", d, "2026-01-01", b_start, "15:00" if b_start == "14:00" else "11:00") for d in b_weekdays], group_b)
     set_payments_settings(world.db, world.org, **SHARED_MONTH)
     give_group_price(world.db, group_a, 500_000)
     give_group_price(world.db, group_b, 400_000)
@@ -111,7 +113,7 @@ def _account_b(world, b, today=D(2026, 10, 31)):
 
 
 def test_r6_manual_a_charges_no_lesson_on_the_day_so_b_charges_it_from_that_day(world):
-    a_group, b_group = _by_lessons(world, a_weekdays=(1, 3), b_weekdays=(2,))                # A: Mon / Wed, B: Tue; T = Tuesday 27.10
+    a_group, b_group = _by_lessons(world, a_weekdays=(1, 3), b_weekdays=(2,), b_start="14:00")                # A: Mon / Wed, B: Tue 14:00; T = Tuesday 27.10 (he is written into B at 11:00: the lesson of 14:00 is his)
     a = membership_of(world.db, world.students[0], a_group)
     join_on(world.db, a, D(2026, 10, 1), left=T)
     b = _join_b(world, b_group, T)
@@ -120,19 +122,19 @@ def test_r6_manual_a_charges_no_lesson_on_the_day_so_b_charges_it_from_that_day(
 
 
 def test_r6_manual_a_charges_a_lesson_on_the_day_so_b_starts_the_next_day(world):
-    a_group, b_group = _by_lessons(world, a_weekdays=(2,), b_weekdays=(2, 3))                # A has a lesson on Tuesday: the day is A's
+    a_group, b_group = _by_lessons(world, a_weekdays=(2,), b_weekdays=(2, 3))                # A has a lesson on Tuesday 10:00 (before the leaving at 11:00): that lesson is A's; the lesson of B on Tuesday is at 10:00 too - before he came
     a = membership_of(world.db, world.students[0], a_group)
     join_on(world.db, a, D(2026, 10, 1), left=T)
     b = _join_b(world, b_group, T)
     lb = _account_b(world, b)
-    assert lb.first_billable == T + timedelta(days=1) and lb.charged == 50_000               # Wed 28.10 is the one lesson of B in the part: 1/8 of 400 000
+    assert lb.first_billable == T and lb.charged == 50_000                                   # the cell of B begins on T, its first lesson of his is Wed 28.10 (the one lesson of B in the part: 1/8 of 400 000); TRANSFER-PRORATION: no day is handed over, the lessons are
 
 
 def test_r6_transfer_a_charges_no_lesson_on_the_day_so_b_charges_it_from_that_day(world, fixed_today):
     w = world
     fixed_today(T)
     settings_block(w, **SHARED_MONTH)
-    a_group, b_group = _by_lessons(w, a_weekdays=(1, 3), b_weekdays=(2,))
+    a_group, b_group = _by_lessons(w, a_weekdays=(1, 3), b_weekdays=(2,), b_start="14:00")          # B meets on Tuesday at 14:00 - after the transfer at 12:00: the lesson is B's
     s = w.students[0]
     stay(w, membership_of(w.db, s, a_group), D(2026, 9, 25))
     from tests.money1b_helpers import transfer

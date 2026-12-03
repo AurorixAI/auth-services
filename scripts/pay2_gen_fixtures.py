@@ -107,10 +107,19 @@ class HSeg:
     money: int = 0
     wo: int = 0
     pieces: Dict[str, int] = field(default_factory=dict)  # credit id -> amount
+    units: Optional[List[date]] = None  # TRANSFER-PRORATION А6: a charge that is a SHARE by lessons is covered lesson by lesson (the dates of the lessons of the share), not day by day
 
     @property
     def n(self) -> int:
-        return len(self.dlist)
+        return len(self.dlist) if self.units is None else len(self.units)
+
+    def end_of(self, covered: int) -> Optional[date]:
+        """The day the money reaches when ``covered`` units are covered: all of them = the last billable day, a part = the day of the last covered lesson."""
+        if covered <= 0:
+            return None
+        if covered >= self.n:
+            return self.dlist[-1] if self.dlist else None
+        return (self.dlist if self.units is None else self.units)[covered - 1]
 
     def covered(self, volume: int) -> int:
         return self.n if self.charge == 0 else min(self.n, volume * self.n // self.charge)
@@ -186,7 +195,7 @@ def totals(segs: List[HSeg], total_credit: int, today: date, paid_total: int):
         if cd >= s.n:
             through = s.dlist[-1] if s.n else through
             continue
-        through = s.dlist[cd - 1] if cd > 0 else (through if through is not None else s.dlist[0] - timedelta(days=1))
+        through = s.end_of(cd) if cd > 0 else (through if through is not None else s.dlist[0] - timedelta(days=1))
         border = through if not (cd > 0 and s.a > today) else (s.dlist[0] - timedelta(days=1) if s.n else through)
         break
     return dict(charged=charged, debt=debt, advance=advance, past=past, current=debt - past, through=through, border=border if border is not None else through)
@@ -368,11 +377,11 @@ def seg_model(s: HSeg, today: date, names: Optional[HNames] = None) -> Segment:
         state = "partial"
     else:
         state = "open"
-    through = s.dlist[cd - 1] if cd > 0 else None
+    through = s.end_of(cd)
     ended = (s.lessons[0] >= s.lessons[1]) if s.kind == "package" else s.b < today
     bucket = "past_debt" if ended else ("current" if begun else "future")
     return Segment(
-        id=s.id, kind=s.kind, period_from=s.a, period_to=s.b, billable_days=s.n, days_text=s.text,
+        id=s.id, kind=s.kind, period_from=s.a, period_to=s.b, billable_days=len(s.dlist), days_text=s.text,
         price=GROUP_PRICE(s.price, s.since) if s.price is not None else PriceOut(), charge=s.charge, basis=s.basis,
         lessons=SegmentLessons(in_part=s.lessons[0], in_period=s.lessons[1]) if s.lessons else None,
         paid=s.money, written_off=s.wo, unpaid=unpaid, remaining=unpaid, covered_days=cd, covered_through=through,
@@ -838,7 +847,7 @@ def e2_e3(store):
     def segs():
         return [
             HSeg("seg:0:2026-10-01", D(2026, 10, 1), D(2026, 10, 31), oct_days, charge_oct, price=600_000,
-                 basis="lessons", lessons=(7, 13), text=text),
+                 basis="lessons", lessons=(7, 13), text=text, units=[D(2026, 10, d) for d in (16, 19, 21, 23, 26, 28, 30)]),      # Mon / Wed / Fri from the 16th: the 7 lessons of the share
             HSeg("seg:0:2026-11-01", D(2026, 11, 1), D(2026, 11, 30), days(D(2026, 11, 1), D(2026, 11, 30)), 600_000,
                  price=600_000),
         ]
@@ -856,9 +865,11 @@ def e2_e3(store):
     write("e2_preview_due.json", PaymentPreview(as_of=today, mode="calendar", price=price, due=due,
                                                  suggested_amount=323_000, amount=None, result=None, warnings=[]), store)
     for amount, (debt, through, partial_exp, days_exp) in {
-        200_000: (123_000, D(2026, 10, 24), 18_313, [9]),
-        323_000: (0, D(2026, 10, 31), 0, [16]),
-        900_000: (0, D(2026, 11, 28), 17_000, [16, 28]),
+        # TRANSFER-PRORATION А6, by hand: the share is covered LESSON by lesson: 200 000 x 7 / 323 000 = 4.33 -> 4 lessons (16 19 21 23 October): paid until Fri 23.10, the rest of the money on the 4th: 200 000 - 4 x 323 000 / 7 = 200 000 - 184 571 = 15 429;
+        # the whole share (7 lessons) = 323 000; 900 000 - 323 000 = 577 000 go to November (a whole month, by days as before: 577 000 x 30 / 600 000 = 28 days)
+        200_000: (123_000, D(2026, 10, 23), 15_429, [4]),
+        323_000: (0, D(2026, 10, 31), 0, [7]),
+        900_000: (0, D(2026, 11, 28), 17_000, [7, 28]),
     }.items():
         new = HCredit("new", "payment", today, amount)
         ss = segs()
@@ -868,7 +879,7 @@ def e2_e3(store):
         allocs = allocations_of(ss, [new], "new")
         assert [a.days for a in allocs] == days_exp, (amount, allocs)
         sm = [seg_model(s, today) for s in ss]
-        fo = next((m for m in sm if m.covered_days < m.billable_days), None)
+        fo = next((m for h, m in zip(ss, sm) if m.covered_days < h.n), None)      # a share by lessons is covered by its lessons (``HSeg.n``), not by its billable days
         if fo is not None:
             assert fo.partial_credit == partial_exp, (amount, fo.partial_credit)
         st, _, left = status_of(t["through"], today)

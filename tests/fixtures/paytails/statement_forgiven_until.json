@@ -71,6 +71,7 @@
     "text": null,
     "to_group_name": null,
     "to_membership_id": null,
+    "transfer": null,
     "used": null,
     "writeoff_id": null
    },
@@ -87,6 +88,7 @@
    "open_text": "Прощено",
    "outflow": 0,
    "seq": 1,
+   "sub": null,
    "text": null,
    "title": "Стоимость 01.11–30.11",
    "type": "charge",
@@ -121,6 +123,7 @@
     "text": null,
     "to_group_name": null,
     "to_membership_id": null,
+    "transfer": null,
     "used": 420000,
     "writeoff_id": "id-4"
    },
@@ -131,6 +134,7 @@
    "open_text": null,
    "outflow": 0,
    "seq": 2,
+   "sub": null,
    "text": null,
    "title": "Прощено 420 000 сум — причина Договорённость с родителем",
    "type": "writeoff",

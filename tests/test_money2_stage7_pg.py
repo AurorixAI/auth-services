@@ -97,10 +97,10 @@ def test_m3_the_single_adding_with_an_individual_price_on_a_cancelled_leaving_is
     assert add(world, s2, group=b, mode="add")["leave_undo"]["undone"] is True and snap(world, s2, b) == before
 
 
-def test_m4_the_balance_row_of_this_group_says_same_group_and_the_rows_of_other_groups_do_not(world, fixed_today):
+def test_m4_the_balance_row_of_this_group_says_same_group_and_the_rows_of_other_groups_do_not(world, fixed_today, monkeypatch):
     from tests.test_money2_return_window_pg import _left_with_a_lesson, _window
 
-    b, s = _left_with_a_lesson(world, fixed_today)                                               # B: left on Tue with a debt of 38 000
+    b, s = _left_with_a_lesson(world, fixed_today, monkeypatch)                                               # B: left on Tue with a debt of 38 000
     (row,) = _window(world, b, s)["past_balances"]
     assert row["same_group"] is True and row["amount"] == 38_000
     from src.models.auth import Group

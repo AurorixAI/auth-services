@@ -145,12 +145,12 @@
    "Йота | Общий": {
     "advance": 0,
     "charged": 600000,
-    "covered_through": "2026-11-11",
+    "covered_through": "2026-11-10",
     "current_due": 400000,
     "debt": 400000,
     "paid": 200000,
-    "paid_until": "2026-11-11",
-    "partial_credit": 7143,
+    "paid_until": "2026-11-10",
+    "partial_credit": 0,
     "past_debt": 0,
     "recalculated": 0,
     "reconciles": true,
@@ -160,7 +160,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -211,8 +211,8 @@
     "written_off_granted": 0
    },
    "Лямбда | Второй ОМ": {
-    "advance": 67000,
-    "charged": 333000,
+    "advance": 400000,
+    "charged": 0,
     "covered_through": "2026-12-04",
     "current_due": 0,
     "debt": 0,
@@ -222,13 +222,13 @@
     "past_debt": 0,
     "recalculated": 0,
     "reconciles": true,
-    "refundable": 67000,
+    "refundable": 400000,
     "refunded": 0,
     "segments": [
      {
       "amount": 333000,
-      "begun": true,
-      "covered_days": 20,
+      "begun": false,
+      "covered_days": 8,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -275,7 +275,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -309,7 +309,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 28,
+      "covered_days": 12,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -343,7 +343,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -363,7 +363,7 @@
   "balances_advance": {
    "advance_total": null,
    "items": [
-    "Ученик Лямбда | Второй ОМ | 67000",
+    "Ученик Лямбда | Второй ОМ | 400000",
     "Ученик Хи | Общий | 100000"
    ],
    "total": 2
@@ -433,7 +433,7 @@
     "written_off": 0
    },
    "position": {
-    "advance_total": 167000,
+    "advance_total": 500000,
     "debt_text": "Долг 700 000 сум",
     "debt_total": 700000,
     "debtors": 2,
@@ -564,13 +564,6 @@
    "Лямбда | Второй ОМ": {
     "rows": [
      {
-      "credit": 0,
-      "date": "2026-11-11",
-      "debit": 333000,
-      "outflow": 0,
-      "type": "charge"
-     },
-     {
       "credit": 400000,
       "date": "2026-11-11",
       "debit": 0,
@@ -579,8 +572,8 @@
      }
     ],
     "summary": {
-     "advance": 67000,
-     "charged": 333000,
+     "advance": 400000,
+     "charged": 0,
      "debt_amount": 0,
      "due_amount": 0,
      "paid": 0,
@@ -709,7 +702,7 @@
     "amount_total": 0,
     "items": [
      {
-      "advance": 67000,
+      "advance": 400000,
       "debt_amount": 0,
       "due_amount": 0,
       "due_until": null,
@@ -718,7 +711,7 @@
       "overdue_days": null,
       "paid_until": "2026-12-04",
       "partial_credit": 2484,
-      "refundable": 67000,
+      "refundable": 400000,
       "status": "active",
       "unpaid": 0,
       "who": "Ученик Лямбда | Второй ОМ"
@@ -753,8 +746,8 @@
       "is_active": true,
       "lessons_left": null,
       "overdue_days": 4,
-      "paid_until": "2026-11-11",
-      "partial_credit": 7143,
+      "paid_until": "2026-11-10",
+      "partial_credit": 0,
       "refundable": 0,
       "status": "active",
       "unpaid": 400000,
@@ -800,7 +793,7 @@
   },
   "summary": {
    "active": 2,
-   "advance_total": 167000,
+   "advance_total": 500000,
    "bucket_rows": {
     "active": 2,
     "debtors": 2,
@@ -819,7 +812,7 @@
    "debtors": 2,
    "due_students": 0,
    "due_total": 0,
-   "ends_today": 1,
+   "ends_today": 0,
    "expiring": 0,
    "free": 0,
    "memberships_with_debt": 2,
@@ -975,12 +968,12 @@
    "Йота | Общий": {
     "advance": 0,
     "charged": 600000,
-    "covered_through": "2026-11-11",
+    "covered_through": "2026-11-10",
     "current_due": 400000,
     "debt": 400000,
     "paid": 200000,
-    "paid_until": "2026-11-11",
-    "partial_credit": 7143,
+    "paid_until": "2026-11-10",
+    "partial_credit": 0,
     "past_debt": 0,
     "recalculated": 0,
     "reconciles": true,
@@ -990,7 +983,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -1058,7 +1051,7 @@
      {
       "amount": 333000,
       "begun": true,
-      "covered_days": 20,
+      "covered_days": 8,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -1105,7 +1098,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -1139,7 +1132,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 28,
+      "covered_days": 12,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -1173,7 +1166,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": false,
       "forgiven": 0,
       "kind": "period",
@@ -1394,18 +1387,18 @@
    "Лямбда | Второй ОМ": {
     "rows": [
      {
-      "credit": 0,
-      "date": "2026-11-11",
-      "debit": 333000,
-      "outflow": 0,
-      "type": "charge"
-     },
-     {
       "credit": 400000,
       "date": "2026-11-11",
       "debit": 0,
       "outflow": 0,
       "type": "transfer_in"
+     },
+     {
+      "credit": 0,
+      "date": "2026-11-12",
+      "debit": 333000,
+      "outflow": 0,
+      "type": "charge"
      }
     ],
     "summary": {
@@ -1583,8 +1576,8 @@
       "is_active": true,
       "lessons_left": null,
       "overdue_days": 18,
-      "paid_until": "2026-11-11",
-      "partial_credit": 7143,
+      "paid_until": "2026-11-10",
+      "partial_credit": 0,
       "refundable": 0,
       "status": "active",
       "unpaid": 400000,
@@ -1844,12 +1837,12 @@
    "Йота | Общий": {
     "advance": 0,
     "charged": 1200000,
-    "covered_through": "2026-11-11",
+    "covered_through": "2026-11-10",
     "current_due": 600000,
     "debt": 1000000,
     "paid": 200000,
-    "paid_until": "2026-11-11",
-    "partial_credit": 7143,
+    "paid_until": "2026-11-10",
+    "partial_credit": 0,
     "past_debt": 400000,
     "recalculated": 0,
     "reconciles": true,
@@ -1859,7 +1852,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": true,
       "forgiven": 0,
       "kind": "period",
@@ -1953,7 +1946,7 @@
      {
       "amount": 333000,
       "begun": true,
-      "covered_days": 20,
+      "covered_days": 8,
       "ended": true,
       "forgiven": 0,
       "kind": "period",
@@ -2000,7 +1993,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": true,
       "forgiven": 0,
       "kind": "period",
@@ -2034,7 +2027,7 @@
      {
       "amount": 600000,
       "begun": true,
-      "covered_days": 28,
+      "covered_days": 12,
       "ended": true,
       "forgiven": 0,
       "kind": "period",
@@ -2081,7 +2074,7 @@
      {
       "amount": 200000,
       "begun": true,
-      "covered_days": 9,
+      "covered_days": 4,
       "ended": true,
       "forgiven": 0,
       "kind": "period",
@@ -2315,18 +2308,18 @@
    "Лямбда | Второй ОМ": {
     "rows": [
      {
-      "credit": 0,
-      "date": "2026-11-11",
-      "debit": 333000,
-      "outflow": 0,
-      "type": "charge"
-     },
-     {
       "credit": 400000,
       "date": "2026-11-11",
       "debit": 0,
       "outflow": 0,
       "type": "transfer_in"
+     },
+     {
+      "credit": 0,
+      "date": "2026-11-12",
+      "debit": 333000,
+      "outflow": 0,
+      "type": "charge"
      },
      {
       "credit": 0,
@@ -2487,8 +2480,8 @@
       "is_active": true,
       "lessons_left": null,
       "overdue_days": 28,
-      "paid_until": "2026-11-11",
-      "partial_credit": 7143,
+      "paid_until": "2026-11-10",
+      "partial_credit": 0,
       "refundable": 0,
       "status": "active",
       "unpaid": 1000000,
@@ -2536,8 +2529,8 @@
       "is_active": true,
       "lessons_left": null,
       "overdue_days": 28,
-      "paid_until": "2026-11-11",
-      "partial_credit": 7143,
+      "paid_until": "2026-11-10",
+      "partial_credit": 0,
       "refundable": 0,
       "status": "active",
       "unpaid": 1000000,

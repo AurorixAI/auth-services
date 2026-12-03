@@ -52,8 +52,9 @@ def test_b5_the_numbers_of_d8_return_on_16_10():
 
 def test_b5_a_return_after_the_period_has_ended_starts_a_new_one_k1():
     led = bl.run_ledger(own_month([bl.Stay(D(2026, 10, 5), D(2026, 10, 14)), bl.Stay(D(2026, 11, 5))], D(2026, 11, 10)))
-    assert [(s.period_start, s.amount) for s in led.segments] == [(D(2026, 10, 5), 97_000), (D(2026, 11, 5), 300_000)]
-    assert led.charged == 397_000 and led.advance == 0 and led.debt == 97_000 and led.reconciles                   # 203 000 of the first payment would be an advance, but the period of 05.11 is not covered in full yet
+    # TRANSFER-PRORATION: the first period is cut by the leaving of 14.10 - a share by LESSONS (Mon / Wed / Fri: 05 07 09 12 14 October = 5 of the 14 of 05.10 - 04.11): 300 000 x 5 / 14 = 107 143 -> 107 000 (it was 10 days of 31 = 97 000)
+    assert [(s.period_start, s.amount) for s in led.segments] == [(D(2026, 10, 5), 107_000), (D(2026, 11, 5), 300_000)]
+    assert led.charged == 407_000 and led.advance == 0 and led.debt == 107_000 and led.reconciles                   # 193 000 of the first payment would be an advance, but the period of 05.11 is not covered in full yet
 
 
 def test_b5_a_real_pause_and_a_bridged_return_are_both_kept():

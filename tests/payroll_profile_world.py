@@ -91,6 +91,10 @@ def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool =
     if archive:                                          # the individual group is archived on the last day: its held lessons stay held
         w.clock.set("2026-11-26 12:30")
         leave_group(w.db, w.org.id, w.azizov.id, w.aziz.id, w.owner.id)
+        mine = [x for x in client(w, "owner").get(f"{ORG}/students/{w.aziz.id}/memberships").json() if x["group_id"] == str(w.azizov.id)]
+        if mine and mine[0]["advance"]:                       # TRANSFER-PRORATION: the lesson of 26.11 16:00 began AFTER the leaving (12:30): he does not pay it, his advance is returned (an advance blocks the archive of the group)
+            r = client(w, "owner").post(f"{ORG}/memberships/{mine[0]['membership_id']}/refunds", json={"amount": mine[0]["advance"], "method": "cash", "reason": "ушёл из группы"})
+            assert r.status_code == 201, r.text
         r = client(w, "owner").post(f"{ORG}/groups/{w.azizov.id}/archive", json={"missedLessonsAction": "cancel", "reason": "Закрыта"})
         assert r.status_code == 200, r.text
     return w

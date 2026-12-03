@@ -67,6 +67,7 @@ def test_g1_g2_g9_every_lesson_has_exactly_one_cover_and_one_price(chunk):
                 continue
             by_money = bl._cover(s, s.money)
             for i, d in enumerate(s.days):
+                i = i if s.units is None else sum(1 for u in s.units if u < d)               # TRANSFER-PRORATION А6: the place of a day in a share by lessons is its place among the lessons of the share
                 info = lg.lesson_cover(d)
                 assert info.source in SOURCES, (ctx, d)
                 if not s.unpriced:

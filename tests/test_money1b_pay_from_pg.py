@@ -6,7 +6,7 @@ from datetime import date
 
 from src.models.auth import StudentGroup, StudentGroupPeriod
 
-from tests.money1b_helpers import OPENS, account, add, fresh_student, opening_world, set_schedule, slot
+from tests.money1b_helpers import DAILY, OPENS, account, add, fresh_student, opening_world, set_schedule, slot
 from tests.pg_world import give_group_price, make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block, stay  # noqa: F401  (fixtures)
 
@@ -165,6 +165,7 @@ def test_b5_in_the_real_flow_taken_out_on_14_10_and_back_on_16_10_is_one_period(
     fixed_today(D(2026, 10, 5))
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 300_000)
+    set_schedule(w, DAILY)                     # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson every day (10:00) = «10 of 31 days» (the default group has one more «live» slot that makes some days two lessons)
     s = fresh_student(w, "Вернувшийся")
     add(w, s)                                                                       # the test group meets every day: the first lesson is today, he is charged from 05.10
     m, _ = stay_of(w, s)

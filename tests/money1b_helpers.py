@@ -13,6 +13,10 @@ def slot(slot_id: str, weekday: int, valid_from: str, start: str = "10:00", end:
     return {"id": slot_id, "dayOfWeek": weekday, "startTime": start, "endTime": end, "format": "offline", "validFrom": valid_from}
 
 
+DAILY = [slot(f"d{n}", n, "2026-01-01") for n in range(1, 8)]
+"""One lesson every day at 10:00 (the fixed day of a world): a share by lessons of a period cut by a leaving is the share by days, a lesson of the day of the leaving began before the clock of the tests (12:00).  The default group of the ``world`` has one more «live» slot (today's weekday, all day) that makes some days two lessons."""
+
+
 def set_schedule(w, slots, group=None):
     group = group or w.group
     group.schedule = list(slots)

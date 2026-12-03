@@ -67,12 +67,13 @@ def test_om_money_and_forgiveness_the_forgiveness_falls_with_the_charge_the_mone
     assert stays(m)["advance"]["text"] == "Останется аванс " + M(100_000)
 
 
-def test_lp_the_basis_is_the_days_and_the_label_is_the_period(world, fixed_today):
+def test_lp_the_basis_is_the_lessons_and_the_label_is_the_period(world, fixed_today):
+    # TRANSFER-PRORATION: the period cut by a leaving is a share by LESSONS (the group of ``lp`` meets every day at 10:00, the lesson of the 25th began before the leaving at 12:00): 21 lessons of 30 = 294 000, as the 21 days were
     g, s = lp(world, fixed_today, joined=D(2026, 11, 5))                      # the period 05.11 - 04.12
     fixed_today(D(2026, 11, 25))                                              # the 21st day
     _, m = preview(world, g, s)
     (line,) = m["recalc"]["lines"]
-    assert (line["label"], line["before"], line["after"], line["basis_text"]) == ("05.11–04.12", 420_000, 294_000, "пересчёт по день ухода · 21 день из 30")
+    assert (line["label"], line["before"], line["after"], line["basis_text"]) == ("05.11–04.12", 420_000, 294_000, "пересчёт по день ухода · 21 урок из 30")
 
 
 def test_no_change_of_the_charge_no_block_and_a_closed_account_says_so(world, fixed_today):
