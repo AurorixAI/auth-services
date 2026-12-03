@@ -122,6 +122,7 @@ def read_pause_journal(lines: Sequence[Tuple[datetime, str, Dict[str, Any]]], *,
     row = (first_day, last_day)
     sound = True if voided and cut is None else shown == row                           # a pause a human took off with no cut: the row is not in the account, nothing to match
     return PauseJournal(tuple(forms), cut, sound)
+BY_MOMENTS_WINDOW_DAYS = 31      # TRANSFER-PRORATION: a group has a schedule «around a day» when its weekly pattern gives a lesson within this many days of it
 SCHEDULE_HORIZON_DAYS = 800  # the preload of the schedule reaches this far past today (24 future periods + slack)
 FORECAST_DAYS = 400          # how far ahead the forecast of a package looks for the day of its last lesson (a package of 57 weekly lessons fits)
 
@@ -186,18 +187,27 @@ def first_day_of_period(period) -> date:
     return period.billing_from or ps.business_date(period.joined_at)
 
 
-def stay_of_period(period, marked: Callable[[date], bool] = lambda day: False, close_on: Optional[date] = None) -> Optional[bl.Stay]:
+def stay_of_period(period, marked: Callable[[date], bool] = lambda day: False, close_on: Optional[date] = None, close_at: Optional[datetime] = None) -> Optional[bl.Stay]:
     """The ledger stay of a membership period.  A stay that ended BEFORE the day he was to be charged from (written down on 21.10 «с 06.11», taken out on 22.10) charges NOTHING (R3 code №2 / money R-1:
     ``merge_stays`` used to turn the upside-down stay into the one day of ``first`` - a ghost debt of 10 000 for a student who never came).  A stay that was opened AND closed on the same business day charges
     nothing as well (Money-2 С1): the ONE place of the rule - every reader of the stays (the account, the statement, «paid until», the window, the reconciliation, the day he left another group) gets it from here.
-    ``marked(day)``: does the student have a COUNTED mark of a lesson of this membership that day (``LedgerLoader.marked_of``).  ``close_on`` (Money-2 У2): the day an OPEN period is about to be closed (the window and the answer of a leaving read the account «after the leaving», before it is written): it is judged as if it ended that day."""
+    ``marked(day)``: does the student have a COUNTED mark of a lesson of this membership that day (``LedgerLoader.marked_of``).  ``close_on`` (Money-2 У2): the day an OPEN period is about to be closed (the window and the answer of a leaving read the account «after the leaving», before it is written): it is judged as if it ended that day.  ``close_at`` (TRANSFER-PRORATION А4): the MOMENT of that closing - the stay leaves at it, so the
+    lessons of the day that began before it are the stay's (no moment: «after all the lessons of the day»).  A stay of one day in a CALENDAR mode charges its day when the group has a lesson between the moment it opened and the moment it closed (А7: by the
+    schedule, never by a mark - ``marked.between``); a package and a group with no schedule go by the counted mark."""
     first = first_day_of_period(period)
     last = ps.business_date(period.left_at) if period.left_at else close_on
     if last is not None and last < first:
         return None
-    if last is not None and first == last and period.joined_at is not None and ps.business_date(period.joined_at) == last and not marked(last):
+    if last is not None and first == last and period.joined_at is not None and ps.business_date(period.joined_at) == last and not _one_day_held(marked, period.joined_at, period.left_at or close_at, last):
         return None             # Money-2 С1 / У3: opened and closed on ONE business day (written down and taken out, there and back, on through a third group) WITHOUT a counted mark of a lesson of that day: a stay of no day - charged nothing, holds no day; with the mark the student got the lesson and the stay charges it, in every mode (the teacher is paid for it: ONE rule for the account, the statement and the payroll).  A stay with «Оплата с» earlier than the day he joined is a real, back-dated one and stays
-    return bl.Stay(first, last, period.joined_at, period.left_at)
+    return bl.Stay(first, last, period.joined_at, period.left_at or close_at)
+
+
+def _one_day_held(marked: Callable[[date], bool], joined_at: datetime, left_at: Optional[datetime], day: date) -> bool:
+    """А7: does a stay opened and closed on ONE business day charge that day?  By the lessons between its two moments where ``marked`` knows the schedule (``_Marked.between``), else by the counted mark of the day."""
+    between = getattr(marked, "between", None)
+    decided = between(joined_at, left_at) if between is not None else None
+    return bool(marked(day)) if decided is None else decided
 
 
 def _carry_leaving(kept: bl.Stay, dropped, undone: Callable[[], Collection[datetime]]) -> bl.Stay:
@@ -215,13 +225,13 @@ def _carry_leaving(kept: bl.Stay, dropped, undone: Callable[[], Collection[datet
 
 
 def stays_of_membership(membership: StudentGroup, periods: Sequence, marked: Callable[[date], bool] = lambda day: False, close_on: Optional[date] = None,
-                        undone_at: Callable[[UUID], Collection[datetime]] = lambda membership_id: ()) -> List[bl.Stay]:
+                        undone_at: Callable[[UUID], Collection[datetime]] = lambda membership_id: (), close_at: Optional[datetime] = None) -> List[bl.Stay]:
     """The ledger stays of a membership from its periods; a legacy row without periods is one stay by its own dates (NOT a membership whose only stay charges
     nothing: R3 №2).  ``undone_at(membership id)``: the moments of the leavings of the membership that a cancel took back (Б11.14 п. 1), asked ONLY when a piece falls out; the default - none, the moment is not carried.
     The readers of the DAYS (the left days, the first day) do not pass it: the carried moment moves no day."""
     spans: List[bl.Stay] = []
     for p in periods:
-        stay = stay_of_period(p, marked, close_on)
+        stay = stay_of_period(p, marked, close_on, close_at)
         if stay is not None:
             spans.append(stay)
         elif spans:
@@ -427,6 +437,20 @@ def occurrence_start(day: date, occurrence: Dict[str, Any]) -> Optional[datetime
     return bc.lesson_instant_utc(day, minutes)
 
 
+_START_MEMO: Dict[Tuple[date, Any, Any], Optional[datetime]] = {}
+
+
+def _start_of(item: Dict[str, Any]) -> Optional[datetime]:
+    """``occurrence_start`` of a resolved lesson on its own day, memoised by (day, start, end): a long pattern holds hundreds of the same time."""
+    day = date.fromisoformat(item["occurrenceDate"])
+    key = (day, item.get("startTime"), item.get("endTime"))
+    if key not in _START_MEMO:
+        if len(_START_MEMO) > 20000:
+            _START_MEMO.clear()
+        _START_MEMO[key] = occurrence_start(day, item)
+    return _START_MEMO[key]
+
+
 def starts_in(day: date, occurrences: Iterable[Dict[str, Any]]) -> Dict[str, datetime]:
     """``{lesson id: start}`` of the resolved occurrences of ``day``; a lesson whose time cannot be read is left out."""
     found: Dict[str, datetime] = {}
@@ -443,18 +467,64 @@ def neutral_makeup(regimes: Sequence[bl.Regime], day: date, origin: Optional[dat
     return origin is not None and bl.regime_at(regimes, day).mode == ps.LESSONS and bl.regime_at(regimes, origin).mode == ps.CALENDAR
 
 
+@dataclass(frozen=True)
+class TransferExplained:
+    """TRANSFER-PRORATION А8: the explanation of the sum of ONE transfer (``LedgerLoader.explain_transfer``); the fields the screens and the words of both statements read."""
+
+    paid_amount: int
+    kept_amount: int
+    carried_amount: int
+    debt_amount: int
+    part_from: Optional[date]
+    part_to: Optional[date]
+    lessons_in_part: Optional[int]
+    lessons_in_period: Optional[int]
+    days_in_part: Optional[int]
+    days_in_period: Optional[int]
+    part_amount: Optional[int]
+    price: Optional[int]
+    from_group_name: str
+    to_group_name: str
+
+
+class _Marked:
+    """Money-2 У3 + TRANSFER-PRORATION А7: the one object the readers of the stays (``stay_of_period``) ask - ``marked(day)``: the student has a COUNTED mark of a lesson of this membership that day (a package, a group with no schedule);
+    ``marked.between(joined, left)``: a stay opened at ``joined`` and closed at ``left`` (``None`` = after every lesson of the day) of ONE business day holds a lesson that BEGAN between the two moments by the schedule (a calendar mode of a group that has
+    one; ``None`` = the object does not know, the mark decides)."""
+
+    def __init__(self, loader: "LedgerLoader", mid: UUID) -> None:
+        self.loader, self.mid = loader, mid
+
+    def __call__(self, day: date) -> bool:
+        return day in self.loader.marks.get(self.mid, ())
+
+    def between(self, joined_at: datetime, left_at: Optional[datetime]) -> Optional[bool]:
+        loader = self.loader
+        if self.mid not in loader.members:
+            return None
+        group = loader.members[self.mid][2]
+        day = ps.business_date(joined_at)
+        if not loader.by_moments(group, day):
+            return None
+        lo = membership_periods.naive_utc(joined_at)
+        hi = membership_periods.naive_utc(left_at) if left_at is not None else bl.NO_MOMENT
+        return any(at is not None and lo <= at < hi for d, at in loader._lesson_starts(group, day, day, regular=day >= bl.REGULAR_SCHEDULE_FROM))
+
+
 class LedgerLoader:
     """Loads the facts of a set of memberships (and of the memberships linked to them by transfers) and runs the ledger."""
 
-    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False) -> None:
+    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False, closing_at: Optional[datetime] = None) -> None:
         """``recalc=False``: the account WITHOUT the deduction for lessons the centre cancelled (payroll reads the money of the students as it was: PAY-F, scenario 17).
-        ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record.
+        ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record; ``closing_at``: at the moment of
+        the probe (А4: the lessons of today that began before it are the stay's - the window says what the record of this very moment will say).
         ``preview=True`` (the window «Изменить способ оплаты?», ``regime_preview.build_preview``): the start by the schedule is read also for the lessons of TODAY - the saving the window is about is not in the history yet."""
         self.db = db
         self.org_id = org_id
         self.today = today
         self.preview = preview
         self.closing: Set[UUID] = set(closing or ())
+        self.closing_at = membership_periods.naive_utc(closing_at) if closing_at is not None else None        # TRANSFER-PRORATION А4: the MOMENT of that closing (the window: now; no moment = after all the lessons of the day)
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
         self.cancels: Dict[UUID, List[bl.CentreCancel]] = {}      # group id -> lessons the centre cancelled (kind ``centre``)
@@ -463,6 +533,7 @@ class LedgerLoader:
         self.members: Dict[UUID, Tuple[StudentGroup, Student, Group, Optional[User]]] = {}
         self.stays: Dict[UUID, List[bl.Stay]] = {}
         self.left_days: Dict[UUID, Dict[UUID, Set[date]]] = {}   # student id -> membership id -> the days he LEFT that membership (Money-1 G-8)
+        self.left_by_moment: Dict[UUID, Dict[UUID, Set[date]]] = {}      # TRANSFER-PRORATION А3: student id -> membership id -> the days he left it that the old group does not keep by the day (``by_moments``)
         self.left_names: Dict[UUID, Dict[date, Set[str]]] = {}      # PAY-TAILS Б1.4: student id -> day -> the names of the groups he left that day (they still charged it): the note of a forecast that was moved
         self.payments: Dict[UUID, List[StudentPayment]] = {}
         self.writeoffs: Dict[UUID, List[StudentWriteoff]] = {}
@@ -480,6 +551,7 @@ class LedgerLoader:
         self.counted: Dict[UUID, List[bl.CountedLesson]] = {}
         self.marks: Dict[UUID, Set[date]] = {}      # Money-2 У3: membership id -> the days of its ONE-DAY stays on which the student has a counted mark of a lesson (read once per load, see ``load_marks``)
         self._x_memo: Dict[UUID, int] = {}
+        self._cut_memo: Dict[UUID, Tuple[bl.LedgerInput, bl.Ledger]] = {}      # TRANSFER-PRORATION А8: the cut account a transfer was measured by (``x_of``), for its explanation
         self._emptied: Dict[UUID, datetime] = {}      # Ф1: the memberships whose closing cancels the forgiveness of a stay of no day (judged after the load) -> the moment that piece was opened
         self._x_active: Set[UUID] = set()
         self._guard_hits = 0
@@ -489,7 +561,7 @@ class LedgerLoader:
         self._scheduled: Set[UUID] = set()
         self.other_groups: Dict[UUID, Group] = {}          # the groups of the other memberships of the students (Р-10: where they left a day), not loaded as facts
         self._moved_one_offs: Dict[Any, Set[Tuple[str, str]]] = {}   # group id -> keys (loaded per group, the loader's groups grow)
-        self._lesson_days_cache: Dict[Tuple[Any, ...], List[date]] = {}
+        self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
         self._loaded: Set[UUID] = set()
         self._links_at: Dict[Tuple[UUID, Any], Dict[UUID, MembershipTransfer]] = {}      # (student, instant) -> the links loaded so far
         self._link_ranks: Dict[Tuple[UUID, Any], Tuple[Tuple[int, int], Dict[UUID, int]]] = {}      # (student, instant of the links) -> (what was known when it was worked out, link id -> place)
@@ -654,7 +726,7 @@ class LedgerLoader:
             return undone.get(membership_id, ())
 
         for mid in found:
-            self.stays[mid] = stays_of_membership(self.members[mid][0], periods.get(mid, []), self.marked_of(mid), self.today if mid in self.closing else None, undone_at)
+            self.stays[mid] = stays_of_membership(self.members[mid][0], periods.get(mid, []), self.marked_of(mid), self.today if mid in self.closing else None, undone_at, self.closing_at)
         touched: Set[Tuple[str, UUID]] = set()
         for t in self.db.query(MembershipTransfer).filter(
             MembershipTransfer.org_id == self.org_id, MembershipTransfer.voided_at.is_(None),
@@ -675,7 +747,7 @@ class LedgerLoader:
         self._load_left_days(found, periods)       # after the counted lessons: for a package the day he left belongs to the group that COUNTED a lesson of his that day
         for mid in found:
             empty = [p for p in periods.get(mid, []) if mid in self.closing and p.left_at is None and p.joined_at is not None and ps.business_date(p.joined_at) == self.today
-                     and stay_of_period(p, self.marked_of(mid), self.today) is None]
+                     and stay_of_period(p, self.marked_of(mid), self.today, self.closing_at) is None]
             if empty:
                 self._emptied[mid] = membership_periods.naive_utc(empty[0].joined_at)           # Money-2 У4 / Ф1: the closing will cancel the forgiveness that would stand as an advance - judged in ``load_facts`` when the prices are there
 
@@ -735,7 +807,7 @@ class LedgerLoader:
             last = max(date.fromisoformat(day) for day, _ in items)
             regular = {(o["occurrenceDate"], o["id"]) for o in self._occurrences(group, self.settings.accounting_start, last, pattern=True) if not o.get("isOneOff")}
             copies = copies_of.get(group_id, set())
-            self.cancels[group_id] = [bl.CentreCancel(date.fromisoformat(day), lesson_id, entered=moments.get((group_id, day, lesson_id)) or datetime.min)
+            self.cancels[group_id] = [bl.CentreCancel(date.fromisoformat(day), lesson_id, entered=moments.get((group_id, day, lesson_id)) or datetime.min, start=self.starts_of(group, date.fromisoformat(day)).get(lesson_id))
                                       for day, lesson_id in items if (day, lesson_id) in regular or lesson_id in copies]
 
     def _cancel_moments(self, group_ids: Set[UUID], since: str) -> Dict[Tuple[UUID, str, str], datetime]:
@@ -875,12 +947,24 @@ class LedgerLoader:
         return AuthService(self.db)._resolved_occurrences_for_group(group, date_from=start, date_to=end, preloaded=self._schedule)
 
     def _lesson_days(self, group: Group, start: date, end: date, *, pattern: bool = False, regular: bool = False) -> List[date]:
-        """The lessons of ``group`` in ``start .. end``.  ``pattern=True``: the group's FULL schedule pattern, ignoring the ``validFrom`` of the slots - the
+        """The lessons of ``group`` in ``start .. end`` (the days of ``_lesson_starts``, one entry per lesson); the filters are described there."""
+        return [date.fromisoformat(item["occurrenceDate"]) for item in self._lesson_items(group, start, end, pattern=pattern, regular=regular)]
+
+    def _lesson_starts(self, group: Group, start: date, end: date, *, pattern: bool = False, regular: bool = False) -> List[Tuple[date, Optional[datetime]]]:
+        """THE one source of «the lessons of ``group`` in ``start .. end``» WITH their start (TRANSFER-PRORATION А1): ``(day, start by the schedule)`` - the start is the one ``occurrence_start`` reads (naive UTC, the clock of ``Stay.left_at``),
+        ``None`` when it cannot be read.  The lessons are those of ``_lesson_days`` (the same list, ``_lesson_items``)."""
+        key = ("starts", group.id, start, end, pattern, regular)
+        if key not in self._lesson_days_cache:
+            self._lesson_days_cache[key] = [(date.fromisoformat(item["occurrenceDate"]), _start_of(item)) for item in self._lesson_items(group, start, end, pattern=pattern, regular=regular)]
+        return self._lesson_days_cache[key]
+
+    def _lesson_items(self, group: Group, start: date, end: date, *, pattern: bool = False, regular: bool = False) -> List[Dict[str, Any]]:
+        """The resolved lessons of ``group`` in ``start .. end`` that COUNT for a share (the one filter of ``_lesson_days`` and ``_lesson_starts``).  ``pattern=True``: the group's FULL schedule pattern, ignoring the ``validFrom`` of the slots - the
         denominator of the proration of a partial period (a partial month costs price x the student's lessons / the lessons of a full month by the schedule,
         also for a group created mid-month).  The numerator (``pattern=False``) counts only real lessons.  Archive intervals are real absence of the group:
         they cut the numerator only (PAY-TAILS R7: the full month is the denominator, the archive of a group never changes the charge of a closed stay).  ``regular=True`` (PAY-F, a cell of the «Общий месяц» from ``REGULAR_SCHEDULE_FROM``): the extra one-off lessons are left out, in the numerator and in the
         denominator alike (a copy of a move is left out in every case, a cancelled regular lesson stays)."""
-        key = (group.id, start, end, pattern, regular)
+        key = ("items", group.id, start, end, pattern, regular)
         if key in self._lesson_days_cache:
             return self._lesson_days_cache[key]
         # LOGIC-A (S-4, decision 3): a lesson the CENTRE cancelled still counts - the month costs the same, so the share of an incomplete
@@ -889,10 +973,40 @@ class LedgerLoader:
         # LOGIC-B2 (decision 3, neutral move): a lesson moved by a substitution decision = the CANCELLED original (counted above) + a one-off copy;
         # the copy is left out, so a move never changes the share of an incomplete first period
         moved = self._moved_copies(group)
-        days = [date.fromisoformat(item["occurrenceDate"]) for item in occurrences
-                if not (item.get("isOneOff") and ((str(group.id), str(item["id"])) in moved or regular or item.get("purpose") in ("extra", "makeup")))]      # #154: an additional lesson / a make-up (its cancelled lesson is counted) change nothing
-        self._lesson_days_cache[key] = days
-        return days
+        found = [item for item in occurrences
+                 if not (item.get("isOneOff") and ((str(group.id), str(item["id"])) in moved or regular or item.get("purpose") in ("extra", "makeup")))]      # #154: an additional lesson / a make-up (its cancelled lesson is counted) change nothing
+        self._lesson_days_cache[key] = found
+        return found
+
+    def _template_starts(self, group: Group, as_of: date, start: date, end: date) -> List[Tuple[date, Optional[datetime]]]:
+        """TRANSFER-PRORATION А2: the lessons the WEEKLY slots that acted on ``as_of`` give in ``start .. end`` - the template of the day of a leaving: a slot that began after ``as_of`` is not in it, a slot that was closed after ``as_of``
+        still is, the time of a slot is the one it had on ``as_of``; no one-off lesson, no move, no archive interval.  The denominator of a closed leaving never moves with a later edit of the schedule."""
+        from . import schedule_rules
+        from .service import AuthService  # lazy: service is heavy
+
+        self._occurrences(group, start, start)               # the schedule of the loader is read (once): the overrides of the group are in ``self._schedule``
+        service = AuthService(self.db)
+        recurring, _, ends = service._schedule_overrides_for_group(group, until=max(end, as_of), preloaded_overrides=self._schedule.overrides.get(group.id, []) if self._schedule is not None else None)
+        slots = [slot for slot in (group.schedule or []) if isinstance(slot, dict)]
+        found: List[Tuple[date, Optional[datetime]]] = []
+        with schedule_rules.ignoring_valid_from():
+            starts = {service._lesson_id_for_slot(group, slot): schedule_rules.slot_valid_from(group, slot) for slot in slots}
+        for slot in slots:
+            lesson_id = service._lesson_id_for_slot(group, slot)
+            if starts[lesson_id] > as_of.isoformat():
+                continue
+            ended = ends.get(lesson_id)
+            if ended is not None and ended.effective_date <= as_of.isoformat():
+                continue
+            payload = schedule_rules.revised_payload(dict(service._slot_payload(slot)), recurring.get(lesson_id, []), as_of.isoformat())
+            if not schedule_rules.slot_has_time(payload):
+                continue
+            day = start
+            while day <= end:
+                if payload["dayOfWeek"] == day.isoweekday():
+                    found.append((day, occurrence_start(day, payload)))
+                day += timedelta(days=1)
+        return sorted(found, key=lambda x: (x[0], x[1] or datetime.min))
 
     def _moved_copies(self, group: Group) -> Set[Tuple[str, str]]:
         """``{(group id, lesson id)}`` of the one-off copies that a decision «перенос» of LOGIC-B2 made (loaded for all the loader's groups at once)."""
@@ -953,12 +1067,14 @@ class LedgerLoader:
         if self._needs_lessons():
             self._load_counted([(m, None, g) for m, g in rows if m.id not in self.counted])
         for membership, group in rows:
-            runs = bl.merge_stays(stays_of_membership(membership, periods.get(membership.id, []), self.marked_of(membership.id), self.today if membership.id in self.closing else None))      # PAY-TAILS Б5.2: the stay that is being closed TODAY holds today (the window sees what the record will see: the day is not paid twice)
+            runs = bl.merge_stays(stays_of_membership(membership, periods.get(membership.id, []), self.marked_of(membership.id), self.today if membership.id in self.closing else None, close_at=self.closing_at))      # PAY-TAILS Б5.2: the stay that is being closed TODAY holds today (the window sees what the record will see: the day is not paid twice)
             for run in runs:
                 # G-8b / Р-6: the day he left belongs to that group only when it really charges the day (a stay of one day without a lesson charges nothing, G-7)
                 if run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run) and self._holds_day(group, run[1], membership.id):
                     self.left_days.setdefault(membership.student_id, {}).setdefault(membership.id, set()).add(run[1])
                     self.left_names.setdefault(membership.student_id, {}).setdefault(run[1], set()).add(group.name)
+                elif run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run):
+                    self.left_by_moment.setdefault(membership.student_id, {}).setdefault(membership.id, set()).add(run[1])         # А3: the old group meets the next stay at the MOMENT (it keeps no day): the next stay of that day opens at its own moment
 
     def forgiveness_to_cancel(self, mid: UUID, opened: datetime) -> Set[UUID]:
         """Money-2 Ф1 by the MOMENT of the record (Б11.19 п. 3): of the live forgivenesses of a membership whose last piece of the stay is of NO day (it is already closed in the load, or is judged as closed by ``closing``) - the ids
@@ -972,18 +1088,25 @@ class LedgerLoader:
             for w in cands:
                 self.writeoffs[mid] = [x for x in mine if x.id not in gone]
                 self._x_memo.clear()
+                self._cut_memo.clear()
                 inp = self.build_input(mid)
                 if inp is not None and sum(a.amount for a in bl.run_ledger(bl.sliced_input(inp, self.today)).allocations if a.credit_id == str(w.id)) == 0:
                     gone.add(w.id)
         finally:
             self.writeoffs[mid] = mine
             self._x_memo.clear()
+            self._cut_memo.clear()
         return gone
 
-    def marked_of(self, mid: UUID) -> Callable[[date], bool]:
-        """Money-2 У3: ``day -> the student has a COUNTED mark of a lesson of this membership that day`` (the one predicate of the package, ``PaymentService._counted_lesson_dates``)."""
-        days = self.marks.get(mid, ())
-        return lambda day: day in days
+    def marked_of(self, mid: UUID) -> "_Marked":
+        """Money-2 У3: ``day -> the student has a COUNTED mark of a lesson of this membership that day`` (the one predicate of the package, ``PaymentService._counted_lesson_dates``); ``.between(joined, left)`` - А7: a stay of one day in a CALENDAR
+        mode by the lessons of the schedule between its two moments."""
+        return _Marked(self, mid)
+
+    def by_moments(self, group: Group, day: date) -> bool:
+        """TRANSFER-PRORATION А0/А3: is the stay of ``group`` on ``day`` cut by the MOMENTS of its lessons - a calendar mode (the personal or the common month) of a group that has a schedule?  Else (a package: the counted lessons; a group with no
+        schedule: days) the old rule of the day stays."""
+        return bl.regime_at(self.settings.regimes, day).mode == ps.CALENDAR and bool(self._lesson_days(group, day - timedelta(days=BY_MOMENTS_WINDOW_DAYS), day + timedelta(days=BY_MOMENTS_WINDOW_DAYS), pattern=True))
 
     def load_marks(self, pairs: Sequence[Tuple[StudentGroup, Group]], periods: Dict[UUID, list]) -> None:
         """Money-2 У3: the counted marks of the ONE-DAY stays (opened and closed on one business day, or the open one that is being closed today) - ONE query of the lessons of those days for all the
@@ -1019,6 +1142,8 @@ class LedgerLoader:
         if regime.mode == ps.LESSONS:
             paused = {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)}
             return any(c.day == day for c in self.counted.get(mid, ()) if c.day not in paused)
+        if self.by_moments(group, day):      # TRANSFER-PRORATION А3 (the rule above is for a package and for a group with no schedule): a calendar mode of a group with a schedule does not hand a DAY over - the stay of the old group ends at the moment of the leaving, the new one begins at its first lesson from that moment (``by_moments``)
+            return False
         if regime.mode == ps.CALENDAR:
             if regime.anchor == ps.PAYMENT_DATE:
                 return True
@@ -1052,8 +1177,17 @@ class LedgerLoader:
             old = self.members.get(t.from_membership_id)           # not loaded (beyond the hops of the loader): nothing is known against the day, it stays the old group's
             if old is None or (self._covers(t.from_membership_id, day) and self._holds_day(old[2], day, t.from_membership_id)):
                 stays = self._begin_after(stays, {day})
+            stays = self._opened_at(stays, {day}, t.at)          # А3: a stay that opens by a transfer has the lessons of its first day from the MOMENT of the transfer
         elsewhere = {d for other, days in self.left_days.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
-        return self._begin_after(stays, elsewhere)
+        stays = self._begin_after(stays, elsewhere)
+        by_moments = {d for other, days in self.left_by_moment.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
+        return self._opened_at(stays, by_moments, None)
+
+    @staticmethod
+    def _opened_at(stays: List[bl.Stay], days: Set[date], moment: Optional[datetime]) -> List[bl.Stay]:
+        """А3: the stays that begin on one of ``days`` open AT a moment (the transfer's, else their own joining): the lessons of that day that began before it are not theirs (``bl.Stay.from_at``)."""
+        at = membership_periods.naive_utc(moment) if moment is not None else None
+        return [replace(s, from_at=at or (membership_periods.naive_utc(s.joined_at) if s.joined_at is not None else None)) if s.first in days and s.from_at is None else s for s in stays]
 
     def link_key(self, link: MembershipTransfer) -> Tuple[Any, int]:
         """The place of a link of a student in time: ``(at, place among the links of the same instant)``.  Links are ordered by ``at``; when several of one student have the SAME ``at`` (a frozen clock:
@@ -1099,12 +1233,40 @@ class LedgerLoader:
         try:
             as_of = ps.business_date(transfer.at)
             inp = self.build_input(transfer.from_membership_id, as_of=as_of, before_transfer=transfer)
-            value = bl.refundable_at(inp, as_of) if inp is not None else 0
+            sliced = bl.sliced_input(inp, as_of) if inp is not None else None
+            cut = bl.run_ledger(sliced) if sliced is not None else None
+            value = cut.refundable if cut is not None else 0
         finally:
             self._x_active.discard(transfer.id)
         if self._guard_hits == hits:
             self._x_memo[transfer.id] = value
+            if cut is not None:
+                self._cut_memo[transfer.id] = (sliced, cut)
         return value
+
+    def explain_transfer(self, t: MembershipTransfer) -> Optional["TransferExplained"]:
+        """TRANSFER-PRORATION А8: how the sum of a transfer is made - read from the SAME account of the old membership that ``x_of`` reads (one function with it, LESSONS 104): ``paid_amount`` = all the money the account had (payments and
+        transfers in, less refunds and earlier transfers out), ``kept_amount`` = all its charges less the deductions and the forgiveness that was used, ``carried_amount`` = ``paid - kept`` when it is above 0 (= ``x_of``); and the share of
+        the last period that the transfer cut (the days, the lessons, the sum, the price).  ``None``: the account could not be read (a cycle of links)."""
+        carried = self.x_of(t)
+        found = self._cut_memo.get(t.id)
+        if found is None:
+            return None
+        sliced, cut = found
+        periods = [s for s in cut.segments if s.kind == "period" and s.begun and not s.unpriced and s.days]
+        last = periods[-1] if periods else None
+        names = {mid: self.members[mid][2].name for mid in (t.from_membership_id, t.to_membership_id) if mid in self.members}
+        paid = int(sum(cut.net_money.get(c.id, 0) for c in sliced.credits if c.kind not in bl.NOT_CASH))
+        kept = int(cut.charged - cut.recalculated - cut.written_off)
+        return TransferExplained(
+            paid_amount=paid, kept_amount=kept, carried_amount=int(carried), debt_amount=int(cut.debt),
+            part_from=last.days[0] if last else None, part_to=last.days[-1] if last else None,
+            lessons_in_part=last.lessons_in_part if last is not None and last.basis == "lessons" else None,
+            lessons_in_period=last.lessons_in_period if last is not None and last.basis == "lessons" else None,
+            days_in_part=len(last.days) if last is not None and last.basis == "days" else None,
+            days_in_period=last.nominal_days if last is not None and last.basis == "days" else None,
+            part_amount=int(last.amount) if last is not None else None, price=last.price.amount if last is not None else None,
+            from_group_name=names.get(t.from_membership_id, ""), to_group_name=names.get(t.to_membership_id, ""))
 
     def _pause_of(self, p: MembershipPause) -> bl.Pause:
         """Б11.30: the pause for the core - the forms a HUMAN made of it, the cut of a leaving that stands (the days it took out, at its moment), or the moment a leaving took it off whole (``voided_at``); a pause a human took
@@ -1182,6 +1344,9 @@ class LedgerLoader:
             pattern_days=lambda a, b, _g=group: self._lesson_days(_g, a, b, pattern=True),
             regular_lesson_days=lambda a, b, _g=group: self._lesson_days(_g, a, b, regular=True),
             regular_pattern_days=lambda a, b, _g=group: self._lesson_days(_g, a, b, pattern=True, regular=True),
+            lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b),
+            regular_lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b, regular=True),
+            template_starts=lambda as_of, a, b, _g=group: self._template_starts(_g, as_of, a, b),
             regular_only_from=bl.REGULAR_SCHEDULE_FROM,
             counted_lessons=tuple(self.counted.get(mid, [])),
             expiring_days=self.settings.expiring_days,
@@ -1192,7 +1357,7 @@ class LedgerLoader:
             centre_cancels=self._cancels_for(mid, group, membership.student_id),
             recalc_versions=self.recalc_versions,
         )
-        return bl.sliced_input(inp, as_of) if as_of is not None else inp
+        return bl.sliced_input(inp, as_of, membership_periods.naive_utc(before_transfer.at) if before_transfer is not None else None) if as_of is not None else inp      # TRANSFER-PRORATION А4: the account of a transfer is the account at ITS moment (a stay opened or closed later the same day is not there)
 
     def _opening_of(self, mid: UUID, *, as_of: Optional[date] = None, before_transfer: Optional[MembershipTransfer] = None) -> Optional[bl.Opening]:
         """The opening of a membership as the ledger sees it: its own row plus the «оплачено до» that came with a TRANSFER (Money-1 B6, B7 of the devil)."""

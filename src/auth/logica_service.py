@@ -187,6 +187,7 @@ class _Base:
 
             group = self.db.query(Group).filter(Group.id == membership.group_id).one()
             marker = ls.LedgerLoader(self.db, str(group.org_id), ps.business_today())
+            marker.load_facts([membership.id])      # TRANSFER-PRORATION А7: a stay of one day is judged by the lessons of the group between its moments (the loader must know the group)
             marker.load_marks([(membership, group)], {membership.id: periods})
             stays = ls.stays_of_membership(membership, periods, marker.marked_of(membership.id))
             return min(s.first for s in stays) if stays else ls.first_day_of_period(periods[0])

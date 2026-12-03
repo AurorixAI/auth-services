@@ -2879,9 +2879,14 @@ class AuthService:
             new_period = open_period(membership, now_dt)
             self.db.add(membership)
 
-        carry_billing = leave_effects.carried_pay_from([s.billing_from for s in before_close] + ([closed_pay_from] if leave_undone else []), ps.business_date(now_dt))
+        # TRANSFER-PRORATION А3: the day a stay that opened TODAY was to be charged from is its own first lesson, not a decision of the owner: it does not travel on (a chain A -> B -> A of one day)
+        carry_billing = leave_effects.carried_pay_from([s.billing_from for s, om in zip(before_close, closing) if not any(p.joined_at is not None and ps.business_date(p.joined_at) == ps.business_date(now_dt) for p in om.periods)] + ([closed_pay_from] if leave_undone else []), ps.business_date(now_dt))
         if carry_billing is not None and new_period is not None:      # Money-2 T4 + R3b В1: a «Оплата с» that has not begun goes with the student (a transfer: the new group charges from the same day; a cancelled leaving: the same stay goes on)
             new_period.billing_from = carry_billing
+        elif closing and new_period is not None and not leave_undone:      # TRANSFER-PRORATION А3: the new stay is charged from its first lesson that begins from the MOMENT of the transfer; the day is a fact of the stay (it moves with no edit of the schedule)
+            from . import billing_start  # lazy: pulls in the payments modules
+
+            new_period.billing_from = billing_start.transfer_charge_day(self.db, org_id, group, ps.business_date(now_dt), now_dt, getattr(self, "_billing_cache", None))
 
         if price_override is not None:
             self.db.flush()  # a new membership gets its id here
@@ -2931,6 +2936,7 @@ class AuthService:
         # (#105): in the new group the student follows the price of that group.
         carried: list[dict[str, str]] = []
         carry_after = None
+        transfer_explained: list = []
         if closing:
             from .payments_service import PaymentService  # lazy: pulls in the status maths
 
@@ -2949,6 +2955,7 @@ class AuthService:
                 actual = next((int(n["amount"]) for n in carried if n.get("code") == "payment_carried_over" and "amount" in n), 0)
                 if actual != expected_carried:
                     raise BalanceChanged(BALANCE_CHANGED_TEXT, fresh=[{"carried": actual}], carried=actual)
+            transfer_explained = PaymentService(self.db).explain_transfers(org_id, membership.id, now_dt) if payments_detail else []      # TRANSFER-PRORATION А8: how the sum is made (the same account as the sum)
             if payments_detail and carried:      # Money-1 D-6: the window says what the NEW account looks like after the transfer, not only what arrived
                 pay = PaymentService(self.db)
                 carry_after = pay.transfer_balance(carry_before, pay.account_after(org_id, membership.id, now_dt, tomorrow=True), group.name)
@@ -2988,6 +2995,7 @@ class AuthService:
             "warnings": warnings,
             "carried": carried,
             "carry_after": carry_after,
+            "transfer_explained": transfer_explained,      # TRANSFER-PRORATION А8: [] for an ordinary adding / a caller without the right to money
             "closing_prices": closing_prices,
             "leave_undo": leave_undo_result,      # Money-2 T6: null = an ordinary adding / return; else {undone, restored[], text} - the leaving of the same day is cancelled (or the reason it is not)
             "past_balances": past_balances,      # Money-2 T13: what is left on his closed stays in OTHER groups (add only; sums with the right to money)

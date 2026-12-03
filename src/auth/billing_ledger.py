@@ -77,6 +77,9 @@ class Stay:
     # PAY-TAILS Б11.8: the moment the stay was CLOSED (the leaving, the transfer, the archive of the student: naive UTC) - an EVENT of truncation of the account like a pause; ``None`` on a closed stay = the leaving has no known
     # moment: it counts as entered after all the records (see ``NO_MOMENT``)
     left_at: Optional[datetime] = None
+    # TRANSFER-PRORATION А0/А3: the moment a stay that BEGAN by a transfer / a removal and an adding of one day (the old group has the day up to this moment) opened: the lessons of its first day that began EARLIER are not its own.
+    # ``None`` (an ordinary stay, an old entry) = the whole first day is the stay's, as before
+    from_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +205,8 @@ class CentreCancel:
     lesson_id: str = ""
     # PAY-TAILS Б7.8 шаг 5 (R4): the MOMENT the lesson became cancelled by the centre (a time stamp, naive UTC; ``datetime.min`` = no stamp: known always) - the event of the account like a pause
     entered: datetime = datetime.min
+    # TRANSFER-PRORATION А1/А5: the start of the lesson by the schedule (naive UTC, the clock of ``Stay.left_at``); ``None`` = unknown: the lesson is inside any stay of its day
+    start: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -244,6 +249,11 @@ class LedgerInput:
     recalc_versions: Sequence[RecalcVersion] = ()
     # PAY-TAILS Б11.8: the pauses a leaving took off - NOT facts of the account now (``pauses`` holds the live ones), only history for the worlds that were known before the leaving
     past_pauses: Sequence[Pause] = ()
+    # TRANSFER-PRORATION А1: the lessons of the group with the START by the schedule - ``(day, start)``, one entry per lesson, the SAME filters as ``lesson_days`` / ``regular_lesson_days`` (``None`` = the input has days only: every lesson
+    # counts as begun before any moment).  ``template_starts(as_of, start, end)``: the lessons the WEEKLY slots that acted on ``as_of`` (the day of a leaving) would give in ``start .. end``, whatever was changed in the schedule later
+    lesson_starts: Optional[Callable[[date, date], Sequence[Tuple[date, Optional[datetime]]]]] = None
+    regular_lesson_starts: Optional[Callable[[date, date], Sequence[Tuple[date, Optional[datetime]]]]] = None
+    template_starts: Optional[Callable[[date, date, date], Sequence[Tuple[date, Optional[datetime]]]]] = None
 
 
 # ================================================================================================================
@@ -290,6 +300,24 @@ class Segment:
     # is not counted by the lessons of a calendar month.  It decides no money: the answers of a pause read the lessons a pause took out of the price from it.  Read LAZILY (``dates_fn``): a whole month asks the
     # lessons of the group only when a pause asks (the lists and the journals that never read it pay no query for it).
     dates_fn: Optional[Callable[[], Tuple[date, ...]]] = field(default=None, repr=False, compare=False)
+    # TRANSFER-PRORATION А6: the units the money of a period COVERS - the days of the lessons (one entry per lesson) of a charge that is a SHARE by lessons (a part of a period after a leaving, a part of a cell of the common month);
+    # ``None`` = the billable days (a whole period, a package: its lessons are ``days``).  ``covered_days`` counts these units, ``covered_through`` is the day of the last covered one
+    units: Optional[Tuple[date, ...]] = field(default=None, repr=False)
+    # TRANSFER-PRORATION А8: the day a leaving / a transfer ended the stay inside this personal period (the charge is a share by lessons up to it); ``None`` = not cut by a leaving
+    until: Optional[date] = None
+
+    @property
+    def cells(self) -> Tuple[date, ...]:
+        """The units that the money covers one by one (see ``units``)."""
+        return self.days if self.units is None else self.units
+
+    def covered_end(self, covered: int) -> Optional[date]:
+        """The day of the last unit covered when ``covered`` of them are: all of them = the last billable day of the period, a part = the day of the last covered lesson; ``None`` = nothing is covered."""
+        if covered <= 0:
+            return None
+        if covered >= len(self.cells):
+            return self.days[-1] if self.days else None
+        return self.cells[covered - 1]
 
     @property
     def lesson_dates(self) -> Optional[Tuple[date, ...]]:
@@ -305,7 +333,7 @@ class Segment:
 
     @property
     def covered_through(self) -> Optional[date]:
-        return self.days[self.covered_days - 1] if 0 < self.covered_days <= len(self.days) else None
+        return self.covered_end(self.covered_days)
 
     @property
     def state(self) -> str:
@@ -326,7 +354,7 @@ class Segment:
     def days_text(self) -> Optional[str]:
         return tx.days_text(
             basis=self.basis, billable_days=len(self.days), period_days=self.nominal_days,
-            first_day=self.days[0] if self.days else None, lessons_in_part=self.lessons_in_part,
+            first_day=self.days[0] if self.days and self.until is None else None, lessons_in_part=self.lessons_in_part,
             lessons_in_period=self.lessons_in_period,
         ) if self.kind == "period" else None
 
@@ -490,6 +518,8 @@ class Ledger:
         if found is None:
             return LessonCoverInfo(paid, "unpriced")
         seg, place = found
+        if seg.units is not None:             # a share by lessons: the place of the lesson is among the lessons of the share (А6)
+            place = sum(1 for u in seg.units if u < day)
         if seg.unpriced:
             return LessonCoverInfo(paid, "unpriced", None, seg.id)
         if not paid:
@@ -634,6 +664,8 @@ class _Gen:
         self.chain = 0
         self.unpriced_from: Optional[date] = None
         self._lesson_days_cache: Dict[tuple, Sequence[date]] = {}
+        # TRANSFER-PRORATION А1: the moments at the two ends of every run of the stay: ``day -> (the moment the run opened that day, the moment it was closed that day)`` - a lesson of that day that began outside them is not the run's
+        self.edges: Dict[date, Tuple[Optional[datetime], Optional[datetime]]] = {}
 
     def regular(self, cell_start: date) -> bool:
         """Whether a cell of the fixed billing day that starts on ``cell_start`` is counted by the regular schedule only (PAY-F)."""
@@ -661,6 +693,23 @@ class _Gen:
             self._lesson_days_cache[key] = tuple(fn(start, end))
         return self._lesson_days_cache[key]
 
+    def starts(self, start: date, end: date, *, regular: bool = False) -> Sequence[Tuple[date, Optional[datetime]]]:
+        """The lessons of the group in ``start .. end`` as ``(day, start by the schedule)`` - the SAME lessons as ``lesson_days`` (an input that has days only gives the start ``None``: begun before any moment)."""
+        fn = (self.inp.regular_lesson_starts if regular else self.inp.lesson_starts)
+        key = ("starts-regular" if regular else "starts", start, end)
+        if key not in self._lesson_days_cache:
+            self._lesson_days_cache[key] = tuple(fn(start, end)) if fn is not None else tuple((d, None) for d in self.lesson_days(start, end, regular=regular))
+        return self._lesson_days_cache[key]
+
+    def inside(self, day: date, at: Optional[datetime]) -> bool:
+        """The ONE predicate «the lesson that began at ``at`` on ``day`` is inside the stay»: a day that is neither the first nor the last of a run is inside; on the first day the lesson must not have begun before the moment the stay opened,
+        on the last day it must have begun BEFORE the moment the stay was closed (a lesson with no known start counts as begun before any moment, so it is the old stay's)."""
+        edge = self.edges.get(day)
+        if edge is None:
+            return True
+        lo, hi = edge
+        return (lo is None or (at is not None and at >= lo)) and (hi is None or at is None or at < hi)
+
     def _earliest_price(self, first: date, end: date) -> PriceInfo:
         """Money-1 Р-12 (R3 М9, Д-8): the price that begins EARLIEST in ``(first, end]`` when there is none on ``first`` - the first day with a price is read from the rows of the price books
         (``first_priced_day``), so a gap between prices (an individual price, then «цена группы» that does not exist yet) does not hide it; no price in the whole period: no price."""
@@ -669,10 +718,11 @@ class _Gen:
 
     def segment(
         self, chain: int, start: date, end: date, days: List[date], nominal: int, *, by_lessons: bool, cell: Optional[tuple],
-        nominal_days: Optional[List[date]] = None, slot: Optional[tuple] = None,
+        nominal_days: Optional[List[date]] = None, slot: Optional[tuple] = None, leave_day: Optional[date] = None,
     ) -> Segment:
         """The charge of one period; ``nominal`` = days of the whole period, ``by_lessons`` = fixed billing day.  ``nominal_days`` (PAY-TAILS А6.1): the days the student WOULD have in
-        the period without the cut of a leaving / a transfer / a pause - the same formula over them gives ``nominal_amount``."""
+        the period without the cut of a leaving / a transfer / a pause - the same formula over them gives ``nominal_amount``.  ``leave_day`` (TRANSFER-PRORATION А2): the day a leaving or a transfer ended the stay inside a personal period - the part is then the
+        LESSONS of the group that began before the moment of the leaving, to the lessons of the whole period (those before the moment + those the weekly slots of the day of the leaving give after it)."""
         # The price of a period is the price on its FIRST BILLABLE day (a full period: its start; a partial first period: the day
         # the student joined / came back / the accounting began) - a price that starts mid-period still prices the part.
         first = days[0] if days else start
@@ -692,34 +742,59 @@ class _Gen:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, **common)
 
         def charge(day_list: List[date]):
-            """``(amount, basis, lessons_in_part, lessons_in_period, first_lesson, lesson_dates)`` of the period for these billable days (``lesson_dates``: a function, see ``Segment.dates_fn``)."""
+            """``(amount, basis, lessons_in_part, lessons_in_period, first_lesson, lesson_dates, units)`` of the period for these billable days (``lesson_dates``: a function, see ``Segment.dates_fn``; ``units``: see ``Segment.units``)."""
             n = len(day_list)
             if n >= nominal:
                 if not by_lessons:
-                    return amount, "full", None, None, None, None
+                    return amount, "full", None, None, None, None, None
                 def whole_month() -> Tuple[date, ...]:
                     held = self.lesson_days(*cell, regular=self.regular(cell[0]))
                     inside = set(day_list)
                     return tuple(d for d in held if d in inside)
-                return amount, "full", None, None, None, whole_month
+                return amount, "full", None, None, None, whole_month, None
             if by_lessons:
                 regular = self.regular(cell[0])             # PAY-F: from the cut-over day only the regular schedule is counted, in both
-                held = self.lesson_days(*cell, regular=regular)             # REAL lessons: the numerator
+                held = self.starts(*cell, regular=regular)             # REAL lessons: the numerator
                 whole = self.pattern_days(*cell, regular=regular)            # lessons of a full month by the schedule: the denominator
                 if whole:
                     inside = set(day_list)
-                    dates = tuple(d for d in held if d in inside)
-                    return (ps.prorated(amount, len(dates), len(whole)), "lessons", len(dates), len(whole), min(dates, default=None), lambda: dates)
-            return ps.prorated(amount, n, nominal), "days", None, None, None, None
+                    dates = tuple(d for d, at in held if d in inside and self.inside(d, at))       # TRANSFER-PRORATION А0: a lesson of the day of the leaving that began after the moment is not the stay's
+                    return (ps.prorated(amount, len(dates), len(whole)), "lessons", len(dates), len(whole), min(dates, default=None), lambda: dates, dates)
+            elif leave_day is not None and nominal_days:
+                share = self._leave_share(amount, day_list, nominal_days, leave_day)
+                if share is not None:
+                    return share
+            return ps.prorated(amount, n, nominal), "days", None, None, None, None, None
 
-        value, basis, in_part, whole_n, first_lesson, dates_fn = charge(days)
+        value, basis, in_part, whole_n, first_lesson, dates_fn, units = charge(days)
+        if not value:
+            units = None          # a share that costs nothing covers nothing in particular: every day of it is «paid» (``_cover``)
         nominal_amount = value if nominal_days is None else charge(nominal_days)[0]
         return Segment(amount=value, basis=basis, lessons_in_part=in_part, lessons_in_period=whole_n, first_lesson=first_lesson,
-                       nominal_amount=nominal_amount, slot=slot, dates_fn=dates_fn, **common)
+                       nominal_amount=nominal_amount, slot=slot, dates_fn=dates_fn, units=units, until=leave_day if basis == "lessons" and not by_lessons else None, **common)
+
+    def _leave_share(self, amount: int, day_list: List[date], whole_days: List[date], leave_day: date):
+        """TRANSFER-PRORATION А2: the share of a personal period that a leaving / a transfer cut, by LESSONS: the numerator = the lessons of the group inside the stay (they began before the moment of the leaving, ``inside``), the
+        denominator = the numerator + the lessons from the moment of the leaving to the end of the period by the WEEKLY slots that acted on the day of the leaving (the later edit of the schedule moves neither part).  The days of a pause are
+        not study days (``whole_days`` has none of them).  ``None``: the group has no lessons in the whole period (no schedule) - the caller goes by days."""
+        inside = set(day_list)
+        whole = set(whole_days)
+        took = [(d, at) for d, at in self.starts(min(day_list), max(day_list), regular=True) if d in inside and self.inside(d, at)]
+        upper = self.edges.get(leave_day, (None, None))[1] or NO_MOMENT
+        template = self.inp.template_starts
+        if template is not None:
+            tail = [(d, at) for d, at in template(leave_day, leave_day, max(whole_days)) if d in whole and (d > leave_day or (at is not None and at >= upper))]
+        else:
+            tail = [(d, None) for d in self.pattern_days(leave_day + timedelta(days=1), max(whole_days), regular=True) if d in whole]
+        total = len(took) + len(tail)
+        if total == 0:
+            return None
+        dates = tuple(d for d, _ in took)
+        return ps.prorated(amount, len(dates), total), "lessons", len(dates), total, None, lambda: dates, dates
 
     # ---------------------------------------------------------------- calendar: payment date
 
-    def payment_date_chain(self, lo: date, hi: Optional[date], so_far: int, pauses: Optional[List[Tuple[date, date]]] = None, piece: Optional[date] = None) -> List[Segment]:
+    def payment_date_chain(self, lo: date, hi: Optional[date], so_far: int, pauses: Optional[List[Tuple[date, date]]] = None, piece: Optional[date] = None, leaving: bool = False) -> List[Segment]:
         chain = self.chain
         self.chain += 1
         out: List[Segment] = []
@@ -743,7 +818,7 @@ class _Gen:
                             self.flags.add(F_HORIZON)
                         break
                 future += 1
-            seg = self.segment(chain, start, end, days, length, by_lessons=False, cell=None, nominal_days=whole_days, slot=("p", piece or lo, k))
+            seg = self.segment(chain, start, end, days, length, by_lessons=False, cell=None, nominal_days=whole_days, slot=("p", piece or lo, k), leave_day=hi if leaving else None)
             if seg.unpriced:  # nothing is charged for it, it neither covers nor blocks; the next period is tried
                 self.unpriced_from = self.unpriced_from or start
                 if seg.begun:
@@ -889,8 +964,8 @@ class _Gen:
 
 
 def _cover(seg: Segment, volume: int, lesson_costs: Optional[List[int]] = None) -> int:
-    """Days (lessons) of ``seg`` paid by ``volume`` of money on it."""
-    n = len(seg.days)
+    """Days (lessons) of ``seg`` paid by ``volume`` of money on it (a charge that is a share by lessons - its lessons, ``Segment.units``)."""
+    n = len(seg.cells)
     if seg.unpriced:
         return 0
     if seg.amount == 0:
@@ -1150,6 +1225,20 @@ def _pieces_of(inp: LedgerInput):
     return opening, floor, runs, pause_days, spans, gaps
 
 
+def _edges_of(stays: Sequence[Stay], runs: Sequence[Tuple[date, Optional[date]]], floor: date) -> Dict[date, Tuple[Optional[datetime], Optional[datetime]]]:
+    """TRANSFER-PRORATION А0/А1: ``day -> (opened, closed)`` - the moment each run of the stay was opened (only a stay that opened with a moment of its own, ``Stay.from_at``, and whose first day is not cut by the floor) and the moment
+    it was closed (``NO_MOMENT`` when the leaving has none) on the first and the last day of the run: the lessons of those days that began outside them are not the stay's (``_Gen.inside``)."""
+    edges: Dict[date, Tuple[Optional[datetime], Optional[datetime]]] = {}
+    for first, last in runs:
+        opened = min((s.from_at for s in stays if s.first == first and s.from_at is not None), default=None) if first >= floor else None
+        closed = max((m for m in (_leave_moment(s) for s in stays if last is not None and s.last == last) if m is not None), default=None)
+        if opened is not None:
+            edges[first] = (opened, edges.get(first, (None, None))[1])
+        if closed is not None and last is not None:
+            edges[last] = (edges.get(last, (None, None))[0], closed)
+    return edges
+
+
 @dataclass(frozen=True)
 class RegimeStarts:
     """``regime_starts``: for every piece of the stay ``(first, last, starts)`` - ``starts`` is the first day of every version of the regimes FOR THAT PIECE (``date.max`` = the version never begins until the package in progress is finished) -
@@ -1205,7 +1294,7 @@ def _recalc_lines(inp: LedgerInput, gen: "_Gen", segments: Sequence[Segment]) ->
     counted = []
     for cancel in sorted(inp.centre_cancels, key=lambda c: (c.day, c.lesson_id)):
         seg = owner.get(cancel.day)
-        if seg is None or not recalc_on(inp.recalc_versions, cancel.day) or bearable[seg.id] <= 0:
+        if seg is None or not recalc_on(inp.recalc_versions, cancel.day) or bearable[seg.id] <= 0 or not gen.inside(cancel.day, cancel.start):      # А5: a lesson that began after the moment the stay ended (or before it opened) is not in its share - nothing is deducted for it
             continue
         counted.append((cancel, seg))
         cancelled[seg.id] = cancelled.get(seg.id, 0) + 1
@@ -1576,6 +1665,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
     today = inp.today
     opening, floor, runs, pause_days, spans_of_stay, gaps = _pieces_of(inp)
     gen = _Gen(inp, total, flags)
+    gen.edges = _edges_of(inp.stays, runs, floor)
     windows = regime_windows(inp.regimes)
     deferred = any(w[0].defer for w in windows[1:])
     priced_days = _priced_lessons(inp) if deferred else []
@@ -1613,6 +1703,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
         last_window = index == tail
         intervals: List[Tuple[date, Optional[date]]] = []      # the charged pieces (the pauses cut out)
         span_ivs: List[Tuple[date, Optional[date]]] = []       # the same stay with the pauses still inside (payment-date chains)
+        leavings: List[bool] = []                              # per ``span_ivs`` entry: the piece ends where the STAY ended (a leaving, a transfer), not where a version of the settings ended it
         spans_here: List[Tuple[date, Optional[date]]] = []
         for (first, last), bnd in zip(spans_of_stay, bounds):
             wlo_p, whi_p = bnd[index]
@@ -1625,6 +1716,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
             if hi is not None and lo > hi:
                 continue
             span_ivs.append((lo, hi))
+            leavings.append(hi is not None and hi == last)
             intervals.extend(_subtract_pauses(lo, hi, pause_days))
         if not spans_of_stay:
             spans_here = [(wlo, whi)]
@@ -1656,9 +1748,9 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
         if regime.anchor == ps.FIXED_DAY:
             segments.extend(gen.fixed_day_cells(regime, intervals, so_far, span_ivs))
         else:
-            for lo, hi in span_ivs:
+            for (lo, hi), leaving in zip(span_ivs, leavings):
                 so_far = sum(s.amount for s in segments)
-                segments.extend(gen.payment_date_chain(_first_unpaused(pause_days, lo), hi, so_far, pause_days, piece=lo))
+                segments.extend(gen.payment_date_chain(_first_unpaused(pause_days, lo), hi, so_far, pause_days, piece=lo, leaving=leaving))
 
     segments.sort(key=lambda s: (s.kind != "opening", (s.days[0] if s.days else s.period_start), s.period_start, s.id))
     return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)
@@ -1704,11 +1796,11 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
         vol = money + forgiven + recalculated
         covered = _cover(s, vol, seg_costs.get(s.id))
         partial = 0
-        if covered < len(s.days) and s.amount and not s.unpriced:
+        if covered < len(s.cells) and s.amount and not s.unpriced:
             if s.kind == "package":
                 partial = vol - sum(seg_costs[s.id][:covered])
             else:
-                partial = vol - (covered * s.amount) // len(s.days)
+                partial = vol - (covered * s.amount) // len(s.cells)
         final.append(replace(s, money=money, forgiven=forgiven, recalculated=recalculated, covered_days=covered, partial_credit=partial))
     segments = final
     segments_used = sum(s.money + s.forgiven + s.recalculated for s in segments)
@@ -1803,11 +1895,11 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
             if s.unpaid > 0:
                 break
             continue
-        if s.covered_days >= len(s.days):
+        if s.covered_days >= len(s.cells):
             if s.days:
                 through = s.days[-1]
             continue
-        through = s.days[s.covered_days - 1] if s.covered_days > 0 else (
+        through = s.covered_end(s.covered_days) if s.covered_days > 0 else (
             through if through is not None else s.days[0] - timedelta(days=1))
         break
     # only the continuous prefix counts for the total
@@ -1820,7 +1912,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
                 break
             continue
         covered_prefix += s.covered_days
-        if s.covered_days < len(s.days):
+        if s.covered_days < len(s.cells):
             break
 
     # ---- partial credit (the first segment that is not paid in full)
@@ -1829,7 +1921,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
         for s in segments:
             if s.unpriced or s.kind == "opening":
                 continue
-            if s.covered_days < len(s.days):
+            if s.covered_days < len(s.cells):
                 partial_credit = s.partial_credit
                 break
 
@@ -1942,7 +2034,7 @@ def _cover_words(segments: Sequence[Segment], opening: Optional[Opening], mode: 
             if s.unpaid > 0:
                 break
             continue
-        if s.covered_days >= len(s.days):
+        if s.covered_days >= len(s.cells):
             if s.days:
                 last = s
             continue
@@ -2011,13 +2103,17 @@ def _status(inp: LedgerInput, mode: str, has_event: bool, open_now: bool, throug
 # ================================================================================================================
 
 
-def sliced_input(inp: LedgerInput, as_of: date) -> LedgerInput:
-    """The account as it stood on ``as_of``: later credits / outflows gone, stays closed on that day."""
+def sliced_input(inp: LedgerInput, as_of: date, moment: Optional[datetime] = None) -> LedgerInput:
+    """The account as it stood on ``as_of``: later credits / outflows gone, stays closed on that day.  ``moment`` (TRANSFER-PRORATION А4): the moment of the cut - ONLY the moment the stays that are cut here are closed at (the lessons of
+    ``as_of`` that began before it are theirs); the records are filtered by their DAY as before.  No moment: a virtual cut is «after all the lessons of the day» (the refund limit, the forgiveness to cancel)."""
     stays = []
     for s in inp.stays:
         if s.first > as_of:
             continue
-        stays.append(replace(s, last=as_of, left_at=None) if s.last is None or s.last > as_of else s)         # a virtual cut has no moment (after all the records); a stay that really ended keeps its own
+        if moment is not None and s.joined_at is not None and s.joined_at > moment:
+            continue                    # a stay that was opened AFTER the moment of the cut (a return the same day) is not there yet: the account is judged as it stood at that moment
+        later = moment is not None and s.left_at is not None and s.left_at > moment          # closed after the moment of the cut: at that moment it was still open
+        stays.append(replace(s, last=as_of, left_at=moment) if s.last is None or s.last > as_of or later else s)         # a virtual cut has the moment it is asked for, else none (after all the records); a stay that really ended keeps its own
     return replace(
         inp, today=as_of, stays=tuple(stays),
         credits=tuple(c for c in inp.credits if c.on <= as_of), outflows=tuple(o for o in inp.outflows if o.on <= as_of),
@@ -2029,9 +2125,9 @@ def sliced_input(inp: LedgerInput, as_of: date) -> LedgerInput:
     )
 
 
-def refundable_at(inp: LedgerInput, as_of: date) -> int:
-    """What can leave the account on ``as_of`` (the money a transfer takes along)."""
-    return run_ledger(sliced_input(inp, as_of)).refundable
+def refundable_at(inp: LedgerInput, as_of: date, moment: Optional[datetime] = None) -> int:
+    """What can leave the account on ``as_of`` (the money a transfer takes along); ``moment``: the moment of the cut (``sliced_input``)."""
+    return run_ledger(sliced_input(inp, as_of, moment)).refundable
 
 
 @dataclass(frozen=True)
@@ -2109,11 +2205,11 @@ def coverage_records(ledger: Ledger, *, created_at: datetime = datetime.min) -> 
         if not s.days or s.covered_days <= 0:
             break
         first_day = s.days[0]
-        end_day = s.days[min(s.covered_days, len(s.days)) - 1]
+        end_day = s.covered_end(min(s.covered_days, len(s.cells))) or s.days[-1]
         if start is None:
             start = first_day
         last = end_day
-        if s.covered_days < len(s.days):
+        if s.covered_days < len(s.cells):
             break
     if start is not None and last is not None:
         records.append(ps.PaymentRecord(paid_on=start, valid_from=start, valid_to=last, created_at=created_at))

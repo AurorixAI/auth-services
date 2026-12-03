@@ -13,8 +13,8 @@ attendance and the teacher's lessons still follow ``joined_at``)."""
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
-from typing import Any, Dict, Optional
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from src.models.auth import Group, GroupAttendance, StudentGroup, StudentGroupPe
 
 from . import ops_rules
 from . import pay_due
+from . import billing_ledger as bl
 from . import payment_status as ps
 from . import payments_texts as tx
 
@@ -44,12 +45,23 @@ def accounting_start_of(db: Session, org_id: Any, cache: Optional[Dict[Any, Any]
     return value
 
 
-def first_lesson_from(db: Session, group: Group, today: date, cache: Optional[Dict[Any, Any]] = None) -> Optional[date]:
+def first_lesson_from(db: Session, group: Group, today: date, cache: Optional[Dict[Any, Any]] = None, moment: Optional[datetime] = None) -> Optional[date]:
     """The day of the first lesson of the group on or after ``today``: a lesson of the weekly schedule (or the copy of a move) that nobody cancelled; ``None`` - no lesson in ``LOOK_AHEAD_DAYS``.
+    ``moment`` (TRANSFER-PRORATION А3, LESSONS 139): the MOMENT the student comes (naive UTC) - a lesson of ``today`` that began before it is not the first one (a stay pays for the lessons that begin from its moment).
     ``cache``: the request's own dictionary (a bulk adding asks the schedule ONCE for the group, not once per student)."""
     key = ("first_lesson", str(group.id), today)
-    if cache is not None and key in cache:
-        return cache[key]
+    found_all = cache.get(key) if cache is not None else None
+    if found_all is None:
+        found_all = _lessons_ahead(db, group, today)
+        if cache is not None:
+            cache[key] = found_all
+    days = [day for day, start in found_all if moment is None or start is None or day > today or start >= moment]
+    return days[0] if days else None
+
+
+def _lessons_ahead(db: Session, group: Group, today: date) -> List[Tuple[date, Optional[datetime]]]:
+    """The lessons of the group from ``today`` for ``LOOK_AHEAD_DAYS`` as ``(day, start by the schedule)`` in the order of the days (see ``first_lesson_from``)."""
+    from .ledger_service import occurrence_start
     from .service import AuthService  # lazy: service is heavy
 
     end = today + timedelta(days=LOOK_AHEAD_DAYS)
@@ -60,21 +72,17 @@ def first_lesson_from(db: Session, group: Group, today: date, cache: Optional[Di
             GroupAttendance.group_id == group.id, GroupAttendance.status == "cancelled",
             GroupAttendance.lesson_date >= today.isoformat(), GroupAttendance.lesson_date <= end.isoformat())
     }
-    days = sorted(
-        item["occurrenceDate"] for item in occurrences
-        if (not item.get("isOneOff") or item.get("purpose") == "moved") and (item["occurrenceDate"], str(item["id"])) not in cancelled
-    )
-    found = date.fromisoformat(days[0]) if days else None
-    if cache is not None:
-        cache[key] = found
-    return found
+    return sorted(
+        ((date.fromisoformat(item["occurrenceDate"]), occurrence_start(date.fromisoformat(item["occurrenceDate"]), item)) for item in occurrences
+         if (not item.get("isOneOff") or item.get("purpose") == "moved") and (item["occurrenceDate"], str(item["id"])) not in cancelled),
+        key=lambda x: (x[0], x[1] or datetime.min))
 
 
-def default_pay_from(db: Session, group: Group, today: Optional[date] = None, accounting_start: Optional[date] = None, cache: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+def default_pay_from(db: Session, group: Group, today: Optional[date] = None, accounting_start: Optional[date] = None, cache: Optional[Dict[Any, Any]] = None, moment: Optional[datetime] = None) -> Dict[str, Any]:
     """``{"default_pay_from", "first_lesson", "today"}``: what the dialog of adding a student shows in the field «Оплата с».  The suggested day is always one that ``check_pay_from`` accepts (R3 code №8):
     never before the start of the accounting of the centre (a centre may set it up to 31 days ahead), never later than ``PAY_FROM_MAX_AHEAD_DAYS``."""
     today = today or ps.business_today()
-    first = first_lesson_from(db, group, today, cache)
+    first = first_lesson_from(db, group, today, cache, moment)      # TRANSFER-PRORATION А3: from the MOMENT of the adding - a lesson of today that began before it is not the first one
     chosen = first or today
     if accounting_start is not None and chosen < accounting_start:
         chosen = accounting_start
@@ -114,6 +122,7 @@ def check_pay_from_after_stay(db: Session, membership_id: Any, value: date) -> d
     if group is None:
         return value
     loader = ls.LedgerLoader(db, str(group.org_id), ps.business_today())
+    loader.load_facts([membership_id])      # TRANSFER-PRORATION А7: a stay of one day is judged by the lessons of the group between its moments (``marked_of(...).between``) - the loader must know the group and its schedule
     loader.load_marks([(membership, group)], {membership_id: periods})
     # Money-2 У5: a stay that charged NOTHING (opened and closed on one day, no mark) does not limit «Оплата с»: nothing was priced behind it (``ls.stay_of_period``)
     left = max((p.left_at for p in periods if p.left_at is not None and ls.stay_of_period(p, loader.marked_of(membership_id)) is not None), default=None)
@@ -123,15 +132,28 @@ def check_pay_from_after_stay(db: Session, membership_id: Any, value: date) -> d
     return value
 
 
-def apply(db: Session, group: Group, period: StudentGroupPeriod, *, today: date, accounting_start: date, explicit: Optional[date] = None, cache: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+def apply(db: Session, group: Group, period: StudentGroupPeriod, *, today: date, accounting_start: date, explicit: Optional[date] = None, cache: Optional[Dict[Any, Any]] = None, moment: Optional[datetime] = None) -> Dict[str, Any]:
     """Write ``billing_from`` of a NEW period of a stay and say what was decided (``billing`` of the answer of adding a student).
 
     No value is stored when the student is charged from the day he joins anyway (``pay_from == today``): the column stays empty and the stay is what it was before the pack."""
-    info = default_pay_from(db, group, today, accounting_start, cache)
+    info = default_pay_from(db, group, today, accounting_start, cache, moment)
     chosen = check_pay_from(explicit, today, accounting_start) if explicit is not None else info["default_pay_from"]
     period.billing_from = None if chosen == today else chosen
     return {"pay_from": chosen, "explicit": explicit is not None, "default_pay_from": info["default_pay_from"], "first_lesson": info["first_lesson"],
             "text": text_of(chosen, today, explicit is not None, info["first_lesson"])}
+
+
+def transfer_charge_day(db: Session, org_id: Any, group: Group, today: date, moment: datetime, cache: Optional[Dict[Any, Any]] = None) -> Optional[date]:
+    """TRANSFER-PRORATION А3: the day the NEW stay of a transfer is charged from, written down as its ``billing_from`` - the day of the first lesson of the new group that begins FROM the moment of the transfer (a lesson that began earlier
+    that day is the old group's).  Written once, so a later edit of the schedule or the cancel of that lesson never moves the start of the period.  ``None``: it is the transfer day itself (nothing is written: the stay is charged from its own
+    day), the centre's way is a package (the package counts lessons; its rule of the day stays), or the group has no lesson in sight (the day rule of the old group stays: ``LedgerLoader._stays_for``)."""
+    from . import ledger_service as ls  # lazy: the ledger pulls in the status maths
+    from .membership_periods import naive_utc
+
+    if bl.regime_at(ls.load_settings(db, str(org_id)).regimes, today).mode != ps.CALENDAR:
+        return None
+    first = first_lesson_from(db, group, today, cache, naive_utc(moment))
+    return None if first is None or first == today else first
 
 
 def immediate_charge(db: Session, org_id: Any, membership_id: Any, today: date, before: Optional[Dict[str, Any]] = None, view: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:

@@ -164,18 +164,20 @@ class LeaveService:
 
     # ---- the account "after the leaving"
 
-    def _after(self, org_id: str, membership_ids: Sequence[UUID], today: date):
-        """``{membership_id: (ledger after leaving today, refundable on today, loader)}`` - the stays are closed on today in memory."""
-        loader = ls.LedgerLoader(self.db, str(org_id), today, closing=set(membership_ids))      # Money-2 У2: the stays are judged as closed today - by the same rule as the record (a stay opened today and closed today charges nothing)
+    def _after(self, org_id: str, membership_ids: Sequence[UUID], today: date, moment: Optional[datetime] = None):
+        """``{membership_id: (ledger after leaving today, refundable on today, loader)}`` - the stays are closed on today in memory, AT ``moment`` (TRANSFER-PRORATION А4: the moment of the probe, now - the lessons of today that began before it are
+        the stay's: the window says what the record of this very moment will say; the check of the record against the window (409) is by the numbers)."""
+        moment = moment or _utcnow()
+        loader = ls.LedgerLoader(self.db, str(org_id), today, closing=set(membership_ids), closing_at=moment)      # Money-2 У2: the stays are judged as closed today - by the same rule as the record (a stay opened today and closed today charges nothing)
         loader.load_facts(list(membership_ids))
         out: Dict[UUID, Tuple[bl.Ledger, int]] = {}
         for mid in membership_ids:
             inp = loader.build_input(mid)
             if inp is None:
                 continue
-            closed = bl.sliced_input(inp, today)
+            closed = bl.sliced_input(inp, today, moment)
             ledger = bl.run_ledger(closed)
-            out[mid] = (ledger, min(ledger.refundable, bl.refundable_at(closed, today)))
+            out[mid] = (ledger, min(ledger.refundable, bl.refundable_at(closed, today, moment)))
         return out, loader
 
     def require_money_right_for_balance(self, org_id: str, membership_ids: Sequence[UUID], money: bool, day: Optional[date] = None) -> None:

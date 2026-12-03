@@ -143,7 +143,7 @@ def second_groups(db: Session, org_id: Any, closing: Sequence[StudentGroup], day
     plain = ls.LedgerLoader(db, str(org_id), day)
     plain.load_facts(ids)
     loader.load_facts(ids)
-    holders = sorted({loader.members[mid][2].name for mid in closing_ids if mid in loader.members and day in loader.left_days.get(loader.members[mid][1].id, {}).get(mid, set())})
+    holders = sorted({loader.members[mid][2].name for mid in closing_ids if mid in loader.members and (day in loader.left_days.get(loader.members[mid][1].id, {}).get(mid, set()) or day in loader.left_by_moment.get(loader.members[mid][1].id, {}).get(mid, set()))})      # TRANSFER-PRORATION А3: the group that keeps the lessons of the day up to the moment of the leaving is named too
     where = ", ".join(f"«{n}»" for n in holders) or "другой группе"
     out: List[Tuple[str, str]] = []
 
