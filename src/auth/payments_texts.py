@@ -399,16 +399,10 @@ def terms_note_text(names) -> str:
     return f"сегодня ученик ещё числился в «{', '.join(names)}»"
 
 
-def second_group_texts(group_name: str, where: str, kind: str, was: int = 0, now: int = 0, first_billable: Optional[date] = None) -> Tuple[str, str]:
-    """PAY-TAILS Б5.2 / Б6.7: ``(full, free)`` - the sentence about a SECOND group that began today and moves when the first one is closed, with the sums and WITHOUT any sum (the words for a caller who has no right to
-    money).  ``kind``: ``lesson`` (a package: today's lesson is not paid), ``month`` (the common month: the sum falls), ``period`` (the personal period begins on ``first_billable``)."""
-    if kind == "lesson":
-        text = f"Сегодняшний урок в группе «{group_name}» не оплачивается: день оплачен в группе {where}"
-        return text, text
-    if kind == "month":
-        return (f"В группе «{group_name}»: {num(was)} → {money(now)} — сегодняшний урок оплачен в группе {where}",
-                f"В группе «{group_name}» сумма месяца станет меньше: сегодняшний урок оплачен в группе {where}")
-    text = f"В группе «{group_name}» период начнётся с {ddmm(first_billable)}: сегодняшний день оплачен в группе {where}"
+def second_group_texts(group_name: str, where: str) -> Tuple[str, str]:
+    """PAY-TAILS Б5.2 / Б6.7: ``(full, free)`` - the sentence about a SECOND group of a PACKAGE that began today: today's lesson is not paid there, the day is paid in the group that is closed (the same words with and
+    without the right to money: there is no sum in it).  A month has no such sentence (TRANSFER-PRORATION А3: no day is handed over)."""
+    text = f"Сегодняшний урок в группе «{group_name}» не оплачивается: день оплачен в группе {where}"
     return text, text
 
 

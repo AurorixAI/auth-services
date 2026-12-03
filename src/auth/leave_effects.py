@@ -16,7 +16,7 @@ without a sum.  The preview and the real answer are built by this one function f
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID
 
@@ -27,7 +27,6 @@ from src.models.auth import Group, MembershipPriceOverride, StudentGroup
 from . import leave_recalc
 from . import payment_status as ps
 from . import payments_texts as tx
-from .pay_upcoming import PROBE_DAYS
 from . import pricing
 
 
@@ -120,8 +119,8 @@ def others_of(snaps: Sequence[Snap], money: bool) -> List[str]:
 
 def second_groups(db: Session, org_id: Any, closing: Sequence[StudentGroup], day: date, loader: Any) -> List[Tuple[str, str]]:
     """PAY-TAILS Б5.2 (the rule «a day is not paid twice»): the closing of A keeps ``day`` for A, so another open group B of the same student that BEGAN today starts a day later.  ONE sentence per such group, as ``(with the sums, without any sum)``, with the
-    money: before = the ordinary loader (what the list says), after = the loader with ``closing`` (the very account of the write).  Three modes: the common month - the sum falls; the personal period - the
-    period begins the next day (the sum is the same); a package - today's lesson is not paid.  Nothing when B does not move (it began earlier, or the day is not a day of B)."""
+    money: before = the ordinary loader (what the list says), after = the loader with ``closing`` (the very account of the write).  ONE mode only: a package - today's lesson is not paid.  A month (common or personal) never says it (TRANSFER-PRORATION А3: the old group keeps the
+    lessons that began before the moment, no DAY is handed over, so the second group of a month does not move - tests ``test_pay_tails_second_group_pg``).  Nothing when B does not move (it began earlier, or the day is not a day of B)."""
     from . import billing_ledger as bl
 
     closing_ids = {m.id for m in closing}
@@ -135,8 +134,6 @@ def second_groups(db: Session, org_id: Any, closing: Sequence[StudentGroup], day
             started.append((b, g))
     if not started:
         return []
-    from dataclasses import replace as _replace
-
     from . import ledger_service as ls
 
     ids = [b.id for b, _ in started]
@@ -147,9 +144,6 @@ def second_groups(db: Session, org_id: Any, closing: Sequence[StudentGroup], day
     where = ", ".join(f"«{n}»" for n in holders) or "другой группе"
     out: List[Tuple[str, str]] = []
 
-    def period_of_today(ledger: Any) -> Optional[Any]:
-        return next((x for x in ledger.segments if x.kind == "period" and x.period_start <= day <= x.period_end), None)
-
     for b, g in sorted(started, key=lambda x: x[1].name):
         was_inp, now_inp = plain.build_input(b.id), loader.build_input(b.id)
         if was_inp is None or now_inp is None:
@@ -157,15 +151,7 @@ def second_groups(db: Session, org_id: Any, closing: Sequence[StudentGroup], day
         was, now = bl.run_ledger(was_inp), bl.run_ledger(now_inp)
         if now.mode == bl.LESSONS:
             if any(c.day == day for c in was.counted) and not any(c.day == day for c in now.counted):
-                out.append(tx.second_group_texts(g.name, where, "lesson"))
-            continue
-        if any(s.by_cell for s in now.segments):          # the common month: the sum of the month that holds today (read when it has begun: the shifted stay may begin tomorrow)
-            later = day + timedelta(days=PROBE_DAYS)
-            was_seg, now_seg = period_of_today(bl.run_ledger(_replace(was_inp, today=later))), period_of_today(bl.run_ledger(_replace(now_inp, today=later)))
-            if was_seg is not None and now_seg is not None and was_seg.amount != now_seg.amount:
-                out.append(tx.second_group_texts(g.name, where, "month", was_seg.amount, now_seg.amount))
-        elif now.first_billable is not None and was.first_billable is not None and now.first_billable != was.first_billable:
-            out.append(tx.second_group_texts(g.name, where, "period", first_billable=now.first_billable))
+                out.append(tx.second_group_texts(g.name, where))
     return out
 
 

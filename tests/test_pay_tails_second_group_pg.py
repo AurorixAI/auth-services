@@ -1,4 +1,7 @@
-"""PAY-TAILS Б5.2 (step 4): the rule «a day is not paid twice» seen by the windows.  The closing of A keeps today for A, so a group B of the same student that BEGAN today starts a day later - and the probe says it with the
+"""TRANSFER-PRORATION Х5: for a MONTH (common or personal) the windows of a leaving say nothing about a second group of the student any more (the old group keeps the lessons that began before the moment, no day is handed over:
+``others == []`` in every test below; the sentences «сумма месяца станет меньше» / «период начнётся с» are removed with their code).  Only a package keeps a sentence of this kind.
+
+PAY-TAILS Б5.2 (step 4), the OLD rule (kept for the numbers below): «a day is not paid twice» seen by the windows.  The closing of A keeps today for A, so a group B of the same student that BEGAN today starts a day later - and the probe says it with the
 money, in the words of the mode.  The probe and the write agree (they did not for the archive of a student).  Friday 20.11.2026.
 
 ОМ: A = Tue / Thu / Fri, 600 000 (Nov lessons 3, 5, 6, 10, 12, 13, 17, 19, 20, 24, 26, 27 = 12); the student is in A since 02.11 and leaves it today after nine lessons (3 ... 20) = 450 000.
