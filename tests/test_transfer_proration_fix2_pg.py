@@ -1,0 +1,163 @@
+"""TRANSFER-PRORATION правка 2 (04.12.2026, PostgreSQL): the exact sums of the chains the check found weak.  The world is the one of ``test_transfer_proration_pg``
+(A Mon / Wed / Fri 18:00, B Tue / Thu / Sat 18:00, 700 000 a month, the student in A since Wed 11.11, paid 700 000 on 01.12; the personal period of A is 11.11 - 10.12 = 13 lessons)."""
+import pytest
+
+from tests.lesson_rules_helpers import marks_of, reconcile, save
+from tests.ops_helpers import clock, needs_pg, new_group, new_slot, pg_session  # noqa: F401  (fixtures)
+from tests.payf_helpers import API, D, build_org, client
+from tests.test_transfer_proration_pg import TTS, book, leave, member, slots, transfer, world3
+
+pytestmark = needs_pg
+
+B_WED_9 = TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")]          # B: Tue / Thu / Sat 18:00 + Wed 09:00
+
+
+def test_x3_there_and_back_with_the_mark_b_charges_exactly_one_lesson_of_its_share_and_a_does_not_pay_the_same_hours_twice(pg_session, clock):
+    # Wed 02.12 08:43 A -> B; the lesson of B at 09:00 is held and the student is marked «был»; 15:00 B -> A (the leaving of A is cancelled: the same stay of A).
+    # A at the transfer: 9 of 13 lessons (11 13 16 18 20 23 25 27 30 Nov) = 485 000, carried 215 000.
+    # B: its period 02.12 - 01.01 has 18 lessons (Wed 2 9 16 23 30, Thu 3 10 17 24 31, Sat 5 12 19 26, Tue 8 15 22 29); the stay 08:43 - 15:00 holds ONE (Wed 02.12 09:00): 700 000 x 1 / 18 = 38 889 -> 39 000.
+    # Back: B gives 215 000 - 39 000 = 176 000 to A.  A: the period is whole again (700 000: the lessons of A on 02.12 are at 18:00, after the return - no hour is charged twice); money 700 000 - 215 000 + 176 000 = 661 000 -> 39 000 are not covered yet:
+    # the family owes 700 000 + 39 000 = 739 000 for 700 000 paid, the 39 000 stand on the account the student is in now (A).
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, b=B_WED_9)
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 15:00")
+    done = transfer(w, s, b, a)
+    assert done["leave_undo"] is not None and done["leave_undo"]["undone"] is True
+    reconcile(w, b, "2026-12-02", "b3", who="owner")
+    save(w, b, [s], "2026-12-02", "b3", who="owner", marks=marks_of([s], first_present=1))
+    mid, seg = book(w, clock, s, b)
+    assert (seg.period_start, seg.period_end, seg.amount, seg.lessons_in_part, seg.lessons_in_period, seg.basis) == (D(2026, 12, 2), D(2026, 12, 2), 39_000, 1, 18, "lessons")
+    assert (mid.charged, mid.transferred_in, mid.transferred_out, mid.debt, mid.advance) == (39_000, 215_000, 176_000, 0, 0)
+    mother, mseg = book(w, clock, s, a)
+    assert (mseg.amount, mseg.period_start, mseg.period_end) == (700_000, D(2026, 11, 11), D(2026, 12, 10)) and member(w, s, a).is_active
+    assert (mother.charged, mother.transferred_out, mother.transferred_in, mother.advance, mother.debt) == (700_000, 215_000, 176_000, 0, 39_000)
+    assert mid.charged + mother.charged == 739_000 and mid.charged + mother.charged - 700_000 == mother.debt          # the family: 700 000 paid, 739 000 owed = the cycle of the moves lost nothing and added nothing
+
+
+# ============================================================================================================ Х4: a student comes after the lesson of today
+
+from tests.money1b_helpers import fresh_student
+from tests.test_transfer_proration_pg import MWF_WED_10, period_of
+
+
+def add_at(w, a, student, **body):
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/{student.id}", params={"mode": "add"}, json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+COMMON = dict(period_mode="calendar", billing_anchor="fixed_day", billing_day=1)
+
+
+@pytest.mark.parametrize("label, block, whole, share", [("common", COMMON, (700_000, 13, 13), (646_000, 12, 13)), ("own", {}, (700_000, None, None), (700_000, None, None))])
+def test_x4_a_day_chosen_on_purpose_includes_the_lesson_of_today_the_default_begins_with_the_next_lesson(pg_session, clock, label, block, whole, share):
+    # A = Mon / Fri 18:00 + Wed 10:00: December has 13 lessons (2 4 7 9 11 14 16 18 21 23 25 28 30) = 700 000 (the month 1.12 - 31.12; the personal period 02.12 - 01.01 has 13 too).  A child comes after the lesson of 10:00 of Wed 02.12 (written down at 12:00).
+    # Default: the first lesson is Fri 04.12 -> the common month 12 of 13 = 646 154 -> 646 000; the personal period begins 04.12.  «Оплата с» = 02.12 chosen on purpose (it differs from the default 04.12): today's lesson is charged -> the month 13 of 13 = 700 000 / the period begins 02.12.
+    for want_today, body in ((True, {"pay_from": "2026-12-02"}), (False, {})):
+        w = build_org(pg_session, salt=f"{label}{want_today}")
+        a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **block)
+        clock.set("2026-12-02 12:00")
+        new = fresh_student(w, "Новичок")
+        got = add_at(w, a, new, **body)
+        led, seg = book(w, clock, new, a)
+        if want_today:
+            assert got["billing"]["pay_from"] == "2026-12-02" and got["billing"]["explicit"] is True and led.first_billable == D(2026, 12, 2)
+            assert led.charged == 700_000
+            assert ((seg.amount, seg.lessons_in_part, seg.lessons_in_period) if label == "common" else (seg.amount, None, None)) == whole
+            if label == "own":
+                assert (seg.period_start, seg.period_end) == (D(2026, 12, 2), D(2027, 1, 1))
+        else:
+            assert got["billing"]["pay_from"] == "2026-12-04" and got["billing"]["explicit"] is False and led.first_billable == D(2026, 12, 4) and led.charged == 0
+            if label == "common":
+                assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == share
+
+
+def test_x4_a_student_added_after_the_start_of_the_lesson_cannot_be_marked_at_it_the_journal_refuses(pg_session, clock):
+    # the teacher cannot mark «был» a student who joined after the lesson began (12:00 > 10:00): the roster of a started lesson is frozen; so «charged from the next lesson AND marked at today's» cannot exist by the default
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
+    clock.set("2026-12-02 12:00")
+    new = fresh_student(w, "Новичок")
+    add_at(w, a, new)
+    reconcile(w, a, "2026-12-02", "a3", who="owner")
+    from tests.ops_helpers import seen_version
+
+    body = {"lessonDate": "2026-12-02", "lessonId": "a3", "status": "completed", "records": marks_of([s, new], first_present=2), **seen_version(w, a, "2026-12-02", "a3")}
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/attendance", json=body)
+    assert r.status_code == 400 and "не было в составе начатого урока" in r.text, (r.status_code, r.text)
+
+
+def test_x4_marked_at_the_lesson_of_today_and_charged_from_a_later_day_the_mark_stays_and_the_lesson_is_free_for_the_payroll(pg_session, clock):
+    # written down at 09:00 (before the lesson of 10:00), «Оплата с» 04.12 chosen on purpose (the 02.12 lesson is a free one): the mark «был» stays in the journal, the charge is the month from 04.12 (12 of 13 = 646 000),
+    # and the payroll «по оплаченным» sees that lesson as PAID without a price (``before_start``: the day before the first charged day is a grace day, the centre carries it: the teacher is paid, the student is not charged)
+    from src.models.auth import GroupAttendance
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
+    clock.set("2026-12-02 09:00")
+    new = fresh_student(w, "Новичок")
+    assert add_at(w, a, new, pay_from="2026-12-04")["billing"]["pay_from"] == "2026-12-04"
+    clock.set("2026-12-02 12:00")
+    reconcile(w, a, "2026-12-02", "a3", who="owner")
+    save(w, a, [s, new], "2026-12-02", "a3", who="owner", marks=marks_of([s, new], first_present=2))
+    w.db.expire_all()
+    row = w.db.query(GroupAttendance).filter_by(group_id=a.id, lesson_date="2026-12-02", lesson_id="a3").one()
+    assert row.records[str(new.id)] == "present"
+    led, seg = book(w, clock, new, a)
+    assert (led.charged, led.first_billable, seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (0, D(2026, 12, 4), 646_000, 12, 13)
+    cover = led.lesson_cover(D(2026, 12, 2))
+    assert (cover.paid, cover.source, cover.price) == (True, "before_start", None) and led.lesson_paid(D(2026, 12, 4)) is False
+
+
+def test_x4_left_another_group_today_and_written_down_with_a_chosen_day_of_today_after_the_lesson_the_lesson_of_today_is_charged(pg_session, clock):
+    # П8: the student leaves A at 12:00 and is written down in C (Wed 10:00 + Mon / Fri 18:00, 700 000, the common month) with «Оплата с» 02.12 chosen on purpose: the lesson of 10:00 of C is charged (13 of 13 = 700 000), not handed over by the moment of the leaving (it was 12 of 13 = 646 000)
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, [new_slot("c1", 1, "18:00", "19:00", "2026-09-01"), new_slot("c3", 3, "10:00", "11:00", "2026-09-01"), new_slot("c5", 5, "18:00", "19:00", "2026-09-01")])
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    clock.set("2026-12-02 12:00")
+    leave(w, s, a)
+    got = add_at(w, c, s, pay_from="2026-12-02")
+    led, seg = book(w, clock, s, c)
+    assert got["billing"]["pay_from"] == "2026-12-02" and got["billing"]["explicit"] is True
+    assert (led.charged, seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (700_000, 700_000, 13, 13)
+
+
+def test_x4_the_same_without_a_chosen_day_the_lesson_of_today_is_not_charged(pg_session, clock):
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, [new_slot("c1", 1, "18:00", "19:00", "2026-09-01"), new_slot("c3", 3, "10:00", "11:00", "2026-09-01"), new_slot("c5", 5, "18:00", "19:00", "2026-09-01")])
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    clock.set("2026-12-02 12:00")
+    leave(w, s, a)
+    got = add_at(w, c, s)
+    led, seg = book(w, clock, s, c)
+    assert got["billing"]["explicit"] is False and (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (646_000, 12, 13)
+
+
+# ============================================================================================================ П2: the window is the record
+
+
+def test_p2_the_day_the_window_showed_is_the_day_that_is_written_even_when_the_lesson_began_between_them(pg_session, clock):
+    # A = Mon / Wed / Fri 18:00, the common month (December 13 lessons, 700 000).  17:55 Wed 02.12: the window shows «Оплата с 02.12» (the lesson of 18:00 is ahead).  18:05: the lesson began; the save sends the day the window showed:
+    # it is written as it is (02.12, 13 of 13 = 700 000) - the window is the record.  A call without a day at 18:05 takes the default of THAT moment: 04.12, 12 of 13 = 646 000.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0, **COMMON)
+    clock.set("2026-12-02 17:55")
+    assert client(w, "owner").get(f"{API}/org/groups/{a.id}/pay-from-default").json()["default_pay_from"] == "2026-12-02"
+    clock.set("2026-12-02 18:05")
+    shown, bare = fresh_student(w, "Окно"), fresh_student(w, "Без даты")
+    assert add_at(w, a, shown, pay_from="2026-12-02")["billing"]["pay_from"] == "2026-12-02"
+    assert add_at(w, a, bare)["billing"]["pay_from"] == "2026-12-04"
+    _, seg = book(w, clock, shown, a)
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (700_000, 13, 13)
+    _, seg = book(w, clock, bare, a)
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (646_000, 12, 13)

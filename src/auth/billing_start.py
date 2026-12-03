@@ -140,9 +140,10 @@ def apply(db: Session, group: Group, period: StudentGroupPeriod, *, today: date,
     No value is stored when the student is charged from the day he joins anyway (``pay_from == today``): the column stays empty and the stay is what it was before the pack."""
     info = default_pay_from(db, group, today, accounting_start, cache, moment)
     chosen = check_pay_from(explicit, today, accounting_start) if explicit is not None else info["default_pay_from"]
-    period.billing_from = None if chosen == today else chosen
-    return {"pay_from": chosen, "explicit": explicit is not None, "default_pay_from": info["default_pay_from"], "first_lesson": info["first_lesson"],
-            "text": text_of(chosen, today, explicit is not None, info["first_lesson"])}
+    decided = explicit is not None and chosen != info["default_pay_from"]          # TRANSFER-PRORATION П2: the screen always sends the day it SHOWED; it is a decision of the staff only when it differs from the day the server computes at the moment of the save
+    period.billing_from = None if chosen == today and not decided else chosen       # Х4: a day chosen on purpose is written even when it is today - the stay is then charged from the START of that day (``ledger_service.stay_of_period``)
+    return {"pay_from": chosen, "explicit": decided, "default_pay_from": info["default_pay_from"], "first_lesson": info["first_lesson"],
+            "text": text_of(chosen, today, decided, info["first_lesson"])}
 
 
 def transfer_charge_day(db: Session, org_id: Any, group: Group, today: date, moment: datetime, cache: Optional[Dict[Any, Any]] = None) -> Optional[date]:
