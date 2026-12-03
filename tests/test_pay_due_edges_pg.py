@@ -82,22 +82,25 @@ def package_names(w, m):
     return a["debt_amount"], a["due_amount"], a["due_until"]
 
 
-def test_a_switch_from_packages_to_the_calendar_makes_the_whole_unpaid_package_a_debt_from_the_next_day(pg_session, clock):
-    """К3б.  A package of 3 lessons for 600 000 (200 000 a lesson), all three held (Fri 02.10, Mon 05.10, Wed 07.10) and unpaid; M = 2 (the default).  The owner switches the centre to the calendar on Mon 12.10.
-    The package window ends that day: on 12.10 (to 23:50) the package is counted as before - 02.10 is a debt (the newest two are «к оплате»); from 13.10 00:10 EVERY unpaid lesson of it is a debt, and the new
-    calendar period (600 000 from 13.10, the term of 5 days) is «к оплате».  The money of the package does not change across the switch (the names only)."""
+def test_a_switch_from_packages_to_the_calendar_makes_the_whole_unpaid_package_a_debt_from_the_day_of_the_save(pg_session, clock):
+    """К3б.  A package of 3 lessons for 600 000 (200 000 a lesson), all three held (Fri 02.10, Mon 05.10, Wed 07.10) and unpaid; M = 2 (the default).  The owner switches the centre to the calendar on Mon 12.10 (09:00).
+    A change takes effect from the moment of the save (the rule of fix 3, case 10): all the packages ended before the day of the switch (the three lessons are 02.10, 05.10, 07.10) and no lesson is counted on the day
+    itself, so the transition is ON the day of the switch (it was the next day).  Right after the save EVERY unpaid lesson of the package is a debt, and the new calendar period (600 000 from 12.10, the term of
+    5 days: 12.10 + 5 - 1 = to 16.10) is «к оплате».  The money of the package does not change across the switch (the names only), and the next day nothing changes again."""
     w, g, st, ms = world(pg_session, clock, joins=(D(2026, 10, 1),), period_mode="lessons", lessons_per_payment=3)
     hold_lessons(w, st[0], [D(2026, 10, 2), D(2026, 10, 5), D(2026, 10, 7)], group=g)
     assert package_names(w, ms[0]) == (200_000, 400_000, "2026-10-19")                 # 02.10 is out of the newest two; the oldest of the other two is 05.10: + 14 days
-    put_settings(w, period_mode="calendar")                                            # the change of the mode: deferred, the running package ends today
+    put_settings(w, period_mode="calendar")                                            # saved on 12.10 09:00: the package window ends before that day, the calendar period starts on it
+    assert package_names(w, ms[0]) == (600_000, 600_000, "2026-10-16")                 # was (200 000, 400 000, 19.10) until the next day: 3 lessons x 200 000 are a debt, the calendar 600 000 from 12.10 is due to 16.10
     clock.set("2026-10-12 23:50")
-    assert package_names(w, ms[0]) == (200_000, 400_000, "2026-10-19")                 # the last minutes of the window: nothing has changed
+    assert package_names(w, ms[0]) == (600_000, 600_000, "2026-10-16")                 # the last minutes of the day: the same
     clock.set("2026-10-13 00:10")
+    assert package_names(w, ms[0]) == (600_000, 600_000, "2026-10-16")                 # the next day nothing changes (the term is counted from the day of the switch, not from the next day)
     s = [r for r in client(w, "owner").get(f"{API}/org/memberships/{ms[0].id}/statement").json()["rows"] if r["type"] == "charge"]
     package, calendar = s
     assert (package["open_name"], package["open_amount"], [(p["name"], p["amount"]) for p in package["open_parts"]]) == ("debt", 600_000, [("debt", 600_000)])      # all three lessons, no «к оплате» part
     assert package["open_sub"] == "срок был 06.10"                                    # the term of the oldest lesson that left the newest two (07.10 - 1 day)
-    assert (calendar["open_name"], calendar["open_amount"], calendar["open_sub"]) == ("due", 600_000, "до 17.10")         # the new calendar period: 13.10 + 5 days
+    assert (calendar["open_name"], calendar["open_amount"], calendar["open_sub"]) == ("due", 600_000, "до 16.10")         # the new calendar period: 12.10 + 5 days (the day of the switch is the first)
     total = summary(w)
     assert (total["debt_total"], total["due_total"], total["debtors"]) == (600_000, 600_000, 1)
     a = row_of(status_page(w, "debtors"), ms[0])
