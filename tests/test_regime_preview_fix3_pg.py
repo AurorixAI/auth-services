@@ -341,3 +341,38 @@ def test_example_files_for_the_screens(world, fixed_today, monkeypatch):
         text = [r for r in w.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == w.org.id, OrgMoneyAudit.action == "billing_regime_changed").order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id)][-1]
         entry = {"id": str(text.id), "at": text.occurred_at.isoformat(), "action": text.action, "text": (text.details or {}).get("text"), "details": text.details}
         Path(folder, "journal-example-cancel-fix3.json").write_text(json.dumps(entry, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+
+# ============================================================================================================ the tails of the code review (03.12): one source of the start of a lesson, today only for the window
+
+
+def test_t1_the_order_of_hand_out_the_book_and_the_loader_read_the_same_start(world, fixed_today, monkeypatch):
+    from src.auth.payments_service import PaymentService
+
+    w = world
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 12, 3))
+    loader = PaymentService(w.db)._loader(str(w.org.id))
+    for day in (D(2026, 12, 7), D(2026, 12, 8)):             # a lesson day (15:00 Tashkent = 10:00 UTC) and a day without a lesson
+        assert PaymentService(w.db)._scheduled_starts(w.group, day) == loader.starts_of(w.group, day)
+    assert loader.starts_of(w.group, D(2026, 12, 7)) == {"mon": datetime(2026, 12, 7, 10, 0)} and loader.starts_of(w.group, D(2026, 12, 8)) == {}
+
+
+def test_t3_the_start_of_the_lessons_of_today_is_asked_only_by_the_window_not_by_an_ordinary_read(world, fixed_today, monkeypatch):
+    from src.auth.payments_service import PaymentService
+
+    w = world
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 12, 3))
+    mark(w, [D(2026, 12, 4), D(2026, 12, 7)])                # a counted lesson on today (the day of a saving that is not saved yet)
+    asked = []
+    original = ls.LedgerLoader.starts_of
+
+    def spy(self, group, day):
+        asked.append(day)
+        return original(self, group, day)
+
+    monkeypatch.setattr(ls.LedgerLoader, "starts_of", spy)
+    PaymentService(w.db)._loader(str(w.org.id)).run([membership(w).id])
+    assert asked == []                                       # no saved entry of today: nobody needs the start of a lesson of today
+    preview(w, COMMON_1)
+    assert D(2026, 12, 7) in asked                           # the window is about the saving of today
+

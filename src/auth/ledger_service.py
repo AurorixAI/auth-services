@@ -413,15 +413,41 @@ def pause_journal(db: Session, org_id: str, pause: MembershipPause) -> PauseJour
     return pause_journals(db, org_id, [pause])[str(pause.id)]
 
 
+def occurrence_start(day: date, occurrence: Dict[str, Any]) -> Optional[datetime]:
+    """THE place that reads the time of a lesson by the schedule: the start of a resolved occurrence on ``day`` as a naive UTC instant (the clock of ``Regime.at`` and of the stays); ``None`` = the time cannot be read.
+
+    A lesson with no start counts as BEGUN BEFORE any moment (the order of hand-out, ``CountedLesson.start``) - the callers keep that one rule by not asking again.  Everything that needs the start of a lesson (the order of hand-out of a
+    student's lessons, the book of a change «с момента сохранения», the lessons that wait for a mark) calls this."""
+    from .service import AuthService  # lazy: service is heavy
+
+    try:
+        minutes, _ = AuthService._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
+    except ValueError:
+        return None
+    return bc.lesson_instant_utc(day, minutes)
+
+
+def starts_in(day: date, occurrences: Iterable[Dict[str, Any]]) -> Dict[str, datetime]:
+    """``{lesson id: start}`` of the resolved occurrences of ``day``; a lesson whose time cannot be read is left out."""
+    found: Dict[str, datetime] = {}
+    for occurrence in occurrences:
+        start = occurrence_start(day, occurrence)
+        if start is not None:
+            found[str(occurrence.get("id"))] = start
+    return found
+
+
 class LedgerLoader:
     """Loads the facts of a set of memberships (and of the memberships linked to them by transfers) and runs the ledger."""
 
-    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None) -> None:
+    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False) -> None:
         """``recalc=False``: the account WITHOUT the deduction for lessons the centre cancelled (payroll reads the money of the students as it was: PAY-F, scenario 17).
-        ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record."""
+        ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record.
+        ``preview=True`` (the window «Изменить способ оплаты?», ``regime_preview.build_preview``): the start by the schedule is read also for the lessons of TODAY - the saving the window is about is not in the history yet."""
         self.db = db
         self.org_id = org_id
         self.today = today
+        self.preview = preview
         self.closing: Set[UUID] = set(closing or ())
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
@@ -804,29 +830,19 @@ class LedgerLoader:
         ids = [m.id for m, _, _ in members]
         detail: Dict[UUID, List[tuple]] = {}
         PaymentService(self.db)._counted_lesson_dates(self.org_id, members, since=since, detail_out=detail)      # Б7.8 п. 2: the lessons of the days of a pause are IN the input - the ledger takes out the days of the pauses it knows (one place)
-        asked = {r.effective_from for r in self.settings.regimes if r.defer and r.at is not None} | {self.today}       # REGIME-PREVIEW правка 3 (А1): only the lessons of the day of a saving need their start by the schedule (today: the saving that the window is about)
+        asked = {r.effective_from for r in self.settings.regimes if r.defer and r.at is not None} | ({self.today} if self.preview else set())       # REGIME-PREVIEW правка 3 (А1): only the lessons of the day of a saving need their start by the schedule (today - only for the window: the saving it is about)
         groups = {m.id: g for m, _, g in members}
         starts: Dict[Tuple[UUID, date], Dict[str, datetime]] = {}
         for mid in ids:
             for day, lesson_id, _ in detail.get(mid, []):
                 if day in asked and (groups[mid].id, day) not in starts:
-                    starts[(groups[mid].id, day)] = self._starts_of(groups[mid], day)
+                    starts[(groups[mid].id, day)] = self.starts_of(groups[mid], day)
         for mid in ids:
             self.counted[mid] = [bl.CountedLesson(day, str(lesson_id or ""), starts.get((groups[mid].id, day), {}).get(str(lesson_id or ""))) for day, lesson_id, _ in detail.get(mid, [])]
 
-    def _starts_of(self, group: Group, day: date) -> Dict[str, datetime]:
-        """``{lesson id: start by the schedule}`` (naive UTC, ``business_clock.lesson_instant_utc``) of the lessons of the group on ``day``; a lesson whose time cannot be read is left out (it counts as «before»)."""
-        from .service import AuthService  # lazy: service is heavy
-
-        service = AuthService(self.db)
-        found: Dict[str, datetime] = {}
-        for occurrence in self._occurrences(group, day, day):
-            try:
-                minutes, _ = service._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
-            except ValueError:
-                continue
-            found[str(occurrence.get("id"))] = bc.lesson_instant_utc(day, minutes)
-        return found
+    def starts_of(self, group: Group, day: date) -> Dict[str, datetime]:
+        """``{lesson id: start by the schedule}`` (naive UTC) of the lessons of the group on ``day``, on the schedule the loader has read once; a lesson whose time cannot be read is left out (``starts_in``)."""
+        return starts_in(day, self._occurrences(group, day, day))
 
     # ---------------------------------------------------------------- the schedule (incomplete periods)
 

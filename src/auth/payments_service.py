@@ -770,7 +770,7 @@ class PaymentService:
         The history after the saving is made by the function the saving uses (``ledger_service.regime_history_after``): a second saving of the same day replaces or cancels today's version exactly as the saving will."""
         block = self._org_settings(org_id)[0] if block is None else block
         history, replaced, cancelled = ls.regime_history_after(block.get("billing_history"), self._regime_fields(before), self._regime_fields(wanted), today, bc.utc_now())
-        data = rp.build_preview(self._loader(org_id, today), today=today, history=history, replaced=replaced, cancelled=cancelled, centre_is_empty=lambda: self._centre_is_empty(org_id))
+        data = rp.build_preview(self._loader(org_id, today, preview=True), today=today, history=history, replaced=replaced, cancelled=cancelled, centre_is_empty=lambda: self._centre_is_empty(org_id))
         return RegimeImpact.model_validate(data)
 
     def _check_accounting_start(self, org_id: str, new_start: date, today: date) -> None:
@@ -835,8 +835,8 @@ class PaymentService:
 
     # -------------------------------------------------------------- loading
 
-    def _loader(self, org_id: str, today: Optional[date] = None, *, recalc: bool = True) -> ls.LedgerLoader:
-        return ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc)
+    def _loader(self, org_id: str, today: Optional[date] = None, *, recalc: bool = True, preview: bool = False) -> ls.LedgerLoader:
+        return ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc, preview=preview)
 
     # ------------------------------------------------------------ serialising
 
@@ -2580,27 +2580,11 @@ class PaymentService:
     # ------------------------------------------------- counted lessons
 
     def _scheduled_starts(self, group: Group, day: date, preloaded: Any = None) -> Dict[str, datetime]:
-        """``{lesson_id: scheduled start}`` (naive UTC) of the group's lessons on one day.
+        """``{lesson_id: scheduled start}`` (naive UTC) of the group's lessons on one day: the schedule (with overrides and one-off lessons) is the only place that knows a lesson's start time, and
+        ``ledger_service.starts_in`` the only place that reads it (a lesson whose time cannot be read is left out: it counts as "before").  ``preloaded`` (``AuthService._preload_schedule_data``) replaces the per-group queries."""
+        from .service import AuthService  # lazy: service is heavy
 
-        The schedule (with overrides and one-off lessons) is the only place that knows a lesson's
-        start time; a lesson whose time cannot be read is left out (it counts as "before").
-        ``preloaded`` (``AuthService._preload_schedule_data``) replaces the per-group queries.
-        """
-        from .service import AuthService, lesson_start_as_naive_utc  # lazy: service is heavy
-
-        service = AuthService(self.db)
-        starts: Dict[str, datetime] = {}
-        for occurrence in service._resolved_occurrences_for_group(
-            group, date_from=day, date_to=day, preloaded=preloaded
-        ):
-            try:
-                minutes, _ = service._validate_lesson_time_range(
-                    occurrence.get("startTime"), occurrence.get("endTime")
-                )
-            except ValueError:
-                continue
-            starts[str(occurrence.get("id"))] = lesson_start_as_naive_utc(day, minutes)
-        return starts
+        return ls.starts_in(day, AuthService(self.db)._resolved_occurrences_for_group(group, date_from=day, date_to=day, preloaded=preloaded))
 
     def _counted_lesson_dates(
         self,

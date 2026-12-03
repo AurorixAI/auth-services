@@ -236,8 +236,6 @@ class _Waiting:
     late moves the day his package began, so it moves the day of the switch."""
 
     def __init__(self, loader: ls.LedgerLoader, inputs: Dict[Any, bl.LedgerInput], now: datetime) -> None:
-        from .service import AuthService  # lazy: service is heavy
-
         self.now = now
         self.by_group: Dict[str, List[Tuple[date, str, datetime]]] = {}
         groups: Dict[Any, Group] = {}
@@ -255,18 +253,13 @@ class _Waiting:
             GroupAttendance.org_id == loader.org_id, GroupAttendance.group_id.in_(list(groups)), GroupAttendance.lesson_date >= min(low.values()).isoformat(),
             GroupAttendance.lesson_date <= today.isoformat()).all()
         states = {(r.group_id, r.lesson_date, r.lesson_id or ""): lesson_state.of_row(r) for r in rows}
-        service = AuthService(loader.db)
         for gid, group in groups.items():
             for occurrence in loader._occurrences(group, low[gid], today):
                 day, lesson_id = date.fromisoformat(occurrence["occurrenceDate"]), str(occurrence["id"])
                 if occurrence.get("purpose") == "extra" or states.get((gid, day.isoformat(), lesson_id), lesson_state.OPEN) != lesson_state.OPEN:
                     continue
-                try:
-                    minutes, _ = service._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))
-                except ValueError:
-                    continue
-                start = bc.lesson_instant_utc(day, minutes)
-                if start < now:
+                start = ls.occurrence_start(day, occurrence)
+                if start is not None and start < now:      # a lesson that WAITS for a mark has a known start (one that cannot be read is not shown to have begun)
                     self.by_group.setdefault(str(gid), []).append((day, lesson_id, start))
 
     def waits(self, group_id: str, inp: bl.LedgerInput, c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> bool:
