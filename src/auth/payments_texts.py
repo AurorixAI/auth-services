@@ -805,3 +805,44 @@ def transfer_balance_text(*, carried: int, charged_now: int, advance: int, debt:
     if charged_tomorrow:
         text += f". Со следующего дня начислят ещё {money(charged_tomorrow)}" + (f" (аванс останется {money(advance_tomorrow)})" if advance_tomorrow else "")
     return text
+
+
+# ---- TRANSFER-PRORATION А8: how the sum of a transfer is made (the words of the statements of both groups and of the window) ----------------------------------------------------------------------------
+
+
+def _part_words(e) -> Optional[str]:
+    """«9 уроков из 13» / «22 дня из 30» of the share a transfer cut (``None`` when the account has no period to speak of)."""
+    if e.lessons_in_part is not None and e.lessons_in_period:
+        return f"{e.lessons_in_part} {lessons_word(e.lessons_in_part)} из {e.lessons_in_period}"
+    if e.days_in_part is not None and e.days_in_period:
+        return f"{e.days_in_part} {days_word(e.days_in_part)} из {e.days_in_period}"
+    return None
+
+
+def transfer_out_sub(e, money: bool = True) -> str:
+    """The line under the row of the OLD group: «Прошло 9 уроков из 13 · начислено 485 000 из 700 000 · перешло 215 000 в «Лицей-1»» (a debt of the account is named; without the right to money - no sum)."""
+    parts = []
+    words = _part_words(e)
+    if words:
+        parts.append(f"Прошло {words}")
+    if money:
+        if e.part_amount is not None and e.price:
+            parts.append(f"начислено {num(e.part_amount)} из {num(e.price)}")
+        parts.append(f"перешло {num(e.carried_amount)} в «{e.to_group_name}»")
+        if e.debt_amount > 0:
+            parts.append(f"долг {num(e.debt_amount)} остался в «{e.from_group_name}»")
+    else:
+        parts.append(f"деньги перешли в «{e.to_group_name}»")
+    return " · ".join(parts)
+
+
+def transfer_in_sub(e, money: bool = True) -> str:
+    """The line under the row of the NEW group: «Из «Группа нац.сертификат»: оплачено 700 000, начислено 485 000 (9 уроков из 13), перешло 215 000»."""
+    words = _part_words(e)
+    if not money:
+        return f"Из «{e.from_group_name}»" + (f": прошло {words}" if words else "")
+    kept = f"начислено {num(e.kept_amount)}" + (f" ({words})" if words else "")
+    text = f"Из «{e.from_group_name}»: оплачено {num(e.paid_amount)}, {kept}, перешло {num(e.carried_amount)}"
+    if e.debt_amount > 0:
+        text += f"; долг {num(e.debt_amount)} остался в «{e.from_group_name}»"
+    return text

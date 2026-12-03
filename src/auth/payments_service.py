@@ -2247,6 +2247,27 @@ class PaymentService:
             notes.append({"code": PAID_DAYS_CODE, "message": f"Оплаченные дни — по {paid_until.strftime('%d.%m.%Y')} — перешли вместе с учеником", "date": paid_until.isoformat()})
         return notes
 
+    def explain_transfers(self, org_id: str, target_id: UUID, moment: datetime) -> List[Dict[str, Any]]:
+        """TRANSFER-PRORATION А8: the explanation (``payments_views.transfer_explained``, side ``out``: the words of the window) of the transfers INTO ``target_id`` made at ``moment`` - the answer of the window and of the record
+        say how the sum is made.  Read from the same account as the sum (``LedgerLoader.explain_transfer``); never raises (an addition to a transfer)."""
+        from . import payments_views as pv  # lazy: the views import this module
+
+        try:
+            if moment.tzinfo is not None:
+                moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+            links = self.db.query(MembershipTransfer).filter(MembershipTransfer.to_membership_id == target_id, MembershipTransfer.at == moment, MembershipTransfer.voided_at.is_(None)).all()
+            loader = self._loader(org_id, ps.business_date(moment))
+            loader.load_facts([target_id, *[t.from_membership_id for t in links]])
+            out = []
+            for link in links:
+                found = pv.transfer_explained(loader, link, side="out")
+                if found is not None:
+                    out.append(found.model_dump(mode="json"))
+            return out
+        except Exception:
+            logger.exception("could not explain the transfer into membership %s", target_id)
+            return []
+
     # ------------------------------------------------ transfer: what the account the money lands on looks like (stage walk D-6)
 
     def account_after(self, org_id: str, membership_id: UUID, moment: datetime, *, tomorrow: bool = False) -> Optional[Dict[str, int]]:

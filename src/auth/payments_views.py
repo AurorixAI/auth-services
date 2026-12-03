@@ -17,6 +17,7 @@ from . import pay_upcoming
 from . import payment_status as ps
 from . import payments_texts as tx
 from .payments_schemas import (
+    TransferExplainedOut,
     Allocation,
     AllocationSummary,
     MoneyRow,
@@ -802,3 +803,13 @@ def allocation_text(ledger: bl.Ledger, credit_id: str) -> str:
     # the advance goes last, the cut-offs after it
     parts.sort(key=lambda p: {"аванс": 1, "возвращено": 2, "деньги перешли в другую группу": 3}.get(p[0], 0))
     return tx.allocation_summary(parts)
+
+
+def transfer_explained(loader, link, *, side: str, money: bool = True) -> Optional[TransferExplainedOut]:
+    """TRANSFER-PRORATION А8: the explanation of the sum of a transfer for one side of it (``side`` = ``in`` the new group / ``out`` the old one): the fields of ``LedgerLoader.explain_transfer`` and the words of the dictionary (``tx.transfer_in_sub`` /
+    ``tx.transfer_out_sub``) - the screen and the Excel only show them.  ``None`` when the account could not be read."""
+    found = loader.explain_transfer(link)
+    if found is None:
+        return None
+    fields = {name: getattr(found, name) for name in found.__dataclass_fields__}
+    return TransferExplainedOut(**fields, sub=(tx.transfer_in_sub if side == "in" else tx.transfer_out_sub)(found, money))

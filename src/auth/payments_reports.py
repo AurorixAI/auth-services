@@ -125,7 +125,8 @@ class PaymentsReports:
                 seg = segments[e.ref_id]
                 title = f"Стоимость {tx.period_text(seg.period_start, seg.period_end)}" if seg.kind == "period" else (
                     f"Стоимость: пакет №{seg.package_no} ({tx.period_text(seg.period_start, seg.period_end)})")
-                rows.append(StatementRow(type="charge", title=title, details=StatementDetails(segment=pv.segment_out(seg, entry.due)), **common))
+                cut = f"до {tx.ddmm(seg.until)} ({seg.lessons_in_part} {tx.lessons_word(seg.lessons_in_part)} из {seg.lessons_in_period})" if seg.until is not None and seg.lessons_in_part is not None else None      # А8: the words of the server, no «с 11.11 … до 02.12» twice
+                rows.append(StatementRow(type="charge", title=title, sub=cut, details=StatementDetails(segment=pv.segment_out(seg, entry.due)), **common))
             elif e.kind == "opening_debt":
                 seg = segments[e.ref_id]
                 rows.append(StatementRow(type="opening_debt", title=f"Долг на начало учёта на {seg.period_start.strftime('%d.%m.%Y')}",
@@ -175,14 +176,16 @@ class PaymentsReports:
             elif e.kind == bl.TRANSFER_IN:
                 t = transfers[e.ref_id]
                 name = group_name(t.from_membership_id)
-                rows.append(StatementRow(type="transfer_in", title=f"Деньги ученика перешли из группы «{name}»", details=StatementDetails(
-                    from_group_name=name, from_membership_id=str(t.from_membership_id),
+                explained = pv.transfer_explained(loader, t, side="in")
+                rows.append(StatementRow(type="transfer_in", title=f"Деньги ученика перешли из группы «{name}»", sub=explained.sub if explained else None, details=StatementDetails(
+                    from_group_name=name, from_membership_id=str(t.from_membership_id), transfer=explained,
                     allocations=pv.allocations_of(ledger, e.ref_id)), **common))
             elif e.kind == bl.TRANSFER_OUT:
                 t = transfers[e.ref_id]
                 name = group_name(t.to_membership_id)
-                rows.append(StatementRow(type="transfer_out", title=f"Деньги ученика перешли в группу «{name}»", details=StatementDetails(
-                    to_group_name=name, to_membership_id=str(t.to_membership_id)), **common))
+                explained = pv.transfer_explained(loader, t, side="out")
+                rows.append(StatementRow(type="transfer_out", title=f"Деньги ученика перешли в группу «{name}»", sub=explained.sub if explained else None, details=StatementDetails(
+                    to_group_name=name, to_membership_id=str(t.to_membership_id), transfer=explained), **common))
         if date_from or date_to:
             rows = [r for r in rows if (not date_from or r.date >= date_from) and (not date_to or r.date <= date_to)]
         voided: List[StatementRow] = []

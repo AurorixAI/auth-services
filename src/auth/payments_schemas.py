@@ -1119,6 +1119,27 @@ class StatementSummary(UnpaidFields, PayModel):
     reconciles: bool = True  # charged - paid - transferred_in - written_off - recalculated + refunded + transferred_out == debt - advance
 
 
+class TransferExplainedOut(PayModel):
+    """TRANSFER-PRORATION А8: how the sum of a transfer is made (one function with the sum: ``LedgerLoader.explain_transfer``).  ``carried_amount`` = ``paid_amount - kept_amount`` when above 0 and always equals the sum of the transfer; the
+    share of the cut period is lessons (``lessons_in_part`` / ``lessons_in_period``) or, for a group with no schedule, days."""
+
+    paid_amount: int
+    kept_amount: int
+    carried_amount: int
+    debt_amount: int = 0
+    part_from: Optional[date_type] = None
+    part_to: Optional[date_type] = None
+    lessons_in_part: Optional[int] = None
+    lessons_in_period: Optional[int] = None
+    days_in_part: Optional[int] = None
+    days_in_period: Optional[int] = None
+    part_amount: Optional[int] = None
+    price: Optional[int] = None
+    from_group_name: str = ""
+    to_group_name: str = ""
+    sub: str = ""          # the words of the server for the line under the row (the side of the row the answer belongs to)
+
+
 class StatementDetails(PayModel):
     """The part of a row that depends on its ``type`` (the other fields are null)."""
 
@@ -1138,6 +1159,7 @@ class StatementDetails(PayModel):
     text: Optional[str] = None  # writeoff: «использовано N сум», only when ``used`` < ``amount``
     from_group_name: Optional[str] = None  # transfer_in
     from_membership_id: Optional[str] = None
+    transfer: Optional[TransferExplainedOut] = None  # transfer_in, transfer_out (А8)
     to_group_name: Optional[str] = None  # transfer_out
     to_membership_id: Optional[str] = None
     recalc: Optional[RecalcOut] = None  # PAY-F: recalc
@@ -1169,6 +1191,7 @@ class StatementRow(PayModel):
     text: Optional[str] = None  # PAY-TAILS Б1.5: the quiet line of a record - a forgiveness: «использовано 35 000 сум» (only when less was used than entered; the same words as ``details.text``)
     # PAY-DUE 10.11: what is open on the row ITSELF today.  A charge: the unpaid part of THIS charge named by ``pay_due`` (``paid`` = «Оплачено», ``due`` = «К оплате N», ``debt`` = «Долг N»); a payment: ``advance``
     # («Аванс N») while a part of it is not laid on the charges yet, else null; a transfer, a refund, a write-off: null.
+    sub: Optional[str] = None  # TRANSFER-PRORATION А8: the quiet line under a transfer row (how the sum is made) and under the charge of a period cut by a leaving («до 02.12 (9 уроков из 13)")
     open_amount: Optional[int] = None
     open_name: Optional[Literal["paid", "forgiven", "closed", "due", "debt", "advance"]] = None
     open_text: Optional[str] = None
