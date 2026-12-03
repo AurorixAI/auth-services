@@ -736,3 +736,21 @@ def test_a8_examples_of_the_answers_of_the_server_for_the_screens(pg_session, cl
     window = transfer(w, s, a, b, dry=True)
     done = transfer(w, s, a, b)
     dump("transfer-unpaid.json", {"window": window, "done": done, "statement_old": statement(w, member(w, s, a)), "statement_new": statement(w, member(w, s, b))})
+
+
+def test_a_saved_sheet_of_the_payroll_does_not_change_when_a_student_leaves_by_the_new_share(pg_session, clock):
+    # PAYROLL: the sheet of November is saved on 26.11 (the owner paid, one lesson held); then a student leaves (his share is cut by lessons now): the SAVED sheet is the same, to the sum (a closed sheet is a fact).
+    from tests.payroll_b1_helpers import MON, ORG, build, choose, hold, save_sheet
+
+    w, g, people, members = build(pg_session, clock)
+    choose(w, "paid")
+    hold(w, g, people, "2026-11-02", MON)
+    saved = save_sheet(w)
+    assert saved.status_code in (200, 201), saved.text
+    owner = client(w, "owner")
+    before = owner.get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()
+    assert before and before[0]["total_amount"] > 0, before
+    r = owner.post(f"{API}/org/groups/{g.id}/students/{people[0].id}/leave", json={})
+    assert r.status_code == 200, r.text
+    after = owner.get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()
+    assert [(x["teacher_id"], x["total_amount"], x.get("revision")) for x in after] == [(x["teacher_id"], x["total_amount"], x.get("revision")) for x in before]
