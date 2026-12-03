@@ -94,7 +94,8 @@ def test_a_to_b_to_c_the_same_day_b_charges_nothing_and_the_money_goes_whole_to_
     assert numbers(world, s0, c)[5] == carried_to_b > 0
 
 
-def test_written_down_and_taken_out_the_same_day_into_a_group_with_a_lesson_today_charges_nothing_and_there_is_nothing_to_forgive(world, fixed_today, morning):
+def test_written_down_and_taken_out_the_same_morning_before_the_lesson_of_the_day_charges_nothing_and_there_is_nothing_to_forgive(world, fixed_today, morning):
+    # the whole test stands at 09:00 (``morning``): the lesson of 10:00 has not begun when he is taken out - A7: a stay with no lesson inside charges nothing; with the lesson inside (taken out at 12:00) see ``test_transfer_proration_fix2_pg::test_p7_*``
     a, b, c = three(world, fixed_today)
     s = world.students[1]
     add(world, s, group=b, mode="add")

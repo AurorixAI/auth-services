@@ -313,3 +313,36 @@ def test_p8_the_second_stay_in_a_group_after_a_cancelled_transfer_is_charged_by_
         transfer(w, s, source, target)
     led, seg = book(w, clock, s, b)
     assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period, led.charged) == (39_000, 1, 18, 39_000)
+
+
+# ============================================================================================================ П7 (А7 through the API and the clock): written down at 09:00, the lesson of 10:00 is not marked, taken out at 12:00
+
+
+@pytest.mark.parametrize("label, block, share, lessons", [("common", COMMON, 54_000, 13), ("own", {}, 50_000, 14)])
+def test_p7_written_down_before_the_lesson_taken_out_after_it_with_no_mark_pays_one_lesson_the_window_is_the_record_the_refund_is_the_rest(pg_session, clock, label, block, share, lessons):
+    # A = Mon / Fri 18:00 + Wed 10:00, 700 000.  Wed 02.12: the student is written down at 09:00 (the lesson of 10:00 is the first one), pays 700 000 at 09:10, the lesson is held by nobody's mark, he is taken out at 12:00.
+    # The common month December: 13 lessons (2 4 7 9 11 14 16 18 21 23 25 28 30) -> 700 000 x 1 / 13 = 53 846 -> 54 000; the personal period 02.12 - 01.01: 14 lessons (the same and Fri 01.01) -> 700 000 x 1 / 14 = 50 000.
+    # The window of the leaving says the same share and the advance 700 000 - share; the record equals the window; the refund of the advance is allowed up to it, a rouble more is refused.
+    w = build_org(pg_session, salt=label)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **block)
+    new = fresh_student(w, "Один урок")
+    clock.set("2026-12-02 09:00")
+    add_at(w, a, new, pay_from="2026-12-02")
+    mn = member(w, new, a)
+    clock.set("2026-12-02 09:10")
+    r = client(w, "owner").post(f"{API}/org/memberships/{mn.id}/payments", json={"amount": 700_000, "paid_on": "2026-12-02", "method": "cash"})
+    assert r.status_code == 201, r.text
+    clock.set("2026-12-02 12:00")
+    r = client(w, "owner").get(f"{API}/org/groups/{a.id}/students/{new.id}/leave-preview")
+    assert r.status_code == 200, r.text
+    (item,) = r.json()["memberships"]
+    window = item["money"]
+    assert (window["charged_after_leave"], window["advance"]) == (share, 700_000 - share)
+    leave(w, new, a, expected_advance=window["advance"], expected_unpaid=window["unpaid"], expected_as_of="2026-12-02")
+    led, seg = book(w, clock, new, a)
+    assert (led.charged, led.advance, led.debt) == (share, 700_000 - share, 0)
+    assert (seg.lessons_in_part, seg.lessons_in_period, seg.amount) == (1, lessons, share)
+    over = client(w, "owner").post(f"{API}/org/memberships/{mn.id}/refunds", json={"amount": 700_000 - share + 1, "method": "cash", "reason": "ученик ушёл"})
+    assert over.status_code == 422 and over.json()["detail"]["refundable"] == 700_000 - share
+    ok = client(w, "owner").post(f"{API}/org/memberships/{mn.id}/refunds", json={"amount": 700_000 - share, "method": "cash", "reason": "ученик ушёл"})
+    assert ok.status_code == 201, ok.text
