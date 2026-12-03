@@ -8,7 +8,7 @@ from tests.money1b_helpers import add, fresh_student
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_money2_sameday_pg import numbers, three
 from tests.test_money2_stage2fix_pg import forgive, leave, window, writeoffs_of
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner, stay  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, stay, morning  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 
@@ -32,7 +32,7 @@ def auto_lines(world):
     return [l for l in world.db.query(GroupAudit).filter(GroupAudit.org_id == world.org.id, GroupAudit.action == "payment_writeoff_void").all() if (l.snapshot or {}).get("auto")]
 
 
-def test_f1_a_forgiveness_of_the_real_old_debt_of_a_returned_student_is_not_cancelled_by_the_closing_of_the_empty_stay(world, fixed_today):
+def test_f1_a_forgiveness_of_the_real_old_debt_of_a_returned_student_is_not_cancelled_by_the_closing_of_the_empty_stay(world, fixed_today, morning):
     # the old debt 150 000 is forgiven today (the new stay of today charges its own 38 000 on top, so the forgiveness is allowed); the new stay is taken out without a mark: it is of no day,
     # the real debt 150 000 stays and the forgiveness of 150 000 covers it -> debt 0, the forgiveness LIVE, no automatic cancel in the journal.  The window says the same as the record.
     s, b, m, debt = old_debtor(world, fixed_today)
@@ -46,7 +46,7 @@ def test_f1_a_forgiveness_of_the_real_old_debt_of_a_returned_student_is_not_canc
     assert auto_lines(world) == []
 
 
-def test_f1_partial_only_the_forgiveness_that_would_stand_as_an_advance_is_cancelled_the_latest_first(world, fixed_today):
+def test_f1_partial_only_the_forgiveness_that_would_stand_as_an_advance_is_cancelled_the_latest_first(world, fixed_today, morning):
     # forgiven 150 000 (the old debt) and then 5 000 more (covers today's lesson of the open stay); the stay of today is taken out: the real debt is 150 000 -> the LATEST forgiveness (5 000) would be an advance
     # and is cancelled, the 150 000 one stays (without it the debt would be positive).
     s, b, m, debt = old_debtor(world, fixed_today)
@@ -62,7 +62,7 @@ def test_f1_partial_only_the_forgiveness_that_would_stand_as_an_advance_is_cance
     assert [l.snapshot["writeoff_id"] for l in auto_lines(world)] == [second]
 
 
-def test_f1_a_forgiveness_given_to_the_empty_stay_with_no_old_debt_is_still_cancelled(world, fixed_today):
+def test_f1_a_forgiveness_given_to_the_empty_stay_with_no_old_debt_is_still_cancelled(world, fixed_today, morning):
     # recorded -> forgiven 38 000 -> taken out without a mark: nothing is owed without it -> cancelled (as before)
     a, b, c = three(world, fixed_today)
     s = fresh_student(world, "Простили")
@@ -91,7 +91,7 @@ def recorded_forgiven_taken_out(world, fixed_today):
     return s, b, m
 
 
-def test_f2_the_cancel_of_the_leaving_names_the_forgiveness_that_was_cancelled_and_is_not_back(world, fixed_today):
+def test_f2_the_cancel_of_the_leaving_names_the_forgiveness_that_was_cancelled_and_is_not_back(world, fixed_today, morning):
     # recorded -> forgiven 38 000 -> taken out (the forgiveness is cancelled by the closing) -> back today: the stay goes on, the debt of the open stay is there again, the forgiveness is NOT back
     from src.models.auth import GroupAudit
 
@@ -108,7 +108,7 @@ def test_f2_the_cancel_of_the_leaving_names_the_forgiveness_that_was_cancelled_a
     assert [SAID in r["text"] for r in rows] == [True], rows                                # the line of the journal says the same
 
 
-def test_f2_without_the_money_right_the_field_is_a_sign_without_the_sum(world, fixed_today):
+def test_f2_without_the_money_right_the_field_is_a_sign_without_the_sum(world, fixed_today, morning):
     from tests.test_money2_wave_b_pg import _admin
 
     s, b, m = recorded_forgiven_taken_out(world, fixed_today)

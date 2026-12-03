@@ -414,8 +414,11 @@ def test_t10b_a_coded_refusal_in_the_middle_of_a_batch_the_others_are_written_an
     a, b, c = groups3(world, fixed_today)
     s0, s1, s2 = world.students
     s3 = fresh_student(world, "Четвёртый")
+    # TRANSFER-PRORATION А7 (was: a stay of one day made real by a counted mark): a stay is a day of the student when a lesson of the group BEGAN inside its moments - the mark decides nothing.  s2 came yesterday (19.11), so his stay 19.11 - 20.11
+    # holds the lesson of 20.11 10:00 (it began before the leaving at 12:00): he left TODAY with a day, as the test needs.
+    fixed_today(DAY - timedelta(days=1))
     add(world, s2, group=b, mode="add")
-    hold_lessons(world, s2, [DAY], group=b)
+    fixed_today(DAY)
     pay(world, s2, b, amount=500_000)
     assert owner(world).post(f"{API}/org/groups/{b.id}/students/{s2.id}/leave", json={}).status_code == 200
     r = owner(world).post(f"{API}/org/memberships/{mid(world, s2, b)}/refunds", json={"amount": 40_000, "method": "cash", "reason": "Выбыл"})

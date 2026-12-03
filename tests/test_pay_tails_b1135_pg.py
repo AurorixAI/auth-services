@@ -14,7 +14,7 @@ The ORACLE of each: the same leaving and return, A entered at once as 17 - 19 (n
 from datetime import date
 
 from tests.money1b_helpers import add
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 from tests.test_pay_tails_b11_pg import om_at
 from tests.test_pay_tails_b13_pg import edit_pause
 from tests.test_pay_tails_b14_pg import new_pause, void_pause

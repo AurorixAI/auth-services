@@ -9,7 +9,7 @@ from tests.pg_world import give_price, needs_pg, pg_session, world  # noqa: F401
 from tests.test_money2_fix_r3_pg import leave, periods_billing_from
 from tests.test_money2_transfer_a_pg import groups3, joined, pause, snap
 from tests.test_payments_service_pg import pay
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 
@@ -75,7 +75,7 @@ def test_m2_a_bulk_transfer_with_a_common_price_does_not_touch_the_returning_one
     assert [r[1] for r in prices(world, s0, b)] == [400_000] and membership(world, s0, a).is_active is False
 
 
-def test_m1_the_forgiveness_cancelled_at_the_leaving_is_in_the_row_with_the_sum_only_for_the_money_right(world, fixed_today):
+def test_m1_the_forgiveness_cancelled_at_the_leaving_is_in_the_row_with_the_sum_only_for_the_money_right(world, fixed_today, morning):
     from tests.test_money2_stage3_pg import recorded_forgiven_taken_out
     from tests.test_money2_wave_b_pg import _admin
 

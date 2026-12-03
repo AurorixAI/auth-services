@@ -192,10 +192,13 @@ def test_b1_the_default_of_the_dialog_carries_the_ready_phrase_of_every_case(wor
     assert got["default_pay_from"] > got["today"]                                        # the first lesson is a coming day: «ближайшее», not «сегодня»
     assert got["text"] == f"Оплата с {D.fromisoformat(got['default_pay_from']).strftime('%d.%m.%Y')} — ближайшее занятие группы"
     assert got["text"] == make_client(w, user=w.admin).get(f"{API}/org/groups/{w.group.id}/pay-from-default").json()["text"]       # a phrase without a sum: the same for the administrator
-    opening_world(w, fixed_today, schedule=[slot("wed", 3, "2026-10-21")])              # today 21.10.2026 is a Wednesday: the group has a lesson today
+    opening_world(w, fixed_today, schedule=[slot("wed", 3, "2026-10-21", "18:00", "19:00")])              # today 21.10.2026 is a Wednesday, the clock of the test 12:00: the lesson of 18:00 is still to come
     got = owner(w).get(f"{API}/org/groups/{w.group.id}/pay-from-default").json()
     assert got["first_lesson"] == got["default_pay_from"] == got["today"] == "2026-10-21"
     assert got["text"] == "Оплата с 21.10.2026 — сегодня у группы занятие"
+    opening_world(w, fixed_today, schedule=[slot("wed", 3, "2026-10-21", "10:00", "11:00")])              # TRANSFER-PRORATION А3 (FIX1 Ф2): the lesson of 10:00 began before the 12:00 of the window - the next one is Wed 28.10
+    got = owner(w).get(f"{API}/org/groups/{w.group.id}/pay-from-default").json()
+    assert got["first_lesson"] == got["default_pay_from"] == "2026-10-28" and got["text"] == "Оплата с 28.10.2026 — ближайшее занятие группы"
 
 
 def test_b1_the_phrase_of_the_default_names_the_start_of_the_accounting_when_it_moves_the_day(world, fixed_today):

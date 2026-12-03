@@ -103,7 +103,7 @@ def test_the_sentences_of_a_payment_and_of_a_payout_use_the_words_of_the_diction
     assert "Выплачено вперёд 74 166 сум" in open_text and "переплачено" not in open_text and "уменьшит следующую выплату" in open_text
     assert tx.payout_text(state="settled", saved_total=1, fresh_total=None, target=0, paid=0, balance=0, carry_used=30_000) == "Закрыто выплатой прошлого месяца: 30 000 сум"
     assert tx.payout_change_text(-45_000) == "После сохранения зарплата изменилась на −45 000 сум. Сохраните новую сумму, чтобы учесть изменение"
-    assert tx.transfer_balance_text(carried=640_000, charged_now=280_000, advance=360_000, debt=0, charged_tomorrow=0, advance_tomorrow=0, group_name="Геометрия 8") == (
+    assert tx.transfer_balance_text(carried=640_000, charged_now=280_000, advance=360_000, debt=0, group_name="Геометрия 8") == (
         "Деньги ученика — 640 000 сум — переходят в группу «Геометрия 8»: сразу 280 000 сум пойдут на остаток месяца; аванс останется 360 000 сум")
 
 
@@ -191,6 +191,7 @@ def test_the_sentences_built_from_big_sums_never_break_inside_a_sum_and_a_file_h
     from datetime import date
 
     from src.auth import export_safety, money_effects as effects, payments_texts as tx, xlsx_style
+    from src.auth.ledger_service import TransferExplained
 
     big = 1_234_567_890
     texts = [
@@ -198,7 +199,8 @@ def test_the_sentences_built_from_big_sums_never_break_inside_a_sum_and_a_file_h
         tx.payout_text(state="due", saved_total=1, fresh_total=None, target=big, paid=1_000, balance=big - 1_000),
         tx.open_month_payout_text(state="overpaid", accrued=big, paid=big * 2, balance=-big), tx.payout_change_text(-big),
         tx.summary_text(debt_paid=big, debt_before=big, due_paid=big, due_before=big, advance=big, debt_after=big, paid_until_after=date(2026, 10, 15)),
-        tx.transfer_balance_text(carried=big, charged_now=big, advance=big, debt=big, charged_tomorrow=big, advance_tomorrow=big, group_name="Г"),
+        tx.transfer_balance_text(carried=big, charged_now=big, advance=big, debt=big, group_name="Г"), tx.transfer_new_group_text("Г", date(2026, 10, 15), big, big), tx.transfer_in_sub(TransferExplained(paid_amount=big, kept_amount=big // 2, carried_amount=big // 2, debt_amount=big, part_from=None, part_to=None, lessons_in_part=9, lessons_in_period=13, days_in_part=None, days_in_period=None, part_amount=big // 3, price=big, from_group_name="А", to_group_name="Б", past_amount=big, recalc_amount=big, forgiven_amount=big)),
+        tx.cut_period_sub(lessons_in_part=9, lessons_in_period=13, days_in_part=15, days_in_period=30, price=big),
         tx.price_change_warning(date(2026, 9, 1), date(2026, 9, 30), big, big * 2), tx.collection_text(big, big * 2, 50), tx.balance_text(-big), tx.recalc_text(big, date(2026, 10, 21)),
         effects.text_of([], [{"month": "2026-10", "state": "closed", "teacherName": "Э", "changedBy": big, "driftAfter": big * 2}], done=True),
         effects.deduction_text([{"amount": big}], done=False), effects.recalc_text([{"amount": big}], done=False),

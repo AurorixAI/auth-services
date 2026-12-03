@@ -42,23 +42,25 @@ def probe(w, g, s):
     return m
 
 
-def test_om_the_probe_says_the_money_of_the_second_group_and_the_write_agrees(world, fixed_today):
+def test_om_the_probe_and_the_write_agree_and_no_lesson_is_handed_to_the_group_that_leaves(world, fixed_today):
+    # TRANSFER-PRORATION А3 (was: «сегодняшний урок оплачен в группе А», 500 000 -> 400 000): B was written down at 09:00 (before the lesson of 10:00 of Fri 20.11), A is left at 12:00 (the lesson of 10:00 began before): each group is charged for the lessons of
+    # ITS OWN stay, no day is handed over, so the second group has nothing to say and its month stays 500 000 (13 lessons 100 000 each, from Fri 20.11: 20 23 25 27 30 = 5 of 13 of 1 300 000 = 500 000).
     a, b, s = om_pair(world, fixed_today)
-    assert account(world, membership(world, s, b).id, D(2026, 11, 30)).charged == 500_000            # before: B begins today (read when the month has begun)
+    assert account(world, membership(world, s, b).id, D(2026, 11, 30)).charged == 500_000
     m = probe(world, a, s)
-    assert m["others"] == [f"В группе «Английский 7»: {N(500_000)} → {M(400_000)} — сегодняшний урок оплачен в группе «Математика 7»"]
+    assert m["others"] == []
     assert [x["text"] for x in m["recalc"]["lines"]] == [f"Ноябрь: {N(600_000)} → {M(450_000)}"] and m["recalc"]["lines"][0]["basis_text"] == "пересчёт по день ухода · 9 уроков из 12"
     done = owner(world).post(f"{API}/org/groups/{a.id}/students/{s.id}/leave", json={}).json()
     assert done["others"] == m["others"]
-    assert account(world, membership(world, s, b).id, D(2026, 11, 30)).charged == 400_000            # the probe was the write: B begins on Monday 23.11 (the lesson of Friday 20.11 is A's)
+    assert account(world, membership(world, s, b).id, D(2026, 11, 30)).charged == 500_000            # the probe was the write
 
 
-def test_om_a_return_to_a_the_same_day_takes_the_line_away_and_b_charges_from_today_again(world, fixed_today):
+def test_om_a_return_to_a_the_same_day_leaves_b_as_it_was(world, fixed_today):
     a, b, s = om_pair(world, fixed_today)
     assert owner(world).post(f"{API}/org/groups/{a.id}/students/{s.id}/leave", json={}).status_code == 200
     add(world, s, group=a, mode="add")                                          # back the same day: the leaving is cancelled
     assert account(world, membership(world, s, b).id, D(2026, 11, 30)).charged == 500_000
-    assert probe(world, a, s)["others"] == [f"В группе «Английский 7»: {N(500_000)} → {M(400_000)} — сегодняшний урок оплачен в группе «Математика 7»"]
+    assert probe(world, a, s)["others"] == []
 
 
 def test_a_group_that_began_earlier_is_not_moved(world, fixed_today):
@@ -96,7 +98,7 @@ def test_the_archive_probe_and_the_write_agree_for_a_group_added_today(world, fi
 
 
 def test_a_transfer_says_when_the_new_group_begins_to_charge(world, fixed_today):
-    # a student only in A (since 02.11) moves to B on Friday 20.11 12:00: A keeps its lesson of 10:00, B begins to charge from its first lesson from the moment of the transfer - Monday 23.11 (TRANSFER-PRORATION А3: the sentence names that lesson; it said «с 21.11», the Saturday, the day after)
+    # a student only in A (since 02.11) moves to B on Friday 20.11 12:00: A keeps its lesson of 10:00, B begins to charge from its first lesson from the moment of the transfer - Monday 23.11 (TRANSFER-PRORATION А3: the sentence names that lesson; it said «с 21.11», the Saturday, the day after).  FIX1 Ф10: the sentence is ONE line of the window (``transfer_balance_after``): the lessons of B from 23.11 (23 25 27 30 = 4 of 13 x 100 000 = 400 000), nothing came with the student (A is unpaid): 400 000 to pay
     a, b, s = om_pair(world, fixed_today)
     t = fresh_student(world, "Один")
     fixed_today(D(2026, 11, 2))
@@ -104,7 +106,7 @@ def test_a_transfer_says_when_the_new_group_begins_to_charge(world, fixed_today)
     fixed_today(D(2026, 11, 20))
     r = owner(world).post(f"{API}/org/groups/{b.id}/students/{t.id}", params={"mode": "transfer", "dry_run": "true"}, json={"from_group_id": str(a.id)})
     assert r.status_code == 200, r.text
-    assert r.json()["others"] == ["Начисление в группе «Английский 7» начнётся с 23.11"] and r.json()["recalc"]["lines"][0]["text"] == f"Ноябрь: {N(600_000)} → {M(450_000)}"
+    assert r.json()["others"] == [] and [x["message"] for x in r.json()["warnings"] if x["code"] == "transfer_balance_after"] == [f"В «Английский 7» с 23.11: {N(400_000)}, к оплате {N(400_000)}"] and r.json()["recalc"]["lines"][0]["text"] == f"Ноябрь: {N(600_000)} → {M(450_000)}"
 
 
 def test_the_second_group_written_down_today_begins_today_and_has_no_forecast_after_the_leaving_of_the_first(world, fixed_today):
@@ -127,8 +129,7 @@ def test_the_second_group_written_down_today_begins_today_and_has_no_forecast_af
 
 
 def test_b6_7_a_caller_without_the_right_to_money_gets_the_words_about_the_second_group_without_a_sum(world, fixed_today):
-    # the same worlds as above, read by an administrator without the right to money: the sentence of the personal period has no sum in it and is given as it is; the sentence of the common month says the sum
-    # falls but not how much (it had 500 000 -> 400 000 for the owner); (a student who owes cannot be removed by him at all: 403, so the window is the place of the words); the block of the sums (``recalc``, ``money``) stays null
+    # the same world as above, read by an administrator without the right to money: no sentence about the second group (nothing is handed over); the block of the sums (``recalc``, ``money``) stays null
     from tests.pg_world import make_client
 
     admin = make_client(world, user=world.admin)
@@ -136,9 +137,8 @@ def test_b6_7_a_caller_without_the_right_to_money_gets_the_words_about_the_secon
     r = admin.get(f"{API}/org/groups/{a.id}/students/{s.id}/leave-preview")
     assert r.status_code == 200, r.text
     (m,) = r.json()["memberships"]
-    free = ["В группе «Английский 7» сумма месяца станет меньше: сегодняшний урок оплачен в группе «Математика 7»"]
-    assert m["others"] == free and m["recalc"] is None and m["money"] is None
-    assert "000" not in str(m["others"]) and probe(world, a, s)["others"] != free          # the owner still gets the sums
+    assert m["others"] == [] and m["recalc"] is None and m["money"] is None          # no lesson is handed to the group that leaves (А3): no sentence about the second group, for anybody
+    assert probe(world, a, s)["others"] == []
 
 
 def test_b6_7_the_personal_period_sentence_is_the_same_for_a_caller_without_the_right(world, fixed_today):

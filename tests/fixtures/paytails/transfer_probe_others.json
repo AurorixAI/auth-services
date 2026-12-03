@@ -1,8 +1,19 @@
 {
  "as_of": "2026-11-20",
  "billing": null,
- "carried": [],
- "carry_after": null,
+ "carried": [
+  {
+   "code": "transfer_balance_after",
+   "message": "В «Английский 7» с 23.11: 400 000, к оплате 400 000"
+  }
+ ],
+ "carry_after": {
+  "carried": 0,
+  "charge": 400000,
+  "due": 400000,
+  "first_day": "2026-11-23",
+  "text": "В «Английский 7» с 23.11: 400 000, к оплате 400 000"
+ },
  "closing_prices": [],
  "display_id": "AL-002",
  "dry_run": true,
@@ -12,14 +23,6 @@
   "money_text": null,
   "moves": [],
   "stays": [
-   {
-    "amount": 0,
-    "code": "money_stays",
-    "group_id": "id-5",
-    "group_name": "Математика 7",
-    "membership_id": "id-4",
-    "text": "Переносить нечего: в группе «Математика 7» нет аванса"
-   },
    {
     "amount": 450000,
     "code": "debt",
@@ -31,7 +34,6 @@
    }
   ],
   "texts": [
-   "Переносить нечего: в группе «Математика 7» нет аванса",
    "Останется долг 450 000 сум"
   ]
  },
@@ -40,15 +42,13 @@
  "leave_undo": null,
  "membership_id": "id-3",
  "mode": "transfer",
- "others": [
-  "Начисление в группе «Английский 7» начнётся с 23.11"
- ],
+ "others": [],
  "past_balances": [],
  "recalc": {
   "lines": [
    {
     "after": 450000,
-    "basis_text": "пересчёт по день ухода · 9 уроков из 12",
+    "basis_text": "пересчёт по день перевода · 9 уроков из 12",
     "before": 600000,
     "done": false,
     "label": "Ноябрь",
@@ -65,6 +65,7 @@
    "days_in_part": null,
    "days_in_period": null,
    "debt_amount": 450000,
+   "forgiven_amount": 0,
    "from_group_name": "Математика 7",
    "kept_amount": 450000,
    "lessons_in_part": 9,
@@ -73,10 +74,16 @@
    "part_amount": 450000,
    "part_from": "2026-11-03",
    "part_to": "2026-11-20",
+   "past_amount": 0,
    "price": 600000,
-   "sub": "Прошло 9 уроков из 12 · начислено 450 000 из 600 000 · перешло 0 в «Английский 7» · долг 450 000 остался в «Математика 7»",
+   "recalc_amount": 0,
    "to_group_name": "Английский 7"
   }
  ],
- "warnings": []
+ "warnings": [
+  {
+   "code": "transfer_balance_after",
+   "message": "В «Английский 7» с 23.11: 400 000, к оплате 400 000"
+  }
+ ]
 }

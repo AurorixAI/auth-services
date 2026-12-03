@@ -1,4 +1,6 @@
 """Money-1 pack B: shared helpers of the PostgreSQL tests (a group with a real schedule, the account of a membership through the real loader)."""
+import contextlib
+import os
 from datetime import date
 
 from sqlalchemy.orm.attributes import flag_modified
@@ -74,9 +76,37 @@ def fresh_student(w, name="Новенький"):
     return student
 
 
-def add(w, student, *, client=None, expect=200, mode="add", group=None, **params):
-    """«Добавить в группу» through the route; ``pay_from`` and the like go into the body, ``dry_run`` into the query."""
-    from tests.test_pay2_api_pg import API, owner
+@contextlib.contextmanager
+def clock_at(hhmm: str):
+    """The wall time (Tashkent) of the frozen clock of ``fixed_today`` for a moment; the day stays the one of the test."""
+    from tests.test_pay2_api_pg import CLOCK_AT
+
+    before = CLOCK_AT["hhmm"]
+    CLOCK_AT["hhmm"] = hhmm
+    try:
+        yield
+    finally:
+        CLOCK_AT["hhmm"] = before
+
+
+def _was_in(w, student, group) -> bool:
+    from src.models.auth import StudentGroup
+
+    return w.db.query(StudentGroup).filter_by(student_id=student.id, group_id=group.id).first() is not None
+
+
+MORNING = "09:00"          # the clock of the tests stands at 12:00 and the lessons of the test groups are at 10:00: a student «written down in the morning» comes BEFORE the lesson of the day (TRANSFER-PRORATION А3: a lesson that began before the coming is not his)
+
+
+def add(w, student, *, client=None, expect=200, mode="add", group=None, at=None, **params):
+    """«Добавить в группу» through the route; ``pay_from`` and the like go into the body, ``dry_run`` into the query.  ``at``: the wall time of the adding (default: the MORNING for an adding, the clock of the test for a transfer)."""
+    from tests.test_pay2_api_pg import API, CLOCK_AT, owner
+
+    if at is None and mode == "add" and "ALGO_TEST_CLOCK" not in os.environ and CLOCK_AT["hhmm"] is None and not _was_in(w, student, group or w.group):      # a test that sets its own wall time keeps it; a RETURN comes after the leaving of the day, not before it
+        at = MORNING
+    if at is not None and CLOCK_AT["hhmm"] != at:
+        with clock_at(at):
+            return add(w, student, client=client, expect=expect, mode=mode, group=group, at=at, **params)
 
     body = {k: v for k, v in params.items() if k != "dry_run"}
     if mode == "transfer" and "from_group_id" not in body:      # R3 П2: a transfer names its source (pass ``from_group_id=None`` to test the refusal)

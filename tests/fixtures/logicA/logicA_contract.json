@@ -11249,6 +11249,11 @@
             "title": "Debt Amount",
             "type": "integer"
           },
+          "forgiven_amount": {
+            "default": 0,
+            "title": "Forgiven Amount",
+            "type": "integer"
+          },
           "from_group_name": {
             "default": "",
             "title": "From Group Name",
@@ -11319,6 +11324,11 @@
             ],
             "title": "Part To"
           },
+          "past_amount": {
+            "default": 0,
+            "title": "Past Amount",
+            "type": "integer"
+          },
           "price": {
             "anyOf": [
               {
@@ -11330,10 +11340,10 @@
             ],
             "title": "Price"
           },
-          "sub": {
-            "default": "",
-            "title": "Sub",
-            "type": "string"
+          "recalc_amount": {
+            "default": 0,
+            "title": "Recalc Amount",
+            "type": "integer"
           },
           "to_group_name": {
             "default": "",
@@ -11356,7 +11366,9 @@
           "price",
           "from_group_name",
           "to_group_name",
-          "sub"
+          "past_amount",
+          "recalc_amount",
+          "forgiven_amount"
         ],
         "title": "TransferExplainedOut",
         "type": "object"

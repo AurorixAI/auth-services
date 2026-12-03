@@ -11,7 +11,7 @@ from uuid import UUID
 from tests.answers_dump import dump
 from tests.money1b_helpers import add, set_schedule
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 from tests.test_pay_tails_b11_pg import om_at
 from tests.test_pay_tails_b13_pg import edit_pause, leave_numbers
 from tests.test_pay_tails_as_is_pg import chain_2_world
@@ -332,7 +332,7 @@ def test_b11_33_the_pause_without_a_cut_is_not_locked_in_the_list_and_in_the_ans
     assert voided.status_code == 200 and (voided.json()["pause"]["days_locked"], voided.json()["pause"]["days_locked_text"]) == (False, None), voided.text
 
 
-def test_b11_33_the_pause_under_a_cut_says_the_phrase_of_the_refusal_by_the_state_and_the_cancel_of_the_leaving_gives_it_back(world, fixed_today):
+def test_b11_33_the_pause_under_a_cut_says_the_phrase_of_the_refusal_by_the_state_and_the_cancel_of_the_leaving_gives_it_back(world, fixed_today, morning):
     g, s, pause_id = world_cut(world, fixed_today)                                     # the leaving of 19.11 cut the pause 17 - 30.11 to 17 - 19.11
     seen = lambda: [(p["days_locked"], p["days_locked_text"]) for p in pauses_of(world, s, g) if p["id"] == pause_id]
     mine = lambda: [p for p in pauses_of(world, s, g) if p["id"] == pause_id][0]

@@ -6,7 +6,7 @@ On 03.11 a pause 24.11 - 30.11 is entered (three lessons lost: 9 lessons, 450 00
 from datetime import date
 
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 from tests.test_payments_service_pg import pay
 from tests.test_pay_tails_money_pg import check, forgive, led, om
 
@@ -65,7 +65,7 @@ def test_chain_2_the_pause_is_extended_after_the_rest_was_forgiven_and_the_next_
     assert (nov.amount, nov.money, nov.forgiven) == (300_000, 0, 300_000)
 
 
-def test_every_path_that_changes_the_days_of_a_pause_writes_the_days_and_the_form_before(world, fixed_today):
+def test_every_path_that_changes_the_days_of_a_pause_writes_the_days_and_the_form_before(world, fixed_today, morning):
     # The forms of a pause in time are read from the journal: the entering (the days), an edit (the days and ``was``), the cut of a leaving (the days and ``was``), the cancel of the leaving (the days and ``was`` =
     # the form it had until then).  A pause 22.11 - 24.11 and another 25.11 - 28.11; the leaving on 22.11 cuts the first to 22.11 - 22.11 and cancels the second; the return the same day gives both back;
     # then the first is edited to 20.11 - 24.11.  Forms of the first in the JOURNAL: entered (22-24), cut (22-22), restored (22-24), edited (20-24); the loader keeps the forms a human made - entered, edited (Б11.8 п. 2) - and the last form is the days of the row.

@@ -59,7 +59,8 @@
   },
   {
    "allowed": [
-    "keep"
+    "keep",
+    "writeoff"
    ],
    "effects": {
     "ends": [],
@@ -68,43 +69,45 @@
     "moves": [],
     "stays": [
      {
-      "code": "none",
+      "amount": 100000,
+      "code": "debt",
       "group_id": "id-4",
       "group_name": "Английский 7",
       "membership_id": "id-3",
-      "text": "Расчётов нет — можно убирать"
+      "text": "Ученик уходит из центра: вся неоплаченная сумма 100 000 сум в группе «Английский 7» станет долгом",
+      "turns": 100000
      }
     ],
     "texts": [
-     "Расчётов нет — можно убирать"
+     "Ученик уходит из центра: вся неоплаченная сумма 100 000 сум в группе «Английский 7» станет долгом"
     ]
    },
    "group_id": "id-4",
    "group_name": "Английский 7",
-   "has_open_balance": false,
+   "has_open_balance": true,
    "membership_id": "id-3",
    "money": {
     "advance": 0,
-    "becomes_debt": 0,
-    "charged_after_leave": 0,
-    "debt_amount": 0,
+    "becomes_debt": 100000,
+    "charged_after_leave": 100000,
+    "debt_amount": 100000,
     "due_amount": 0,
     "due_until": null,
     "individual_price_ends": false,
-    "paid_until": null,
+    "paid_until": "2026-11-19",
     "refundable": 0,
-    "unpaid": 0
+    "unpaid": 100000
    },
    "others": [],
    "recalc": {
     "lines": [
      {
-      "after": 0,
-      "basis_text": null,
+      "after": 100000,
+      "basis_text": "пересчёт по день ухода · 1 урок из 13",
       "before": 500000,
       "done": false,
       "label": "Ноябрь",
-      "text": "Ноябрь: 500 000 → 0 сум"
+      "text": "Ноябрь: 500 000 → 100 000 сум"
      }
     ],
     "more": 0

@@ -46,6 +46,15 @@ def norm(x):
 _CLOCKED_MODULES = ("service", "leave_service", "membership_periods", "payments_service", "student_archive", "logica_service", "payroll_service")
 
 
+CLOCK_AT = {"hhmm": None}          # the wall time of the frozen clock for the moment of a test action (``None``: 12:00 or the environment)
+
+
+@pytest.fixture
+def morning(monkeypatch):
+    """The whole test happens in the MORNING (09:00), before the lessons of the test groups (10:00): a student written down and taken out, or a stay of the day, comes and goes BEFORE the lesson of the day (TRANSFER-PRORATION А3: a lesson that began before a moment is not the stay's)."""
+    monkeypatch.setitem(CLOCK_AT, "hhmm", "09:00")
+
+
 @pytest.fixture
 def fixed_today(monkeypatch):
     """The business day is ``day`` (``ps.business_today``) AND the clock of the code that stamps rows (``datetime.now`` in the modules below, ``business_clock``)
@@ -60,7 +69,7 @@ def fixed_today(monkeypatch):
     def moment():
         day = state["day"]
         state["ticks"] += 1          # the frozen clock still ADVANCES by a microsecond per reading: two writes of one test are never "at the same instant" (``created_at >= requested_at`` checks)
-        hour, minute = (int(x) for x in os.environ.get("ALGO_TEST_CLOCK", "12:00").split(":"))        # Tashkent wall time; a stress run sets other values
+        hour, minute = (int(x) for x in (CLOCK_AT["hhmm"] or os.environ.get("ALGO_TEST_CLOCK", "12:00")).split(":"))        # Tashkent wall time; a test sets it for a moment (``money1b_helpers.clock_at``), a stress run sets other values
         return real_datetime(day.year, day.month, day.day, hour, minute, tzinfo=bc.BUSINESS_TIMEZONE) + timedelta(microseconds=state["ticks"])
 
     class Frozen(real_datetime):

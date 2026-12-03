@@ -459,8 +459,10 @@ def test_p5_a_transfer_that_moves_no_money_says_so_in_a_structured_entry_and_the
     a, b, c = groups3(world, fixed_today)
     s0, s1, s2 = world.students
     out = add(world, s0, group=b, mode="transfer", dry_run=True)                          # nothing paid, nothing charged yet in A: nothing to carry
-    (entry,) = [x for x in out["effects"]["stays"] if x["code"] == "money_stays"]
-    assert entry["amount"] == 0 and entry["group_name"] == a.name and entry["group_id"] == str(a.id)
+    # FIX1 Ф11: the group keeps a debt (the period of A is charged, 500 000, nothing paid), so the debt says it itself - «Останется долг» - and no «money_stays» («нечего переносить») stands next to it
+    (entry,) = [x for x in out["effects"]["stays"] if x["code"] == "debt"]
+    assert entry["amount"] == 500_000 and entry["group_name"] == a.name and entry["group_id"] == str(a.id)
+    assert not [x for x in out["effects"]["stays"] if x["code"] == "money_stays"]
     stays = {x["code"] for x in out["effects"]["stays"]}
     assert "money" not in {x["code"] for x in out["effects"]["moves"]}
     pay(world, s1, a, amount=900_000, paid_on=date(2026, 11, 2))

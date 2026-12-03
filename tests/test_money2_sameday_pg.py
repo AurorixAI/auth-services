@@ -16,7 +16,7 @@ from src.models.auth import StudentGroup
 from tests.money1b_helpers import account, add, hold_lessons, set_schedule, slot
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_payments_service_pg import pay
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block, stay  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block, stay, morning  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 
@@ -94,7 +94,7 @@ def test_a_to_b_to_c_the_same_day_b_charges_nothing_and_the_money_goes_whole_to_
     assert numbers(world, s0, c)[5] == carried_to_b > 0
 
 
-def test_written_down_and_taken_out_the_same_day_into_a_group_with_a_lesson_today_charges_nothing_and_there_is_nothing_to_forgive(world, fixed_today):
+def test_written_down_and_taken_out_the_same_day_into_a_group_with_a_lesson_today_charges_nothing_and_there_is_nothing_to_forgive(world, fixed_today, morning):
     a, b, c = three(world, fixed_today)
     s = world.students[1]
     add(world, s, group=b, mode="add")
@@ -108,7 +108,7 @@ def test_written_down_and_taken_out_the_same_day_into_a_group_with_a_lesson_toda
     assert result["failed"] == [] and [i for i in result["items"] if i["org"] == str(world.org.id) and i["invariant"] == "I-1"] == []
 
 
-def test_a_student_written_down_today_and_not_taken_out_is_charged_as_before(world, fixed_today):
+def test_a_student_written_down_today_and_not_taken_out_is_charged_as_before(world, fixed_today, morning):
     a, b, c = three(world, fixed_today)
     s = world.students[1]
     add(world, s, group=b, mode="add")
@@ -126,7 +126,7 @@ def test_a_transfer_back_the_next_day_is_ordinary_b_charges_its_own_day(world, f
     assert numbers(world, s0, b)[0] == 0                                         # TRANSFER-PRORATION: his stay in B is Tue 17.11 12:00 - Wed 18.11 12:00: no lesson of B (Tue / Thu / Sat) BEGAN inside it (the lesson of Tuesday was at 10:00, the next is Thursday) -> nothing is charged (it was «Tuesday 17th: one day = 38 000»)
 
 
-def test_a_package_centre_a_one_day_stay_without_a_mark_charges_nothing_and_with_a_mark_keeps_the_lesson(world, fixed_today):
+def test_a_package_centre_a_one_day_stay_without_a_mark_charges_nothing_and_with_a_mark_keeps_the_lesson(world, fixed_today, morning):
     # a package spends a lesson the student was marked at: no mark = no deduction (as before), a mark = the lesson is his and stays spent
     a, b, c = three(world, fixed_today, "lessons")
     s0, s1 = world.students[0], world.students[1]
@@ -140,7 +140,7 @@ def test_a_package_centre_a_one_day_stay_without_a_mark_charges_nothing_and_with
     assert marked.lessons.used == 1, marked.lessons
 
 
-def test_an_old_forgiveness_on_a_one_day_stay_is_an_information_finding_of_the_night_and_not_an_advance(world, fixed_today):
+def test_an_old_forgiveness_on_a_one_day_stay_is_an_information_finding_of_the_night_and_not_an_advance(world, fixed_today, morning):
     # data of the stage: the stay was charged 38 000 under the old rule and the owner forgave 38 000; now the stay charges 0: the forgiveness has no debt to cover -> I-1 «writeoff» (honest finding of old data)
     from src.models.auth import StudentWriteoff
 

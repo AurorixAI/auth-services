@@ -45,7 +45,7 @@ def _transfer(w, group, *, dry_run=False, expect=200, who="owner"):
     return r.json()
 
 
-def _account(w, group, on, *, tomorrow=False):
+def _account(w, group, on, *, first_billable=False):
     """The screens' ledger of the membership of the student in ``group`` as of the business day ``on`` (noon), read after the commit - the same function the window used."""
     from src.auth import business_clock as bc
 
@@ -53,7 +53,7 @@ def _account(w, group, on, *, tomorrow=False):
     m = w.db.query(StudentGroup).filter_by(group_id=group.id, student_id=w.u5.id).first()
     if m is None:
         return None
-    return PaymentService(w.db).account_after(w.org.id, m.id, bc.business_wall_to_utc(datetime(on.year, on.month, on.day, 12)), tomorrow=tomorrow)
+    return PaymentService(w.db).account_after(w.org.id, m.id, bc.business_wall_to_utc(datetime(on.year, on.month, on.day, 12)), first_billable=first_billable)
 
 
 def test_d6_the_window_of_the_first_transfer_says_the_new_account_and_is_the_state_after(pg_session, clock):
@@ -68,12 +68,12 @@ def test_d6_the_window_of_the_first_transfer_says_the_new_account_and_is_the_sta
     assert [x["message"] for x in real["carried"] if x["code"] == "payment_carried_over"] == ["Деньги ученика — 680 000 сум — перешли в группу «Алгебра 7 (вт/пт)»"]
     window = preview["carry_after"]
     assert window == real["carry_after"]                                                                    # I-5: the window is what the transfer then says
-    assert (window["carried"], window["charged_now"], window["advance"], window["debt"]) == (680_000, 0, 680_000, 0)
-    assert (window["charged_tomorrow"], window["advance_tomorrow"]) == (350_000, 330_000)                  # 7 of the 8 lessons of November in the new group (06.11 ... 27.11) x 50 000, from tomorrow
-    assert window["text"] == ("Деньги ученика — 680 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 680 000 сум. Со следующего дня начислят ещё 350 000 сум (аванс останется 330 000 сум)")
+    # FIX1 Ф10: the window is ONE line by the day the new group first charges (its first lesson from the moment: Fri 06.11 16:00): 7 of the 8 lessons of November (06.11 ... 27.11) x 50 000 = 350 000; 680 000 came, nothing is to pay
+    assert (window["carried"], window["first_day"], window["charge"], window["due"]) == (680_000, "2026-11-06", 350_000, 0)
+    assert window["text"] == "В «Алгебра 7 (вт/пт)» с 06.11: 350\u00a0000, оплачено перешедшими деньгами"
     assert any(x["code"] == "transfer_balance_after" and x["message"] == window["text"] for x in real["warnings"])
-    now = _account(w, w.g1, D(2026, 11, 5), tomorrow=True)                                                  # what the screens say, read after the commit
-    assert (now["advance"], now["charged"], now["advance_tomorrow"], now["charged_tomorrow"]) == (680_000, 0, 330_000, 350_000)
+    now = _account(w, w.g1, D(2026, 11, 5), first_billable=True)                                            # what the screens say, read after the commit
+    assert (now["advance"], now["charged"], now["advance_first"], now["charged_first"], now["first_day"]) == (680_000, 0, 330_000, 350_000, D(2026, 11, 6))
 
 
 def test_d6_the_way_back_the_same_day_charges_the_rest_of_the_month_at_once_and_the_account_is_what_it_was(pg_session, clock):
@@ -88,12 +88,12 @@ def test_d6_the_way_back_the_same_day_charges_the_rest_of_the_month_at_once_and_
     real = _transfer(w, w.g2)
     window = preview["carry_after"]
     assert window == real["carry_after"]
-    assert (window["carried"], window["charged_now"], window["advance"], window["debt"], window["charged_tomorrow"]) == (680_000, 320_000, 360_000, 0, 0)       # 8 lessons of 9 x 40 000 at once (the lesson of Thursday 18:00 is the old group's again: the student is back before it)
+    assert (window["carried"], window["charged_now"], window["advance"], window["debt"]) == (680_000, 320_000, 360_000, 0)       # 8 lessons of 9 x 40 000 at once (the lesson of Thursday 18:00 is the old group's again: the student is back before it)
     assert window["text"] == "Деньги ученика — 680 000 сум — переходят в группу «Геометрия 8 (пн/чт)»: сразу 320 000 сум пойдут на остаток месяца; аванс останется 360 000 сум"
     back = _account(w, w.g2, D(2026, 11, 5))
     assert (back["advance"], back["charged"]) == (360_000, 1_080_000)                                      # the account is exactly what it was before the first transfer: nothing is lost
-    gone = _account(w, w.g1, D(2026, 11, 5), tomorrow=True)
-    assert (gone["advance"], gone["advance_tomorrow"], gone["charged_tomorrow"]) == (0, 0, 0)               # and the group he left has no money and no charge
+    gone = _account(w, w.g1, D(2026, 11, 5), first_billable=True)
+    assert (gone["advance"], gone["advance_first"], gone["charged_first"]) == (0, 0, 0)               # and the group he left has no money and no charge
 
 
 def test_d6_paid_is_spent_plus_advance_and_the_transfers_cancel_on_every_day(pg_session, clock):
@@ -123,8 +123,8 @@ def test_d6_paid_is_spent_plus_advance_and_the_transfers_cancel_on_every_day(pg_
         books(day)
 
 
-def test_d6_a_transfer_that_carries_no_money_has_no_balance_block(pg_session, clock):
-    """A student who paid nothing: nothing arrives, so there is nothing to say (no empty sentence)."""
+def test_d6_a_transfer_that_carries_no_money_says_only_what_the_new_group_charges_and_what_is_to_pay(pg_session, clock):
+    """A student who paid nothing: nothing arrives, so no sentence about money that moves; the one line of the new group (FIX1 Ф10) says its charge from its first lesson (06.11: 350 000) and that all of it is to pay."""
     w = _world(pg_session, clock)
     from src.models.auth import StudentPayment
 
@@ -132,7 +132,8 @@ def test_d6_a_transfer_that_carries_no_money_has_no_balance_block(pg_session, cl
     w.db.commit()
     clock.set(THU_5_NOV)
     real = _transfer(w, w.g1)
-    assert real["carry_after"] is None and not [x for x in real["warnings"] if x["code"] in ("payment_carried_over", "transfer_balance_after")]
+    assert not [x for x in real["warnings"] if x["code"] == "payment_carried_over"]
+    assert real["carry_after"]["text"] == "В «Алгебра 7 (вт/пт)» с 06.11: 350\u00a0000, к оплате 350\u00a0000" and (real["carry_after"]["carried"], real["carry_after"]["due"]) == (0, 350_000)
 
 
 def test_d6_the_bulk_preview_names_the_new_account_of_every_student(pg_session, clock):
@@ -143,7 +144,7 @@ def test_d6_the_bulk_preview_names_the_new_account_of_every_student(pg_session, 
     assert r.status_code == 200, r.text
     assert changed_tables(before, db_fingerprint(w.db)) == []
     (line,) = [x for x in r.json()["warnings"] if x["code"] == "transfer_balance_after"]
-    assert line["student_id"] == str(w.u5.id) and line["message"].startswith("Деньги ученика — 680 000 сум — переходят в группу «Алгебра 7 (вт/пт)»; аванс останется 680 000 сум")
+    assert line["student_id"] == str(w.u5.id) and line["message"] == "В «Алгебра 7 (вт/пт)» с 06.11: 350\u00a0000, оплачено перешедшими деньгами"
 
 
 # ================================================================================================ two transfers at the SAME instant (a frozen clock): the order of the links is the chain, not a random uuid

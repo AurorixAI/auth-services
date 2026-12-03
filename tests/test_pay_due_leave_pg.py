@@ -8,7 +8,7 @@ from datetime import date
 from tests.money1b_helpers import add, fresh_student, hold_lessons
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_money2_transfer_a_pg import groups3
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 from src.auth import payments_texts as tx
 
 pytestmark = needs_pg
@@ -65,7 +65,7 @@ def test_a_leaving_from_one_of_two_groups_keeps_the_term_of_the_sum(world, fixed
     assert not [x for x in m["effects"]["stays"] if x["code"] == "debt"]
 
 
-def test_the_archive_of_a_student_says_the_whole_unpaid_sum_of_every_group_becomes_a_debt(world, fixed_today):
+def test_the_archive_of_a_student_says_the_whole_unpaid_sum_of_every_group_becomes_a_debt(world, fixed_today, morning):
     # PAY-TAILS Б5.2 (a change of the outcome, LESSONS 143): B was joined BEFORE today, A today (a lesson of both today is marked).  The archive closes both today; the day is charged ONCE (a day is not paid twice): B keeps
     # the lesson of today (10 000), A - written down the same day - charges nothing; the probe now says what the record writes (the probe charged both before and the write charged one)
     a, b, c = groups3(world, fixed_today)
@@ -83,7 +83,7 @@ def test_the_archive_of_a_student_says_the_whole_unpaid_sum_of_every_group_becom
     assert [x["code"] for x in got[a.name]["effects"]["stays"]] == ["none"] and got[a.name]["money"]["unpaid"] == 0
 
 
-def test_two_groups_written_down_and_closed_on_one_day_with_lessons_both_charge_nothing_as_the_record_does(world, fixed_today):
+def test_two_groups_written_down_and_closed_on_one_day_with_lessons_both_charge_nothing_as_the_record_does(world, fixed_today, morning):
     # PAY-TAILS Б5.2, the known edge «как есть»: each group holds the day for the other, a stay of one day that the other holds is nothing - so both charge 0, in the window and in the record
     a, b, c = groups3(world, fixed_today)
     s = fresh_student(world, "Оба сегодня")

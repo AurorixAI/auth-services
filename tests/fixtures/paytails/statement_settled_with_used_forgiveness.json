@@ -44,7 +44,7 @@
      "charge": 294000,
      "covered_days": 21,
      "covered_through": "2026-11-21",
-     "days_text": "(21 урок из 30)",
+     "days_text": null,
      "id": "seg:0:2026-11-01",
      "kind": "period",
      "lessons": {
@@ -91,7 +91,7 @@
    "open_text": "Закрыто",
    "outflow": 0,
    "seq": 1,
-   "sub": "до 21.11 (21 урок из 30)",
+   "sub": "за 21 урок из 30 · цена периода 420 000",
    "text": null,
    "title": "Стоимость 01.11–21.11",
    "type": "charge",

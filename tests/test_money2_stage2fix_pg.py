@@ -10,7 +10,7 @@ import pytest
 from tests.money1b_helpers import add, fresh_student, hold_lessons
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_money2_sameday_pg import TUE, numbers, settle, three
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner, stay  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, stay, morning  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 
@@ -25,7 +25,7 @@ def at(monkeypatch, hhmm):
 
 
 @pytest.mark.parametrize("mode", ["shared", "personal"])
-def test_u1_wrong_group_and_moved_the_same_day_the_new_group_charges_todays_lesson(world, fixed_today, mode, monkeypatch):
+def test_u1_wrong_group_and_moved_the_same_day_the_new_group_charges_todays_lesson(world, fixed_today, mode, monkeypatch, morning):
     # written down into B (a lesson today at 10:00) by mistake at 09:00 and moved at 09:30 - before the lesson - into C (a lesson today at 10:00): B had a stay of no day -> C charges from its lesson of TODAY
     at(monkeypatch, MORNING)
     a, b, c = three(world, fixed_today, mode)
@@ -78,7 +78,7 @@ def leave(w, student, group, body=None, client=None, expect=200):
     return r.json()
 
 
-def test_u2_written_down_today_taken_out_today_the_window_the_record_and_the_answer_see_no_debt(world, fixed_today):
+def test_u2_written_down_today_taken_out_today_the_window_the_record_and_the_answer_see_no_debt(world, fixed_today, morning):
     # B has a lesson today (38 000 would be the ghost debt of the old rule): the stay is of no day -> no debt anywhere
     import json
 
@@ -91,7 +91,7 @@ def test_u2_written_down_today_taken_out_today_the_window_the_record_and_the_ans
     assert "долг" not in json.dumps(done["effects"], ensure_ascii=False).lower(), done["effects"]
 
 
-def test_u2_paid_600000_the_refund_is_the_whole_600000(world, fixed_today):
+def test_u2_paid_600000_the_refund_is_the_whole_600000(world, fixed_today, morning):
     from tests.test_payments_service_pg import pay
 
     a, b, c = three(world, fixed_today)
@@ -104,7 +104,7 @@ def test_u2_paid_600000_the_refund_is_the_whole_600000(world, fixed_today):
     assert [(i["action"], i["amount"]) for i in done["settled"]] == [("refund", 600_000)]
 
 
-def test_u2_an_administrator_without_the_money_right_takes_out_a_student_written_down_today(world, fixed_today):
+def test_u2_an_administrator_without_the_money_right_takes_out_a_student_written_down_today(world, fixed_today, morning):
     from tests.test_money2_wave_b_pg import _admin
 
     a, b, c = three(world, fixed_today)
@@ -199,7 +199,7 @@ def writeoffs_of(w, m):
     return w.db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == m.id).all()
 
 
-def test_u4_forgiven_while_in_the_group_taken_out_the_same_day_with_no_lesson_inside_the_stay_the_forgiveness_is_cancelled_with_a_journal_line(world, fixed_today, monkeypatch):
+def test_u4_forgiven_while_in_the_group_taken_out_the_same_day_with_no_lesson_inside_the_stay_the_forgiveness_is_cancelled_with_a_journal_line(world, fixed_today, monkeypatch, morning):
     from src.auth import money_reconcile as mr
     from src.models.auth import GroupAudit
 

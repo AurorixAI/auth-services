@@ -195,8 +195,8 @@ def test_t3_a_debt_that_stays_in_the_old_group_is_named_with_its_sum_and_the_fal
     dry = add(world, s0, group=b, mode="transfer", dry_run=True)["effects"]
     real = add(world, s0, group=b, mode="transfer")["effects"]
     assert dry == real                                                           # the window says what the server writes (И4)
-    (nothing, debt) = real["stays"]                                              # R3 П5: the money does not move - a coded entry says so, then the debt
-    assert nothing["code"] == "money_stays" and nothing["amount"] == 0 and nothing["group_id"] == str(a.id)
+    (debt,) = real["stays"]                                                      # FIX1 Ф11: the money does not move, and the debt that stays says it itself - no «Переносить нечего» entry (``money_stays``) next to it
+    assert not [x for x in real["stays"] if x["code"] == "money_stays"]
     assert debt["code"] == "debt" and debt["amount"] == 210_000 and debt["group_id"] == str(a.id) and debt["group_name"] == a.name
     assert debt["text"] == f"Останется долг {tx.money(210_000)}"      # PAY-TAILS Б1.3: the total in one short sentence (was «Долг … останется за учеником в группе «…»: принять или простить его можно в её выписке»)
     assert "нет оплат" not in (real["money_text"] or "") and real["money_text"] is None and codes(real["moves"]) == []

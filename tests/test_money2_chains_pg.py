@@ -13,7 +13,7 @@ from src.models.auth import (
 from tests.pg_world import business_today, ensure_billing, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_money2_rows_pg import night, pid_of
 from tests.test_payments_service_pg import mid, pay
-from tests.test_pay2_api_pg import API, fixed_today, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, owner, morning  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 
@@ -201,7 +201,7 @@ def test_a_transfer_that_carries_the_pauses_and_the_cancel_of_a_pause_in_the_old
     assert moved and membership(world, s0, b) is not None
 
 
-def test_the_cancel_of_a_leaving_and_the_transfer_back_the_same_day_are_quiet_and_name_what_they_restored_by_id(world, fixed_today):
+def test_the_cancel_of_a_leaving_and_the_transfer_back_the_same_day_are_quiet_and_name_what_they_restored_by_id(world, fixed_today, morning):
     from tests.test_money2_transfer_a_pg import add, groups3, rich_stay
     from tests.test_pay2_api_pg import membership
 

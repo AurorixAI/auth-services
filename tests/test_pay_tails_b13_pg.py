@@ -7,7 +7,7 @@ from uuid import UUID
 
 from tests.money1b_helpers import add, fresh_student, set_schedule
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, morning  # noqa: F401  (fixture)
 from tests.test_pay_tails_b11_pg import om_at
 from tests.test_pay_tails_b77_pg import pause_on
 from tests.test_pay_tails_money_pg import TTF, check, forgive, leave, led
@@ -354,7 +354,7 @@ def test_b11_19_f1_v_after_the_cancel_without_a_payment_the_forgiveness_of_the_r
     assert kept_forgiveness(world, s, g) == [(150_000, True)]
 
 
-def test_b11_19_f1_g_a_forgiveness_dated_back_but_entered_during_the_empty_stay_is_cancelled(world, fixed_today):
+def test_b11_19_f1_g_a_forgiveness_dated_back_but_entered_during_the_empty_stay_is_cancelled(world, fixed_today, morning):
     # A new student of 20.11 (Friday: one lesson of 50 000 is charged today); the same day 50 000 are forgiven DATED 19.11 (back); the student is taken out the same day with no counted mark: the stay is of no day, nothing is
     # charged - the forgiveness would stand as an advance.  It was entered after the stay was opened, the account after the closing does not use it (placings 0): cancelled by the closing, whatever its date says.
     # Charged 0, debt 0, advance 0, used 0; the window says the same.

@@ -7,7 +7,7 @@ from datetime import date
 from tests.money1b_helpers import add, fresh_student, set_schedule
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_money2_fix_r3_pg import replace_it, restore_it, void_it
-from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block  # noqa: F401  (fixture)
+from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block, morning  # noqa: F401  (fixture)
 from tests.test_pay_tails_b77_pg import pause_on
 from tests.test_pay_tails_money_pg import TTF, check, forgive, leave, led
 from tests.test_payments_service_pg import pay
@@ -328,13 +328,13 @@ def leave_cancel_human_void_world(world, fixed_today):
     return g, s
 
 
-def test_b11_13_the_last_line_of_the_pause_decides_a_leaving_cancelled_then_a_human_takes_the_pause_off(world, fixed_today):
+def test_b11_13_the_last_line_of_the_pause_decides_a_leaving_cancelled_then_a_human_takes_the_pause_off(world, fixed_today, morning):
     g, s = leave_cancel_human_void_world(world, fixed_today)
     fixed_today(D(2026, 11, 12))
     check(world, s, g, D(2026, 11, 12), charged=600_000, debt=0, advance=0, used=600_000, granted=600_000)
 
 
-def test_b11_13_the_same_world_a_second_leaving_and_its_cancel_do_not_bring_the_pause_back(world, fixed_today):
+def test_b11_13_the_same_world_a_second_leaving_and_its_cancel_do_not_bring_the_pause_back(world, fixed_today, morning):
     # Guard: 12.11 a leaving and its cancel the same day give back only what THIS leaving took off - the pause a human took off on 11.11 stays off: the same numbers.
     g, s = leave_cancel_human_void_world(world, fixed_today)
     fixed_today(D(2026, 11, 12))
@@ -378,7 +378,7 @@ def test_b11_14_the_same_world_without_pay_from_and_the_second_leaving_the_same_
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- Б11.14 п. 2 (lessons 164, 168): the window, the answer and the account after are the same numbers
-def test_b11_14_the_window_and_the_answer_of_taking_a_pause_off_after_a_cancelled_leaving_say_what_the_account_says(world, fixed_today):
+def test_b11_14_the_window_and_the_answer_of_taking_a_pause_off_after_a_cancelled_leaving_say_what_the_account_says(world, fixed_today, morning):
     # The world of Б11.13 п. 1: 05.11 the whole month is forgiven (600 000); 07.11 a pause 24 - 30.11; 10.11 a leaving and its cancel (the pause is back: a line ``leave_undone``); 11.11 a HUMAN takes the pause off.
     # The four numbers - the window (``dry_run``), ``impact`` of the answer, ``row`` of the answer and the account after: debt 0, advance 0, used 600 000 (the pause never was).  (The pause was still «taken off by the
     # leaving» for the account before the record: the window and ``impact`` said debt 150 000.)
