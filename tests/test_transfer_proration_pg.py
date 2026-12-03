@@ -449,16 +449,290 @@ def test_a8_the_window_and_both_statements_explain_the_sum_of_a_transfer_in_the_
     link = w.db.query(MembershipTransfer).filter_by(student_id=s.id).one()
     out = statement(w, member(w, s, a))
     (row_out,) = [r for r in out["rows"] if r["type"] == "transfer_out"]
-    assert row_out["sub"] == f"Прошло 9 уроков из 13 · начислено 485{NB}000 из 700{NB}000 · перешло 215{NB}000 в «Лицей-Б»"
+    assert row_out["sub"] is None and "sub" not in row_out["details"]["transfer"]                      # Ф8: the old group has no quiet line, and the words live in one field (the row's ``sub``)
     assert row_out["outflow"] == 215_000 == row_out["details"]["transfer"]["carried_amount"] == row_out["details"]["transfer"]["paid_amount"] - row_out["details"]["transfer"]["kept_amount"]
     (cut,) = [r for r in out["rows"] if r["type"] == "charge"]
-    assert cut["sub"] == "до 02.12 (9 уроков из 13)" and cut["details"]["segment"]["days_text"] == "(9 уроков из 13)" and cut["title"] == "Стоимость 11.11–02.12"
+    assert cut["sub"] == f"за 9 уроков из 13 · цена периода 700{NB}000" and cut["details"]["segment"]["days_text"] is None and cut["title"] == "Стоимость 11.11–02.12"      # Ф7: the share once
     inn = statement(w, member(w, s, b))
     (row_in,) = [r for r in inn["rows"] if r["type"] == "transfer_in"]
-    assert row_in["sub"] == f"Из «Лицей-А»: оплачено 700{NB}000, начислено 485{NB}000 (9 уроков из 13), перешло 215{NB}000" and row_in["credit"] == 215_000
+    assert row_in["sub"] == f"оплачено 700{NB}000 · за 9 уроков из 13 начислено 485{NB}000 · перешло 215{NB}000" and row_in["credit"] == 215_000
     assert link.at is not None
     target = os.environ.get("DUMP_TRANSFER_EXAMPLES")
     if target:
         for name, body in (("statement-transfer-out.json", {"row": row_out, "charge_row": cut}), ("statement-transfer-in.json", {"row": row_in}), ("transfer-preview.json", {"transfer_explained": window["transfer_explained"], "carried": window["carried"], "effects": window.get("effects")})):
             with open(os.path.join(target, name), "w", encoding="utf-8") as f:
                 json.dump(body, f, ensure_ascii=False, indent=1, default=str)
+
+
+# ============================================================================================================ FIX1: the edges of a period, the day of the coming, the one-day stay, the words of the window
+
+
+def period_of(led, start):
+    (seg,) = [x for x in led.segments if x.kind == "period" and x.period_start == start]
+    return seg
+
+
+@pytest.mark.parametrize("hhmm, lessons, charge, advance", [("08:00", 12, 646_000, 54_000), ("20:00", 13, 700_000, 0)])
+def test_f1_leaving_on_the_last_day_of_the_personal_period_is_cut_by_the_moment_not_the_full_price(pg_session, clock, hhmm, lessons, charge, advance):
+    # Tue / Thu / Sat 18:00, the period 11.11 - 10.12: 12 14 17 19 21 24 26 28 November, 1 3 5 8 10 December = 13 lessons.  Leaving Thu 10.12 08:00: 12 began before = 12 of 13 -> 700 000 x 12 / 13 = 646 153 -> 646 000 (54 000 left);
+    # 20:00: the lesson of 18:00 began -> 13 of 13 = 700 000.  The window = the record.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=TTS)
+    clock.set(f"2026-12-10 {hhmm}")
+    window = leave_window(w, s, a)
+    assert (window["charged_after_leave"], window["advance"]) == (charge, advance)
+    leave(w, s, a, expected_advance=window["advance"], expected_unpaid=window["unpaid"], expected_as_of="2026-12-10")
+    old, seg = book(w, clock, s, a)
+    assert (seg.lessons_in_part, seg.lessons_in_period, seg.amount, old.advance) == (lessons, 13, charge, advance)
+
+
+def test_f1_the_common_month_a_transfer_on_the_last_day_of_the_cell_before_the_last_lesson(pg_session, clock):
+    # December Tue / Thu / Sat 18:00 = 14 lessons (1 3 5 8 10 12 15 17 19 22 24 26 29 31).  Transfer Thu 31.12 08:00: 13 began before -> 13 of 14 = 700 000 x 13 / 14 = 650 000 exactly (it was the full 700 000).
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=TTS, period_mode="calendar", billing_anchor="fixed_day", billing_day=1)
+    clock.set("2026-12-31 08:00")
+    transfer(w, s, a, b)
+    led, _ = book(w, clock, s, a)
+    seg = period_of(led, D(2026, 12, 1))
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (650_000, 13, 14)
+
+
+def test_f1_the_common_month_a_stay_opened_by_a_transfer_on_the_first_day_of_the_cell_does_not_take_the_lesson_before_the_moment(pg_session, clock):
+    # B: Tue 10:00 + Tue 18:00 + Thu 18:00 + Sat 18:00: December Tuesdays 1 8 15 22 29 twice (10), Thursdays 3 10 17 24 31 (5), Saturdays 5 12 19 26 (4) = 19 lessons.  Transfer Tue 01.12 12:00 (the first day of the cell): the lesson 10:00 of 01.12
+    # began before the moment (A's), the one of 18:00 is B's -> 18 of 19 = 700 000 x 18 / 19 = 663 158 -> 663 000 (it was the full 700 000).
+    w = build_org(pg_session)
+    two_tuesdays = [new_slot("bt10", 2, "10:00", "11:00", "2026-09-01"), new_slot("bt18", 2, "18:00", "19:00", "2026-09-01"), new_slot("bth", 4, "18:00", "19:00", "2026-09-01"), new_slot("bsa", 6, "18:00", "19:00", "2026-09-01")]
+    a, b, s, ma = world3(w, clock, b=two_tuesdays, period_mode="calendar", billing_anchor="fixed_day", billing_day=1)
+    clock.set("2026-12-01 12:00")
+    transfer(w, s, a, b)
+    led, _ = book(w, clock, s, b)
+    seg = period_of(led, D(2026, 12, 1))
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (663_000, 18, 19)
+
+
+def test_f2_a_student_who_comes_after_the_lesson_of_today_is_charged_from_the_next_lesson_the_common_month(pg_session, clock):
+    # December Mon / Wed / Fri 18:00 = 13 lessons (2 4 7 9 11 14 16 18 21 23 25 28 30).  Added Wed 02.12 19:30: the lesson of 18:00 began before him -> the first lesson is Fri 04.12: 12 of 13 = 646 153 -> 646 000.  The window «Оплата с» offers 04.12.
+    from tests.money1b_helpers import fresh_student
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, period_mode="calendar", billing_anchor="fixed_day", billing_day=1, paid=0)
+    clock.set("2026-12-02 19:30")
+    new = fresh_student(w, "Новичок")
+    r = client(w, "owner").get(f"{API}/org/groups/{a.id}/pay-from-default")
+    assert r.status_code == 200 and r.json()["default_pay_from"] == "2026-12-04", r.text
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/{new.id}", params={"mode": "add"}, json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["billing"]["pay_from"] == "2026-12-04"
+    led, _ = book(w, clock, new, a)
+    seg = period_of(led, D(2026, 12, 1))
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (646_000, 12, 13)
+
+
+def test_f2_a_student_who_comes_after_the_lesson_of_today_the_personal_month_begins_with_the_next_lesson(pg_session, clock):
+    from tests.money1b_helpers import fresh_student
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    clock.set("2026-12-02 19:30")
+    new = fresh_student(w, "Новичок")
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/{new.id}", params={"mode": "add"}, json={})
+    assert r.status_code == 200, r.text
+    assert member(w, new, a).periods[0].billing_from == D(2026, 12, 4)
+    led, _ = book(w, clock, new, a)
+    assert led.first_billable == D(2026, 12, 4) and led.charged == 0          # the period 04.12 - 02.01 has not begun: nothing is charged yet
+
+
+def test_f3_there_and_back_on_one_day_the_stay_in_the_middle_group_is_charged_by_the_mark_only(pg_session, clock):
+    # B has Wed 09:00.  02.12 08:43 A -> B, 15:00 B -> A (the leaving of A is cancelled: the same stay).  The lesson of B began (09:00) between the two moments, but nobody was marked at it: B charges nothing, A has no debt.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, b=TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")])
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 15:00")
+    done = transfer(w, s, b, a)
+    assert done["leave_undo"] is not None and done["leave_undo"]["undone"] is True
+    mid, mother = book(w, clock, s, b)[0], book(w, clock, s, a)[0]
+    assert (mid.charged, mid.debt) == (0, 0)
+    assert (mother.debt, mother.charged) == (0, 700_000) and member(w, s, a).is_active
+
+
+def test_f3_there_and_back_with_the_mark_the_lesson_is_the_stay_of_the_middle_group(pg_session, clock):
+    from tests.lesson_rules_helpers import marks_of, reconcile, save
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, b=TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")])
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 15:00")
+    transfer(w, s, b, a)
+    reconcile(w, b, "2026-12-02", "b3", who="owner")
+    save(w, b, [s], "2026-12-02", "b3", who="owner", marks=marks_of([s], first_present=1))
+    assert book(w, clock, s, b)[0].charged > 0          # the mark makes it a day of the stay (the sum is the one of the by-the-lessons share of that stay)
+
+
+def test_f4_a_stay_of_one_day_is_judged_by_the_lessons_between_its_moments_in_the_book_and_in_the_table_of_the_openings(pg_session, clock):
+    # A -> B 08:43 (B has Wed 09:00) -> C 15:00: B's stay of one day holds the lesson of 09:00 (no mark needed): the full loader and the loader of the table of the openings (``load_marks`` only) read the same stay.
+    from src.auth import ledger_service as ls
+    from src.auth import membership_periods
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, b=TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")])
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.A, slots((1, 3, 5), prefix="c"))
+    w.db.commit()
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 15:00")
+    transfer(w, s, b, c)
+    mb = member(w, s, b)
+    full = ls.LedgerLoader(w.db, str(w.org.id), clock.today)
+    full.load_facts([mb.id])
+    periods = membership_periods.periods_by_membership(w.db, [mb.id])
+    table = ls.LedgerLoader(w.db, str(w.org.id), clock.today, ls.load_settings(w.db, str(w.org.id)))
+    table.load_marks([(mb, b)], periods)
+    stays_table = ls.stays_of_membership(mb, periods[mb.id], table.marked_of(mb.id))
+    assert [(x.first, x.last) for x in full.stays[mb.id]] == [(x.first, x.last) for x in stays_table] == [(D(2026, 12, 2), D(2026, 12, 2))]
+
+
+def test_f5_the_day_of_the_leaving_has_no_weekly_slots_the_rest_is_the_lessons_of_the_schedule_as_it_is(pg_session, clock):
+    # A's Mon / Wed / Fri slots are closed from 01.12, Tue / Thu / Sat begin 05.12 (edited 26.11); leaving Wed 02.12 08:00: no template of that day.  9 began before (11 13 16 18 20 23 25 27 30 November); the rest by the schedule as it is
+    # (the new slots act from 05.12): 05.12 08.12 10.12 = 3 -> 9 of 12 = 700 000 x 9 / 12 = 525 000 (it was 9 of 9 = the full 700 000).
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-11-26 12:00")
+    c = client(w, "owner")
+    for lesson in ("a1", "a3", "a5"):
+        r = c.post(f"{API}/org/schedule/lessons/{lesson}/recurrence/end", json={"effectiveFrom": "2026-12-01", "reason": "Новое расписание", "groupId": str(a.id)})
+        assert r.status_code == 200, r.text
+    for dow in (2, 4, 6):
+        r = c.post(f"{API}/org/schedule/lessons", json={"groupId": str(a.id), "dayOfWeek": dow, "startTime": "18:00", "endTime": "19:00", "validFrom": "2026-12-05"})
+        assert r.status_code == 201, r.text
+    clock.set("2026-12-02 08:00")
+    leave(w, s, a)
+    old, seg = book(w, clock, s, a)
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (525_000, 9, 12)
+
+
+def test_f6_a_pay_from_chosen_today_goes_with_the_student_to_the_group_of_a_transfer_on_the_same_day(pg_session, clock):
+    from tests.money1b_helpers import fresh_student
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    clock.set("2026-12-02 09:00")
+    new = fresh_student(w, "Новичок")
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/{new.id}", params={"mode": "add"}, json={"pay_from": "2026-12-15"})
+    assert r.status_code == 200, r.text
+    clock.set("2026-12-02 10:00")
+    transfer(w, new, a, b)
+    assert member(w, new, b).periods[-1].billing_from == D(2026, 12, 15)
+
+
+def test_f9_a_membership_closed_by_a_transfer_says_moved_a_leaving_says_left(pg_session, clock):
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    summary = statement(w, member(w, s, a))["summary"]
+    assert (summary["state_text"], summary["state_sub"]) == ("Расчёт закрыт", "переведён 02.12")
+
+
+def test_f9_a_leaving_says_left(pg_session, clock):
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, pay_on="2026-11-12")
+    clock.set("2026-11-25 08:00")
+    leave(w, s, a)
+    assert statement(w, member(w, s, a))["summary"]["state_sub"] == "ушёл 25.11"
+
+
+def test_f10_the_window_of_a_transfer_says_one_line_by_the_day_the_new_group_first_charges(pg_session, clock):
+    # 02.12 08:43 A -> B: B's first lesson from the moment is Thu 03.12; its period 03.12 - 02.01 costs 700 000; 215 000 came: 485 000 to pay.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-12-02 08:43")
+    window = transfer(w, s, a, b, dry=True)
+    lines = [x["message"] for x in window["warnings"] if x["code"] == "transfer_balance_after"]
+    assert lines == [f"В «Лицей-Б» с 03.12: 700{NB}000, к оплате 485{NB}000"]
+    assert "Со следующего дня" not in str(window) and "начнётся с" not in str(window.get("others"))
+    assert window["recalc"]["lines"][0]["basis_text"].startswith("пересчёт по день перевода · 9 уроков из 13")
+
+
+def test_f10_a_transfer_with_no_payment_says_the_whole_charge_is_to_pay_and_names_no_empty_move(pg_session, clock):
+    # nothing paid: nothing to carry; B charges 700 000 from 03.12: to pay 700 000.  F11: the window does not say «Переносить нечего» next to the debt that stays («Останется долг»).
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    clock.set("2026-12-02 08:43")
+    window = transfer(w, s, a, b, dry=True)
+    lines = [x["message"] for x in window["warnings"] if x["code"] == "transfer_balance_after"]
+    assert lines == [f"В «Лицей-Б» с 03.12: 700{NB}000, к оплате 700{NB}000"]
+    texts = str(window["effects"])
+    assert "Переносить нечего" not in texts and "Останется долг" in texts, texts
+
+
+def test_f10_the_window_of_a_leaving_still_says_the_day_of_the_leaving(pg_session, clock):
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, pay_on="2026-11-12")
+    clock.set("2026-11-25 08:00")
+    r = client(w, "owner").get(f"{API}/org/groups/{a.id}/students/{s.id}/leave-preview")
+    assert r.status_code == 200, r.text
+    assert "по день ухода" in str(r.json()) or r.json()["memberships"][0].get("recalc") is None
+
+
+@pytest.mark.parametrize("hhmm", ["08:00", "20:00"])
+def test_a_refund_of_an_advance_is_the_same_before_and_after_the_lesson_of_the_day(pg_session, clock, hhmm):
+    # paid 1 400 000 (two months), charged 700 000 (the period begun): 700 000 are the advance whenever on 02.12 the refund is asked - before or after the lesson of 18:00; 700 001 is over the limit at both hours.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=1_400_000)
+    clock.set(f"2026-12-02 {hhmm}")
+    owner = client(w, "owner")
+    over = owner.post(f"{API}/org/memberships/{ma.id}/refunds", json={"amount": 700_001, "method": "cash", "reason": "Возврат"})
+    assert over.status_code in (409, 422), over.text
+    ok = owner.post(f"{API}/org/memberships/{ma.id}/refunds", json={"amount": 700_000, "method": "cash", "reason": "Возврат"})
+    assert ok.status_code == 201, ok.text
+
+
+# ============================================================================================================ examples of the answers for the mock-up and the screens (only when DUMP_TRANSFER_EXAMPLES is set)
+
+
+def test_a8_examples_of_the_answers_of_the_server_for_the_screens(pg_session, clock):
+    # the world of the table А9: № 4 (leaving 25.11 08:00), № 7 (no schedule, leaving 25.11), № 10 (the refusal «a lesson began»), a transfer 02.12 08:43 without any payment.  Written only for the mock-up; the checks are of the numbers.
+    import json
+    import os
+
+    target = os.environ.get("DUMP_TRANSFER_EXAMPLES")
+    if not target:
+        pytest.skip("examples are written only on request")
+
+    def dump(name, body):
+        with open(os.path.join(target, name), "w", encoding="utf-8") as f:
+            json.dump(body, f, ensure_ascii=False, indent=1, default=str)
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, pay_on="2026-11-12")
+    clock.set("2026-11-25 08:00")
+    window = leave_window(w, s, a)
+    leave(w, s, a, expected_advance=window["advance"], expected_unpaid=window["unpaid"], expected_as_of="2026-11-25")
+    assert window["charged_after_leave"] == 323_000
+    dump("statement-leave.json", {"window": window, "statement": statement(w, member(w, s, a))})
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=[], pay_on="2026-11-12")
+    clock.set("2026-11-25 08:00")
+    leave(w, s, a)
+    st = statement(w, member(w, s, a))
+    assert book(w, clock, s, a)[1].amount == 350_000
+    dump("statement-no-schedule.json", {"statement": st})
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10)
+    clock.set("2026-12-02 09:59")
+    window = transfer(w, s, a, b, dry=True)
+    clock.set("2026-12-02 10:01")
+    r = transfer(w, s, a, b, expect=409, expected_carried=215_000)
+    assert r["detail"]["carried"] == 162_000
+    dump("transfer-409.json", {"window_0959": window, "refusal_1001": r})
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    clock.set("2026-12-02 08:43")
+    window = transfer(w, s, a, b, dry=True)
+    done = transfer(w, s, a, b)
+    dump("transfer-unpaid.json", {"window": window, "done": done, "statement_old": statement(w, member(w, s, a)), "statement_new": statement(w, member(w, s, b))})
