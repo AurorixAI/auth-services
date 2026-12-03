@@ -222,7 +222,7 @@ def build_entries(rows: Sequence, upcoming: Iterable = ()) -> List[Entry]:
         # PAY-DUE 10.11: the column «Остаток» says what is open on the ROW itself: the words of the server (``open_text``), nothing is counted here
         base = dict(seq=row.seq, type=row.type, date=row.date, balance_kind=row.open_name or "none", balance=open_cell(row.open_text, row.open_sub))
         if row.type == "charge":
-            title, sub = charge_words(d.segment) if d.segment else (row.title, "")
+            title, sub = (row.title, row.sub) if row.sub else charge_words(d.segment) if d.segment else (row.title, "")      # TRANSFER-PRORATION П1: a period cut by a stay is told by the line of the server (the page's words: «Стоимость 11.11–02.12» / «за 9 уроков из 13 · цена периода 700 000»), the Excel says the same
             out.append(Entry(title=title, sub=sub or None, charged=int(row.debit), paid=None, **base))
         elif row.type == "payment":
             head = " · ".join(x for x in (f"Оплата{f' № {d.receipt_no}' if d.receipt_no else ''}", lower_method(d.method),

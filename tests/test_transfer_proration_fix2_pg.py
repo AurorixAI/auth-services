@@ -8,6 +8,7 @@ from tests.payf_helpers import API, D, build_org, client
 from tests.test_transfer_proration_pg import TTS, book, leave, member, slots, transfer, world3
 
 pytestmark = needs_pg
+NB = "\u00a0"
 
 B_WED_9 = TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")]          # B: Tue / Thu / Sat 18:00 + Wed 09:00
 
@@ -161,3 +162,70 @@ def test_p2_the_day_the_window_showed_is_the_day_that_is_written_even_when_the_l
     assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (700_000, 13, 13)
     _, seg = book(w, clock, bare, a)
     assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (646_000, 12, 13)
+
+
+# ============================================================================================================ П1: the Excel statement says what the page says
+
+
+def excel_rows(w, m):
+    import io
+
+    from openpyxl import load_workbook
+
+    r = client(w, "owner").get(f"{API}/org/memberships/{m.id}/statement/export", params={"format": "xlsx"})
+    assert r.status_code == 200, r.text[:200]
+    ws = load_workbook(io.BytesIO(r.content)).active
+    head = next(i for i in range(1, 40) if ws.cell(i, 1).value == "Дата")
+    details = next(c for c in range(1, 12) if ws.cell(head, c).value == "Подробности")          # the column moves with the money columns of the statement
+    return [(ws.cell(i, 2).value, ws.cell(i, details).value or "") for i in range(head + 1, ws.max_row + 1) if ws.cell(i, 2).value]
+
+
+def page_rows(w, m):
+    r = client(w, "owner").get(f"{API}/org/memberships/{m.id}/statement")
+    assert r.status_code == 200, r.text
+    return r.json()["rows"]
+
+
+def flat(text):
+    return (text or "").replace(NB, " ")          # a spreadsheet cell keeps plain spaces; the words are the same
+
+
+def same_words(w, m, kinds=("charge", "transfer_in", "transfer_out")):
+    """Every row of the page of the given types is a row of the Excel with the same title and the same first line of the details."""
+    excel = excel_rows(w, m)
+    wanted = [(row["type"], row["title"], row["sub"]) for row in page_rows(w, m) if row["type"] in kinds and (row["sub"] or row["type"] != "charge")]          # an ordinary (uncut) charge is told by the words of the page's own builder (``charge_words``), not by the line of the server
+    for kind, title, sub in wanted:
+        assert any(t == title and d.split("\n")[0] == flat(sub) for t, d in excel), (kind, title, sub, excel)
+    return wanted
+
+
+def test_p1_the_excel_of_a_period_cut_by_lessons_says_what_the_page_says(pg_session, clock):
+    # A leaves Wed 02.12 08:43: 9 of 13 lessons = 485 000: the page says «Стоимость 11.11–02.12» / «за 9 уроков из 13 · цена периода 700 000»; the Excel says the same words (it used to say «Период 11.11–02.12 (…)»)
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-12-02 08:43")
+    leave(w, s, a)
+    wanted = same_words(w, ma)
+    (charge,) = [x for x in wanted if x[0] == "charge"]
+    assert charge[1] == "Стоимость 11.11–02.12" and charge[2] == f"за 9 уроков из 13 · цена периода 700{NB}000"
+
+
+def test_p1_the_excel_of_a_period_cut_by_days_says_what_the_page_says(pg_session, clock):
+    # a group with no schedule: 11.11 - 25.11 = 15 days of 30 = 350 000
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=[], pay_on="2026-11-12")
+    clock.set("2026-11-25 08:00")
+    leave(w, s, a)
+    (charge,) = [x for x in same_words(w, ma) if x[0] == "charge"]
+    assert charge[2] and "15 дней из 30" in charge[2]
+
+
+def test_p1_the_excel_of_the_receiving_group_of_a_transfer_says_what_the_page_says(pg_session, clock):
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-04 12:00")
+    wanted = same_words(w, member(w, s, b))
+    assert [x[0] for x in wanted].count("transfer_in") == 1
+    same_words(w, ma)                                  # the old group: the cut period and the line of the money that went
