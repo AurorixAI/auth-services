@@ -31,7 +31,7 @@ from . import payments_texts as tx
 from . import lesson_remarks
 from . import payroll_engine as engine
 from . import lesson_state
-from .lesson_state import CANCEL_PENDING, CANCELLED_CENTRE, CANCELLED_HOLIDAY, DAY_OFF, IN_PROGRESS, MOVED, NEXT_ADMIN_MARKS, NEXT_CLOSE_IN_JOURNAL, NEXT_PENDING, NEXT_REPLACED, REPLACED, TEXT_CANCELLED, UNMARKED  # noqa: F401
+from .cancellation_kind import CANCELLED_BY_DAY_OFF_TEXT, KIND_WORDS, UNCONFIRMED
 from .centre_policy import BASIS_PAID
 from .closed_period import month_last, month_title, unconfirmed_cancellations
 from .lesson_teachers import LessonTeachers
@@ -49,10 +49,14 @@ NOTE_HEAD = "Сумма может измениться: "
 NOTE_PAID_TAIL = "зависит от оплат учеников"                     # the basis «по оплаченным»: the sum moves with the payments of the students
 NOT_COUNTED_MONTHS_BACK = 1                      # the block «Не вошли» is built for the current and the previous month (С4)
 
-# reason codes of «Не вошли» (С4): the codes of the state of a lesson live in ``lesson_state`` (the one classifier), the rest are of the pay
-PAY_UNDECIDED, NO_PAY, NO_STUDENTS, UNPAID_ALL = "pay_undecided", "no_pay", "no_students", "unpaid_all"
+# reason codes of «Не вошли» (С4)
+UNMARKED, IN_PROGRESS, CANCEL_PENDING, CANCELLED_CENTRE, CANCELLED_HOLIDAY, DAY_OFF = "unmarked", "in_progress", "cancel_pending", "cancelled_centre", "cancelled_holiday", "day_off"
+MOVED, REPLACED, PAY_UNDECIDED, NO_PAY, NO_STUDENTS, UNPAID_ALL = "moved", "replaced", "pay_undecided", "no_pay", "no_students", "unpaid_all"
 NO_RATE_REASON = "no_rate"          # only for the list of the lessons of a month that has no calculation (a rate is missing): ``month_lessons``; the profile itself builds no blocks then
-TEXT_PAY_UNDECIDED, TEXT_NO_PAY, TEXT_NO_STUDENTS = "Оплата урока ждёт решения центра", "Без оплаты — решение центра", "Учеников в расчёте нет"
+TEXT_UNMARKED, TEXT_IN_PROGRESS = "Без отметки", "Урок начат и не закрыт"
+NEXT_ADMIN_MARKS, NEXT_CLOSE_IN_JOURNAL = "отметку ставит администратор", "закройте урок в журнале"
+NEXT_PENDING, NEXT_REPLACED = "ждёт подтверждения центра", "урок в его зарплате"
+TEXT_CANCELLED, TEXT_PAY_UNDECIDED, TEXT_NO_PAY, TEXT_NO_STUDENTS = "Отменён", "Оплата урока ждёт решения центра", "Без оплаты — решение центра", "Учеников в расчёте нет"
 TEXT_UNPAID_ALL, NEXT_AFTER_PAYMENT = "Урок ещё не оплачен учениками", "войдёт в зарплату после оплаты"
 HELD_MARKS = ("present", "late")                # the marks of a student who WAS at the lesson
 
@@ -439,19 +443,37 @@ class MyPayrollProfile:
             if not (bc.lesson_has_ended(date.fromisoformat(day), end_minutes, now)):          # a lesson that is going now or has not begun is nowhere (С4)
                 continue
             replaced_by = (occ or {}).get("replacedBy")
-            state = lesson_state.of_row(row)
+            state = lesson_state.of_row(row)                              # the ONE classifier of the state of a lesson (the window of the change of the way of paying reads it too)
             if state == lesson_state.CANCELLED:
-                put(key, start, end, *lesson_state.cancelled(row, key, me, moved, pending))
+                put(key, start, end, *self._cancelled(row, key, me, moved, pending))
             elif state == lesson_state.COMPLETED:
                 if replaced_by:                                          # somebody else held my lesson
                     put(key, start, end, REPLACED, f"Провёл {replaced_by['name']}", NEXT_REPLACED)
             elif action is not None:                                     # without a mark / started and not closed: mine (the list is of my lessons)
                 mark = can_mark(day)
-                code, text = lesson_state.open_code(action.actionType == "in_progress")
-                put(key, start, end, code, text, (NEXT_CLOSE_IN_JOURNAL if mark else NEXT_ADMIN_MARKS) if code == IN_PROGRESS else (None if mark else NEXT_ADMIN_MARKS), mark)
+                if action.actionType == "in_progress":
+                    put(key, start, end, IN_PROGRESS, TEXT_IN_PROGRESS, NEXT_CLOSE_IN_JOURNAL if mark else NEXT_ADMIN_MARKS, mark)
+                else:
+                    put(key, start, end, UNMARKED, TEXT_UNMARKED, None if mark else NEXT_ADMIN_MARKS, mark)
             elif replaced_by:                                            # mine by the schedule, a substitute leads it
                 put(key, start, end, REPLACED, f"Урок ведёт {replaced_by['name']}", NEXT_REPLACED)
         return sorted(placed.values(), key=lambda i: (i["date"], i["start"] or "", i["group_name"].casefold(), i["lesson_id"]))
+
+    @staticmethod
+    def _cancelled(row: Any, key: Tuple[str, str, str], me: UUID, moved: Dict[Tuple[str, str, str], Any], pending: set) -> Tuple[str, str, Optional[str]]:
+        """``(code, text, next_text)`` of a cancelled lesson of mine: the words of the server (``KIND_WORDS``, ``CANCELLED_BY_DAY_OFF_TEXT``); the reason of a waiting cancellation only when the TEACHER wrote it."""
+        if moved.get(key):
+            return MOVED, f"Перенесён на {date.fromisoformat(moved[key]).strftime('%d.%m')}", None
+        if row.day_off_id is not None:
+            return DAY_OFF, CANCELLED_BY_DAY_OFF_TEXT.split(":")[0], None            # the tail of the sentence («отмените сам выходной») is the owner's way out, not the teacher's
+        if key in pending or row.cancellation_kind == UNCONFIRMED:
+            own = row.marked_by == me and (row.cancellation_reason or "").strip()
+            return CANCEL_PENDING, f"{TEXT_CANCELLED}: {own}" if own else TEXT_CANCELLED, NEXT_PENDING
+        if row.cancellation_kind == "holiday":
+            return CANCELLED_HOLIDAY, f"{TEXT_CANCELLED}: {KIND_WORDS['holiday']}", None
+        if row.cancellation_kind == "centre":
+            return CANCELLED_CENTRE, f"{TEXT_CANCELLED}: {KIND_WORDS['centre']}", None
+        return CANCELLED_CENTRE, TEXT_CANCELLED, None                                   # an old cancellation: no kind, neutral for the money
 
     @staticmethod
     def _note(items: List[Dict[str, Any]], groups: List[Dict[str, Any]], ms: MonthState, basis: str) -> Optional[str]:

@@ -2,8 +2,12 @@
 import random
 from decimal import Decimal
 from datetime import date
+from types import SimpleNamespace
+from uuid import uuid4
 
 from src.auth import payroll_engine as engine
+from src.auth import my_payroll_profile as prof
+from src.auth.cancellation_kind import KIND_WORDS, UNCONFIRMED
 from src.auth.my_payroll import (BEFORE_ACCOUNTING, ENDED_UNSAVED, GOING, NOT_SAVED_TEXT, NOT_STARTED_TEXT, PRELIMINARY_TEXT, SAVED, has_sum, month_state, previous_month)
 from src.auth.my_payroll_profile import MyPayrollProfile, RULE_TEXT, RULE_TEXT_PAID, lesson_facts, places_of_block, split_time
 from src.auth.payroll_service import HeldLesson
@@ -175,3 +179,21 @@ def test_the_lessons_of_the_sum_are_counted_from_the_marks_without_a_warning_and
         assert engine.lesson_places([bent]) and not caplog.records
         assert all(amount is None for amount, _n in engine.lesson_numbers([bent]).values())
     assert len(caplog.records) == 1
+
+
+def _row(status, **kw):
+    return SimpleNamespace(status=status, day_off_id=kw.get("day_off_id"), cancellation_kind=kw.get("kind"), marked_by=kw.get("marked_by"), cancellation_reason=kw.get("reason"))
+
+
+def test_the_words_of_a_cancelled_lesson_and_of_a_lesson_that_waits_for_a_mark():
+    me, key = uuid4(), ("g", "2026-12-04", "fri")
+    cancelled = MyPayrollProfile._cancelled
+    assert cancelled(_row("cancelled", kind="centre"), key, me, {}, set()) == (prof.CANCELLED_CENTRE, f"Отменён: {KIND_WORDS['centre']}", None)
+    assert cancelled(_row("cancelled", kind="holiday"), key, me, {}, set()) == (prof.CANCELLED_HOLIDAY, f"Отменён: {KIND_WORDS['holiday']}", None)
+    assert cancelled(_row("cancelled"), key, me, {}, set()) == (prof.CANCELLED_CENTRE, "Отменён", None)
+    assert cancelled(_row("cancelled"), key, me, {key: "2026-12-09"}, set()) == (prof.MOVED, "Перенесён на 09.12", None)
+    code, text, nxt = cancelled(_row("cancelled", kind=UNCONFIRMED, marked_by=me, reason="болею"), key, me, {}, set())
+    assert (code, text, nxt) == (prof.CANCEL_PENDING, "Отменён: болею", prof.NEXT_PENDING)
+    assert cancelled(_row("cancelled", marked_by=uuid4(), reason="чужое"), key, me, {}, {key})[1] == "Отменён"          # the reason is told only when the TEACHER wrote it
+    assert (prof.UNMARKED, prof.TEXT_UNMARKED, prof.IN_PROGRESS, prof.TEXT_IN_PROGRESS) == ("unmarked", "Без отметки", "in_progress", "Урок начат и не закрыт")
+
