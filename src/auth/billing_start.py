@@ -60,7 +60,9 @@ def first_lesson_from(db: Session, group: Group, today: date, cache: Optional[Di
 
 
 def _lessons_ahead(db: Session, group: Group, today: date) -> List[Tuple[date, Optional[datetime]]]:
-    """The lessons of the group from ``today`` for ``LOOK_AHEAD_DAYS`` as ``(day, start by the schedule)`` in the order of the days (see ``first_lesson_from``)."""
+    """The lessons of the group from ``today`` for ``LOOK_AHEAD_DAYS`` as ``(day, start by the schedule)`` in the order of the days (see ``first_lesson_from``).  The start is ``occurrence_start`` - the one reading of ``LedgerLoader._lesson_starts``.
+    The ONE place where the list differs from the ledger's (``LedgerLoader._lesson_items``), on purpose: this is the lesson that WILL be held, so a lesson somebody cancelled is not in it and the copy of a moved lesson (where it is held) is; the
+    ledger counts a cancelled lesson (the month costs the same) and leaves the copy out.  The loader is not used here: the adding of a student is read before any ledger of the new stay exists, and a bulk adding asks the schedule once per group (``cache``)."""
     from .ledger_service import occurrence_start
     from .service import AuthService  # lazy: service is heavy
 

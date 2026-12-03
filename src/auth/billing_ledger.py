@@ -286,7 +286,7 @@ class Segment:
     money: int = 0
     forgiven: int = 0
     recalculated: int = 0
-    covered_days: int = 0
+    covered_days: int = 0      # the UNITS the money covers: days; for a share by lessons (``units``) - lessons
     partial_credit: int = 0
     # PAY-DUE: the first LESSON of the group inside the billable days of a part-period of the common month (the term of payment counts from it); ``None`` = not a lessons part-period
     first_lesson: Optional[date] = field(default=None, repr=False)
@@ -303,7 +303,7 @@ class Segment:
     # TRANSFER-PRORATION А6: the units the money of a period COVERS - the days of the lessons (one entry per lesson) of a charge that is a SHARE by lessons (a part of a period after a leaving, a part of a cell of the common month);
     # ``None`` = the billable days (a whole period, a package: its lessons are ``days``).  ``covered_days`` counts these units, ``covered_through`` is the day of the last covered one
     units: Optional[Tuple[date, ...]] = field(default=None, repr=False)
-    # TRANSFER-PRORATION А8: the day a leaving / a transfer ended the stay inside this personal period (the charge is a share by lessons up to it); ``None`` = not cut by a leaving
+    # TRANSFER-PRORATION А8: the day a leaving / a transfer ended the stay inside this personal period (the charge is a share up to it, by lessons or by days); ``None`` = not cut by a leaving
     until: Optional[date] = None
 
     @property
@@ -366,7 +366,7 @@ class Allocation:
     credit_id: str
     segment_id: str
     amount: int
-    days: int
+    days: int          # UNITS this piece covers: days; for a share by lessons - lessons (the name is older than the units)
     bucket: str
     closes: bool
     price: Optional[int]
@@ -741,10 +741,13 @@ class _Gen:
         if amount == 0:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, **common)
 
-        def charge(day_list: List[date]):
+        def charge(day_list: List[date], *, uncut: bool = False):
             """``(amount, basis, lessons_in_part, lessons_in_period, first_lesson, lesson_dates, units)`` of the period for these billable days (``lesson_dates``: a function, see ``Segment.dates_fn``; ``units``: see ``Segment.units``)."""
             n = len(day_list)
-            if n >= nominal:
+            whole_period = n >= nominal
+            if whole_period and not uncut and day_list and (self.edges.get(min(day_list)) or self.edges.get(max(day_list))):
+                whole_period = False        # an edge of the stay (a moment of coming / leaving) lies on the first or the last day: the lessons of that day decide, not the shortcut «the full price»
+            if whole_period:
                 if not by_lessons:
                     return amount, "full", None, None, None, None, None
                 def whole_month() -> Tuple[date, ...]:
@@ -764,14 +767,16 @@ class _Gen:
                 share = self._leave_share(amount, day_list, nominal_days, leave_day)
                 if share is not None:
                     return share
+            if n >= nominal:        # an edge on the first / last day, but no lessons to count it by (no schedule, no leaving day): the whole period is the price
+                return amount, "full", None, None, None, None, None
             return ps.prorated(amount, n, nominal), "days", None, None, None, None, None
 
         value, basis, in_part, whole_n, first_lesson, dates_fn, units = charge(days)
         if not value:
             units = None          # a share that costs nothing covers nothing in particular: every day of it is «paid» (``_cover``)
-        nominal_amount = value if nominal_days is None else charge(nominal_days)[0]
+        nominal_amount = value if nominal_days is None else charge(nominal_days, uncut=True)[0]
         return Segment(amount=value, basis=basis, lessons_in_part=in_part, lessons_in_period=whole_n, first_lesson=first_lesson,
-                       nominal_amount=nominal_amount, slot=slot, dates_fn=dates_fn, units=units, until=leave_day if basis == "lessons" and not by_lessons else None, **common)
+                       nominal_amount=nominal_amount, slot=slot, dates_fn=dates_fn, units=units, until=leave_day if basis in ("lessons", "days") and not by_lessons else None, **common)
 
     def _leave_share(self, amount: int, day_list: List[date], whole_days: List[date], leave_day: date):
         """TRANSFER-PRORATION А2: the share of a personal period that a leaving / a transfer cut, by LESSONS: the numerator = the lessons of the group inside the stay (they began before the moment of the leaving, ``inside``), the
@@ -784,6 +789,9 @@ class _Gen:
         template = self.inp.template_starts
         if template is not None:
             tail = [(d, at) for d, at in template(leave_day, leave_day, max(whole_days)) if d in whole and (d > leave_day or (at is not None and at >= upper))]
+            if not tail and not template(leave_day, min(whole_days), max(whole_days)):
+                # the weekly slots of the day of the leaving give no lesson at all (the old slots were closed before it, the new ones begin later): the day has no template - the lessons of the schedule as it is now are the rest
+                tail = [(d, None) for d in self.pattern_days(leave_day + timedelta(days=1), max(whole_days), regular=True) if d in whole]
         else:
             tail = [(d, None) for d in self.pattern_days(leave_day + timedelta(days=1), max(whole_days), regular=True) if d in whole]
         total = len(took) + len(tail)

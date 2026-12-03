@@ -34,6 +34,7 @@ from .student_archive import (
     StudentArchiveService,
     actor_role_for_audit,
 )
+from .membership_periods import naive_utc
 from . import business_clock as bc, import_limits, import_ops, import_service, xlsx_style
 from .ops_router import router as ops_router
 from .days_off_router import router as days_off_router
@@ -1242,7 +1243,7 @@ def pay_from_default(
     if group is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Группа не найдена")
     accounting_start = billing_start.accounting_start_of(db, user["org_id"])
-    info = billing_start.default_pay_from(db, group, accounting_start=accounting_start)
+    info = billing_start.default_pay_from(db, group, accounting_start=accounting_start, moment=naive_utc(bc.utc_now()))
     return {**info, "text": billing_start.default_text(info, accounting_start)}
 
 

@@ -167,7 +167,7 @@ class LeaveService:
     def _after(self, org_id: str, membership_ids: Sequence[UUID], today: date, moment: Optional[datetime] = None):
         """``{membership_id: (ledger after leaving today, refundable on today, loader)}`` - the stays are closed on today in memory, AT ``moment`` (TRANSFER-PRORATION А4: the moment of the probe, now - the lessons of today that began before it are
         the stay's: the window says what the record of this very moment will say; the check of the record against the window (409) is by the numbers)."""
-        moment = moment or _utcnow()
+        moment = naive_utc(moment) if moment is not None else _utcnow()      # the clock of the stays is naive UTC
         loader = ls.LedgerLoader(self.db, str(org_id), today, closing=set(membership_ids), closing_at=moment)      # Money-2 У2: the stays are judged as closed today - by the same rule as the record (a stay opened today and closed today charges nothing)
         loader.load_facts(list(membership_ids))
         out: Dict[UUID, Tuple[bl.Ledger, int]] = {}
@@ -359,7 +359,7 @@ class LeaveService:
             self.require_money_right_for_balance(org_id, [sg.id], money, bc.utc_to_business_date(moment))
             svc._lock_groups_for_membership_change(org_id, [group.id])
             svc._assert_no_open_attendance_for_groups(org_id, [group.id])
-            before_close = leave_effects.snapshot(self.db, org_id, [sg], bc.utc_to_business_date(moment))      # Money-2 T3: read before the stay is closed
+            before_close = leave_effects.snapshot(self.db, org_id, [sg], bc.utc_to_business_date(moment), moment=moment)      # Money-2 T3: read before the stay is closed
             now = moment.replace(tzinfo=timezone.utc)
             close_stay(self.db, sg, now, actor_id, "leave")
             if str(student.group_id or "") == str(group.id):

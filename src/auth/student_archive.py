@@ -362,7 +362,7 @@ class StudentArchiveService:
         # The archiving instant: every lock is held now (see the module docstring).
         now = _utcnow_naive()
         primary_group_id = student.group_id
-        before_close = leave_effects.snapshot(self.db, org_id, memberships, ps.business_date(now))      # Money-2 T3: read before the stays are closed
+        before_close = leave_effects.snapshot(self.db, org_id, memberships, ps.business_date(now), moment=now)      # Money-2 T3: read before the stays are closed
         for membership in memberships:
             close_stay(self.db, membership, now, actor_id, "archive")  # the open period ends with the membership (earlier ones stay), the individual price ends, pauses are cut
         settled: List[SettledOut] = []

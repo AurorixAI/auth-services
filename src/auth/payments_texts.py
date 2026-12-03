@@ -399,11 +399,6 @@ def terms_note_text(names) -> str:
     return f"сегодня ученик ещё числился в «{', '.join(names)}»"
 
 
-def charge_begins_text(group_name: str, day: date) -> str:
-    """The sentence about the NEW group of a transfer."""
-    return f"Начисление в группе «{group_name}» начнётся с {ddmm(day)}"
-
-
 def second_group_texts(group_name: str, where: str, kind: str, was: int = 0, now: int = 0, first_billable: Optional[date] = None) -> Tuple[str, str]:
     """PAY-TAILS Б5.2 / Б6.7: ``(full, free)`` - the sentence about a SECOND group that began today and moves when the first one is closed, with the sums and WITHOUT any sum (the words for a caller who has no right to
     money).  ``kind``: ``lesson`` (a package: today's lesson is not paid), ``month`` (the common month: the sum falls), ``period`` (the personal period begins on ``first_billable``)."""
@@ -424,6 +419,11 @@ def paid_forward_text(amount: int) -> str:
 
 def left_text(day: date) -> str:
     return f"ушёл {ddmm(day)}"
+
+
+def moved_text(day: date) -> str:
+    """The quiet line of a membership closed by a TRANSFER (not by a leaving): the money and the debt went the way of the transfer."""
+    return f"переведён {ddmm(day)}"
 
 
 def advance_card_text(students: int, left_students: int) -> str:
@@ -789,9 +789,9 @@ def short_span_text(first: date, last: date) -> str:
     return f"{first.day} {mon(first)} – {last.day} {mon(last)}"
 
 
-def transfer_balance_text(*, carried: int, charged_now: int, advance: int, debt: int, charged_tomorrow: int, advance_tomorrow: int, group_name: Optional[str] = None) -> str:
-    """The window of a transfer (stage walk D-6): ``Деньги ученика — 640 000 сум — переходят в группу «Геометрия 8»: сразу 280 000 сум пойдут на остаток месяца; аванс останется 360 000 сум. Со следующего дня начислят ещё 350 000 сум (аванс останется 290 000 сум)``.
-    The same words before the transfer (the window) and after it (the toast).  A group the student comes back to charges the rest of the month at once (``сразу … пойдут на остаток месяца``); a new one - from the next day."""
+def transfer_balance_text(*, carried: int, charged_now: int, advance: int, debt: int, group_name: Optional[str] = None) -> str:
+    """The window of a transfer BACK into a group the student had (stage walk D-6): ``Деньги ученика — 640 000 сум — переходят в группу «Геометрия 8»: сразу 280 000 сум пойдут на остаток месяца; аванс останется 360 000 сум``.
+    The same words before the transfer (the window) and after it (the toast).  A group the student comes back to charges the rest of the month at once (``сразу … пойдут на остаток месяца``)."""
     where = f"в группу «{group_name}»" if group_name else "в эту группу"
     head = f"Деньги ученика — {money(carried)} — переходят {where}"
     if charged_now:
@@ -801,10 +801,12 @@ def transfer_balance_text(*, carried: int, charged_now: int, advance: int, debt:
         parts.append(f"неоплачено останется {money(debt)}")
     if advance:
         parts.append(f"аванс останется {money(advance)}")
-    text = "; ".join(parts)
-    if charged_tomorrow:
-        text += f". Со следующего дня начислят ещё {money(charged_tomorrow)}" + (f" (аванс останется {money(advance_tomorrow)})" if advance_tomorrow else "")
-    return text
+    return "; ".join(parts)
+
+
+def transfer_new_group_text(group_name: str, first_day: date, charge: int, due: int) -> str:
+    """The window of a transfer into a NEW group: one line by the day it first charges - ``В «Физика 9» с 03.12: 700 000, к оплате 485 000`` (the money that came covers all of it: ``оплачено перешедшими деньгами``)."""
+    return f"В «{group_name}» с {ddmm(first_day)}: {num(charge)}, " + (f"к оплате {num(due)}" if due else "оплачено перешедшими деньгами")
 
 
 # ---- TRANSFER-PRORATION А8: how the sum of a transfer is made (the words of the statements of both groups and of the window) ----------------------------------------------------------------------------
@@ -819,30 +821,36 @@ def _part_words(e) -> Optional[str]:
     return None
 
 
-def transfer_out_sub(e, money: bool = True) -> str:
-    """The line under the row of the OLD group: «Прошло 9 уроков из 13 · начислено 485 000 из 700 000 · перешло 215 000 в «Лицей-1»» (a debt of the account is named; without the right to money - no sum)."""
-    parts = []
+def _kept_words(e) -> str:
+    """What the old group kept: the simple case (nothing but the share of the cut period) - «за 9 уроков из 13 начислено 485 000»; else every part is named - «удержано 431 000: за 9 уроков из 13 — 485 000, перерасчёт −54 000»
+    (past periods, the deduction of cancelled lessons, a forgiveness that was used).  The numbers are the ones of ``LedgerLoader.explain_transfer`` - the same that make the sum."""
     words = _part_words(e)
-    if words:
-        parts.append(f"Прошло {words}")
-    if money:
-        if e.part_amount is not None and e.price:
-            parts.append(f"начислено {num(e.part_amount)} из {num(e.price)}")
-        parts.append(f"перешло {num(e.carried_amount)} в «{e.to_group_name}»")
-        if e.debt_amount > 0:
-            parts.append(f"долг {num(e.debt_amount)} остался в «{e.from_group_name}»")
-    else:
-        parts.append(f"деньги перешли в «{e.to_group_name}»")
-    return " · ".join(parts)
+    if e.part_amount == e.kept_amount or (e.part_amount is None and not e.kept_amount):
+        return (f"за {words} " if words else "") + f"начислено {num(e.kept_amount)}"
+    items = []
+    if e.part_amount:
+        items.append(f"за {words} — {num(e.part_amount)}" if words else f"текущий период — {num(e.part_amount)}")
+    if e.past_amount:
+        items.append(f"прошлые периоды {num(e.past_amount)}")
+    if e.recalc_amount:
+        items.append(f"перерасчёт −{num(e.recalc_amount)}")
+    if e.forgiven_amount:
+        items.append(f"прощено {num(e.forgiven_amount)}")
+    return f"удержано {num(e.kept_amount)}: " + ", ".join(items)
 
 
-def transfer_in_sub(e, money: bool = True) -> str:
-    """The line under the row of the NEW group: «Из «Группа нац.сертификат»: оплачено 700 000, начислено 485 000 (9 уроков из 13), перешло 215 000»."""
-    words = _part_words(e)
-    if not money:
-        return f"Из «{e.from_group_name}»" + (f": прошло {words}" if words else "")
-    kept = f"начислено {num(e.kept_amount)}" + (f" ({words})" if words else "")
-    text = f"Из «{e.from_group_name}»: оплачено {num(e.paid_amount)}, {kept}, перешло {num(e.carried_amount)}"
+def cut_period_sub(*, lessons_in_part: Optional[int], lessons_in_period: Optional[int], days_in_part: int, days_in_period: int, price: Optional[int]) -> str:
+    """The quiet line of the charge of a period that a leaving / a transfer cut: «за 9 уроков из 13 · цена периода 700 000» (a group with no schedule: «за 15 дней из 30 · …»)."""
+    share = (f"{lessons_in_part} {lessons_word(lessons_in_part)} из {lessons_in_period}" if lessons_in_part is not None and lessons_in_period
+             else f"{days_in_part} {days_word(days_in_part)} из {days_in_period}")
+    return f"за {share}" + (f" · цена периода {num(price)}" if price else "")
+
+
+def transfer_in_sub(e) -> str:
+    """The quiet line under the row of the NEW group (the old group has none): «оплачено 700 000 · за 9 уроков из 13 начислено 485 000 · перешло 215 000»; without any payment: «оплаты не было · … · долг остаётся в этой группе»."""
+    parts = ["оплаты не было" if e.paid_amount <= 0 else f"оплачено {num(e.paid_amount)}", _kept_words(e)]
+    if e.carried_amount > 0:
+        parts.append(f"перешло {num(e.carried_amount)}")
     if e.debt_amount > 0:
-        text += f"; долг {num(e.debt_amount)} остался в «{e.from_group_name}»"
-    return text
+        parts.append("долг остаётся в этой группе" if e.paid_amount <= 0 else f"долг {num(e.debt_amount)} остаётся в этой группе")
+    return " · ".join(parts)

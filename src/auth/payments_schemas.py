@@ -136,7 +136,7 @@ class Segment(PayModel):
     recalculated: int = 0  # PAY-F: deductions for the lessons the centre cancelled that lie on the segment
     unpaid: int = 0  # charge - paid - written_off - recalculated
     remaining: int = 0  # LOGIC-A: the same as ``unpaid`` under the name the month header uses (charge - paid - written_off - recalculated)
-    covered_days: int = 0  # floor(money * billable_days / charge); a day is paid only when paid in full
+    covered_days: int = 0  # floor(money * units / charge) - the UNITS paid (days; for a share by lessons - lessons); a unit is paid only when paid in full
     covered_through: Optional[date_type] = None  # last paid day of the segment (null - none)
     partial_credit: int = 0  # money "inside" the first unpaid day; counts towards the next payment
     state: SegmentState = "open"
@@ -152,7 +152,7 @@ class Allocation(PayModel):
     period_from: date_type
     period_to: date_type
     amount: int
-    days: int  # days this piece adds to the segment's paid days (the pieces of all payments sum to covered_days)
+    days: int  # units (days; for a share by lessons - lessons) this piece adds to the segment's paid units (the pieces of all payments sum to covered_days)
     bucket: AllocationBucket  # relative to the DATE OF THE PAYMENT: ended before it / running / starts after it
     closes: bool  # after this piece the segment is paid in full
     label: str  # «Погашен долг за 15.09–14.10» | «На текущий период 15.10–14.11» | «Аванс на 15.11–14.12»
@@ -1137,7 +1137,9 @@ class TransferExplainedOut(PayModel):
     price: Optional[int] = None
     from_group_name: str = ""
     to_group_name: str = ""
-    sub: str = ""          # the words of the server for the line under the row (the side of the row the answer belongs to)
+    past_amount: int = 0          # the charges of the earlier periods that the old group kept
+    recalc_amount: int = 0        # the deduction for the lessons the centre cancelled
+    forgiven_amount: int = 0      # the forgiveness that was used
 
 
 class StatementDetails(PayModel):

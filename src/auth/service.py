@@ -32,6 +32,7 @@ from .leave_service import close_stay, on_membership_returned
 from .membership_periods import (
     group_period_spans,
     member_at,
+    naive_utc,
     open_period,
     periods_by_membership,
     periods_payload,
@@ -2809,7 +2810,7 @@ class AuthService:
             closing_prices = self._closing_individual_prices(closing, group, ps.business_date(now_dt))
         from .logica_service import PauseService  # lazy: pulls in the payments modules
 
-        before_close = leave_effects.snapshot(self.db, org_id, closing, ps.business_date(now_dt), in_centre=True) if closing else []      # Money-2 T3: what the closing ends / moves / leaves behind, read BEFORE it is done
+        before_close = leave_effects.snapshot(self.db, org_id, closing, ps.business_date(now_dt), in_centre=True, moment=now_dt) if closing else []      # Money-2 T3: what the closing ends / moves / leaves behind, read BEFORE it is done
         carry_plan: list = []
         for om in closing:
             carry_plan += PauseService(self.db).plan_carry(om.id, ps.business_date(now_dt))      # Money-2 T2: read BEFORE the stay ends and the hook cuts / cancels the pauses of the old group
@@ -2880,7 +2881,10 @@ class AuthService:
             self.db.add(membership)
 
         # TRANSFER-PRORATION А3: the day a stay that opened TODAY was to be charged from is its own first lesson, not a decision of the owner: it does not travel on (a chain A -> B -> A of one day)
-        carry_billing = leave_effects.carried_pay_from([s.billing_from for s, om in zip(before_close, closing) if not any(p.joined_at is not None and ps.business_date(p.joined_at) == ps.business_date(now_dt) for p in om.periods)] + ([closed_pay_from] if leave_undone else []), ps.business_date(now_dt))
+        from src.models.auth import MembershipTransfer  # lazy: the legacy models module does not re-export it
+
+        opened_by_transfer = {t.to_membership_id for t in self.db.query(MembershipTransfer).filter(MembershipTransfer.org_id == org_id, MembershipTransfer.voided_at.is_(None), MembershipTransfer.to_membership_id.in_([om.id for om in closing]))} if closing else set()      # the day of such a stay was written by the transfer itself (its first lesson), not chosen by the owner
+        carry_billing = leave_effects.carried_pay_from([s.billing_from for s, om in zip(before_close, closing) if not (om.id in opened_by_transfer and any(p.joined_at is not None and ps.business_date(p.joined_at) == ps.business_date(now_dt) for p in om.periods))] + ([closed_pay_from] if leave_undone else []), ps.business_date(now_dt))
         if carry_billing is not None and new_period is not None:      # Money-2 T4 + R3b В1: a «Оплата с» that has not begun goes with the student (a transfer: the new group charges from the same day; a cancelled leaving: the same stay goes on)
             new_period.billing_from = carry_billing
         elif closing and new_period is not None and not leave_undone:      # TRANSFER-PRORATION А3: the new stay is charged from its first lesson that begins from the MOMENT of the transfer; the day is a fact of the stay (it moves with no edit of the schedule)
@@ -2917,7 +2921,7 @@ class AuthService:
             cache = getattr(self, "_billing_cache", None)        # a bulk adding: the schedule and the settings of the centre are read ONCE for all the students (R3 code №13)
             billing = billing_start.apply(
                 self.db, group, new_period, today=ps.business_date(now_dt), accounting_start=billing_start.accounting_start_of(self.db, org_id, cache),
-                explicit=pay_from, cache=cache)
+                explicit=pay_from, cache=cache, moment=naive_utc(now_dt))      # TRANSFER-PRORATION А3: a lesson of today that began before the moment of the adding is not the first one
             view_after: dict = {}
             if immediate and payments_detail and dry_run:        # R3 / lead 11: the sum is in the PREVIEW (dry_run) and only for a caller who may see money; the real answer carries no sum (test_n13_p2_permissions): the window says what is charged AT ONCE (a past «Оплата с»)
                 self.db.flush()                                  # the new membership gets its id here
@@ -2956,9 +2960,9 @@ class AuthService:
                 if actual != expected_carried:
                     raise BalanceChanged(BALANCE_CHANGED_TEXT, fresh=[{"carried": actual}], carried=actual)
             transfer_explained = PaymentService(self.db).explain_transfers(org_id, membership.id, now_dt) if payments_detail else []      # TRANSFER-PRORATION А8: how the sum is made (the same account as the sum)
-            if payments_detail and carried:      # Money-1 D-6: the window says what the NEW account looks like after the transfer, not only what arrived
+            if payments_detail:      # Money-1 D-6: the window says what the NEW account looks like after the transfer, not only what arrived (with no money to carry too: «к оплате» is the whole charge)
                 pay = PaymentService(self.db)
-                carry_after = pay.transfer_balance(carry_before, pay.account_after(org_id, membership.id, now_dt, tomorrow=True), group.name)
+                carry_after = pay.transfer_balance(carry_before, pay.account_after(org_id, membership.id, now_dt, first_billable=True), group.name)
                 if carry_after is not None:
                     carried.append({"code": "transfer_balance_after", "message": carry_after["text"]})
 
@@ -3001,7 +3005,7 @@ class AuthService:
             "past_balances": past_balances,      # Money-2 T13: what is left on his closed stays in OTHER groups (add only; sums with the right to money)
             "effects": effects,                  # Money-2 T3: what moves / stays / ends (sums only for a caller with the right to money)
             "recalc": leave_effects.recalc_of(before_close, done=not dry_run) if closing and payments_detail else None,      # PAY-TAILS Б1.3: what the closing does to the charges of the old group (lines of the server; null: no change)
-            "others": self._transfer_others(org_id, group, membership, before_close, ps.business_date(now_dt)) if closing and payments_detail else [],      # PAY-TAILS Б5.2: when the NEW group starts to charge (the day of the transfer stays with the old one) and what it does to the other groups
+            "others": [x for sn in before_close for x in sn.others] if closing and payments_detail else [],      # PAY-TAILS Б5.2: what the closing does to the other groups of the student (the new group's own line is ``transfer_balance_after``: when it charges from and what is left to pay)
             "individual_price_ends": bool(closing_prices),
             "billing": billing,                  # Money-1 B1: from which day he is charged (``pay_from``) and why; null for a transfer
             "dry_run": dry_run,
@@ -3048,22 +3052,6 @@ class AuthService:
                 "text": tx.upcoming_text(begin, total) if total is not None else None,
                 "sub": tx.pay_until_text(due) if due else None, "terms_note": None}
 
-    def _transfer_others(self, org_id: str, target: Group, membership: StudentGroup, before_close: list, day: date) -> list:
-        """PAY-TAILS Б5.2 / Б1.3: the sentence about the NEW group of a transfer - the date its charge begins, read from the first billable day of ITS account inside this very probe / write (the transfer is real
-        up to the rollback of a dry run: the rule «a day is not paid twice» is already applied, no second calculation) - and the sentences about the other groups of the student that the closing moved."""
-        from . import billing_ledger as bl
-        from . import ledger_service as ls
-        from . import payments_texts as tx
-
-        lines = [x for sn in before_close for x in sn.others]
-        loader = ls.LedgerLoader(self.db, str(org_id), day)
-        loader.load_facts([membership.id])
-        inp = loader.build_input(membership.id)
-        ledger = bl.run_ledger(inp) if inp is not None else None
-        if ledger is not None and ledger.first_billable is not None:
-            lines.append(tx.charge_begins_text(target.name, ledger.first_billable))
-        return lines
-
     def _transfer_effects(self, org_id: str, target: Group, before_close: list, carried: list, carry_after: Optional[dict], moved_pauses: list, day: date, money: bool) -> dict:
         """Money-2 T3: the structure and the words of what a transfer moves, leaves and ends (``leave_effects.build``), from the facts read before the closing and the answer of the carry-over."""
         from . import billing_ledger as bl
@@ -3079,7 +3067,7 @@ class AuthService:
             package = (regime.package_size, int(price[1]) if price else None)
         return leave_effects.build(
             before_close, kind="transfer", money=money, target_name=target.name, carried=int(note["amount"]) if note and "amount" in note else 0, package=package,
-            carried_pauses=[(p.first_day, p.last_day) for p in moved_pauses], carry_text=carry_after["text"] if carry_after else None,
+            carried_pauses=[(p.first_day, p.last_day) for p in moved_pauses], carry_text=carry_after["text"] if carry_after and "charged_now" in carry_after else None,
             paid_until=date.fromisoformat(paid["date"]) if paid and paid.get("date") else None)
 
     def _closing_individual_prices(self, closing: list, target: Group, today: date) -> list[dict]:

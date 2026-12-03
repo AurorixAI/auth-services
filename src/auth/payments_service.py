@@ -2248,7 +2248,7 @@ class PaymentService:
         return notes
 
     def explain_transfers(self, org_id: str, target_id: UUID, moment: datetime) -> List[Dict[str, Any]]:
-        """TRANSFER-PRORATION А8: the explanation (``payments_views.transfer_explained``, side ``out``: the words of the window) of the transfers INTO ``target_id`` made at ``moment`` - the answer of the window and of the record
+        """TRANSFER-PRORATION А8: the explanation (``payments_views.transfer_explained``) of the transfers INTO ``target_id`` made at ``moment`` - the answer of the window and of the record
         say how the sum is made.  Read from the same account as the sum (``LedgerLoader.explain_transfer``); never raises (an addition to a transfer)."""
         from . import payments_views as pv  # lazy: the views import this module
 
@@ -2260,9 +2260,9 @@ class PaymentService:
             loader.load_facts([target_id, *[t.from_membership_id for t in links]])
             out = []
             for link in links:
-                found = pv.transfer_explained(loader, link, side="out")
+                found = loader.explain_transfer(link)
                 if found is not None:
-                    out.append(found.model_dump(mode="json"))
+                    out.append(pv.transfer_explained(found).model_dump(mode="json"))
             return out
         except Exception:
             logger.exception("could not explain the transfer into membership %s", target_id)
@@ -2270,9 +2270,9 @@ class PaymentService:
 
     # ------------------------------------------------ transfer: what the account the money lands on looks like (stage walk D-6)
 
-    def account_after(self, org_id: str, membership_id: UUID, moment: datetime, *, tomorrow: bool = False) -> Optional[Dict[str, int]]:
-        """The account of ONE membership (``charged`` / ``transferred_in`` / ``advance`` / ``debt``, the screens' ledger) as of the business day of ``moment``; with ``tomorrow`` also as of the next
-        day - a membership made by a transfer starts being charged the day AFTER it (``first_billable_floor``), so the first lessons of the new group are charged from tomorrow.  Reads only; never
+    def account_after(self, org_id: str, membership_id: UUID, moment: datetime, *, first_billable: bool = False) -> Optional[Dict[str, int]]:
+        """The account of ONE membership (``charged`` / ``transferred_in`` / ``advance`` / ``debt``, the screens' ledger) as of the business day of ``moment``; with ``first_billable`` also as of the day it is first charged from
+        (``Ledger.first_billable``: a transfer's new group begins with its first lesson from the moment, TRANSFER-PRORATION А3) - ``first_day`` and the sums ``charged_first`` / ``advance_first`` / ``debt_first`` of that day.  Reads only; never
         raises (the numbers are an addition to a transfer, never a part of it): ``None`` when they could not be worked out."""
         try:
             if moment.tzinfo is not None:
@@ -2284,9 +2284,10 @@ class PaymentService:
 
             now = ledger(day)
             out = {"charged": int(now.charged), "transferred_in": int(now.transferred_in), "advance": int(now.advance), "debt": int(now.debt)}
-            if tomorrow:
-                later = ledger(day + timedelta(days=1))
-                out.update({"charged_tomorrow": int(later.charged), "advance_tomorrow": int(later.advance), "debt_tomorrow": int(later.debt)})
+            if first_billable:
+                first = now.first_billable if now.first_billable is not None and now.first_billable > day else day
+                later = ledger(first) if first != day else now
+                out.update({"first_day": first, "charged_first": int(later.charged), "advance_first": int(later.advance), "debt_first": int(later.debt)})
             return out
         except Exception:
             logger.exception("could not work out the account of membership %s after a transfer", membership_id)
@@ -2294,22 +2295,24 @@ class PaymentService:
 
     @staticmethod
     def transfer_balance(before: Optional[Dict[str, int]], after: Optional[Dict[str, int]], group_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """«Деньги ученика — X — переходят в группу «…»: сразу Y пойдут на остаток месяца; аванс останется Z»: the new account after the transfer (D-6, I-5: the window says what the screens will say).  ``before`` - the account
-        the transfer lands on BEFORE it (a membership that comes back to a group it had; ``None`` for a new one), ``after`` - the same after it (``account_after(.., tomorrow=True)``).  ``None``: no money
-        moved, or no numbers.  ``carried`` = what arrived on this account by the transfer, ``charged_now`` = what the account is charged at once because of it (a returning membership: the rest of
-        the month), ``advance`` / ``debt`` = the account after, ``charged_tomorrow`` = what the next day charges more (a NEW membership: the lessons of the rest of the month, ``advance_tomorrow`` is what is left then)."""
+        """The line of the window of a transfer about the account the money lands on (D-6, I-5: the window says what the screens will say).  ``before`` - the account the transfer lands on BEFORE it (a membership that comes back to a group it
+        had; ``None`` for a new one), ``after`` - the same after it (``account_after(.., first_billable=True)``).  A group the student comes back to charges the rest of the month at once (``charged_now``): the old sentence; a NEW group: ONE
+        line by the day it first charges - «В «Физика 9» с 03.12: 700 000, к оплате 485 000» (``charge`` = its charge from that day, ``due`` = what is left after the money that came).  ``None``: no numbers, or nothing is charged."""
         if after is None:
             return None
         was = before or {"charged": 0, "transferred_in": 0}
-        carried = after["transferred_in"] - was["transferred_in"]
-        if carried <= 0:
-            return None
+        carried = max(after["transferred_in"] - was["transferred_in"], 0)
         charged_now = max(after["charged"] - was["charged"], 0)
-        charged_tomorrow = max(after.get("charged_tomorrow", after["charged"]) - after["charged"], 0)
-        out = {"carried": carried, "charged_now": charged_now, "advance": after["advance"], "debt": after["debt"], "charged_tomorrow": charged_tomorrow,
-               "advance_tomorrow": after.get("advance_tomorrow", after["advance"])}
-        out["text"] = tx.transfer_balance_text(**out, group_name=group_name)
-        return out
+        first = after.get("first_day")
+        charge = max(after.get("charged_first", after["charged"]) - was["charged"], 0)
+        if charged_now and carried:
+            out = {"carried": carried, "charged_now": charged_now, "advance": after["advance"], "debt": after["debt"]}
+            out["text"] = tx.transfer_balance_text(**out, group_name=group_name)
+            return out
+        if not charge or first is None:
+            return None
+        due = max(charge - carried, 0)
+        return {"carried": carried, "first_day": first, "charge": charge, "due": due, "text": tx.transfer_new_group_text(group_name or "", first, charge, due)}
 
     # ------------------------------------------------------------ preview
 
@@ -2377,7 +2380,7 @@ class PaymentService:
         stand_in = SimpleNamespace(id="preview", amount=amount, paid_on=paid_on, created_at=bl.PROBE_MOMENT)       # the probe is entered at the end of time (as ``ls.with_probe``); the correction keeps the moment of its chain below
         loader.payments[membership.id] = [p for p in loader.payments.get(membership.id, []) if p.id != old.id] + [stand_in]
         loader.first_moment["preview"] = loader.first_moment.get(old.id) or old.created_at      # Б11.1: the correction keeps the moment of the first record of the chain
-        loader._x_memo.clear()
+        loader.reset_transfer_memos()
         return loader.build_input(membership.id)
 
     @staticmethod

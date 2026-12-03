@@ -16,7 +16,7 @@ without a sum.  The preview and the real answer are built by this one function f
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID
 
@@ -58,16 +58,16 @@ class Snap:
     others: List[str] = field(default_factory=list)                           # PAY-TAILS Б5.2: what the closing does to the OTHER groups of the student (the day is not paid twice); filled by ``others_of``
 
 
-def snapshot(db: Session, org_id: Any, memberships: Sequence[StudentGroup], day: date, *, after=None, loader=None, in_centre: Optional[bool] = None) -> List[Snap]:
+def snapshot(db: Session, org_id: Any, memberships: Sequence[StudentGroup], day: date, *, after=None, loader=None, in_centre: Optional[bool] = None, moment: Optional[datetime] = None) -> List[Snap]:
     """The facts of the closing of ``memberships`` on ``day`` (read before the stays are closed; nothing is written).  ``after`` / ``loader``: the result of ``LeaveService._after`` when the caller has it.
-    ``in_centre``: ``True`` for a transfer (the student stays in the centre: the terms of the periods of the old group go on); ``None`` - read from the groups he has left after the action (a leaving, an archive)."""
+    ``moment``: the moment of the action itself (the lessons of the day that began before it are the stay's); ``None``: now.  ``in_centre``: ``True`` for a transfer (the student stays in the centre: the terms of the periods of the old group go on); ``None`` - read from the groups he has left after the action (a leaving, an archive)."""
     from .leave_service import LeaveService  # lazy: leave_service imports this module
     from .logica_service import PauseService
 
     if not memberships:
         return []
     if after is None or loader is None:
-        after, loader = LeaveService(db)._after(str(org_id), [m.id for m in memberships], day)
+        after, loader = LeaveService(db)._after(str(org_id), [m.id for m in memberships], day, moment)
     names = {g.id: g.name for g in db.query(Group).filter(Group.id.in_({m.group_id for m in memberships})).all()}
     pauses = PauseService(db)
     ordinary = ordinary_ledgers(db, org_id, [m.id for m in memberships], day)
@@ -78,7 +78,7 @@ def snapshot(db: Session, org_id: Any, memberships: Sequence[StudentGroup], day:
             ledger, refundable = after[m.id]
             snap.debt, snap.advance, snap.refundable = int(ledger.debt), int(ledger.advance), int(refundable)
             _name_the_unpaid(snap, loader, m, ledger, in_centre)
-            snap.recalc = leave_recalc.items(ordinary.get(m.id), ledger)
+            snap.recalc = leave_recalc.items(ordinary.get(m.id), ledger, transfer=bool(in_centre))
         price = loader.books.price(m.id, m.group_id, day)
         if price.source == pricing.SOURCE_OVERRIDE and price.amount is not None:
             snap.price = (int(price.amount), price.valid_from, price.reason)
@@ -389,6 +389,7 @@ def build(
     transfer = kind == "transfer"
     for s in snaps:
         base = {"membership_id": str(s.membership_id), "group_id": str(s.group_id), "group_name": s.group_name}
+        unpaid = unpaid_stays(base, s, money, kind, done)
         if transfer:
             if money and carried:
                 split = package_split(carried, package[1], package[0]) if package is not None else None
@@ -396,7 +397,7 @@ def build(
                 if split is not None:
                     item.update({"lessons": split[0], "rest": split[1]})
                 moves.append(item)
-            elif money:                  # R3 П5: no money goes (nothing to carry / it stays): a coded entry with the sum that stays, for the screen (the sentence is ``money_text``)
+            elif money and (s.advance > 0 or not any(u["code"] == "debt" for u in unpaid)):                  # R3 П5: no money goes (nothing to carry / it stays): a coded entry with the sum that stays, for the screen (the sentence is ``money_text``); a debt that stays says it itself - «Останется долг N» - and «нечего переносить» is not told next to it
                 stays.append({**base, "code": "money_stays", "amount": int(s.advance),
                               "text": (f"Деньги остаются в группе «{s.group_name}»: {tx.money(int(s.advance))}" if s.advance > 0 else f"Переносить нечего: в группе «{s.group_name}» нет аванса")})
             for first, last in carried_pauses:
@@ -405,7 +406,7 @@ def build(
             if s.billing_from is not None:
                 moves.append({**base, "code": "billing_from", "date": s.billing_from.isoformat(),
                               "text": f"«Оплата с {_dmy(s.billing_from)}» перейдёт в группу «{target_name or ''}»: начисление там начнётся с этого дня"})
-        stays.extend(unpaid_stays(base, s, money, kind, done))
+        stays.extend(unpaid)
         if not transfer and s.advance > 0:
             stays.append({**base, "code": "advance", **({"amount": s.advance} if money else {}), "text": advance_text(s, money, done)})
         if not transfer and not s.debt and not s.advance and not s.named_due:          # PAY-TAILS Б1.3: nothing is left to settle - say so (the window has no empty line)

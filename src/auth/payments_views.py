@@ -48,7 +48,7 @@ def segment_out(seg: bl.Segment, due=None) -> Segment:
     return Segment(
         parts=[SegmentPart(**p) for p in parts_of_segment(due, seg.id)] if due is not None else [],
         id=seg.id, kind=seg.kind, period_from=seg.period_start, period_to=seg.period_end, billable_days=len(seg.days),
-        days_text=seg.days_text, price=price_out(seg.price), charge=seg.amount, basis=seg.basis,
+        days_text=None if seg.until is not None else seg.days_text, price=price_out(seg.price), charge=seg.amount, basis=seg.basis,
         lessons=SegmentLessons(in_part=seg.lessons_in_part, in_period=seg.lessons_in_period)
         if seg.kind == "package" or seg.basis == "lessons" else None,
         paid=seg.money, written_off=seg.forgiven, recalculated=seg.recalculated, unpaid=seg.unpaid, remaining=seg.unpaid, covered_days=seg.covered_days,
@@ -156,6 +156,12 @@ def left_on(e) -> Optional[date]:
     if e.membership.is_active:
         return e.inp.today if (e.loader is not None and e.membership.id in e.loader.closing) else None
     return ps.business_date(e.membership.left_at) if e.membership.left_at else None
+
+
+def transferred_on(e) -> Optional[date]:
+    """The day a closed membership ended by a TRANSFER into another group (the link out is on the day of its leaving); ``None``: it ended otherwise or is open."""
+    left = left_on(e)
+    return left if left is not None and any(ps.business_date(t.at) == left for t in e.transfers_out) else None
 
 
 def nothing_happened(l: bl.Ledger) -> bool:
@@ -313,7 +319,7 @@ def unpaid_fields(e, today: date, info: Optional[Tuple[Optional[pay_upcoming.Upc
 def closed_words(e, gone: Optional[date]) -> Optional[str]:
     """Why a closed membership is closed, in words without a verb that has a gender where it can be helped: ``ушёл 28.10`` (a leaving), ``группа в архиве``, ``ученик в архиве``."""
     if gone:
-        return tx.left_text(gone)
+        return tx.moved_text(gone) if transferred_on(e) == gone else tx.left_text(gone)
     if e.group.status != "active":
         return "группа в архиве"
     if e.student.status == "archived":
@@ -805,11 +811,6 @@ def allocation_text(ledger: bl.Ledger, credit_id: str) -> str:
     return tx.allocation_summary(parts)
 
 
-def transfer_explained(loader, link, *, side: str, money: bool = True) -> Optional[TransferExplainedOut]:
-    """TRANSFER-PRORATION А8: the explanation of the sum of a transfer for one side of it (``side`` = ``in`` the new group / ``out`` the old one): the fields of ``LedgerLoader.explain_transfer`` and the words of the dictionary (``tx.transfer_in_sub`` /
-    ``tx.transfer_out_sub``) - the screen and the Excel only show them.  ``None`` when the account could not be read."""
-    found = loader.explain_transfer(link)
-    if found is None:
-        return None
-    fields = {name: getattr(found, name) for name in found.__dataclass_fields__}
-    return TransferExplainedOut(**fields, sub=(tx.transfer_in_sub if side == "in" else tx.transfer_out_sub)(found, money))
+def transfer_explained(found) -> TransferExplainedOut:
+    """TRANSFER-PRORATION А8: the explanation of the sum of a transfer (the fields of ``LedgerLoader.explain_transfer``) - the screen and the Excel only show them; the words of the row are ``tx.transfer_in_sub``."""
+    return TransferExplainedOut(**{name: getattr(found, name) for name in found.__dataclass_fields__})
