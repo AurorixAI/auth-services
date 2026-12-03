@@ -5,7 +5,7 @@ The world: the group Tue/Thu/Fri, 600 000 a month (the common month); November 2
 from datetime import date as D
 
 from tests.answers_dump import dump
-from tests.money1b_helpers import add, set_schedule
+from tests.money1b_helpers import MORNING, add, set_schedule
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import fixed_today, settings_block  # noqa: F401  (fixture)
 from tests.test_pay_tails_b11_pg import om_at
@@ -36,7 +36,7 @@ def test_c2_the_next_day_without_pay_from_says_the_period_is_in_the_account_and_
     g, s = left_on_25(world, fixed_today)
     assert led(world, s, g, D(2026, 11, 25)).charged == 500_000
     fixed_today(D(2026, 11, 26))
-    probe, imm, record, done, whole = both(world, s, g)
+    probe, imm, record, done, whole = both(world, s, g, at=MORNING)
     assert probe == record == NEW
     assert (imm["amount"], imm["lessons"]) == (100_000, 2) and done["pay_from"] == "2026-11-26"      # the day «Оплата с» is the first lesson as before
     assert led(world, s, g, D(2026, 11, 26)).charged == 600_000
@@ -91,7 +91,7 @@ def test_c2_a_personal_period_returned_inside_the_counted_period_says_it(world, 
     fixed_today(D(2026, 11, 25))
     leave(world, g, s)
     fixed_today(D(2026, 11, 26))
-    probe, imm, record, done, whole = both(world, s, g)
+    probe, imm, record, done, whole = both(world, s, g, at=MORNING)
     assert probe == record == "Возврат в том же периоде: 02.11–01.12 уже в счёте и заново не считается."
 
 
@@ -110,7 +110,7 @@ def test_c2_a_package_account_keeps_the_old_text(world, fixed_today):
     fixed_today(D(2026, 11, 25))
     leave(world, g, s)
     fixed_today(D(2026, 11, 26))
-    probe, imm, record, done, whole = both(world, s, g)
+    probe, imm, record, done, whole = both(world, s, g, at=MORNING)
     assert probe == record == FIRST
 
 
@@ -122,7 +122,7 @@ def test_c2_the_common_month_left_on_10_returned_on_20_with_a_gap_says_the_same_
     leave(world, g, s)
     assert led(world, s, g, D(2026, 11, 10)).charged == 200_000
     fixed_today(D(2026, 11, 20))
-    probe, imm, record, done, whole = both(world, s, g)
+    probe, imm, record, done, whole = both(world, s, g, at=MORNING)
     assert probe == record == "Возврат в том же периоде: ноябрь уже в счёте и заново не считается." and done["pay_from"] == "2026-11-20"
     assert led(world, s, g, D(2026, 11, 20)).charged == 400_000
 
@@ -139,7 +139,7 @@ def test_c2_a_failure_of_the_sign_does_not_fail_the_return_the_old_text_stays_an
 
     monkeypatch.setattr(billing_start, "_period_view", boom)
     with caplog.at_level("ERROR"):
-        probe, imm, record, done, whole = both(world, s, g)
+        probe, imm, record, done, whole = both(world, s, g, at=MORNING)
     assert probe == record == FIRST and done["pay_from"] == "2026-11-26"
     assert (imm["amount"], imm["lessons"]) == (100_000, 2)
     assert any("the sign broke" in (r.exc_text or "") for r in caplog.records)

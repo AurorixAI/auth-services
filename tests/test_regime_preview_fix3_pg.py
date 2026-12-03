@@ -15,7 +15,7 @@ from src.auth import ledger_service as ls
 from src.auth import regime_preview as rp
 from src.models.auth import GroupAttendance, OrgMoneyAudit
 
-from tests.money1b_helpers import add, fresh_student, set_schedule, slot
+from tests.money1b_helpers import add, clock_at, fresh_student, set_schedule, slot
 from tests.pg_world import give_group_price, give_price, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, seed_payment, settings_block, stay  # noqa: F401  (fixtures)
 from tests.test_regime_preview_fix2_pg import real_book
@@ -204,7 +204,8 @@ def test_a8_8_the_cancel_lists_the_students_whose_charges_begun_by_today_differ_
     w = world
     personal_centre(w, fixed_today)
     m0 = membership(w)
-    put(w, COMMON_15, dry=False)
+    with clock_at("08:00"):      # the saving is BEFORE the coming (the helper writes a student down at 09:00, before the lesson of 10:00): the three came after its moment
+        put(w, COMMON_15, dry=False)
     comers = []
     for name, price in (("Новенький", None), ("Второй", 500_000), ("Третий", 600_000)):
         st = fresh_student(w, name)
@@ -446,9 +447,9 @@ def test_t6_the_side_of_a_package_has_its_own_price_and_the_amount_is_what_is_ch
     folder = os.environ.get("REGIME_PREVIEW_EXAMPLES")
     if folder:
         Path(folder, "preview-example-cancel-package-fix3.json").write_text(json.dumps(cancel, ensure_ascii=False, indent=2), encoding="utf-8")
-    # a student who came after the saving and has no lesson: the package has not begun - nothing is charged (amount None), the price of the package is told
+    # a student who came in the morning of the day (09:00: before the lesson of 10:00 - a newcomer of the evening has no charge begun in either book and is not in the list) and has no lesson held: the package has not begun - nothing is charged (amount None), the price of the package is told
     newcomer = fresh_student(w, "Новенький")
-    add(w, newcomer)
+    add(w, newcomer, at="09:00")
     rows = {r["student_names"][0]: r for r in preview(w, PACK)["cancel_rows"]}
     side = rows["Ученик Новенький"]["after_cancel"]
     assert (side["kind"], side["state"], side["amount"], side["price"]) == ("package", "not_begun", None, 650_000)

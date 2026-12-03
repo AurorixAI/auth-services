@@ -233,3 +233,37 @@ def _exam_service_has_no_exams(monkeypatch):
                                                                                             "blocked_exam_count": 0, "exams": []})
     monkeypatch.setattr(AuthService, "_release_exam_recurring_end", lambda self, **kw: [])
     yield
+
+
+_MONEY_CLOCK_FILES = re.compile(r"test_(pay|money|transfer_proration|regime|leave|billing)")
+
+
+@pytest.fixture(autouse=True)
+def _money_tests_have_a_clock_of_their_own(request):
+    """LESSONS 212: no test of the money files reads the hour or the weekday of the machine through the business clock.  A test that did not freeze the clock itself
+    (``fixed_today``, ``money1_helpers``, ``ops_helpers``, ``bc.set_clock``) stands at 12:00 Tashkent of the real day (``ALGO_RUN_CLOCK`` moves the hour of a whole stress run, as for ``fixed_today``);
+    the readings advance by a microsecond, as the frozen clock of ``fixed_today`` does.  A test that sets its own clock replaces this one (``set_clock``)."""
+    if not _MONEY_CLOCK_FILES.match(os.path.basename(str(request.node.fspath))):
+        yield
+        return
+    from datetime import datetime, timedelta, timezone
+
+    from src.auth import business_clock as bc
+
+    if bc._clock is not None:                      # already frozen by the test or by a fixture that ran before
+        yield
+        return
+    day = datetime.now(timezone.utc).astimezone(bc.BUSINESS_TIMEZONE).date()
+    hour, minute = (int(x) for x in (os.environ.get("ALGO_RUN_CLOCK") or "12:00").split(":"))
+    ticks = [0]
+
+    def moment():
+        ticks[0] += 1
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=bc.BUSINESS_TIMEZONE) + timedelta(microseconds=ticks[0])
+
+    bc.set_clock(moment)
+    try:
+        yield
+    finally:
+        if bc._clock is moment:
+            bc.set_clock(None)

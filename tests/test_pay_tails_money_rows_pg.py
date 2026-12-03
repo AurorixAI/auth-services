@@ -5,7 +5,7 @@ The whole answer of the probe of every world is written to ``$ANSWERS_DIR`` (whe
 from datetime import date
 
 from tests.answers_dump import dump
-from tests.money1b_helpers import add, fresh_student, hold_lessons
+from tests.money1b_helpers import MORNING, add, fresh_student, hold_lessons
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixture)
 from tests.test_pay_tails_b11_pg import om_at
@@ -174,7 +174,7 @@ def test_money_rows_october_and_december_closed_with_no_november_between_are_two
     fixed_today(D(2026, 10, 31))
     leave(world, g, s)
     fixed_today(D(2026, 12, 1))
-    add(world, s, group=g, mode="add")
+    add(world, s, group=g, mode="add", at=MORNING)      # the return comes in the morning, before the lesson of the day (at the clock of the tests, 12:00, the lesson of 10:00 is not his)
     fixed_today(D(2026, 12, 10))
     check_world(world, s, g, D(2026, 12, 10), 1_100_000, "gap_1100000", rows=[row("Октябрь", 550_000, "closed"), row("Декабрь", 550_000, "closed")],
                 debt_rest=[], due_rest=[], debt_before=1_100_000, due_before=0, debt_after=0, due_after=0, advance_after=0)
@@ -188,7 +188,7 @@ def test_money_rows_a_personal_period_before_a_gap_and_the_one_after_it_are_two_
     fixed_today(D(2026, 11, 14))
     leave(world, g, s)
     fixed_today(D(2026, 12, 1))
-    add(world, s, group=g, mode="add")
+    add(world, s, group=g, mode="add", at=MORNING)      # the return comes in the morning, before the lesson of the day (at the clock of the tests, 12:00, the lesson of 10:00 is not his)
     fixed_today(D(2026, 12, 10))
     window = probe(world, s, g, 840_000, D(2026, 12, 10))
     rows = window["result"]["money_rows"]

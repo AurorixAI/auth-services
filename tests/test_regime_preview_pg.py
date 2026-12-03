@@ -13,7 +13,7 @@ import pytest
 from src.auth import billing_ledger as bl
 from src.models.auth import OrgMoneyAudit
 
-from tests.money1b_helpers import account, add, fresh_student, set_schedule, slot
+from tests.money1b_helpers import account, add, clock_at, fresh_student, set_schedule, slot
 from tests.pg_world import count_queries, give_group_price, give_price, make_group, make_student, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, seed_payment, settings_block, stay  # noqa: F401  (fixtures)
 
@@ -400,7 +400,8 @@ def test_i5_a_student_who_came_between_the_two_savings_is_still_after_the_decisi
     # The replacement keeps T1, so he goes by the 1st at once: 02.12-31.12 has 13 lessons of 13 (Dec 2, 4, 7, 9, 11, 14, ...) = 700 000 "13 уроков из 13".  The window says: «период, начатый сегодня, будет пересчитан»
     w = world
     centre(w, fixed_today)
-    put(w, COMMON_15, dry=False)
+    with clock_at("08:00"):      # the first saving is BEFORE the coming (the helper writes a student down at 09:00, before the lesson of 10:00): the newcomer joined after its moment
+        put(w, COMMON_15, dry=False)
     newcomer = fresh_student(w, "Новенький")
     add(w, newcomer)
     imp = preview(w, COMMON_1)
@@ -437,7 +438,8 @@ def test_i5_the_cancel_with_a_student_who_came_in_between_recalculates_his_perio
     # = 700 000.  The list is NOT empty: his line «период, начатый сегодня, будет пересчитан»; the others - nothing changes
     w = world
     centre(w, fixed_today)
-    put(w, COMMON_15, dry=False)
+    with clock_at("08:00"):      # the first saving is BEFORE the coming (the helper writes a student down at 09:00, before the lesson of 10:00): the newcomer joined after its moment
+        put(w, COMMON_15, dry=False)
     newcomer = fresh_student(w, "Новенький")
     add(w, newcomer)
     imp = preview(w, PERSONAL)
