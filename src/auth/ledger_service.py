@@ -200,10 +200,7 @@ def stay_of_period(period, marked: Callable[[date], bool] = lambda day: False, c
         return None
     if last is not None and first == last and period.joined_at is not None and ps.business_date(period.joined_at) == last and not _one_day_held(marked, period.joined_at, period.left_at or close_at, last):
         return None             # Money-2 С1 / У3: opened and closed on ONE business day (written down and taken out, there and back, on through a third group) WITHOUT a counted mark of a lesson of that day: a stay of no day - charged nothing, holds no day; with the mark the student got the lesson and the stay charges it, in every mode (the teacher is paid for it: ONE rule for the account, the statement and the payroll).  A stay with «Оплата с» earlier than the day he joined is a real, back-dated one and stays
-    chosen_from = None      # TRANSFER-PRORATION Х4: a day chosen on purpose («Оплата с» that is today or earlier) is charged whole: the lessons of that day that began before he joined are his too (a stay that opens at a moment has none of them)
-    if period.billing_from is not None and period.joined_at is not None and period.billing_from <= ps.business_date(period.joined_at):
-        chosen_from = membership_periods.naive_utc(datetime.combine(period.billing_from, datetime.min.time(), tzinfo=bc.BUSINESS_TIMEZONE))
-    return bl.Stay(first, last, period.joined_at, period.left_at or close_at, chosen_from)
+    return bl.Stay(first, last, period.joined_at, period.left_at or close_at)
 
 
 def _one_day_held(marked: Callable[[date], bool], joined_at: datetime, left_at: Optional[datetime], day: date) -> bool:
@@ -540,6 +537,7 @@ class LedgerLoader:
         self.makeups: Dict[Tuple[UUID, date, str], MakeupFacts] = {}       # #154: (group, day, lesson) of a cancelled lesson that has a make-up -> its facts
         self.members: Dict[UUID, Tuple[StudentGroup, Student, Group, Optional[User]]] = {}
         self.stays: Dict[UUID, List[bl.Stay]] = {}
+        self.chosen_days: Dict[UUID, Set[date]] = {}      # TRANSFER-PRORATION Х4: membership id -> the days a stay opened on that day with an «Оплата с» of that very day CHOSEN on purpose (charged from the START of the day, not from the moment of the joining)
         self.left_days: Dict[UUID, Dict[UUID, Set[date]]] = {}   # student id -> membership id -> the days he LEFT that membership (Money-1 G-8)
         self.left_by_moment: Dict[UUID, Dict[UUID, Set[date]]] = {}      # TRANSFER-PRORATION А3: student id -> membership id -> the days he left it that the old group does not keep by the day (``by_moments``)
         self.left_names: Dict[UUID, Dict[date, Set[str]]] = {}      # PAY-TAILS Б1.4: student id -> day -> the names of the groups he left that day (they still charged it): the note of a forecast that was moved
@@ -736,6 +734,7 @@ class LedgerLoader:
             return undone.get(membership_id, ())
 
         for mid in found:
+            self.chosen_days[mid] = {p.billing_from for p in periods.get(mid, []) if p.billing_from is not None and p.joined_at is not None and p.billing_from == ps.business_date(p.joined_at)}      # Х4: a day chosen on purpose = the day he joined
             self.stays[mid] = stays_of_membership(self.members[mid][0], periods.get(mid, []), self.marked_of(mid), self.today if mid in self.closing else None, undone_at, self.closing_at)
         touched: Set[Tuple[str, UUID]] = set()
         for t in self.db.query(MembershipTransfer).filter(
@@ -1223,7 +1222,7 @@ class LedgerLoader:
         elsewhere = {d for other, days in self.left_days.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
         stays = self._begin_after(stays, elsewhere)
         by_moments = {d for other, days in self.left_by_moment.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
-        return self._opened_at(stays, by_moments, None)
+        return self._opened_at(stays, by_moments - self.chosen_days.get(mid, set()), None)
 
     @staticmethod
     def _opened_at(stays: List[bl.Stay], days: Set[date], moment: Optional[datetime]) -> List[bl.Stay]:

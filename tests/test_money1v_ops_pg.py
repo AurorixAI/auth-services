@@ -1,6 +1,6 @@
 """Money-1 pack V (PostgreSQL): operations on the money of a student - the amount a person SAW and a repeated request (V1).
 
-Numbers of ``test_pay2_api_pg`` worlds: ``e6_world`` debt 100 000 (price 500 000, 400 000 paid), ``e7`` an advance of 344 000 (790 000 paid, left on 25.10)."""
+Numbers of ``test_pay2_api_pg`` worlds: ``e6_world`` debt 100 000 (price 500 000, 400 000 paid), ``e7`` an advance of 367 000 (790 000 paid, left on 25.10)."""
 from datetime import datetime
 from uuid import uuid4
 
@@ -80,31 +80,31 @@ def _advance_world(w, fixed_today):
     m = e1_world(w)
     seed_payment(w, m, 790_000, TODAY, receipt_no=18)
     stay(w, m, D(2026, 9, 15), D(2026, 10, 25))
-    return m                                                                    # refundable 344 000
+    return m                                                                    # refundable 367 000
 
 
 def test_v1_a_refund_of_an_advance_that_moved_is_refused_and_a_double_click_writes_one(world, fixed_today):
     m = _advance_world(world, fixed_today)
     c, h = owner(world), key()
     stale = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 300_000})
-    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["refundable"] == 344_000
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["refundable"] == 367_000
     assert refunds(world) == []
-    body = {"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 344_000}
+    body = {"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 367_000}
     assert c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=h).status_code == 201
     again = c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=h)
     assert again.status_code == 409 and again.json()["detail"]["code"] == "DUPLICATE_REFUND" and again.json()["detail"]["refund_id"]
     assert [r.amount for r in refunds(world)] == [100_000]                       # the old code: two rows
-    moved = c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=key())      # the first refund moved the advance: 344 000 -> 244 000
-    assert moved.status_code == 409 and moved.json()["detail"]["refundable"] == 244_000 and len(refunds(world)) == 1
+    moved = c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=key())      # the first refund moved the advance: 367 000 -> 267 000
+    assert moved.status_code == 409 and moved.json()["detail"]["refundable"] == 267_000 and len(refunds(world)) == 1
 
 
 def test_v1_voiding_a_refund_checks_the_advance_and_names_the_voider_twice(world, fixed_today):
     m = _advance_world(world, fixed_today)
     c = owner(world)
     rid = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ушёл"}).json()["refund"]["id"]
-    stale = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 344_000})
-    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["advance"] == 244_000
-    assert c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 244_000}).status_code == 200
+    stale = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 367_000})
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["advance"] == 267_000
+    assert c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 267_000}).status_code == 200
     second = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ещё раз"})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "ALREADY_VOIDED" and second.json()["detail"]["voided_at"]
 

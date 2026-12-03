@@ -165,10 +165,10 @@ def test_a_new_price_and_a_pause_before_the_start_move_the_forecast(world, fixed
 def test_b6_8_the_statement_reads_the_forecast_once_and_the_horizon_is_one_constant(world, fixed_today, monkeypatch):
     # one request of a statement of a student whose charge has not begun = ONE reading of the forecast (was: three - the summary, its words, the grey row); the same words as before.  The horizon of the
     # forecasts is ONE number: the second groups of a leaving and the window «what if» read the one of the forecast
-    from src.auth import leave_effects, money_whatif, pay_upcoming
+    from src.auth import money_whatif, pay_upcoming
     from src.auth import payments_views as pv
 
-    assert leave_effects.PROBE_DAYS is pay_upcoming.PROBE_DAYS and money_whatif.PROBE_DAYS is pay_upcoming.PROBE_DAYS == 93
+    assert money_whatif.PROBE_DAYS is pay_upcoming.PROBE_DAYS == 93          # the second groups of a leaving no longer read the horizon (TRANSFER-PRORATION Х5: a month never says «сумма станет меньше»)
     g = world_om(world, fixed_today)
     s = fresh_student(world, "Одна проба")
     add(world, s, group=g, mode="add")

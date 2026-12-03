@@ -346,3 +346,33 @@ def test_p7_written_down_before_the_lesson_taken_out_after_it_with_no_mark_pays_
     assert over.status_code == 422 and over.json()["detail"]["refundable"] == 700_000 - share
     ok = client(w, "owner").post(f"{API}/org/memberships/{mn.id}/refunds", json={"amount": 700_000 - share, "method": "cash", "reason": "ученик ушёл"})
     assert ok.status_code == 201, ok.text
+
+
+# ============================================================================================================ П2: the screen always sends the day it SHOWED - both routes (one student, a bulk adding)
+
+
+def add_bulk(w, a, students, **body):
+    r = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/bulk", json={"student_ids": [str(x.id) for x in students], **body})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("route", ["one", "bulk"])
+def test_p2_a_day_equal_to_the_default_of_the_save_behaves_as_the_default_and_a_different_one_is_applied_as_is(pg_session, clock, route):
+    # A = Mon / Fri 18:00 + Wed 10:00, the common month December (13 lessons, 700 000), Wed 02.12 12:00: the lesson of 10:00 began, the default is Fri 04.12 (12 of 13 = 646 000).
+    # sent = 04.12 (what the window showed, = the default): NOT a decision of the staff - billing_from is the default one, nothing extra is charged (646 000), «explicit» is false (so it is not «chosen on purpose» for the transfer that follows);
+    # sent = 02.12 (differs): applied as it is - 13 of 13 = 700 000, explicit true.
+    w = build_org(pg_session, salt=route)
+    a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
+    clock.set("2026-12-02 12:00")
+    same, other, bare = fresh_student(w, "Как окно"), fresh_student(w, "Другая дата"), fresh_student(w, "Без даты")
+    for student, body in ((same, {"pay_from": "2026-12-04"}), (other, {"pay_from": "2026-12-02"}), (bare, {})):
+        if route == "one":
+            billing = add_at(w, a, student, **body)["billing"]
+            assert billing["explicit"] is (student is other) and billing["pay_from"] == body.get("pay_from", "2026-12-04")
+        else:
+            add_bulk(w, a, [student], **body)
+    for student, amount, part, day in ((same, 646_000, 12, D(2026, 12, 4)), (bare, 646_000, 12, D(2026, 12, 4)), (other, 700_000, 13, D(2026, 12, 2))):
+        _, seg = book(w, clock, student, a)
+        assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (amount, part, 13)
+        assert member(w, student, a).periods[-1].billing_from == day

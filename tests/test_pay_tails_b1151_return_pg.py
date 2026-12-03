@@ -43,13 +43,24 @@ def test_c2_the_next_day_without_pay_from_says_the_period_is_in_the_account_and_
     dump("return_preview_no_break", whole)
 
 
-def test_c2_an_explicit_pay_from_keeps_the_old_text_and_loses_the_lesson_of_the_gap(world, fixed_today):
+def test_c2_an_explicit_pay_from_keeps_the_old_text_and_loses_the_lessons_of_the_gap(world, fixed_today):
+    # TRANSFER-PRORATION П2: a day is «chosen on purpose» when it DIFFERS from the default of the save.  Back Thu 26.11 after the lesson of 10:00 the default is Fri 27.11; «Оплата с» 30.11 (Monday) differs: the lessons of 26.11 and 27.11
+    # are lost - the stay 2 has no lesson of November: 10 of 12 = 500 000 (the same as the account before the return)
+    g, s = left_on_25(world, fixed_today)
+    fixed_today(D(2026, 11, 26))
+    probe, imm, record, done, whole = both(world, s, g, pay_from="2026-11-30")
+    assert probe == record == "Оплата считается с 30.11.2026: так выбрал сотрудник" and done["pay_from"] == "2026-11-30" and done["explicit"] is True
+    assert led(world, s, g, D(2026, 11, 26)).charged == 500_000
+    dump("return_preview_pay_from", whole)
+
+
+def test_c2_a_day_equal_to_the_default_of_the_save_is_not_a_choice_the_text_is_the_account_s(world, fixed_today):
+    # the screen sends the day it showed (27.11 = the default of the save): it behaves as the default - the words say the period is already in the account, the lesson of the gap is lost as by the default (11 of 12 = 550 000)
     g, s = left_on_25(world, fixed_today)
     fixed_today(D(2026, 11, 26))
     probe, imm, record, done, whole = both(world, s, g, pay_from="2026-11-27")
-    assert probe == record == "Оплата считается с 27.11.2026: так выбрал сотрудник" and done["pay_from"] == "2026-11-27"
+    assert probe == record == NEW and done["explicit"] is False and done["pay_from"] == "2026-11-27"
     assert led(world, s, g, D(2026, 11, 26)).charged == 550_000
-    dump("return_preview_pay_from", whole)
 
 
 def test_c2_left_on_31_10_back_on_01_11_is_a_new_month_the_text_stays(world, fixed_today):

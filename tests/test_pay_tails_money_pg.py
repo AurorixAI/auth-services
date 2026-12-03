@@ -10,16 +10,32 @@ from datetime import date
 import pytest
 
 from tests.money1b_helpers import MWF, account, add, fresh_student, set_schedule, slot
+
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_payments_service_pg import pay
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block  # noqa: F401  (fixture)
 
 pytestmark = needs_pg
 D = date
+DAILY = [slot(f"d{n}", n, "2026-01-01") for n in range(1, 8)]          # the legacy world of ``lp`` (see there)
 TTF = [slot("s2", 2, "2026-01-01", "10:00", "11:00"), slot("s4", 4, "2026-01-01", "10:00", "11:00"), slot("s5", 5, "2026-01-01", "10:00", "11:00")]      # TRANSFER-PRORATION: 10:00 (was 14:00): the tests clock stands at 12:00, a lesson of the day of the leaving that began BEFORE the leaving is the stay's (it was counted by the day before); the numbers of the file are the same
 
 
-def lp(w, fixed_today, name="Личный", price=420_000, joined=D(2026, 11, 2), accounting="2026-10-01"):
+def lp(w, fixed_today, name="Личный", price=420_000, joined=D(2026, 11, 1), accounting="2026-10-01"):
+    """A group of the personal period and a student who joined on ``joined``; the clock stands on ``joined``.  LEGACY world of the OTHER files that import it (their numbers are «N of 30 days» = one lesson every day, 10:00; each of them is
+    to be moved to a real schedule by its own pack - LESSONS 137): the tests of THIS file use ``lp_real``."""
+    fixed_today(joined)
+    settings_block(w, accounting_start_date=accounting, billing_anchor="payment_date")
+    g = make_group(w.db, w.org, w.teacher, name)
+    give_group_price(w.db, g, price)
+    set_schedule(w, DAILY, g)
+    ensure_billing(w, g, price=None)
+    s = fresh_student(w, "Ученик ЛП")
+    add(w, s, group=g, mode="add")
+    return g, s
+
+
+def lp_real(w, fixed_today, name="Личный", price=420_000, joined=D(2026, 11, 2), accounting="2026-10-01"):
     """A group of the personal period and a student who joined on ``joined``; the clock stands on ``joined``."""
     fixed_today(joined)
     settings_block(w, accounting_start_date=accounting, billing_anchor="payment_date")
@@ -104,7 +120,7 @@ def check(w, s, g, today, *, charged, debt, advance, used, granted):
 
 def test_c1_a_period_forgiven_whole_then_cut_by_a_leaving_gives_no_advance(world, fixed_today):
     # forgiven 420 000 on 02.11 (the whole period), left on Sat 21.11 after 9 of 13 lessons: charged 291 000; money 0 -> advance 0 (was 129 000, «can't be refunded» but shown); used 291 000 of 420 000
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     forgive(world, s, g)
     fixed_today(D(2026, 11, 21))
     leave(world, g, s)
@@ -116,7 +132,7 @@ def test_c1_a_period_forgiven_whole_then_cut_by_a_leaving_gives_no_advance(world
 
 def test_c2_paid_then_forgiven_then_cut_gives_no_cash_back(world, fixed_today):
     # paid 200 000 (02.11), forgiven 220 000 (21.11), left on 21.11 after 9 of 13 lessons: charged 291 000: money 200 000, forgiveness covers 91 000 only; advance 0 (was 129 000 and the refund WENT THROUGH)
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     fixed_today(D(2026, 11, 21))
     forgive(world, s, g, 220_000)
@@ -128,7 +144,7 @@ def test_c2_paid_then_forgiven_then_cut_gives_no_cash_back(world, fixed_today):
 
 def test_c2b_forgiven_first_then_paid_is_the_same_account(world, fixed_today):
     # forgiven 220 000 on 02.11 (debt 420 000), paid 200 000 on 03.11: both lie on the same period -> the same 91 000 used, advance 0 (before: 129 000 refundable)
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     forgive(world, s, g, 220_000)
     fixed_today(D(2026, 11, 3))
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 3))
@@ -154,7 +170,7 @@ def test_c3_common_month_paid_300_forgiven_300_left_after_four_lessons(world, fi
 def test_c4a_forgiveness_of_the_first_period_then_money_of_the_second(world, fixed_today):
     # ЛП from Thu 01.10 (first lesson Fri 02.10): October 02.10 - 31.10 (420 000) forgiven on 31.10; money 420 000 on 05.11; left Sat 21.11 after 9 of 13 lessons of the November period (01.11 - 30.11).  Order of dates: the forgiveness lies on October, the money on November:
     # charged 420 000 + 291 000 = 711 000; money 420 000 + used 420 000 = 840 000 -> advance 129 000 (money), refundable
-    g, s = lp(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
+    g, s = lp_real(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
     fixed_today(D(2026, 10, 31))
     forgive(world, s, g, 420_000)
     fixed_today(D(2026, 11, 5))
@@ -167,7 +183,7 @@ def test_c4a_forgiveness_of_the_first_period_then_money_of_the_second(world, fix
 
 def test_c4b_money_first_then_forgiveness_lies_on_the_second_period(world, fixed_today):
     # the same, other dates: money 420 000 on 01.11 (the oldest debt is October), forgiveness 420 000 on 05.11 (the debt of that day is November) -> advance 0, the forgiveness used 291 000
-    g, s = lp(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
+    g, s = lp_real(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
     fixed_today(D(2026, 11, 1))
     pay(world, s, g, amount=420_000, paid_on=D(2026, 11, 1))
     fixed_today(D(2026, 11, 5))
@@ -179,7 +195,7 @@ def test_c4b_money_first_then_forgiveness_lies_on_the_second_period(world, fixed
 
 def test_c9_leaving_and_returning_the_same_day_gives_the_forgiveness_back(world, fixed_today):
     # С2 and the student comes back the same day: the stay is whole again, charged 420 000, money 200 000 + forgiveness 220 000 (all used), debt 0
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     fixed_today(D(2026, 11, 21))
     forgive(world, s, g, 220_000)
@@ -193,7 +209,7 @@ def test_c9_leaving_and_returning_the_same_day_gives_the_forgiveness_back(world,
 
 def test_c14_several_forgivenesses_and_payments_in_one_period(world, fixed_today):
     # forgive 100, pay 100, forgive 100, pay 100 (thousand), debt 20 000 left; left on 21.11 after 9 of 13 lessons: charged 291 000; money 200 000, forgiveness tied 200 000 -> used 91 000; advance 0
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     forgive(world, s, g, 100_000)
     pay(world, s, g, amount=100_000, paid_on=D(2026, 11, 2))
     forgive(world, s, g, 100_000)
@@ -206,7 +222,7 @@ def test_c14_several_forgivenesses_and_payments_in_one_period(world, fixed_today
 
 
 def test_c14b_the_rest_forgiven_by_a_fifth_entry(world, fixed_today):
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     forgive(world, s, g, 100_000)
     pay(world, s, g, amount=100_000, paid_on=D(2026, 11, 2))
     forgive(world, s, g, 100_000)
@@ -221,7 +237,7 @@ def test_c15_money_moved_in_from_another_group_is_money(world, fixed_today):
     # A (420 000, Mon / Wed / Fri): joined Mon 02.11, paid 200 000, moved to B on Thu 05.11 (12:00): lessons of A that began (Nov 2, 4) = 2 of 13: 420 000 x 2 / 13 = 64 615 -> 65 000, 135 000 move to B as money.
     # B (the same schedule): first lesson Fri 06.11, period 06.11 - 05.12 (13 lessons: Nov 6, 9, 11, 13, 16, 18, 20, 23, 25, 27, 30, Dec 2, 4), debt 420 000 - 135 000 = 285 000, forgiven 285 000;
     # left B on Fri 20.11 (12:00): lessons that began (6, 9, 11, 13, 16, 18, 20) = 7 of 13: 420 000 x 7 / 13 = 226 154 -> 226 000.  Money 135 000 first, forgiveness covers 91 000: advance 0
-    a, s = lp(world, fixed_today, "Группа А")
+    a, s = lp_real(world, fixed_today, "Группа А")
     pay(world, s, a, amount=200_000, paid_on=D(2026, 11, 2))
     b = make_group(world.db, world.org, world.teacher, "Группа Б")
     give_group_price(world.db, b, 420_000)
@@ -240,7 +256,7 @@ def test_c15_money_moved_in_from_another_group_is_money(world, fixed_today):
 
 def test_c16_void_of_the_unused_part_changes_nothing_void_of_the_used_part_gives_the_debt_back(world, fixed_today):
     # paid 200 000; forgiven 100 000 (a) and 120 000 (b); left on 21.11 after 9 of 13 lessons: charged 291 000, money 200 000: a used 91 000, b unused
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     a = forgive(world, s, g, 100_000)["writeoff"]["id"]
     b = forgive(world, s, g, 120_000)["writeoff"]["id"]
@@ -260,7 +276,7 @@ def test_c16_void_of_the_unused_part_changes_nothing_void_of_the_used_part_gives
 def test_c17_pause_and_leaving_in_one_period(world, fixed_today):
     # ЛП 02.11; pause 06.11 - 10.11 (Fri 6 and Mon 9 do not happen for him; the period is extended by 5 days to 06.12, a pause never adds a charge): the lessons of the period are Nov 2, 4, 11, 13, 16, 18, 20, 23, 25, 27, 30, Dec 2, 4 = 13;
     # left on 21.11: held 2, 4, 11, 13, 16, 18, 20 = 7 of 13: 420 000 x 7 / 13 = 226 154 -> 226 000.  Paid 200 000, forgiven 220 000 -> money 200 000 + used 26 000 = 226 000: advance 0
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     forgive(world, s, g, 220_000)
     r = owner(world).post(f"{API}/org/memberships/{membership(world, s, g).id}/pauses", json={"first_day": "2026-11-06", "last_day": "2026-11-10", "reason": "Болезнь"})
@@ -272,14 +288,14 @@ def test_c17_pause_and_leaving_in_one_period(world, fixed_today):
 
 def test_c18_a_forgiveness_dated_back_keeps_the_part_of_the_period_that_began_before_it_was_entered(world, fixed_today):
     # ЛП from 01.10: October 420 000 and November 420 000 unpaid on 05.11 (debt 840 000); forgiven 840 000 ENTERED 05.11 with effective date 15.10: both periods had begun by the day it was entered
-    g, s = lp(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
+    g, s = lp_real(world, fixed_today, joined=D(2026, 10, 1), accounting="2026-09-01")
     fixed_today(D(2026, 11, 5))
     forgive(world, s, g, 840_000, effective_on=D(2026, 10, 15))
     check(world, s, g, D(2026, 11, 5), charged=840_000, debt=0, advance=0, used=840_000, granted=840_000)
 
 
 def test_c19_two_people_forgive_at_once_the_second_is_refused_and_nothing_moves(world, fixed_today):
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     forgive(world, s, g, 420_000, expected_debt=420_000)
     r = forgive(world, s, g, 420_000, expected_debt=420_000, expect=409)
     assert r["detail"]["code"] in ("BALANCE_CHANGED", "balance_changed")
@@ -298,7 +314,7 @@ def test_c20_half_forgiven_then_paid_more_than_the_rest_keeps_the_forgiveness(wo
 
 def test_c21_the_returned_student_of_the_next_month_gets_no_forgiveness_from_the_old_stay(world, fixed_today):
     # С2 (used 91 000 of 220 000), then he returns on Wed 02.12 after the lesson of the day (the clock 12:00): his December starts with the lesson of Fri 04.12; the unused 129 000 pay nothing of it (before: they flowed on and December was 291 000)
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     fixed_today(D(2026, 11, 21))
     forgive(world, s, g, 220_000)
@@ -327,7 +343,7 @@ def test_c5_a_pause_cuts_the_period_and_lifting_it_gives_the_forgiveness_back(wo
 def test_c8_a_transfer_takes_only_money_with_it(world, fixed_today):
     # С2 (paid 200 000, forgiven 220 000, the student moves to B on 21.11 after 9 of 13 lessons): A charges 291 000, money 200 000 -> nothing is left to carry (the old code carried 129 000: the «advance from the forgiveness»;
     # FACT before: see the report).  B starts with transferred_in 0.
-    a, s = lp(world, fixed_today, "Группа А")
+    a, s = lp_real(world, fixed_today, "Группа А")
     b = make_group(world.db, world.org, world.teacher, "Группа Б")
     give_group_price(world.db, b, 420_000)
     ensure_billing(world, b, price=None)
@@ -345,7 +361,7 @@ def test_o3_the_change_of_the_mode_in_the_middle_of_a_period_is_deferred_by_the_
     # DEFERRED version (the running period goes on, the new way reaches the student on his own switch day), so the window «что если» and the account agree: ЛП 420 000 from 01.11, paid 200 000, forgiven
     # 220 000 on 02.11; on 16.11 the owner asks about the common month: the student switches on 02.12 (the day after his period 02.11 - 01.12), in the first 30 days he is charged 420 000 -> 420 000, and the sentence has NO «неоплаченная сумма»
     # part (his debt does not grow).  After the real save the account of 16.11 is the same: charged 420 000, debt 0, used 220 000.
-    g, s = lp(world, fixed_today)
+    g, s = lp_real(world, fixed_today)
     pay(world, s, g, amount=200_000, paid_on=D(2026, 11, 2))
     fixed_today(D(2026, 11, 2))
     forgive(world, s, g, 220_000)
