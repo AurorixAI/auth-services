@@ -2709,7 +2709,7 @@ class PaymentService:
                             extra_paid_out.setdefault(membership.id, []).append((lesson_day, lesson.lesson_id or "", lesson.id))
                         continue
                     origin = makeup_origin.get((group.id, lesson.lesson_id))
-                    if origin is not None and bl.regime_at(regimes, lesson_day).mode == ps.LESSONS and bl.regime_at(regimes, origin).mode == ps.CALENDAR:
+                    if ls.neutral_makeup(regimes, lesson_day, origin):
                         if neutral_out is not None:          # #154 (АД-5): the month of the cancelled lesson was paid by the calendar - the make-up in a package spends nothing
                             neutral_out.setdefault(membership.id, []).append((lesson_day, lesson.lesson_id or "", lesson.id, origin))
                         continue

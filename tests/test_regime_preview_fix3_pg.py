@@ -376,3 +376,56 @@ def test_t3_the_start_of_the_lessons_of_today_is_asked_only_by_the_window_not_by
     preview(w, COMMON_1)
     assert D(2026, 12, 7) in asked                           # the window is about the saving of today
 
+
+# ============================================================================================================ tail 4: «уточнится после отметки» without false flags
+
+
+def flagged_names(imp):
+    return {name for sec in imp["sections"] for row in sec["rows"] if row["depends_on_marks"] for name in row["student_names"]} | {sp["student_name"] for sp in imp["special"] if sp["depends_on_marks"]}
+
+
+PACK_WINDOW = [D(2026, 11, 16), D(2026, 11, 18), D(2026, 11, 20), D(2026, 11, 23), D(2026, 11, 25), D(2026, 11, 27), D(2026, 11, 30), D(2026, 12, 2), D(2026, 12, 4)]
+
+
+def test_t4_a_history_package_month_package_asks_only_the_lessons_of_the_package_that_acts_now(world, fixed_today, monkeypatch):
+    # the history: «пакет» from the start, «свой месяц» from 26.10, «пакет» again from 16.11; the students joined on 12.10.  Saved on Monday 07.12 at 10:00.  The lessons of the month (26.10 - 13.11) and of the first package are NOT
+    # lessons of the package that acts now (it began on 16.11) and nobody marked them: no flag.  The package of 16.11 has nine lessons 16.11 ... 04.12, all marked: nothing waits.
+    w = world
+    history = [{"from": "min", **PACK}, {"from": "2026-10-26", **PERSONAL}, {"from": "2026-11-16", **PACK}]
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 10, 12), history=history)
+    mark(w, PACK_WINDOW)
+    imp = preview(w, COMMON_1)
+    assert imp["unmarked_before_students"] == 0 and flagged_names(imp) == set()
+    # the control: the lesson of 04.12 (a lesson of the package that acts now) loses its mark - it waits, for the three
+    w.db.query(GroupAttendance).filter_by(lesson_date="2026-12-04").delete()
+    w.db.commit()
+    imp = preview(w, COMMON_1)
+    assert imp["unmarked_before_students"] == 3 and len(flagged_names(imp)) == 3
+
+
+def test_t4_a_pending_change_month_to_package_while_the_student_is_in_his_month_does_not_ask_the_lessons_of_the_month(world, fixed_today, monkeypatch):
+    # the history: a personal month, and a DEFERRED «пакет» from 23.11 (it waits for the end of the month of the student: 11.11 - 10.12).  The student is in his month today (07.12): its lessons are not a package's.  Nobody waits.
+    w = world
+    history = [{"from": "min", **PERSONAL}, {"from": "2026-11-23", "defer": True, "at": "2026-11-23T05:00:00", **PACK}]
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 11, 11), history=history)
+    imp = preview(w, COMMON_1)
+    assert imp["unmarked_before_students"] == 0 and flagged_names(imp) == set()
+
+
+@pytest.mark.parametrize("package_from, flagged", [("2026-12-01", False), ("2026-11-16", True)], ids=["neutral_makeup", "makeup_of_a_package_lesson"])
+def test_t4_a_makeup_for_a_lesson_cancelled_in_a_calendar_way_waits_for_nobody(world, fixed_today, monkeypatch, package_from, flagged):
+    # Monday 23.11 (15:00) is cancelled by the centre; its make-up is Tuesday 01.12 15:00 and has no mark.  The package begins on 01.12 (the origin was paid by the calendar: the make-up spends nothing - it is neutral, ``_counted_lesson_dates``)
+    # or on 16.11 (the origin is a lesson of the package: the make-up counts and waits).  The regular lessons of the package are marked.
+    w = world
+    history = [{"from": "min", **PERSONAL}, {"from": package_from, **PACK}]
+    centre(w, fixed_today, monkeypatch, today=D(2026, 11, 23), hhmm="16:30", joined=D(2026, 11, 11), history=history)
+    r = owner(w).post(f"{API}/org/groups/{w.group.id}/attendance/reconcile/cancel", json={"lessonDate": "2026-11-23", "lessonId": "mon", "cancellationReason": "Урока не было", "cancellationKind": "centre"})
+    assert r.status_code == 200, r.text
+    r = owner(w).post(f"{API}/org/schedule/occurrences", json={"groupId": str(w.group.id), "lessonDate": "2026-12-01", "startTime": "15:00", "endTime": "16:00", "purpose": "makeup", "madeUpLessonId": "mon", "madeUpDate": "2026-11-23"})
+    assert r.status_code == 201, r.text
+    monkeypatch.setenv("ALGO_TEST_CLOCK", "10:00")
+    fixed_today(D(2026, 12, 7))
+    mark(w, [d for d in (D(2026, 11, 16), D(2026, 11, 18), D(2026, 11, 20), D(2026, 11, 25), D(2026, 11, 27), D(2026, 11, 30), D(2026, 12, 2), D(2026, 12, 4)) if d >= D.fromisoformat(package_from)])
+    imp = preview(w, COMMON_1)
+    assert (imp["unmarked_before_students"] == 3) is flagged and (len(flagged_names(imp)) == 3) is flagged
+

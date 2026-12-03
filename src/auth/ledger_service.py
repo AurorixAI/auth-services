@@ -437,6 +437,12 @@ def starts_in(day: date, occurrences: Iterable[Dict[str, Any]]) -> Dict[str, dat
     return found
 
 
+def neutral_makeup(regimes: Sequence[bl.Regime], day: date, origin: Optional[date]) -> bool:
+    """#154 (АД-5): a MAKE-UP held on ``day`` in the lessons mode for a lesson of ``origin`` that was cancelled in a calendar mode (the centre changed the way of payment between them) is neutral for the package of the student -
+    the month that carried the cancelled lesson has already been paid.  THE one rule: the counted lessons (``PaymentService._counted_lesson_dates``) and the lessons that wait for a mark (``regime_preview._Waiting``) both ask it."""
+    return origin is not None and bl.regime_at(regimes, day).mode == ps.LESSONS and bl.regime_at(regimes, origin).mode == ps.CALENDAR
+
+
 class LedgerLoader:
     """Loads the facts of a set of memberships (and of the memberships linked to them by transfers) and runs the ledger."""
 

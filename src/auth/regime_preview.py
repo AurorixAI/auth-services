@@ -184,6 +184,7 @@ class _Switch:
 
     on: Optional[date] = None                      # the last of the first days of the new way over the pieces that switch
     starts_old: Optional[Sequence[date]] = None    # the starts of the old history for that piece (or for the piece with a package in progress)
+    piece_first: Optional[date] = None             # the first day of that piece of the stay (a return after a leaving is a piece of its own)
     running: bool = False                          # no piece switches, a package is in progress: the new way begins when it is finished
     already: bool = False                          # the new way already acts for somebody today
     forecast_on: Optional[date] = None             # the end of the package in progress by the schedule (the lessons not held yet count as held)
@@ -204,19 +205,19 @@ def _switch_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: dat
     if not today_entry:
         return sw
     new_key = ls.regime_key(bl.regime_windows(new_regimes)[-1][0])
-    ons: List[Tuple[date, Sequence[date]]] = []
-    running_old: Optional[Sequence[date]] = None
-    for (_first, last, starts_old), (_f, _l, starts_new) in zip(old.pieces, bl.regime_starts(inp, new_regimes).pieces):
+    ons: List[Tuple[date, Sequence[date], date]] = []
+    running_old: Optional[Tuple[Sequence[date], date]] = None
+    for (first, last, starts_old), (_f, _l, starts_new) in zip(old.pieces, bl.regime_starts(inp, new_regimes).pieces):
         if ls.regime_key(windows_old[max(i for i, d in enumerate(starts_old) if d <= today)][0]) == new_key:
             sw.already = True
         day = starts_new[-1]
         if day == date.max:
-            running_old = starts_old
+            running_old = (starts_old, first)
         elif last is None or day <= last:
-            ons.append((day, starts_old))
-    sw.on = max((d for d, _ in ons), default=None)
+            ons.append((day, starts_old, first))
+    sw.on = max((d for d, _, _ in ons), default=None)
     sw.running = sw.on is None and running_old is not None
-    sw.starts_old = next((s for d, s in ons if d == sw.on), None) if sw.on else running_old
+    sw.starts_old, sw.piece_first = next(((s, f) for d, s, f in ons if d == sw.on), (None, None)) if sw.on else (running_old or (None, None))
     if sw.running:
         big, _planned = mw.forecast_input(inp, today, today + timedelta(days=FORECAST_DAYS))
         days = [starts[-1] for _first, last, starts in bl.regime_starts(big, new_regimes).pieces if last is None]
@@ -224,10 +225,19 @@ def _switch_of(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: dat
     return sw
 
 
-def _lessons_begin(inp: bl.LedgerInput) -> Optional[date]:
-    """The first day whose lessons can count for a package of the student: from the first version «пакет», the accounting start and the start of his stay.  ``None``: the history has no package."""
+def _read_from(inp: bl.LedgerInput) -> Optional[date]:
+    """The first day whose lessons may be asked for ``inp``: from the first version «пакет», the accounting start and the start of his stay (only the range of the reading of the attendance; the day a package of HIS begins is ``_old_begin``).
+    ``None``: the history has no package."""
     floor = min((r.effective_from for r in inp.regimes if r.mode == bl.LESSONS), default=None)
     return None if floor is None or not inp.stays else max(floor, inp.accounting_start, min(s.first for s in inp.stays))
+
+
+def _old_begin(sw: _Switch, windows_old: Sequence, before: date) -> Optional[date]:
+    """The day his package of today began: the first day of the window of the OLD history that acted for the piece on the day ``before`` (``regime_starts``: a window acts from the start the history gives HIM), and not before the piece
+    itself - the lessons of an earlier version, of a month between two packages and of an earlier stay are not its lessons.  ``None``: the piece has no start (nothing to ask)."""
+    if not sw.starts_old or sw.piece_first is None:
+        return None
+    return max(sw.starts_old[max(i for i, d in enumerate(sw.starts_old) if d <= before)], sw.piece_first)
 
 
 class _Waiting:
@@ -241,7 +251,7 @@ class _Waiting:
         groups: Dict[Any, Group] = {}
         low: Dict[Any, date] = {}
         for mid, inp in inputs.items():
-            begin = _lessons_begin(inp)
+            begin = _read_from(inp)
             if begin is not None:
                 group = loader.members[mid][2]
                 groups[group.id] = group
@@ -253,20 +263,26 @@ class _Waiting:
             GroupAttendance.org_id == loader.org_id, GroupAttendance.group_id.in_(list(groups)), GroupAttendance.lesson_date >= min(low.values()).isoformat(),
             GroupAttendance.lesson_date <= today.isoformat()).all()
         states = {(r.group_id, r.lesson_date, r.lesson_id or ""): lesson_state.of_row(r) for r in rows}
+        from .payments_service import PaymentService  # lazy: the service imports this module
+
+        origins = PaymentService(loader.db)._makeup_origin_days(loader.org_id, list(groups), min(low.values()), today)
+        regimes = loader.settings.regimes
         for gid, group in groups.items():
             for occurrence in loader._occurrences(group, low[gid], today):
                 day, lesson_id = date.fromisoformat(occurrence["occurrenceDate"]), str(occurrence["id"])
                 if occurrence.get("purpose") == "extra" or states.get((gid, day.isoformat(), lesson_id), lesson_state.OPEN) != lesson_state.OPEN:
                     continue
+                if ls.neutral_makeup(regimes, day, origins.get((gid, lesson_id))):      # a make-up that spends no package is no lesson of the package (the rule of the counted lessons)
+                    continue
                 start = ls.occurrence_start(day, occurrence)
                 if start is not None and start < now:      # a lesson that WAITS for a mark has a known start (one that cannot be read is not shown to have begun)
                     self.by_group.setdefault(str(gid), []).append((day, lesson_id, start))
 
-    def waits(self, group_id: str, inp: bl.LedgerInput, c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> bool:
-        """Does a lesson that counts for him wait for its mark before the moment ``at`` of the saving of day ``c`` (the days before ``c``, and the lessons of ``c`` that began before ``at``)?"""
+    def waits(self, group_id: str, inp: bl.LedgerInput, begin: Optional[date], c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> bool:
+        """Does a lesson that counts for him wait for its mark before the moment ``at`` of the saving of day ``c`` (the days before ``c``, and the lessons of ``c`` that began before ``at``)?  ``begin``: the day his package of today
+        began (``_old_begin``)."""
         from .service import membership_covers_instant  # lazy: service is heavy
 
-        begin = _lessons_begin(inp)
         if begin is None:
             return False
         for day, _lesson_id, start in self.by_group.get(group_id, ()):
@@ -463,7 +479,7 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
     if differing is not None and has_switch and amount and old_reg.mode == bl.LESSONS and sw.on == today and fact.without is None:
         fact.without = _package_without(old_reg, amount)                 # А6: a package that has not begun is what the old way would charge: the word, not «—»
     if has_switch and waiting is not None and old_reg.mode == bl.LESSONS:
-        fact.depends_on_marks = waiting.waits(fact.group_id, inp, today, new_regimes[-1].at or waiting.now, sw.real_pauses)
+        fact.depends_on_marks = waiting.waits(fact.group_id, inp, _old_begin(sw, windows_old, (sw.day or today) - timedelta(days=1)), today, new_regimes[-1].at or waiting.now, sw.real_pauses)
     if new_pkg and sw.day is not None and not sw.running:
         fact.package_from = f"с первого урока после {tx.ddmm(sw.day - timedelta(days=1))}"
 
