@@ -2270,7 +2270,7 @@ class PaymentService:
 
     # ------------------------------------------------ transfer: what the account the money lands on looks like (stage walk D-6)
 
-    def account_after(self, org_id: str, membership_id: UUID, moment: datetime, *, first_billable: bool = False) -> Optional[Dict[str, int]]:
+    def account_after(self, org_id: str, membership_id: UUID, moment: datetime, *, first_billable: bool = False) -> Optional[Dict[str, Any]]:
         """The account of ONE membership (``charged`` / ``transferred_in`` / ``advance`` / ``debt``, the screens' ledger) as of the business day of ``moment``; with ``first_billable`` also as of the day it is first charged from
         (``Ledger.first_billable``: a transfer's new group begins with its first lesson from the moment, TRANSFER-PRORATION А3) - ``first_day`` and the sums ``charged_first`` / ``advance_first`` / ``debt_first`` of that day.  Reads only; never
         raises (the numbers are an addition to a transfer, never a part of it): ``None`` when they could not be worked out."""
@@ -2292,6 +2292,9 @@ class PaymentService:
                     first = ahead or day
                 later = ledger(first) if first != day else now
                 out.update({"first_day": first, "charged_first": int(later.charged), "advance_first": int(later.advance), "debt_first": int(later.debt)})
+                running = next((seg for seg in later.segments if seg.kind == "period" and not seg.by_cell and seg.period_start < first <= seg.period_end), None)
+                if running is not None:        # a BRIDGE (own month, back inside the period that was running): the period is in the account already - the window names ITS dates, not the day of the return
+                    out.update({"period_from": running.period_start, "period_to": running.period_end})
             return out
         except Exception:
             logger.exception("could not work out the account of membership %s after a transfer", membership_id)
@@ -2316,7 +2319,8 @@ class PaymentService:
         if not charge or first is None:
             return None
         due = max(charge - carried, 0)
-        return {"carried": carried, "first_day": first, "charge": charge, "due": due, "text": tx.transfer_new_group_text(group_name or "", first, charge, due)}
+        period = (after["period_from"], after["period_to"]) if after.get("period_from") else None
+        return {"carried": carried, "first_day": first, "charge": charge, "due": due, "text": tx.transfer_new_group_text(group_name or "", first, charge, due, period=period)}
 
     # ------------------------------------------------------------ preview
 
