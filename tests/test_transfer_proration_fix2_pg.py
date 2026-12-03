@@ -229,3 +229,28 @@ def test_p1_the_excel_of_the_receiving_group_of_a_transfer_says_what_the_page_sa
     wanted = same_words(w, member(w, s, b))
     assert [x[0] for x in wanted].count("transfer_in") == 1
     same_words(w, ma)                                  # the old group: the cut period and the line of the money that went
+
+
+# ============================================================================================================ П4 (Ф10): a transfer BACK into a group the student already had
+
+
+@pytest.mark.parametrize("label, block, paid, line", [
+    # the common month: the new stay of A is charged from its first lesson from the moment (Fri 04.12): December of A = 13 lessons, 12 of them from 04.12 = 700 000 x 12 / 13 = 646 154 -> 646 000; the money that comes back: 269 000 - 50 000 (B charged one lesson of its 14) = 219 000
+    ("common-with-money", COMMON, 700_000, f"В «Лицей-А» с 04.12: 646{NB}000, к оплате 427{NB}000"),
+    ("common-no-money", COMMON, 0, f"В «Лицей-А» с 04.12: 646{NB}000, к оплате 646{NB}000"),
+    # the personal month: the return is INSIDE the period of A (11.11 - 10.12, 13 lessons): one period, the rest of it (700 000 - 431 000 = 269 000) is charged at once; with money: 219 000 come back, 50 000 stay unpaid (the lesson of B)
+    ("own-with-money", {}, 700_000, f"Деньги ученика — 219{NB}000{NB}сум — переходят в группу «Лицей-А»: сразу 269{NB}000{NB}сум пойдут на остаток месяца; неоплачено останется 50{NB}000{NB}сум"),
+    ("own-no-money", {}, 0, f"В «Лицей-А» с 04.12: 269{NB}000, к оплате 269{NB}000"),
+])
+def test_p4_a_transfer_back_after_the_lesson_keeps_the_line_of_the_window_and_names_the_day_of_the_new_stay(pg_session, clock, label, block, paid, line):
+    # A (Mon / Wed / Fri 18:00, 700 000) -> B (Tue / Thu / Sat 18:00) on Mon 30.11 08:43: A keeps 8 of 13 lessons (11 13 16 18 20 23 25 27 Nov) = 431 000; B -> A on Wed 02.12 20:00 (the lesson of A of 18:00 began before the moment)
+    w = build_org(pg_session, salt=label)
+    a, b, s, ma = world3(w, clock, paid=paid, pay_on="2026-11-12", **block)
+    clock.set("2026-11-30 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 20:00")
+    dry = transfer(w, s, b, a, dry=True)
+    real = transfer(w, s, b, a)
+    for answer in (dry, real):
+        assert [x["message"] for x in answer["warnings"] if x["code"] == "transfer_balance_after"] == [line]
+    assert member(w, s, a).periods[-1].billing_from == D(2026, 12, 4)

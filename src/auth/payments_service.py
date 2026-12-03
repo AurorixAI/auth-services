@@ -2286,6 +2286,10 @@ class PaymentService:
             out = {"charged": int(now.charged), "transferred_in": int(now.transferred_in), "advance": int(now.advance), "debt": int(now.debt)}
             if first_billable:
                 first = now.first_billable if now.first_billable is not None and now.first_billable > day else day
+                if first == day:        # П4: a student who comes BACK to a group he had: the first charged day of the whole account is long past, the NEW stay is charged from its own «Оплата с» (the first lesson from the moment)
+                    opened = self.db.get(StudentGroup, membership_id)
+                    ahead = next((p.billing_from for p in (opened.periods if opened is not None else []) if p.left_at is None and p.billing_from is not None and p.billing_from > day), None)
+                    first = ahead or day
                 later = ledger(first) if first != day else now
                 out.update({"first_day": first, "charged_first": int(later.charged), "advance_first": int(later.advance), "debt_first": int(later.debt)})
             return out
