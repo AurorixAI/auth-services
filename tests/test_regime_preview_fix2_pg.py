@@ -92,7 +92,8 @@ def test_f2_a_package_paid_and_not_begun_switches_on_the_day_of_the_saving_and_i
     assert sp["without"] == {"kind": "package", "package_size": 10, "amount": 700_000, "text": "пакет из 10 уроков — 700\u00a0000\u00a0сум, начнётся с первого урока"}
     assert (sp["lessons_paid_before"], sp["advance_before"], sp["advance_after"], sp["debt_after"]) == (10, 700_000, rest, 0)
     nb_money = lambda n: f"{n:,}".replace(",", "\u00a0") + "\u00a0сум"
-    assert sp["advance_text"] == "оплата пакета " + nb_money(700_000) + " — в счёт нового способа, " + (f"остаток {nb_money(rest)}" if rest else "остатка нет")
+    # the lessons 18.11 ... 02.12 (the 16.11 lesson began before the students joined at 11:00) have no mark: the sentence is told with its condition (tail 8); the numbers are those of «not marked»
+    assert sp["advance_text"] == "если уроки 18.11–02.12 не отметят: оплата пакета " + nb_money(700_000) + " — в счёт нового способа, " + (f"остаток {nb_money(rest)}" if rest else "остатка нет")
     assert (imp["students_affected"], imp["unchanged_students"], imp["no_forecast_students"], imp["pending_package_students"]) == (3, 0, 0, 0) and imp["first_switch"] == imp["latest_switch"] == "2026-12-02"
     # the lesson of 02.12 (10:00) began BEFORE the saving (12:00) and has no mark: the day can still move with the mark - the window says so (А5)
     assert sp["depends_on_marks"] is True and imp["unmarked_before_students"] == 3

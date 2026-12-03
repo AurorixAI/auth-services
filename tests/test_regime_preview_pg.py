@@ -446,8 +446,8 @@ def test_i5_the_cancel_with_a_student_who_came_in_between_recalculates_his_perio
     assert imp["cancel_today"] is True and imp["special_total"] == 0 and imp["special"] == [] and imp["sections"] == [] and imp["students_affected"] == 1
     (row,) = imp["cancel_rows"]
     assert row["student_names"] == ["Ученик Новенький"] and row["students"] == 1 and row["group_name"] == w.group.name
-    assert row["now"] == {"kind": "period", "from": "2026-12-02", "to": "2026-12-14", "amount": 323_000, "part_text": "6 уроков из 13", "package_size": None, "state": None, "text": "02.12–14.12: 323\u00a0000\u00a0сум (6 уроков из 13)"}
-    assert row["after_cancel"] == {"kind": "period", "from": "2026-12-02", "to": "2027-01-01", "amount": 700_000, "part_text": "", "package_size": None, "state": None, "text": "02.12–01.01: 700\u00a0000\u00a0сум"}
+    assert row["now"] == {"kind": "period", "from": "2026-12-02", "to": "2026-12-14", "amount": 323_000, "price": None, "part_text": "6 уроков из 13", "package_size": None, "state": None, "text": "02.12–14.12: 323\u00a0000\u00a0сум (6 уроков из 13)"}
+    assert row["after_cancel"] == {"kind": "period", "from": "2026-12-02", "to": "2027-01-01", "amount": 700_000, "price": None, "part_text": "", "package_size": None, "state": None, "text": "02.12–01.01: 700\u00a0000\u00a0сум"}
     assert imp["text"] == "Смена, сохранённая сегодня, отменяется. У 1 ученика изменятся начисления после смены"
     put(w, PERSONAL, dry=False)
     assert [s.amount for s in account(w, membership(w, newcomer).id, D(2027, 2, 1)).segments if s.kind == "period"][0] == 700_000

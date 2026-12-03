@@ -8323,7 +8323,7 @@
         "type": "object"
       },
       "RegimeCancelSide": {
-        "description": "A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``amount`` = the price, ``package_size``,\n``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``text`` is the server's sentence of the side - the screen shows it as it is.",
+        "description": "A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``price`` = the price of the package, ``package_size``,\n``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``amount`` is ALWAYS what the book has charged (``None`` = nothing yet: a package that has not begun); ``price`` only for a package.  ``text`` is the server's sentence of the side - the screen shows it as it is.",
         "properties": {
           "amount": {
             "anyOf": [
@@ -8373,6 +8373,17 @@
             "title": "Part Text",
             "type": "string"
           },
+          "price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
           "state": {
             "anyOf": [
               {
@@ -8412,6 +8423,7 @@
           "from",
           "to",
           "amount",
+          "price",
           "part_text",
           "package_size",
           "state",

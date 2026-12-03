@@ -152,6 +152,7 @@ class _Fact:
     basis: Optional[str] = None
     full_first: bool = False
     depends_on_marks: bool = False                 # А5: a lesson before the moment of the saving waits for its mark - the day of the switch can still move
+    unmarked: Tuple[date, ...] = ()                # А5: the days of those lessons (the condition of the sentence of an advance)
     lessons_paid_before: Optional[int] = None      # А6: a package payer paid ahead: the lessons and the money of the old way that stay unused, the debt of the new way and the words
     advance_before: Optional[int] = None
     debt_after: Optional[int] = None
@@ -278,19 +279,20 @@ class _Waiting:
                 if start is not None and start < now:      # a lesson that WAITS for a mark has a known start (one that cannot be read is not shown to have begun)
                     self.by_group.setdefault(str(gid), []).append((day, lesson_id, start))
 
-    def waits(self, group_id: str, inp: bl.LedgerInput, begin: Optional[date], c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> bool:
-        """Does a lesson that counts for him wait for its mark before the moment ``at`` of the saving of day ``c`` (the days before ``c``, and the lessons of ``c`` that began before ``at``)?  ``begin``: the day his package of today
+    def waiting_days(self, group_id: str, inp: bl.LedgerInput, begin: Optional[date], c: date, at: datetime, pauses: Sequence[Tuple[date, date]]) -> Tuple[date, ...]:
+        """The days of the lessons that count for him and wait for their marks before the moment ``at`` of the saving of day ``c`` (the days before ``c``, and the lessons of ``c`` that began before ``at``); ``()`` = nothing waits.  ``begin``: the day his package of today
         began (``_old_begin``)."""
         from .service import membership_covers_instant  # lazy: service is heavy
 
         if begin is None:
-            return False
+            return ()
+        found: Set[date] = set()
         for day, _lesson_id, start in self.by_group.get(group_id, ()):
             if day < begin or day > c or (day == c and start >= at) or _paused(pauses, day) or bl.lesson_price(inp, day).amount is None:
                 continue
             if any(s.first <= day and (s.last is None or day <= s.last) and membership_covers_instant(s.joined_at, s.left_at, start) for s in inp.stays):
-                return True
-        return False
+                found.add(day)
+        return tuple(sorted(found))
 
 
 @dataclass
@@ -402,9 +404,14 @@ def _joined_today(inp: bl.LedgerInput, replaced: Optional[Any], today: date) -> 
 
 
 def _advance_words(fact: _Fact) -> str:
-    """А6: «оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум / долг 50 000 сум»."""
+    """А6: «оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум / долг 50 000 сум».  A line that depends on a mark (А5) is told WITH its condition - «если урок 04.12 не отметят: …» (the numbers are those of the case
+    «not marked»; a mark that comes begins the package and the book is another) - the window does not promise what an ordinary mark changes."""
     tail = f"долг {tx.money(fact.debt_after)}" if fact.debt_after else f"остаток {tx.money(fact.advance_after)}" if fact.advance_after else "остатка нет"
-    return f"оплата пакета {tx.money(fact.advance_before or 0)} — в счёт нового способа, {tail}"
+    text = f"оплата пакета {tx.money(fact.advance_before or 0)} — в счёт нового способа, {tail}"
+    if not (fact.depends_on_marks and fact.unmarked):
+        return text
+    lessons = f"урок {tx.ddmm(fact.unmarked[0])}" if len(fact.unmarked) == 1 else f"уроки {tx.period_text(fact.unmarked[0], fact.unmarked[-1])}"
+    return f"если {lessons} не отметят: {text}"
 
 
 def _paid_ahead(fact: _Fact, books: _Books, inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], sw: _Switch) -> None:
@@ -479,7 +486,8 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
     if differing is not None and has_switch and amount and old_reg.mode == bl.LESSONS and sw.on == today and fact.without is None:
         fact.without = _package_without(old_reg, amount)                 # А6: a package that has not begun is what the old way would charge: the word, not «—»
     if has_switch and waiting is not None and old_reg.mode == bl.LESSONS:
-        fact.depends_on_marks = waiting.waits(fact.group_id, inp, _old_begin(sw, windows_old, (sw.day or today) - timedelta(days=1)), today, new_regimes[-1].at or waiting.now, sw.real_pauses)
+        fact.unmarked = waiting.waiting_days(fact.group_id, inp, _old_begin(sw, windows_old, (sw.day or today) - timedelta(days=1)), today, new_regimes[-1].at or waiting.now, sw.real_pauses)
+        fact.depends_on_marks = bool(fact.unmarked)
     if new_pkg and sw.day is not None and not sw.running:
         fact.package_from = f"с первого урока после {tx.ddmm(sw.day - timedelta(days=1))}"
 
@@ -549,24 +557,25 @@ def _begun_charges(ledger: bl.Ledger) -> List[bl.Segment]:
 
 
 def _cancel_side(seg: Optional[bl.Segment], regime: bl.Regime, price: Optional[int]) -> Dict[str, Any]:
-    """The side of a line of the cancel: the first charge that differs, or - when the way is a package and none has begun - the package that begins with the first lesson, else «nothing is charged»."""
+    """The side of a line of the cancel: the first charge that differs, or - when the way is a package and none has begun - the package that begins with the first lesson, else «nothing is charged».  ``amount`` = what is charged,
+    ``price`` = the price of a package (the lines of one group are the same line when the CHARGES are the same: ``_charge_key``)."""
     if seg is not None and seg.kind == "period":
         first, last = _charge_key(seg)[1:3]
         part = _part_text(seg)
-        return {"kind": "period", "from": first, "to": last, "amount": seg.amount, "part_text": part, "package_size": None, "state": None,
+        return {"kind": "period", "from": first, "to": last, "amount": seg.amount, "price": None, "part_text": part, "package_size": None, "state": None,
                 "text": f"{tx.period_text(first, last)}: {tx.money(seg.amount)}" + (f" ({part})" if part else "")}
     if seg is not None:                                                   # a package that has begun
         size = regime.package_size
         full = bool(seg.complete_package)
         state = "full" if full else "running"
         tail = "закончился" if full else f"идёт, {len(seg.days)} из {size}"
-        return {"kind": "package", "from": None, "to": None, "amount": seg.price.amount, "part_text": "", "package_size": size, "state": state,
+        return {"kind": "package", "from": None, "to": None, "amount": seg.amount, "price": seg.price.amount, "part_text": "", "package_size": size, "state": state,
                 "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(seg.price.amount or 0)}, {tail}"}
     if regime.mode == bl.LESSONS and price:
         size = regime.package_size
-        return {"kind": "package", "from": None, "to": None, "amount": price, "part_text": "", "package_size": size, "state": "not_begun",
+        return {"kind": "package", "from": None, "to": None, "amount": None, "price": price, "part_text": "", "package_size": size, "state": "not_begun",
                 "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(price)}, начнётся с первого урока"}
-    return {"kind": "nothing", "from": None, "to": None, "amount": None, "part_text": "", "package_size": None, "state": None, "text": "ничего не начислено"}
+    return {"kind": "nothing", "from": None, "to": None, "amount": None, "price": None, "part_text": "", "package_size": None, "state": None, "text": "ничего не начислено"}
 
 
 def _cancel_answer(loader: ls.LedgerLoader, ids: List[Any], new_regimes: Sequence[bl.Regime], today: date, summary: Dict[str, Any]) -> Dict[str, Any]:

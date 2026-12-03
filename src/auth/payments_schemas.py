@@ -1928,13 +1928,14 @@ class RegimeSpecial(PayModel):
 
 
 class RegimeCancelSide(PayModel):
-    """A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``amount`` = the price, ``package_size``,
-    ``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``text`` is the server's sentence of the side - the screen shows it as it is."""
+    """A side of a line of the cancel of today's saving (правка 3, А3): what is charged from the day it began by TODAY.  ``kind``: ``period`` (``from`` / ``to`` / ``amount`` / ``part_text``), ``package`` (``price`` = the price of the package, ``package_size``,
+    ``state`` ``not_begun`` | ``running`` | ``full``), ``nothing`` (nothing is charged yet).  ``amount`` is ALWAYS what the book has charged (``None`` = nothing yet: a package that has not begun); ``price`` only for a package.  ``text`` is the server's sentence of the side - the screen shows it as it is."""
 
     kind: Literal["period", "package", "nothing"]
     from_: Optional[date_type] = Field(None, alias="from")
     to: Optional[date_type] = None
     amount: Optional[int] = None
+    price: Optional[int] = None
     part_text: str = ""
     package_size: Optional[int] = None
     state: Optional[Literal["not_begun", "running", "full"]] = None

@@ -5,7 +5,9 @@ December 2026: 2, 4, 7, 9, 11, 14, 16, 18, 21, 23, 25, 28, 30 (13 lessons), Nove
 day has his stay from 11:00 Tashkent of that day.  Every number is written from these rows (LESSONS 216, 224).
 """
 import json
+import os
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -304,9 +306,6 @@ def test_a7_a_saving_that_changes_the_meaning_writes_the_fields_and_the_entry(wo
 
 
 def test_example_files_for_the_screens(world, fixed_today, monkeypatch):
-    import os
-    from pathlib import Path
-
     folder = os.environ.get("REGIME_PREVIEW_EXAMPLES")
     w = world
     # the window of the change: Алия waits for a mark (a flag), a package paid and not begun (the words and the advance)
@@ -428,4 +427,42 @@ def test_t4_a_makeup_for_a_lesson_cancelled_in_a_calendar_way_waits_for_nobody(w
     mark(w, [d for d in (D(2026, 11, 16), D(2026, 11, 18), D(2026, 11, 20), D(2026, 11, 25), D(2026, 11, 27), D(2026, 11, 30), D(2026, 12, 2), D(2026, 12, 4)) if d >= D.fromisoformat(package_from)])
     imp = preview(w, COMMON_1)
     assert (imp["unmarked_before_students"] == 3) is flagged and (len(flagged_names(imp)) == 3) is flagged
+
+
+def test_t6_the_side_of_a_package_has_its_own_price_and_the_amount_is_what_is_charged(world, fixed_today, monkeypatch):
+    # Monday 07.12 10:00: the students joined on 05.12, «общий месяц с 1-го» is saved (the lesson of 15:00 is the new way).  In the evening (20:00) the lesson of 07.12 is marked and the saving is cancelled: the cancel gives the lesson
+    # to the package of 10 (650 000): «now» = the month from 07.12, «after the cancel» = a package that has begun (1 lesson of 10): charged 650 000 / 10 = 65 000 for the one lesson held, the price of the package 650 000.
+    w = world
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 12, 5))
+    put(w, COMMON_1, dry=False)
+    monkeypatch.setenv("ALGO_TEST_CLOCK", "20:00")
+    mark(w, [D(2026, 12, 7)])
+    cancel = preview(w, PACK)
+    assert cancel["cancel_today"] is True and len(cancel["cancel_rows"]) == 1
+    (row,) = cancel["cancel_rows"]
+    side = row["after_cancel"]
+    assert (side["kind"], side["state"], side["package_size"], side["amount"], side["price"]) == ("package", "running", 10, 65_000, 650_000)
+    assert row["now"]["kind"] == "period" and row["now"]["price"] is None
+    folder = os.environ.get("REGIME_PREVIEW_EXAMPLES")
+    if folder:
+        Path(folder, "preview-example-cancel-package-fix3.json").write_text(json.dumps(cancel, ensure_ascii=False, indent=2), encoding="utf-8")
+    # a student who came after the saving and has no lesson: the package has not begun - nothing is charged (amount None), the price of the package is told
+    newcomer = fresh_student(w, "Новенький")
+    add(w, newcomer)
+    rows = {r["student_names"][0]: r for r in preview(w, PACK)["cancel_rows"]}
+    side = rows["Ученик Новенький"]["after_cancel"]
+    assert (side["kind"], side["state"], side["amount"], side["price"]) == ("package", "not_begun", None, 650_000)
+
+
+def test_t8_a_prepaid_package_that_depends_on_a_mark_is_told_with_the_condition_not_as_a_fact(world, fixed_today, monkeypatch):
+    # Monday 07.12 10:00; the student joined on 03.12 and paid the package of 650 000 on 03.12; the lesson of Friday 04.12 has NO mark (A8 № 7): if it is marked, the package has begun and the window's «остаток» is not the book's.  The server
+    # says the sentence WITH the condition: «если урок 04.12 не отметят: …» (the money of the sentence is that of the case «not marked»: 650 000 - 550 000 = 100 000); the plain sentence of a student whose lessons are all marked is the one of № 4 (above)
+    w = world
+    centre(w, fixed_today, monkeypatch, today=D(2026, 12, 7), hhmm="10:00", joined=D(2026, 12, 3))
+    for s in w.students[:1]:
+        seed_payment(w, membership(w, s), 650_000, D(2026, 12, 3))
+    imp = preview(w, COMMON_1)
+    (sp,) = [x for x in imp["special"] if x["reason"] == "prepaid"]
+    assert sp["depends_on_marks"] is True
+    assert sp["advance_text"] == f"если урок 04.12 не отметят: оплата пакета {money(650_000)} — в счёт нового способа, остаток {money(100_000)}"
 
