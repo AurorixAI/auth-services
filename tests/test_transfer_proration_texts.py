@@ -32,12 +32,7 @@ def test_what_the_old_group_kept_is_named_by_parts_when_it_is_more_than_the_shar
     assert tx.transfer_in_sub(e) == f"оплачено 2{NB}100{NB}000 · удержано 1{NB}885{NB}000: за 9 уроков из 13 — 485{NB}000, прошлые периоды 1{NB}400{NB}000 · перешло 215{NB}000"
     # paid 400 000 and 300 000 forgiven: 485 000 - 300 000 = 185 000 kept, 400 000 - 185 000 = 215 000 carried
     e = explained(paid_amount=400_000, kept_amount=185_000, carried_amount=215_000, forgiven_amount=300_000)
-    assert tx.transfer_in_sub(e) == f"оплачено 400{NB}000 · удержано 185{NB}000: за 9 уроков из 13 — 485{NB}000, прощено 300{NB}000 · перешло 215{NB}000"
-
-
-def test_no_payment_says_so_and_names_where_the_debt_stays():
-    e = explained(paid_amount=0, carried_amount=0, debt_amount=485_000)
-    assert tx.transfer_in_sub(e) == f"оплаты не было · за 9 уроков из 13 начислено 485{NB}000 · долг остаётся в этой группе"
+    assert tx.transfer_in_sub(e) == f"оплачено 400{NB}000 · удержано 185{NB}000: за 9 уроков из 13 — 485{NB}000, прощено −300{NB}000 · перешло 215{NB}000"
 
 
 def test_a_part_paid_account_names_the_debt_and_carries_nothing():

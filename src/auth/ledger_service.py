@@ -512,8 +512,8 @@ class _Marked:
         day = ps.business_date(joined_at)
         if group is None or not loader.by_moments(group, day):
             return None
-        if self.mid in loader.came_back_from(day):
-            return None          # the stay was closed by the transfer that CANCELLED the leaving of the other group (there and back in one day): as before the pack, only the mark of the lesson makes it a day
+        if left_at is not None and loader.closed_by_cancelling_transfer(self.mid, day, membership_periods.naive_utc(left_at)):
+            return None          # the stay was closed by the transfer that CANCELLED the leaving of the other group (there and back in one day): as before the pack, only the mark of the lesson makes it a day (П8 Ф3: only THAT stay - a later stay of the day, closed by another transfer, is judged by the schedule)
         lo = membership_periods.naive_utc(joined_at)
         hi = membership_periods.naive_utc(left_at) if left_at is not None else bl.NO_MOMENT
         return any(at is not None and lo <= at < hi for d, at in loader._lesson_starts(group, day, day, regular=day >= bl.REGULAR_SCHEDULE_FROM))
@@ -558,7 +558,7 @@ class LedgerLoader:
         self.books = pricing.PriceBooks()
         self.counted: Dict[UUID, List[bl.CountedLesson]] = {}
         self.mark_groups: Dict[UUID, Group] = {}      # membership id -> its group, for every membership ``load_marks`` was given (``_Marked.between`` asks the schedule of THAT group, whoever loaded the marks)
-        self._back_cache: Dict[date, Set[UUID]] = {}
+        self._back_cache: Dict[date, Dict[UUID, List[datetime]]] = {}
         self.marks: Dict[UUID, Set[date]] = {}      # Money-2 У3: membership id -> the days of its ONE-DAY stays on which the student has a counted mark of a lesson (read once per load, see ``load_marks``)
         self._x_memo: Dict[UUID, int] = {}
         self._cut_memo: Dict[UUID, Tuple[bl.LedgerInput, bl.Ledger]] = {}      # TRANSFER-PRORATION А8: the cut account a transfer was measured by (``x_of``), for its explanation
@@ -1126,13 +1126,23 @@ class LedgerLoader:
             self.mark_groups[mid] = self.db.get(Group, membership.group_id) if membership is not None else None
         return self.mark_groups[mid]
 
-    def came_back_from(self, day: date) -> Set[UUID]:
-        """The memberships the student was transferred OUT of on ``day`` by a transfer that cancelled the leaving of the group he came back to (the line ``leave_undone`` of the journal names them in ``coming_from``) - read once per day."""
+    def came_back_from(self, day: date) -> Dict[UUID, List[datetime]]:
+        """The memberships the student was transferred OUT of on ``day`` by a transfer that cancelled the leaving of the group he came back to (the line ``leave_undone`` of the journal names them in ``coming_from``), with the MOMENTS of those
+        transfers (the stamp of the line, naive UTC) - read once per day."""
         if day not in self._back_cache:
             since = datetime.combine(day - timedelta(days=1), datetime.min.time())        # naive UTC: the business day (+5 h) lies inside the three days from here
-            rows = self.db.query(GroupAudit.snapshot).filter(GroupAudit.org_id == self.org_id, GroupAudit.action == AUDIT_LEFT, GroupAudit.created_at >= since, GroupAudit.created_at < since + timedelta(days=3))
-            self._back_cache[day] = {UUID(str(x)) for (snap,) in rows if (snap or {}).get("event") == "leave_undone" for x in (snap or {}).get("coming_from") or ()}
+            rows = self.db.query(GroupAudit.snapshot, GroupAudit.created_at).filter(GroupAudit.org_id == self.org_id, GroupAudit.action == AUDIT_LEFT, GroupAudit.created_at >= since, GroupAudit.created_at < since + timedelta(days=3))
+            found: Dict[UUID, List[datetime]] = {}
+            for snap, stamp in rows:
+                if (snap or {}).get("event") == "leave_undone":
+                    for x in (snap or {}).get("coming_from") or ():
+                        found.setdefault(UUID(str(x)), []).append(membership_periods.naive_utc(stamp))
+            self._back_cache[day] = found
         return self._back_cache[day]
+
+    def closed_by_cancelling_transfer(self, mid: UUID, day: date, left_at: datetime) -> bool:
+        """П8 Ф3: was the stay of ``mid`` that ended at ``left_at`` (naive UTC) closed by a transfer that cancelled a leaving?  The stamp of the line ``leave_undone`` is the moment of that transfer (+ a few microseconds of the journal)."""
+        return any(abs(stamp - left_at) < timedelta(seconds=1) for stamp in self.came_back_from(day).get(mid, ()))
 
     def by_moments(self, group: Group, day: date) -> bool:
         """TRANSFER-PRORATION А0/А3: is the stay of ``group`` on ``day`` cut by the MOMENTS of its lessons - a calendar mode (the personal or the common month) of a group that has a schedule?  Else (a package: the counted lessons; a group with no

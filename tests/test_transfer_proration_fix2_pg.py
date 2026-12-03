@@ -254,3 +254,62 @@ def test_p4_a_transfer_back_after_the_lesson_keeps_the_line_of_the_window_and_na
     for answer in (dry, real):
         assert [x["message"] for x in answer["warnings"] if x["code"] == "transfer_balance_after"] == [line]
     assert member(w, s, a).periods[-1].billing_from == D(2026, 12, 4)
+
+
+# ============================================================================================================ П8 (Ф6): a «Оплата с» chosen by the owner goes on, a day written by a transfer of TODAY does not
+
+
+def test_p8_a_day_chosen_for_a_return_goes_on_to_the_next_group_though_the_stay_was_opened_by_a_transfer_long_ago(pg_session, clock):
+    # 16.11 A -> B (a transfer, two weeks ago); 01.12 he leaves B; 02.12 09:30 comes back to B with «Оплата с 15.12» chosen by the owner, 10:00 B -> C: the day 15.12 is the owner's decision and goes on to C
+    # (before: any stay opened by ANY transfer and reopened today dropped the day, C was charged from its own first lesson)
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, [new_slot("c1", 1, "18:00", "19:00", "2026-09-01"), new_slot("c3", 3, "18:00", "19:00", "2026-09-01"), new_slot("c5", 5, "18:00", "19:00", "2026-09-01")])
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    clock.set("2026-11-16 12:00")
+    transfer(w, s, a, b)
+    clock.set("2026-12-01 09:00")
+    leave(w, s, b)
+    clock.set("2026-12-02 09:30")
+    add_at(w, b, s, pay_from="2026-12-15")          # a return on ANOTHER day (the same day it would be the cancel of the leaving, which takes no new day: LEAVE_UNDO_NO_START)
+    clock.set("2026-12-02 10:00")
+    transfer(w, s, b, c)
+    assert member(w, s, c).periods[-1].billing_from == D(2026, 12, 15)
+
+
+def test_p8_a_day_written_by_a_transfer_of_today_does_not_go_on_a_chain_a_b_c_of_one_day(pg_session, clock):
+    # A -> B 08:43 (B charges from its first lesson Thu 03.12 18:00: written by the transfer itself), B -> C 10:00 the same day: that day is not a choice of the owner - C begins with ITS first lesson from the moment (Thu 03.12 for Tue / Thu / Sat... here Mon / Wed / Fri 18:00: Wed 02.12 18:00)
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, paid=0)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, [new_slot("c1", 1, "18:00", "19:00", "2026-09-01"), new_slot("c3", 3, "18:00", "19:00", "2026-09-01"), new_slot("c5", 5, "18:00", "19:00", "2026-09-01")])
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    assert member(w, s, b).periods[-1].billing_from == D(2026, 12, 3)
+    clock.set("2026-12-02 10:00")
+    transfer(w, s, b, c)
+    assert member(w, s, c).periods[-1].billing_from is None          # C: its first lesson from the moment is TODAY's 18:00 - nothing is written, the stay is charged from its own day
+
+
+def test_p8_the_second_stay_in_a_group_after_a_cancelled_transfer_is_charged_by_the_schedule_between_its_own_moments(pg_session, clock):
+    # B = Tue / Thu / Sat 18:00 + Wed 16:00.  Wed 02.12: A -> B 08:43; B -> A 12:00 (the leaving of A is cancelled: the first stay of B is a stay of no lesson, it charges nothing); A -> B 13:00 (the second stay);
+    # B -> C 17:00.  The lesson of B at 16:00 lies in the SECOND stay (13:00 - 17:00): B charges ONE lesson of its period 02.12 - 01.01 (18 lessons: Wed 2 9 16 23 30, Thu 3 10 17 24 31, Sat 5 12 19 26, Tue 8 15 22 29): 700 000 x 1 / 18 = 38 889 -> 39 000.
+    # The moment of the cancelled leaving (12:00) is not the end of the second stay: B does not lose the lesson, nor charges the first stay.
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, b=TTS + [new_slot("b3", 3, "16:00", "17:00", "2026-09-01")], paid=0)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, slots((1, 3, 5), prefix="c"))
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    for hhmm, source, target in (("08:43", a, b), ("12:00", b, a), ("13:00", a, b), ("17:00", b, c)):
+        clock.set(f"2026-12-02 {hhmm}")
+        transfer(w, s, source, target)
+    led, seg = book(w, clock, s, b)
+    assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period, led.charged) == (39_000, 1, 18, 39_000)

@@ -69,7 +69,7 @@ def fixed_today(monkeypatch):
     def moment():
         day = state["day"]
         state["ticks"] += 1          # the frozen clock still ADVANCES by a microsecond per reading: two writes of one test are never "at the same instant" (``created_at >= requested_at`` checks)
-        hour, minute = (int(x) for x in (CLOCK_AT["hhmm"] or os.environ.get("ALGO_TEST_CLOCK", "12:00")).split(":"))        # Tashkent wall time; a test sets it for a moment (``money1b_helpers.clock_at``), a stress run sets other values
+        hour, minute = (int(x) for x in (CLOCK_AT["hhmm"] or os.environ.get("ALGO_TEST_CLOCK") or os.environ.get("ALGO_RUN_CLOCK") or "12:00").split(":"))        # Tashkent wall time; a test sets it for a moment (``money1b_helpers.clock_at``), a stress run sets ``ALGO_RUN_CLOCK`` (the whole run at that hour; ``ALGO_TEST_CLOCK`` is refused by the startup guard in the environment of the process and is for a test that sets it itself)
         return real_datetime(day.year, day.month, day.day, hour, minute, tzinfo=bc.BUSINESS_TIMEZONE) + timedelta(microseconds=state["ticks"])
 
     class Frozen(real_datetime):

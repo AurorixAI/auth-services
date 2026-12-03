@@ -829,7 +829,7 @@ def _kept_words(e) -> str:
     if e.recalc_amount:
         items.append(f"перерасчёт −{num(e.recalc_amount)}")
     if e.forgiven_amount:
-        items.append(f"прощено {num(e.forgiven_amount)}")
+        items.append(f"прощено −{num(e.forgiven_amount)}")
     return f"удержано {num(e.kept_amount)}: " + ", ".join(items)
 
 
@@ -841,10 +841,10 @@ def cut_period_sub(*, lessons_in_part: Optional[int], lessons_in_period: Optiona
 
 
 def transfer_in_sub(e) -> str:
-    """The quiet line under the row of the NEW group (the old group has none): «оплачено 700 000 · за 9 уроков из 13 начислено 485 000 · перешло 215 000»; without any payment: «оплаты не было · … · долг остаётся в этой группе»."""
-    parts = ["оплаты не было" if e.paid_amount <= 0 else f"оплачено {num(e.paid_amount)}", _kept_words(e)]
+    """The quiet line under the row of the NEW group (the old group has none): «оплачено 700 000 · за 9 уроков из 13 начислено 485 000 · перешло 215 000»; a part-paid account names the debt: «… · долг 120 000 остаётся в этой группе».  The line exists only for a transfer that carried money (the row is made for a sum above 0), so there is no «оплаты не было»."""
+    parts = [f"оплачено {num(e.paid_amount)}", _kept_words(e)]
     if e.carried_amount > 0:
         parts.append(f"перешло {num(e.carried_amount)}")
     if e.debt_amount > 0:
-        parts.append("долг остаётся в этой группе" if e.paid_amount <= 0 else f"долг {num(e.debt_amount)} остаётся в этой группе")
+        parts.append(f"долг {num(e.debt_amount)} остаётся в этой группе")
     return " · ".join(parts)

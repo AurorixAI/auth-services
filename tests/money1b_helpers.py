@@ -102,7 +102,7 @@ def add(w, student, *, client=None, expect=200, mode="add", group=None, at=None,
     """«Добавить в группу» through the route; ``pay_from`` and the like go into the body, ``dry_run`` into the query.  ``at``: the wall time of the adding (default: the MORNING for an adding, the clock of the test for a transfer)."""
     from tests.test_pay2_api_pg import API, CLOCK_AT, owner
 
-    if at is None and mode == "add" and CLOCK_AT["hhmm"] is None and not _was_in(w, student, group or w.group):      # a test that sets its own wall time keeps it; a RETURN comes after the leaving of the day, not before it
+    if at is None and mode == "add" and "ALGO_TEST_CLOCK" not in os.environ and CLOCK_AT["hhmm"] is None and not _was_in(w, student, group or w.group):      # a test that sets its own wall time (``ALGO_TEST_CLOCK`` by ``monkeypatch``) keeps it; the wall time of a whole RUN (``ALGO_RUN_CLOCK``, see ``fixed_today``) does not move the adding - it is always before the lesson; a RETURN comes after the leaving of the day, not before it
         at = MORNING
     if at is not None and CLOCK_AT["hhmm"] != at:
         with clock_at(at):
