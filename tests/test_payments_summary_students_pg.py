@@ -8,6 +8,7 @@ from src.models.auth import StudentGroup
 from tests.pg_world import (  # noqa: F401  (fixtures)
     make_client, make_group, make_student, needs_pg, pg_session, world,
 )
+from tests.test_pay2_api_pg import morning  # noqa: F401  (fixture)
 from tests.test_payments_service_pg import API, day, pay, status_page, summary
 
 pytestmark = needs_pg
@@ -37,7 +38,7 @@ def scenario(w):
     return s3, b
 
 
-def test_a_student_in_two_groups_counts_once_in_the_students_and_twice_in_the_memberships(world):
+def test_a_student_in_two_groups_counts_once_in_the_students_and_twice_in_the_memberships(world, morning):      # the money of the scenario is laid by the lessons of today: 2 students end today BEFORE the lesson of 10:00 (LESSONS 212: the hour is the test's own, not the machine's)
     scenario(world)
     s = summary(world)
     assert (s["ends_today"], s["tracked_total"]) == (2, 6)

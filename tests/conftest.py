@@ -6,6 +6,7 @@ Redis behaviour installs its own client by monkeypatching ``src.core.redis_clien
 """
 import os
 import re
+import sys
 
 import pytest
 
@@ -254,11 +255,12 @@ def _money_tests_have_a_clock_of_their_own(request):
         yield
         return
     day = datetime.now(timezone.utc).astimezone(bc.BUSINESS_TIMEZONE).date()
-    hour, minute = (int(x) for x in (os.environ.get("ALGO_RUN_CLOCK") or "12:00").split(":"))
     ticks = [0]
 
     def moment():
         ticks[0] += 1
+        pay2 = sys.modules.get("tests.test_pay2_api_pg")      # ``morning`` / ``clock_at`` of the money tests move the wall time here too
+        hour, minute = (int(x) for x in ((pay2.CLOCK_AT["hhmm"] if pay2 is not None else None) or os.environ.get("ALGO_RUN_CLOCK") or "12:00").split(":"))
         return datetime(day.year, day.month, day.day, hour, minute, tzinfo=bc.BUSINESS_TIMEZONE) + timedelta(microseconds=ticks[0])
 
     bc.set_clock(moment)
