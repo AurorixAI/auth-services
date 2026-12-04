@@ -63,10 +63,14 @@ def test_p1_an_explicit_pay_from_or_opening_balance_with_a_cancelled_leaving_is_
     pay(world, s0, a, amount=300_000)
     leave(world, a, s0)
     gone = snap(world, s0, a)
-    for body in ({"pay_from": "2026-12-01"}, {"opening_balance": {"debt_amount": 100_000, "debt_on": "2026-11-10"}}):
+    # the default day of the save is Tue 01.12 (the first lesson of the group after Fri 27.11): a day that DIFFERS from it (Wed 02.12) is a new start, which a cancelled leaving does not take (TRANSFER-PRORATION В2: the day the window showed
+    # = the default is not a decision of the staff - see the end of the test)
+    for body in ({"pay_from": "2026-12-02"}, {"opening_balance": {"debt_amount": 100_000, "debt_on": "2026-11-10"}}):
         r = add(world, s0, group=a, mode="add", expect=422, **body)
         assert r["detail"]["code"] == "LEAVE_UNDO_NO_START" and "он возвращается как был" in r["detail"]["message"]
         assert snap(world, s0, a) == gone and membership(world, s0, a).is_active is False
+    done = add(world, s0, group=a, mode="add", pay_from="2026-12-01")          # the day the window showed (= the default): the same cancel as without a day
+    assert done["leave_undo"]["undone"] is True and membership(world, s0, a).is_active is True
 
 
 def test_p1_the_return_after_the_end_of_the_paid_period_and_the_next_day_stay_ordinary(world, fixed_today):

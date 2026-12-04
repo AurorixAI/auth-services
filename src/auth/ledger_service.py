@@ -1140,8 +1140,8 @@ class LedgerLoader:
         return self._back_cache[day]
 
     def closed_by_cancelling_transfer(self, mid: UUID, day: date, left_at: datetime) -> bool:
-        """П8 Ф3: was the stay of ``mid`` that ended at ``left_at`` (naive UTC) closed by a transfer that cancelled a leaving?  The stamp of the line ``leave_undone`` is the moment of that transfer (+ a few microseconds of the journal)."""
-        return any(abs(stamp - left_at) < timedelta(seconds=1) for stamp in self.came_back_from(day).get(mid, ()))
+        """П8 Ф3: was the stay of ``mid`` that ended at ``left_at`` (naive UTC) closed by a transfer that cancelled a leaving?  The stamp of the line ``leave_undone`` IS the moment of that transfer (``try_undo`` writes it with ``at=now``, the ``now_dt`` the stay was closed with): EXACT equality, whatever the speed of the request (TRANSFER-PRORATION В1)."""
+        return any(stamp == left_at for stamp in self.came_back_from(day).get(mid, ()))
 
     def by_moments(self, group: Group, day: date) -> bool:
         """TRANSFER-PRORATION А0/А3: is the stay of ``group`` on ``day`` cut by the MOMENTS of its lessons - a calendar mode (the personal or the common month) of a group that has a schedule?  Else (a package: the counted lessons; a group with no
@@ -1220,7 +1220,7 @@ class LedgerLoader:
                 stays = self._begin_after(stays, {day})
             stays = self._opened_at(stays, {day}, t.at)          # А3: a stay that opens by a transfer has the lessons of its first day from the MOMENT of the transfer
         elsewhere = {d for other, days in self.left_days.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
-        stays = self._begin_after(stays, elsewhere)
+        stays = self._begin_after(stays, elsewhere - self.chosen_days.get(mid, set()))          # Х4: a day chosen on purpose (the screen sent a day that differs from the default) is charged from its START even when another group of the student kept that day by the day rule
         by_moments = {d for other, days in self.left_by_moment.get(self.members[mid][1].id, {}).items() if other != mid for d in days}
         return self._opened_at(stays, by_moments - self.chosen_days.get(mid, set()), None)
 

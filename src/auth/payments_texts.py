@@ -800,8 +800,8 @@ def transfer_balance_text(*, carried: int, charged_now: int, advance: int, debt:
 
 def transfer_new_group_text(group_name: str, first_day: date, charge: int, due: int, period: Optional[Tuple[date, date]] = None) -> str:
     """The window of a transfer into a NEW group: one line by the day it first charges - ``В «Физика 9» с 03.12: 700 000, к оплате 485 000`` (the money that came covers all of it: ``оплачено перешедшими деньгами``).
-    A BRIDGE (back into a group inside the period that is still running: the period is in the account already): the line names the dates of THAT period - ``В «Физика 9» период 11.11–14.12: 700 000, к оплате 485 000``."""
-    since = f"период {period_text(period[0], period[1])}" if period else f"с {ddmm(first_day)}"
+    A BRIDGE (back into a group inside the period that is still running: the period is in the account already): the line names the dates of THAT period and says it is the REST of it (the sum is the charge for the rest of the running period, not the price of the period) - ``В «Физика 9» остаток периода 11.11–14.12: 700 000, к оплате 485 000``."""
+    since = f"остаток периода {period_text(period[0], period[1])}" if period else f"с {ddmm(first_day)}"
     return f"В «{group_name}» {since}: {num(charge)}, " + (f"к оплате {num(due)}" if due else "оплачено перешедшими деньгами")
 
 

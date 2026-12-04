@@ -50,7 +50,8 @@ def test_the_window_of_a_transfer_into_a_new_group_is_one_line_by_the_day_it_fir
     assert tx.transfer_new_group_text("Физика 9", date(2026, 12, 3), 700_000, 485_000) == f"В «Физика 9» с 03.12: 700{NB}000, к оплате 485{NB}000"
     assert tx.transfer_new_group_text("Физика 9", date(2026, 12, 3), 700_000, 700_000) == f"В «Физика 9» с 03.12: 700{NB}000, к оплате 700{NB}000"
     assert tx.transfer_new_group_text("Физика 9", date(2026, 11, 6), 350_000, 0) == f"В «Физика 9» с 06.11: 350{NB}000, оплачено перешедшими деньгами"
-    assert tx.transfer_new_group_text("Физика 9", date(2026, 12, 4), 700_000, 700_000, period=(date(2026, 11, 11), date(2026, 12, 14))) == f"В «Физика 9» период 11.11–14.12: 700{NB}000, к оплате 700{NB}000"      # a bridge: the dates of the running period
+    assert tx.transfer_new_group_text("Физика 9", date(2026, 12, 4), 700_000, 700_000, period=(date(2026, 11, 11), date(2026, 12, 14))) == f"В «Физика 9» остаток периода 11.11–14.12: 700{NB}000, к оплате 700{NB}000"      # a bridge: the dates of the running period
+    assert tx.transfer_new_group_text("Физика 9", date(2026, 12, 4), 269_000, 0, period=(date(2026, 11, 11), date(2026, 12, 13))) == "В «Физика 9» остаток периода 11.11–13.12: 269\u00a0000, оплачено перешедшими деньгами"      # a bridge, the money covers the rest of the period (В3: the sum is the REST, not the price of the period)
 
 
 def test_a_membership_closed_by_a_transfer_says_moved_not_left():

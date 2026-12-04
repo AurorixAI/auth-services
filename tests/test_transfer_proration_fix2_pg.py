@@ -13,7 +13,10 @@ NB = "\u00a0"
 B_WED_9 = TTS + [new_slot("b3", 3, "09:00", "10:00", "2026-09-01")]          # B: Tue / Thu / Sat 18:00 + Wed 09:00
 
 
-def test_x3_there_and_back_with_the_mark_b_charges_exactly_one_lesson_of_its_share_and_a_does_not_pay_the_same_hours_twice(pg_session, clock):
+@pytest.mark.parametrize("marked", ["after", "before"])
+def test_x3_there_and_back_with_the_mark_b_charges_exactly_one_lesson_of_its_share_and_a_does_not_pay_the_same_hours_twice(pg_session, clock, marked):
+    # В4 (fix 4): BOTH orders of the mark - «after»: the lesson of B is marked AFTER the way back (as before); «before»: marked at 10:00, the way back at 15:00 - the window of the way back (the preview AND the answer of the saving) says
+    # the carry net of the lesson of B (215 000 - 39 000 = 176 000) and is the book after the saving.
     # Wed 02.12 08:43 A -> B; the lesson of B at 09:00 is held and the student is marked «был»; 15:00 B -> A (the leaving of A is cancelled: the same stay of A).
     # A at the transfer: 9 of 13 lessons (11 13 16 18 20 23 25 27 30 Nov) = 485 000, carried 215 000.
     # B: its period 02.12 - 01.01 has 18 lessons (Wed 2 9 16 23 30, Thu 3 10 17 24 31, Sat 5 12 19 26, Tue 8 15 22 29); the stay 08:43 - 15:00 holds ONE (Wed 02.12 09:00): 700 000 x 1 / 18 = 38 889 -> 39 000.
@@ -23,18 +26,54 @@ def test_x3_there_and_back_with_the_mark_b_charges_exactly_one_lesson_of_its_sha
     a, b, s, ma = world3(w, clock, b=B_WED_9)
     clock.set("2026-12-02 08:43")
     transfer(w, s, a, b)
+    if marked == "before":
+        clock.set("2026-12-02 10:00")
+        reconcile(w, b, "2026-12-02", "b3", who="owner")
+        save(w, b, [s], "2026-12-02", "b3", who="owner", marks=marks_of([s], first_present=1))
     clock.set("2026-12-02 15:00")
+    if marked == "before":
+        dry = transfer(w, s, b, a, dry=True)
+        window = [x["message"] for x in dry["warnings"] if x["code"] == "transfer_balance_after"]
     done = transfer(w, s, b, a)
     assert done["leave_undo"] is not None and done["leave_undo"]["undone"] is True
-    reconcile(w, b, "2026-12-02", "b3", who="owner")
-    save(w, b, [s], "2026-12-02", "b3", who="owner", marks=marks_of([s], first_present=1))
+    if marked == "before":
+        assert [x["message"] for x in done["warnings"] if x["code"] == "transfer_balance_after"] == window and len(window) == 1
+        assert window[0].startswith(f"Деньги ученика — 176{NB}000{NB}сум — переходят") and window[0].endswith(f"неоплачено останется 39{NB}000{NB}сум"), window          # the window: the carry net of the lesson of B (215 000 - 39 000), "сразу 215 000" = the rest of the period of A charged at once, 39 000 stay unpaid ...
+    else:
+        reconcile(w, b, "2026-12-02", "b3", who="owner")
+        save(w, b, [s], "2026-12-02", "b3", who="owner", marks=marks_of([s], first_present=1))
     mid, seg = book(w, clock, s, b)
     assert (seg.period_start, seg.period_end, seg.amount, seg.lessons_in_part, seg.lessons_in_period, seg.basis) == (D(2026, 12, 2), D(2026, 12, 2), 39_000, 1, 18, "lessons")
     assert (mid.charged, mid.transferred_in, mid.transferred_out, mid.debt, mid.advance) == (39_000, 215_000, 176_000, 0, 0)
     mother, mseg = book(w, clock, s, a)
     assert (mseg.amount, mseg.period_start, mseg.period_end) == (700_000, D(2026, 11, 11), D(2026, 12, 10)) and member(w, s, a).is_active
     assert (mother.charged, mother.transferred_out, mother.transferred_in, mother.advance, mother.debt) == (700_000, 215_000, 176_000, 0, 39_000)
+    assert (mother.charged, mother.debt) == (700_000, 39_000)          # ... and the book after the saving says the same (the window 39 000 unpaid = the debt of A)
     assert mid.charged + mother.charged == 739_000 and mid.charged + mother.charged - 700_000 == mother.debt          # the family: 700 000 paid, 739 000 owed = the cycle of the moves lost nothing and added nothing
+
+
+@pytest.mark.parametrize("slow", [0, 2], ids=["fast", "slow_by_2_seconds"])
+def test_v1_the_sign_there_and_back_does_not_depend_on_the_speed_of_the_request(pg_session, clock, monkeypatch, slow):
+    # В1 (fix 4): the line ``leave_undone`` of the journal is written WITH the moment of the action (``at=now``), so it equals the closing of the stay of B at any speed.  The journal is made slow by 2 s (the default stamp of a line is +2 s later than the
+    # moment of the action): the one-day stay of B (Wed 02.12 08:43 - 12:00, its lesson of 09:00 has NO mark) charges NOTHING - the rule «a stay of one day is charged only by a mark» holds - and A is whole: 700 000 charged, carry 215 000 out and back, no debt.
+    from datetime import timedelta
+
+    from src.auth import payments_service as payments_module
+    from src.auth import business_clock as bc
+
+    if slow:
+        monkeypatch.setattr(payments_module, "_utcnow", lambda: bc.utc_now() + timedelta(seconds=slow))
+    w = build_org(pg_session, salt=f"v1-{slow}")
+    a, b, s, ma = world3(w, clock, b=B_WED_9)
+    clock.set("2026-12-02 08:43")
+    transfer(w, s, a, b)
+    clock.set("2026-12-02 12:00")
+    done = transfer(w, s, b, a)
+    assert done["leave_undo"] is not None and done["leave_undo"]["undone"] is True
+    mid, _ = book(w, clock, s, b)
+    mother, mseg = book(w, clock, s, a)
+    assert (mid.charged, mid.transferred_in, mid.transferred_out) == (0, 215_000, 215_000)
+    assert (mseg.amount, mother.charged, mother.transferred_out, mother.transferred_in, mother.debt, mother.advance) == (700_000, 700_000, 215_000, 215_000, 0, 0)
 
 
 # ============================================================================================================ Х4: a student comes after the lesson of today
@@ -129,6 +168,25 @@ def test_x4_left_another_group_today_and_written_down_with_a_chosen_day_of_today
     assert (led.charged, seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (700_000, 700_000, 13, 13)
 
 
+def test_x4_left_a_group_with_no_schedule_today_and_written_down_with_a_chosen_day_of_today_the_new_group_charges_from_today_not_from_tomorrow(pg_session, clock):
+    # the way «by days» (``LedgerLoader._stays_for``, ``elsewhere``): A has NO schedule, so it charges the day he left BY THE DAY (it keeps today) and a plain adding to C would begin the day after (the old rule of the day); with «Оплата с» 02.12 chosen
+    # on purpose the window says «с сегодня» - and the book agrees: C (Wed 10:00 + Mon / Fri 18:00, the common month December, 13 lessons, 700 000) charges 13 of 13 = 700 000 from 02.12, not 12 of 13 = 646 000 from 03.12 (without the day: 03.12).
+    from tests.test_transfer_proration_pg import give_group_price
+
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, a=[], paid=0, **COMMON)
+    c = new_group(w.db, w.org, w.ids, "C", "Лицей-В", w.B, [new_slot("c1", 1, "18:00", "19:00", "2026-09-01"), new_slot("c3", 3, "10:00", "11:00", "2026-09-01"), new_slot("c5", 5, "18:00", "19:00", "2026-09-01")])
+    give_group_price(w.db, c, 700_000, valid_from=D(2026, 1, 1))
+    w.db.commit()
+    clock.set("2026-12-02 12:00")
+    leave(w, s, a)
+    got = add_at(w, c, s, pay_from="2026-12-02")
+    led, seg = book(w, clock, s, c)
+    assert got["billing"]["pay_from"] == "2026-12-02" and got["billing"]["explicit"] is True
+    assert (seg.period_start, led.charged, seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (D(2026, 12, 1), 700_000, 700_000, 13, 13)
+    assert led.first_billable == D(2026, 12, 2)
+
+
 def test_x4_the_same_without_a_chosen_day_the_lesson_of_today_is_not_charged(pg_session, clock):
     from tests.test_transfer_proration_pg import give_group_price
 
@@ -210,6 +268,38 @@ def test_p1_the_excel_of_a_period_cut_by_lessons_says_what_the_page_says(pg_sess
     assert charge[1] == "Стоимость 11.11–02.12" and charge[2] == f"за 9 уроков из 13 · цена периода 700{NB}000"
 
 
+def test_p1_the_excel_of_a_cut_piece_of_the_common_month_says_what_the_page_says(pg_session, clock):
+    # the common month December of A (Mon / Wed / Fri 18:00, 13 lessons), A is left on Fri 04.12 08:00: the lesson of 02.12 is held, that of 04.12 (18:00) is not: 1 of 13 = 700 000 x 1 / 13 = 53 846 -> 54 000.  A piece of a COMMON month is a
+    # cell of the calendar, not a stay-cut period: the server sends NO ``sub`` for it (``sub`` = the cut of a stay, ``seg.until``), the page and the Excel both tell it by the words of the segment (``charge_words``: «Декабрь 2026 — неполный месяц
+    # (с 01.12, 1 урок из 13)»).  Where the server DID send ``sub`` (the own month, the tests above) the Excel says it; here the Excel's row is exactly the segment of the page row: the same share (1 of 13) and the same 54 000.
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, **COMMON)
+    clock.set("2026-12-04 08:00")
+    leave(w, s, a)
+    december = next(row for row in page_rows(w, ma) if row["type"] == "charge" and row["title"] == "Стоимость 01.12–31.12")
+    assert december["sub"] is None and december["debit"] == 54_000
+    seg = december["details"]["segment"]
+    assert (seg["lessons"]["in_part"], seg["lessons"]["in_period"]) == (1, 13)
+    excel = excel_rows(w, ma)
+    assert any(t == "Декабрь 2026 — неполный месяц (с 01.12, 1 урок из 13)" for t, _ in excel), excel
+    same_words(w, ma)                                              # every row of the page that carries ``sub`` is in the Excel with the same words (here none does, the rows are by the segment)
+
+
+def test_p1_a_package_sends_no_sub_of_the_charge_and_the_excel_has_its_row_all_the_same(pg_session, clock):
+    # a package (10 lessons for 700 000): the rows of the charge are told by the page's own words - the server sends NO ``sub`` for them (the page and the Excel cannot differ by a line the server never wrote)
+    w = build_org(pg_session)
+    a, b, s, ma = world3(w, clock, period_mode="lessons", lessons_per_payment=10)
+    clock.set("2026-12-02 19:00")
+    reconcile(w, a, "2026-12-02", "a3", who="owner")
+    save(w, a, [s], "2026-12-02", "a3", who="owner", marks=marks_of([s], first_present=1))          # one lesson counted (Wed 02.12 18:00): the package has a charge to show
+    clock.set("2026-12-04 08:00")
+    leave(w, s, a)
+    charges = [row for row in page_rows(w, ma) if row["type"] == "charge"]
+    assert charges and all(not row["sub"] for row in charges), [(row["title"], row["sub"]) for row in charges]
+    excel = excel_rows(w, ma)
+    assert any(t == "Пакет уроков 02.12–02.12 (1 из 10 уроков)" for t, _ in excel), excel          # the Excel tells the package by its own words (the page: «Стоимость: пакет №1 (02.12)» + the words of the page's builder)
+
+
 def test_p1_the_excel_of_a_period_cut_by_days_says_what_the_page_says(pg_session, clock):
     # a group with no schedule: 11.11 - 25.11 = 15 days of 30 = 350 000
     w = build_org(pg_session)
@@ -240,7 +330,7 @@ def test_p1_the_excel_of_the_receiving_group_of_a_transfer_says_what_the_page_sa
     ("common-no-money", COMMON, 0, f"В «Лицей-А» с 04.12: 646{NB}000, к оплате 646{NB}000"),
     # the personal month: the return is INSIDE the period of A (11.11 - 10.12, 13 lessons): a BRIDGE - the line names the dates of THAT period (it is in the account already: not «с 04.12»); the rest of it (700 000 - 431 000 = 269 000) is charged at once; with money: 219 000 come back, 50 000 stay unpaid (the lesson of B)
     ("own-with-money", {}, 700_000, f"Деньги ученика — 219{NB}000{NB}сум — переходят в группу «Лицей-А»: сразу 269{NB}000{NB}сум пойдут на остаток месяца; неоплачено останется 50{NB}000{NB}сум"),
-    ("own-no-money", {}, 0, f"В «Лицей-А» период 11.11–13.12: 269{NB}000, к оплате 269{NB}000"),      # no money at all: the personal period has no payment date, its end is the ledger's own (13.12), the line names it as the statement does
+    ("own-no-money", {}, 0, f"В «Лицей-А» остаток периода 11.11–13.12: 269{NB}000, к оплате 269{NB}000"),      # no money at all: the personal period has no payment date, its end is the ledger's own (13.12), the line names it as the statement does
 ])
 def test_p4_a_transfer_back_after_the_lesson_keeps_the_line_of_the_window_and_names_the_day_of_the_new_stay(pg_session, clock, label, block, paid, line):
     # A (Mon / Wed / Fri 18:00, 700 000) -> B (Tue / Thu / Sat 18:00) on Mon 30.11 08:43: A keeps 8 of 13 lessons (11 13 16 18 20 23 25 27 Nov) = 431 000; B -> A on Wed 02.12 20:00 (the lesson of A of 18:00 began before the moment)
@@ -376,3 +466,28 @@ def test_p2_a_day_equal_to_the_default_of_the_save_behaves_as_the_default_and_a_
         _, seg = book(w, clock, student, a)
         assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (amount, part, 13)
         assert member(w, student, a).periods[-1].billing_from == day
+
+
+# ============================================================================================================ В2 (fix 4): the day the window showed is not refused by the checks of an EXPLICIT day
+
+
+@pytest.mark.parametrize("route", ["one", "bulk"])
+def test_v2_a_return_on_the_day_of_the_leaving_without_the_cancel_takes_the_default_day_the_server_itself_offered(pg_session, clock, route):
+    # A = Mon / Wed / Fri 18:00, 700 000 paid on 01.12.  Wed 02.12 12:00 he is taken out (his stay is charged: 9 lessons of 13 before the moment ... the money stays an advance), then a refund of the advance (1 000) is written: after it the leaving is NOT cancelled
+    # (``LEAVE_UNDO``: «вернули аванс»), the return is the ordinary adding.  The default «Оплата с» is TODAY 02.12 (the lesson of 18:00 begins after the moment) - the very day the window shows and the screen sends.
+    # An explicit day that differs and is not after the earlier stay (01.12) is refused as before (PAY_FROM_RANGE), a day that is NOT the default and is later (04.12) is applied as chosen; the default day itself is accepted (it was refused: «не раньше 03.12»).
+    w = build_org(pg_session, salt=f"v2-{route}")
+    a, b, s, ma = world3(w, clock)
+    clock.set("2026-12-02 12:00")
+    leave(w, s, a)
+    refund = client(w, "owner").post(f"{API}/org/memberships/{member(w, s, a).id}/refunds", json={"amount": 1_000, "method": "cash", "reason": "ученик ушёл"})
+    assert refund.status_code == 201, refund.text
+    if route == "one":
+        bad = client(w, "owner").post(f"{API}/org/groups/{a.id}/students/{s.id}", params={"mode": "add"}, json={"pay_from": "2026-12-01"})
+        assert bad.status_code == 422 and bad.json()["detail"]["code"] == "PAY_FROM_RANGE", bad.text          # a day that is not the default: the check works as before
+        assert not member(w, s, a).is_active
+        billing = add_at(w, a, s, pay_from="2026-12-02")["billing"]
+        assert billing["pay_from"] == "2026-12-02" and billing["explicit"] is False and billing["default_pay_from"] == "2026-12-02"
+    else:
+        add_bulk(w, a, [s], pay_from="2026-12-02")
+    assert member(w, s, a).is_active and member(w, s, a).periods[-1].billing_from is None          # the default day: nothing is written

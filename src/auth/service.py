@@ -2784,6 +2784,12 @@ class AuthService:
         if closing and not actor_id:   # Money-1 Р3-1б: closing a stay writes the price audit - no row without an author (every caller passes one)
             raise ValueError("Перевод требует автора действия")
         will_undo = bool(existing is not None and not already_member and actor_id and leave_undo.would_undo(self.db, existing, existing.left_at, ps.business_date(now_dt), [m.id for m in closing], payments_detail))      # stage 7: ONE decision «the leaving of the same day is cancelled» (the predicate of the cancel itself), read before anything is written
+        if pay_from is not None:      # TRANSFER-PRORATION В2: the screen always sends the day it SHOWED; it is a decision of the staff only when it differs from the day the server computes at THIS moment - ONE place: the three checks below and ``apply`` see the same value
+            from . import billing_start  # lazy: pulls in the payments modules
+
+            cache_now = getattr(self, "_billing_cache", None)
+            if pay_from == billing_start.default_pay_from(self.db, group, ps.business_date(now_dt), billing_start.accounting_start_of(self.db, org_id, cache_now), cache_now, naive_utc(now_dt))["default_pay_from"]:
+                pay_from = None
         if will_undo and batch_common:
             pay_from = price_override = override_amount = override_reason = None
         if will_undo and (pay_from is not None or opening_balance is not None or price_override is not None):      # R3 П1 + stage 7 М3: the stay goes on as if he had not left - no new start, no new opening, no new individual price; refused BEFORE the cancel writes anything
