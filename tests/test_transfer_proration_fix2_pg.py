@@ -63,7 +63,7 @@ def test_v1_the_sign_there_and_back_does_not_depend_on_the_speed_of_the_request(
 
     if slow:
         monkeypatch.setattr(payments_module, "_utcnow", lambda: bc.utc_now() + timedelta(seconds=slow))
-    w = build_org(pg_session, salt=f"v1-{slow}")
+    w = build_org(pg_session, salt=f"tpf2-v1-{slow}")
     a, b, s, ma = world3(w, clock, b=B_WED_9)
     clock.set("2026-12-02 08:43")
     transfer(w, s, a, b)
@@ -96,7 +96,7 @@ def test_x4_a_day_chosen_on_purpose_includes_the_lesson_of_today_the_default_beg
     # A = Mon / Fri 18:00 + Wed 10:00: December has 13 lessons (2 4 7 9 11 14 16 18 21 23 25 28 30) = 700 000 (the month 1.12 - 31.12; the personal period 02.12 - 01.01 has 13 too).  A child comes after the lesson of 10:00 of Wed 02.12 (written down at 12:00).
     # Default: the first lesson is Fri 04.12 -> the common month 12 of 13 = 646 154 -> 646 000; the personal period begins 04.12.  «Оплата с» = 02.12 chosen on purpose (it differs from the default 04.12): today's lesson is charged -> the month 13 of 13 = 700 000 / the period begins 02.12.
     for want_today, body in ((True, {"pay_from": "2026-12-02"}), (False, {})):
-        w = build_org(pg_session, salt=f"{label}{want_today}")
+        w = build_org(pg_session, salt=f"tpf2-{label}{want_today}")
         a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **block)
         clock.set("2026-12-02 12:00")
         new = fresh_student(w, "Новичок")
@@ -334,7 +334,7 @@ def test_p1_the_excel_of_the_receiving_group_of_a_transfer_says_what_the_page_sa
 ])
 def test_p4_a_transfer_back_after_the_lesson_keeps_the_line_of_the_window_and_names_the_day_of_the_new_stay(pg_session, clock, label, block, paid, line):
     # A (Mon / Wed / Fri 18:00, 700 000) -> B (Tue / Thu / Sat 18:00) on Mon 30.11 08:43: A keeps 8 of 13 lessons (11 13 16 18 20 23 25 27 Nov) = 431 000; B -> A on Wed 02.12 20:00 (the lesson of A of 18:00 began before the moment)
-    w = build_org(pg_session, salt=label)
+    w = build_org(pg_session, salt=f"tpf2-{label}")
     a, b, s, ma = world3(w, clock, paid=paid, pay_on="2026-11-12", **block)
     clock.set("2026-11-30 08:43")
     transfer(w, s, a, b)
@@ -413,7 +413,7 @@ def test_p7_written_down_before_the_lesson_taken_out_after_it_with_no_mark_pays_
     # A = Mon / Fri 18:00 + Wed 10:00, 700 000.  Wed 02.12: the student is written down at 09:00 (the lesson of 10:00 is the first one), pays 700 000 at 09:10, the lesson is held by nobody's mark, he is taken out at 12:00.
     # The common month December: 13 lessons (2 4 7 9 11 14 16 18 21 23 25 28 30) -> 700 000 x 1 / 13 = 53 846 -> 54 000; the personal period 02.12 - 01.01: 14 lessons (the same and Fri 01.01) -> 700 000 x 1 / 14 = 50 000.
     # The window of the leaving says the same share and the advance 700 000 - share; the record equals the window; the refund of the advance is allowed up to it, a rouble more is refused.
-    w = build_org(pg_session, salt=label)
+    w = build_org(pg_session, salt=f"tpf2-{label}")
     a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **block)
     new = fresh_student(w, "Один урок")
     clock.set("2026-12-02 09:00")
@@ -452,7 +452,7 @@ def test_p2_a_day_equal_to_the_default_of_the_save_behaves_as_the_default_and_a_
     # A = Mon / Fri 18:00 + Wed 10:00, the common month December (13 lessons, 700 000), Wed 02.12 12:00: the lesson of 10:00 began, the default is Fri 04.12 (12 of 13 = 646 000).
     # sent = 04.12 (what the window showed, = the default): NOT a decision of the staff - billing_from is the default one, nothing extra is charged (646 000), «explicit» is false (so it is not «chosen on purpose» for the transfer that follows);
     # sent = 02.12 (differs): applied as it is - 13 of 13 = 700 000, explicit true.
-    w = build_org(pg_session, salt=route)
+    w = build_org(pg_session, salt=f"tpf2-{route}")
     a, b, s, ma = world3(w, clock, a=MWF_WED_10, paid=0, **COMMON)
     clock.set("2026-12-02 12:00")
     same, other, bare = fresh_student(w, "Как окно"), fresh_student(w, "Другая дата"), fresh_student(w, "Без даты")
@@ -476,7 +476,7 @@ def test_v2_a_return_on_the_day_of_the_leaving_without_the_cancel_takes_the_defa
     # A = Mon / Wed / Fri 18:00, 700 000 paid on 01.12.  Wed 02.12 12:00 he is taken out (his stay is charged: 9 lessons of 13 before the moment ... the money stays an advance), then a refund of the advance (1 000) is written: after it the leaving is NOT cancelled
     # (``LEAVE_UNDO``: «вернули аванс»), the return is the ordinary adding.  The default «Оплата с» is TODAY 02.12 (the lesson of 18:00 begins after the moment) - the very day the window shows and the screen sends.
     # An explicit day that differs and is not after the earlier stay (01.12) is refused as before (PAY_FROM_RANGE), a day that is NOT the default and is later (04.12) is applied as chosen; the default day itself is accepted (it was refused: «не раньше 03.12»).
-    w = build_org(pg_session, salt=f"v2-{route}")
+    w = build_org(pg_session, salt=f"tpf2-v2-{route}")
     a, b, s, ma = world3(w, clock)
     clock.set("2026-12-02 12:00")
     leave(w, s, a)
