@@ -235,6 +235,24 @@ def test_a8_8_the_cancel_lists_the_students_whose_charges_begun_by_today_differ_
         assert (seg.days[0], seg.days[-1], seg.amount) == (D(2026, 12, 2), D(2027, 1, 1), amount)
 
 
+def test_a8_8_a_newcomer_who_came_in_the_evening_after_the_lesson_of_today_has_nothing_charged_and_is_not_in_the_list_of_the_cancel(world, fixed_today):
+    # the same day as above (Wednesday 02.12, the lesson of 15:00), the saving of «Общий месяц с 15-го» at 08:00; the newcomer is written down at 19:00 - AFTER the lesson of today: his first lesson is Fri 04.12, so by today the book has
+    # NOTHING of his (charged 0) and the cancel has nothing to take from him: the list of the cancel is empty (the three old students are not changed either).
+    from tests.money1b_helpers import account
+    from tests.test_regime_preview_pg import centre as personal_centre
+
+    w = world
+    personal_centre(w, fixed_today)
+    with clock_at("08:00"):
+        put(w, COMMON_15, dry=False)
+    late = fresh_student(w, "Вечерний")
+    add(w, late, at="19:00")
+    assert account(w, membership(w, late).id, D(2026, 12, 2)).charged == 0
+    imp = preview(w, PERSONAL)
+    assert imp["cancel_today"] is True and imp["cancel_rows"] == [] and imp["students_affected"] == 0 and imp["empty_reason"] == "nobody_changes"
+    assert imp["text"] == "Смена, сохранённая сегодня, отменяется — ни у кого ничего не изменится"
+
+
 def test_a8_8_the_cancel_with_nobody_changed_says_so_in_one_sentence(world, fixed_today):
     from tests.test_regime_preview_pg import centre as personal_centre
 

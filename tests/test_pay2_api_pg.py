@@ -139,7 +139,7 @@ def e1_world(w):
 
     settings_block(w, accounting_start_date="2026-09-01")
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
-    set_schedule(w, MWF)             # TRANSFER-PRORATION: a leaving cuts the period by lessons; one lesson a day = the owner's «N дней из M»
+    set_schedule(w, MWF)             # TRANSFER-PRORATION: a leaving cuts the period by lessons; the schedule is Mon / Wed / Fri (``MWF``: 3 days a week, one lesson a day on them) - the owner's «N дней из M» is the count of those lessons
     m = membership(w)
     stay(w, m, D(2026, 9, 15))
     seed_payment(w, m, 231_000, D(2026, 9, 20), receipt_no=17)
@@ -529,7 +529,7 @@ def report_world(w):
     give_group_price(w.db, w.group, 500_000, valid_from=D(2026, 1, 1))
     g2 = make_group(w.db, w.org, w.teacher2, "Алгебра 9Б")
     w.db.commit()
-    set_schedule(w, MWF)             # TRANSFER-PRORATION: one lesson a day (see ``MWF``)
+    set_schedule(w, MWF)             # TRANSFER-PRORATION: Mon / Wed / Fri, one lesson on each of those days (see ``MWF``)
     set_schedule(w, MWF, g2)
     give_group_price(w.db, g2, 300_000, valid_from=D(2026, 1, 1))
     m1 = membership(w)
