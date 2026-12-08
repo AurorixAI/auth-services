@@ -1520,7 +1520,7 @@ class PayrollService:
     def _series_gate(teacher: "TeacherSeed") -> None:
         """В3: ONE refusal for the save and the re-save with a recalculation; the owner decides by one record in «Замены → Ждут решения»."""
         if teacher.series_waiting:
-            raise SeriesNotDecided(f"Сначала решите по новым урокам: {teacher.series_waiting} ждут решения", count=teacher.series_waiting)
+            raise SeriesNotDecided(f"Сначала решите по новым урокам. Ждут решения: {teacher.series_waiting}", count=teacher.series_waiting)
 
     @staticmethod
     def _conflict(current: int) -> RevisionConflict:

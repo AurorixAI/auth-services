@@ -141,7 +141,7 @@ def test_v2_paid_and_included_the_new_lessons_cost_the_full_price_of_a_lesson_th
 
 
 def test_v3_a_series_added_by_the_teacher_waits_the_sheet_is_not_saved_and_one_record_of_the_owner_decides(world, fixed_today):
-    # hand: the teacher adds the Wednesday 14.11 -> «wait / wait»; the lesson 18.11 is held: the pairs are «ждёт решения» (undecided), the sheet is refused (409 SERIES_NOT_DECIDED, «Сначала решите по новым урокам: 1 ждут решения» - N = held LESSONS that wait: one lesson, two pairs);
+    # hand: the teacher adds the Wednesday 14.11 -> «wait / wait»; the lesson 18.11 is held: the pairs are «ждёт решения» (undecided), the sheet is refused (409 SERIES_NOT_DECIDED, «Сначала решите по новым урокам. Ждут решения: 1» - N = held LESSONS that wait: one lesson, two pairs);
     # the owner decides once «платно + включить» -> the pairs are paid, the sheet is saved.
     g, alia, full = alia_world(world, fixed_today)
     teacher = make_client(world, user=world.teacher)
@@ -158,7 +158,7 @@ def test_v3_a_series_added_by_the_teacher_waits_the_sheet_is_not_saved_and_one_r
     r = owner(world).post(f"{API}/org/payroll/sheets", json=body)
     assert r.status_code == 409, r.text
     export("v3_sheet_refused", r.json())
-    assert "Сначала решите по новым урокам: 1 ждут решения" in json.dumps(r.json(), ensure_ascii=False)
+    assert "Сначала решите по новым урокам. Ждут решения: 1" in json.dumps(r.json(), ensure_ascii=False)
     waiting = owner(world).get(f"{API}/org/one-off-decisions").json()
     export("v3_waiting", waiting)
     decide(world, g, wed, students="paid", payroll="include")
@@ -322,18 +322,18 @@ def test_v15_a_series_that_waits_is_decided_later_the_term_runs_from_the_day_of_
 
 
 # ---------------------------------------------------------------------------------------------------------------- the money that was handed out, the journal, the roles
-def test_v16_the_first_paid_of_a_student_who_has_left_with_a_refund_runs_inside_the_check_and_charges_him_nothing_for_what_began_before(world, fixed_today):
+def test_v16_the_first_paid_of_a_student_who_has_left_with_a_refund_has_no_check_and_charges_him_nothing_for_what_began_before(world, fixed_today):
     # hand: the teacher added the Wednesday (wait); 18.11 is held; «Полный» (800 000 paid) leaves Fri 20.11: 3, 5, 10, 12, 17, 19 = 6 of 8 = 600 000, refund 200 000.  Sat 21.11 the owner decides «платно»: the lesson 18.11 began BEFORE the decision (free), 25.11 is after his stay ->
-    # nothing is charged to him: the check of the money handed out (the route runs it for the first «платно») finds no new debt - ``issued`` is None, the refund stands, his account is (600 000, 0, 0).  Alia (stays) owes 25.11 only: 1 x 100 000.
+    # nothing is charged to him; the decision has NO check of the money handed out any more (G2 п. 7б: the piece does not exist before the moment of its decision, so it cannot make a refund «over the limit») - the answer has no ``issued``, the refund stands, his account is (600 000, 0, 0).  Alia (stays) owes 25.11 only: 1 x 100 000.
     g, alia, full = alia_world(world, fixed_today)
     wed = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", who=make_client(world, user=world.teacher))["id"]
     hold(world, fixed_today, g, wed, D(2026, 11, 18), owner(world), [alia, full])
     leave(world, fixed_today, g, full, D(2026, 11, 20), refund=200_000)
     fixed_today(D(2026, 11, 21))
     probe = decide(world, g, wed, students="paid", payroll="include", dry=True)
-    assert probe["issued"] is None and row_of(world, g, wed).students == "wait"             # the probe wrote nothing
+    assert "issued" not in probe and row_of(world, g, wed).students == "wait"             # the probe wrote nothing
     done = decide(world, g, wed, students="paid", payroll="include")
-    assert done["students"] == "paid" and done["issued"] is None
+    assert done["students"] == "paid" and "issued" not in done
     gone = led(world, full, g, D(2026, 11, 21))
     assert series_piece(gone) == [] and (gone.charged, gone.debt, gone.advance) == (600_000, 0, 0)
     assert [(a, d) for a, d, _ in series_piece(led(world, alia, g, D(2026, 11, 21)))] == [(100_000, ["25.11"])]

@@ -34,6 +34,7 @@ from src.models.auth import (
     MembershipOpeningBalance,
     MembershipPause,
     MembershipTransfer,
+    OrgDayOff,
     Organization,
     Student,
     StudentGroup,
@@ -1061,6 +1062,18 @@ class LedgerLoader:
             self._lesson_days_cache[key] = found
         return self._lesson_days_cache[key]
 
+    def _days_off(self, start: date, end: date) -> Set[date]:
+        """LEDGER-FREEZE В, п. 8: the days of ``start .. end`` that a LIVE day off of the centre (``org_days_off``) covers - a lesson of a new series on such a day is not in the piece «Новые уроки» (the book does not charge a day off; the cancellation
+        rows of the day off are written AFTER the writing of a slot, so the INPUT of the book has to know the day by itself: the probe, the answer of the adding and the account after the writing then give one number)."""
+        key = ("days_off", start, end)
+        if key not in self._lesson_days_cache:
+            days: Set[date] = set()
+            for first, last in self.db.query(OrgDayOff.date_from, OrgDayOff.date_to).filter(OrgDayOff.org_id == self.org_id, OrgDayOff.voided_at.is_(None), OrgDayOff.date_to >= start, OrgDayOff.date_from <= end):
+                lo = max(first, start)
+                days.update(lo + timedelta(days=k) for k in range((min(last, end) - lo).days + 1))
+            self._lesson_days_cache[key] = days
+        return self._lesson_days_cache[key]
+
     def series_lessons(self, group: Group, start: date, end: date) -> List[bl.SeriesLesson]:
         """LEDGER-FREEZE В2: the lessons of ``group`` in ``start .. end`` of the weekly series whose decision for the students is «платно», for the piece «Новые уроки» of the book: the regular lessons of the slot, the copy of a move
         and the make-up of such a lesson (they stand for it); a lesson the centre cancelled (any kind of cancellation: the original of a move too) is not given."""
@@ -1073,11 +1086,12 @@ class LedgerLoader:
                 GroupAttendance.org_id == self.org_id, GroupAttendance.group_id == group.id, GroupAttendance.status == "cancelled",
                 GroupAttendance.lesson_date >= start.isoformat(), GroupAttendance.lesson_date <= end.isoformat())}
             copies = self._copies_of_slots(group, set(paid))
+            off = self._days_off(start, end)
             out: List[bl.SeriesLesson] = []
             for item in self._occurrences(group, start, end):
                 lesson_id = str(item["id"])
                 slot = copies.get(lesson_id) if item.get("isOneOff") else lesson_id
-                if slot not in paid or (item["occurrenceDate"], lesson_id) in cancelled:
+                if slot not in paid or (item["occurrenceDate"], lesson_id) in cancelled or date.fromisoformat(item["occurrenceDate"]) in off:
                     continue
                 out.append(bl.SeriesLesson(slot, lesson_id, date.fromisoformat(item["occurrenceDate"]), _start_of(item), paid[slot]))
             self._lesson_days_cache[key] = out

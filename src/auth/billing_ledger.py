@@ -282,6 +282,9 @@ class LedgerInput:
     composition: Optional[Callable[[datetime, Optional[datetime]], Composition]] = None
     # LEDGER-FREEZE В2: ``series(a, b)`` = the lessons in ``a .. b`` of the weekly series whose decision for the students is «платно» (``SeriesLesson``); ``None`` = the input knows no series (every lesson is as the composition says)
     series: Optional[Callable[[date, date], Sequence[SeriesLesson]]] = None
+    # LEDGER-FREEZE В, п. 7а: the world of an OUTFLOW (``stood_input``) is the account as it stood at the MOMENT the money left; a piece «Новые уроки» does not exist in it before the moment of its decision (``SeriesLesson.since``), and this rule
+    # REPLACES the rule of the day (``today``).  ``datetime.min`` = an outflow without a stamp: before everything, no piece.  ``None`` = the ordinary world (the piece exists from the DAY of its decision)
+    as_of_moment: Optional[datetime] = None
 
 
 # ================================================================================================================
@@ -341,6 +344,7 @@ class Segment:
     series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
     # LEDGER-FREEZE В2 (kind ``series``): the day the students' decision «платно» was made - the term of payment runs from it; ``of_period``: the id of the period the piece belongs to
     decided_on: Optional[date] = None
+    decided_at: Optional[datetime] = None      # the MOMENT of that decision (the first lesson of the piece may be days later): the forgiveness rule reads the piece as going from here (``_slots_of``)
     of_period: Optional[str] = None
     of_series: Tuple[str, ...] = ()        # kind ``series``: the SLOT of every lesson of the piece, in the order of ``days`` (one entry per lesson)
 
@@ -906,6 +910,8 @@ class _Gen:
                 if lesson.day not in inside_days or seg.holds(lesson.series_id) or not self.inside(lesson.day, lesson.start):
                     continue
                 decided = ps.business_date(lesson.since)
+                if (self.inp.as_of_moment is not None and lesson.since > self.inp.as_of_moment) or (self.inp.as_of_moment is None and decided > self.today):
+                    continue        # the piece does not exist in a world before the moment (the day) of its decision: the money that left then was judged without it
                 if (lesson.start is not None and lesson.start < lesson.since) or (lesson.start is None and lesson.day <= decided):
                     continue        # it began before the decision: free, nothing is charged backdated
                 by_decision.setdefault(decided, []).append(lesson)
@@ -921,7 +927,7 @@ class _Gen:
                 price = replace(seg.price, amount=unit)
                 out.append(Segment(
                     id=f"{seg.id}:series:{decided.isoformat()}", kind="series", period_start=dates[0], period_end=dates[-1], days=dates, price=price, amount=unit * len(dates), basis="series", nominal_days=len(dates),
-                    lessons_in_part=len(dates), lessons_in_period=whole, begun=True, ended=dates[-1] < self.today, by_cell=seg.by_cell, units=dates, decided_on=decided, of_period=seg.id, of_series=tuple(l.series_id for l in chosen),
+                    lessons_in_part=len(dates), lessons_in_period=whole, begun=True, ended=dates[-1] < self.today, by_cell=seg.by_cell, units=dates, decided_on=decided, decided_at=min(l.since for l in chosen), of_period=seg.id, of_series=tuple(l.series_id for l in chosen),
                     slot=("s", *(seg.slot if seg.slot is not None else (seg.id,)), decided.isoformat())))
         return out
 
@@ -1477,7 +1483,7 @@ class _World:
     """Б7.7, Б11.8: the periods of the account as they were KNOWN at ``moment`` - the events of truncation entered at or before it (a pause in the form of that moment, a leaving, a cancelled lesson): ``slot -> (the first charged day, the room)``."""
 
     moment: datetime
-    periods: Dict[tuple, Tuple[date, int]]
+    periods: Dict[tuple, Tuple[date, int, Optional[datetime]]]
 
 
 def _days_of(first: date, last: date) -> List[date]:
@@ -1581,9 +1587,11 @@ def forgiveness_became_money(before: "Ledger", after: "Ledger") -> bool:
     return False
 
 
-def _slots_of(segments: Sequence[Segment], recalcs: Sequence[RecalcLine] = ()) -> Dict[tuple, Tuple[date, int]]:
+def _slots_of(segments: Sequence[Segment], recalcs: Sequence[RecalcLine] = ()) -> Dict[tuple, Tuple[date, int, Optional[datetime]]]:
+    """``slot -> (the first charged day, the room, the moment the place began)``.  The moment is set for «Новые уроки» only (LEDGER-FREEZE В, п. 6): a piece of the book charged from the MOMENT of the decision «платно» (В2.2), its first
+    lesson may come days later - a forgiveness entered after the decision lies on it, one entered before it does not."""
     room = _line_room(recalcs)
-    return {s.slot: (s.days[0] if s.days else s.period_start, room(s)) for s in segments if s.slot is not None}
+    return {s.slot: (s.days[0] if s.days else s.period_start, room(s), s.decided_at if s.kind == "series" else None) for s in segments if s.slot is not None}
 
 
 def _leave_moment(stay: Stay) -> Optional[datetime]:
@@ -1638,7 +1646,7 @@ def _worlds(inp: LedgerInput, segments: Sequence[Segment], recalcs: Sequence[Rec
     reach = max(sum(s.nominal for s in segs) for segs, _ in first.values())
     built = {f: tape(f, reach) for f in sets}
 
-    def known_at(moment: datetime) -> Dict[tuple, Tuple[date, int]]:
+    def known_at(moment: datetime) -> Dict[tuple, Tuple[date, int, Optional[datetime]]]:
         world_segments, world_gen = built[facts_at(moment)]
         cancels = tuple(c for c in inp.centre_cancels if cancel_entered(inp.recalc_versions, c) <= moment)
         return _slots_of(world_segments, _recalc_lines(replace(inp, centre_cancels=cancels), world_gen, world_segments))
@@ -1653,8 +1661,8 @@ class _Place:
     id: tuple
 
 
-def _slot_at(worlds: Sequence[_World], slot: tuple, moment: datetime) -> Optional[Tuple[date, int]]:
-    """``(first charged day, room)`` of the period in the world known at ``moment``; ``None`` = the period was not there."""
+def _slot_at(worlds: Sequence[_World], slot: tuple, moment: datetime) -> Optional[Tuple[date, int, Optional[datetime]]]:
+    """``(first charged day, room, the moment the place began)`` of the period in the world known at ``moment``; ``None`` = the period was not there."""
     known = worlds[0]
     for w in worlds:
         if w.moment > moment:
@@ -1668,7 +1676,11 @@ def _was_going(worlds: Sequence[_World], slot: tuple, c: Credit) -> bool:
     if slot == OPENING_SLOT:
         return True                                    # the opening debt is old by its nature (А7.7)
     known = _slot_at(worlds, slot, entered_at(c))
-    return known is not None and known[0] <= entered_day(c)
+    if known is None:
+        return False
+    if known[2] is not None and c.created_at != datetime.min:
+        return known[2] <= entered_at(c)               # «Новые уроки»: by MOMENTS - a forgiveness entered on the day of the decision BEFORE it does not lie on the piece (the first lesson of the piece is no measure: it comes later)
+    return known[0] <= entered_day(c)
 
 
 def _may_lie(worlds: Sequence[_World]) -> Callable[[Credit, Segment], bool]:
@@ -2294,14 +2306,14 @@ class OverLimit:
     over: int
 
 
-def stood_input(inp: LedgerInput, as_of: date, outflows: Sequence[Outflow]) -> LedgerInput:
+def stood_input(inp: LedgerInput, as_of: date, outflows: Sequence[Outflow], moment: Optional[datetime] = None) -> LedgerInput:
     """The account AS IT STOOD on ``as_of``, with ``outflows`` taken off (the ones made before the one that is judged): later credits, lessons, cancellations and pauses are not there yet, the day is ``today`` (a period
-    that had not begun is not charged), a stay that ended later is still open.  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) - here the student stays."""
+    that had not begun is not charged), a stay that ended later is still open; ``moment`` = the moment the outflow was made (a piece «Новые уроки» decided after it is not there, ``LedgerInput.as_of_moment``).  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) - here the student stays."""
     stays = [replace(s, last=None, left_at=None) if s.last is not None and s.last > as_of else s for s in inp.stays if s.first <= as_of]
     return replace(
         inp, today=as_of, stays=tuple(stays), credits=tuple(c for c in inp.credits if c.on <= as_of), outflows=tuple(outflows),
         counted_lessons=tuple(c for c in inp.counted_lessons if c.day <= as_of), centre_cancels=tuple(c for c in inp.centre_cancels if c.day <= as_of),
-        pauses=tuple(p for p in inp.pauses if p.first <= as_of))
+        pauses=tuple(p for p in inp.pauses if p.first <= as_of), as_of_moment=moment)
 
 
 def outflows_over_limit(inp: LedgerInput) -> Tuple[OverLimit, ...]:
@@ -2312,7 +2324,7 @@ def outflows_over_limit(inp: LedgerInput) -> Tuple[OverLimit, ...]:
     ordered = sorted(inp.outflows, key=_credit_key)
     found = []
     for i, outflow in enumerate(ordered):
-        limit = run_ledger(stood_input(inp, outflow.on, ordered[:i])).refundable
+        limit = run_ledger(stood_input(inp, outflow.on, ordered[:i], outflow.created_at)).refundable
         over = min(outflow.amount, max(0, outflow.amount - limit))
         if over > 0:
             found.append(OverLimit(outflow, over))

@@ -15,7 +15,6 @@ from src.core.database import get_db
 from .attendance_access import is_org_manager
 from .dependencies import require_org_member, require_payments_access
 from .ops_router import _manager
-from .recalc_issued import DebtConfirm
 
 router = APIRouter(tags=["#154 one-off purpose"])
 
@@ -154,32 +153,20 @@ class SeriesDecisionRequest(BaseModel):
 
     students: Optional[Literal["free", "paid"]] = None
     payroll: Optional[Literal["include", "none"]] = None
-    confirmDebts: Optional[List[DebtConfirm]] = None     # the list «membership -> debt» of the block ``issued`` (the first «платно» of a student who has left with money handed out, part Б)
 
 
 @router.post("/org/groups/{group_id}/series/{lesson_id}/decision")
 def decide_series(group_id: str, lesson_id: str, request: SeriesDecisionRequest, dry_run: bool = Query(False, description="только последствия, ничего не записывать"),
                   user: dict = Depends(_manager), db: Session = Depends(get_db)) -> Dict[str, Any]:
-    """Решение по новым урокам постоянного урока группы (ученикам и / или зарплата), одной записью на серию.  Владелец и администратор с доступом к деньгам; первое «платно» у ушедшего ученика с выданными деньгами проходит проверку
-    выданных денег (блок ``issued``, 409 без подтверждения ``confirmDebts``)."""
-    from . import issued_check
+    """Решение по новым урокам постоянного урока группы (ученикам и / или зарплата), одной записью на серию.  Владелец и администратор с доступом к деньгам.  Проверки выданных денег здесь нет: решение «платно» начисляет вперёд
+    и не меняет счёт на дату уже сделанной выдачи (кусок «Новые уроки» не существует в мире раньше момента решения), так что выданный возврат оно не портит."""
     from .series_decisions import SeriesDecisions
 
-    decisions = SeriesDecisions(_svc(db))
-    confirm = request.confirmDebts or None
-    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=decisions.money_right(user["org_id"], user["org_role"]), groups=[group_id], actor_role=user["org_role"], confirm=confirm,
-                                     what="решение по новым урокам", source={"kind": "series", "groupId": str(group_id), "lessonId": lesson_id})
-
-    def action(dry: bool) -> Dict[str, Any]:
-        return decisions.decide(user["org_id"], user["user_id"], user["org_role"], group_id, lesson_id, students=request.students, payroll=request.payroll, dry_run=dry)
-
     try:
-        out, block = issued_check.run(db, watch, action, dry_run=dry_run) if request.students == "paid" else (action(dry_run), None)
+        return SeriesDecisions(_svc(db)).decide(user["org_id"], user["user_id"], user["org_role"], group_id, lesson_id, students=request.students, payroll=request.payroll, dry_run=dry_run)
     except BaseException:
         db.rollback()
         raise
-    out["issued"] = block
-    return out
 
 
 @router.post("/org/one-off-lessons/{lesson_id}/money-decision", response_model=MoneyDecisionOut)

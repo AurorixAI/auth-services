@@ -82,21 +82,20 @@ def _om_pause_forgiven(entry) -> Optional[Dict[str, Any]]:
 
 
 def _refunds_over_limit(loader, entry) -> List[Dict[str, Any]]:
+    """The refunds that stand above «можно вернуть» in the world of the account as it is - judged by the SAME judge as the night (``bl.outflows_over_limit``: every refund by the account as it stood at the moment it was made).  A judge of its own
+    (the live ``refund_limit`` of a world without the refund) would call a refund «over» when a LATER fact (a new series that is charged ahead) took the money, which the night does not."""
     mid = entry.membership.id
+    inp = loader.build_input(mid)
+    if inp is None:
+        return []
+    refunds = {str(r.id): r for r in loader.refunds.get(mid, [])}
     found = []
-    mine = list(loader.refunds.get(mid, []))
-    for refund in mine:
-        loader.refunds[mid] = [x for x in mine if x.id != refund.id]
-        loader.reset_transfer_memos()
-        try:
-            inp = loader.build_input(mid)
-            limit = bl.refund_limit(inp, refund.effective_on).amount if inp is not None else 0
-        finally:
-            loader.refunds[mid] = mine
-            loader.reset_transfer_memos()
-        if int(refund.amount) > limit:
-            found.append({"membership": str(mid), "refund": str(refund.id), "receipt": f"В-{refund.receipt_no}" if refund.receipt_no else None, "amount": int(refund.amount), "limit": int(limit),
-                          "on": refund.effective_on.isoformat()})
+    for item in bl.outflows_over_limit(inp):
+        refund = refunds.get(item.outflow.id)
+        if refund is None:
+            continue
+        found.append({"membership": str(mid), "refund": str(refund.id), "receipt": f"В-{refund.receipt_no}" if refund.receipt_no else None, "amount": int(refund.amount), "limit": int(refund.amount) - int(item.over),
+                      "on": refund.effective_on.isoformat()})
     return found
 
 
