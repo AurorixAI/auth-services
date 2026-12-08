@@ -17,6 +17,7 @@
   "cancelled": [],
   "money_effects": null,
   "teacher_share": null,
+  "issued": null,
   "row": {
     "debt_amount": 0,
     "due_amount": 0,

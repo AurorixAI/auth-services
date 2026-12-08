@@ -229,7 +229,7 @@ class PaymentsReports:
             if first.group_id and first.group_id != str(entry.membership.group_id):
                 name = self.db.query(Group.name).filter(Group.id == first.group_id).scalar()
                 where = f" (группа «{name}»)" if name else ""
-            out.append(StatementReference(date=day, amount=debt, text=f"Перерасчёт снят {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
+            out.append(StatementReference(date=day, amount=debt, text=f"{first.lead} {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
         return out
 
     @staticmethod

@@ -13,7 +13,7 @@ setting of the term never reaches the ledger; it only decides the NAME of what t
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -41,6 +41,7 @@ class DuePart:
     lessons: Optional[int] = None       # package: how many lessons the part holds
     term: Optional[date] = None         # period: the day ``D`` the term ended / ends (``None`` when the term is 0 days: a debt from the first day; the opening balance and packages have none)
     lapsed: Optional[date] = None       # a package DEBT: the last day of the term of its oldest lesson (words only: «срок был ...» of a statement row)
+    confirmed_on: Optional[date] = None  # LEDGER-FREEZE Б2: the day the debt of this part was CONFIRMED (a correction of the past left it): its term runs from that day, not from the period
 
 
 @dataclass(frozen=True)
@@ -112,8 +113,10 @@ def _package_closed(ledger: bl.Ledger, seg: bl.Segment, today: date, closed: boo
     return False
 
 
-def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons: int, in_centre: bool, closed: bool = False) -> DueResult:
-    """Names the unpaid sum of ``ledger`` (see the module docstring).  Pure: reads the ledger, never changes it.  ``closed``: the stay is being closed by the action the window describes."""
+def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons: int, in_centre: bool, closed: bool = False, confirmed: Sequence[Tuple[date, int]] = ()) -> DueResult:
+    """Names the unpaid sum of ``ledger`` (see the module docstring).  Pure: reads the ledger, never changes it.  ``closed``: the stay is being closed by the action the window describes.  ``confirmed``: LEDGER-FREEZE Б2 -
+    ``(day, sum)`` of the debts the centre CONFIRMED (a correction of the past that left a family with a debt over money already handed out): such a sum is a NEW charge of its day - its term is ``term_day(the day)``, whatever
+    the age of the period it fell on (``_renew``)."""
     if ledger.debt <= 0:
         return NOTHING
     pauses = ledger.real_pauses
@@ -139,14 +142,11 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
             since = seg.period_start
             parts.append(DuePart(seg.id, "opening", seg.unpaid, DEBT, None, max(0, (today - since).days)))
             continue
-        term = term_day(_first_day(seg), pay_due_days, pauses)
-        if in_centre and today <= term:
-            parts.append(DuePart(seg.id, "period", seg.unpaid, DUE, term, term=term))
-        else:
-            through = term if pay_due_days > 0 else _first_day(seg)      # term 0: the first charged day is a debt without «просрочено» (K = 0), from the next day K = 1 (17.5)
-            parts.append(DuePart(seg.id, "period", seg.unpaid, DEBT, None, bl.overdue_days(through, today, pauses) if today > through else 0, term=term if pay_due_days > 0 else None))
+        parts.append(_period_part(seg.id, seg.unpaid, _first_day(seg), today, pay_due_days, pauses, in_centre))
     parts.extend(_package_parts(lessons, closed_pkg, today, pay_due_lessons, in_centre))
     parts = _fit(parts, ledger.debt)
+    if confirmed:
+        parts = _renew(parts, confirmed, today, pay_due_days, pauses)
     if not parts:
         return NOTHING
     debt = sum(p.unpaid for p in parts if p.name == DEBT)
@@ -161,6 +161,47 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
         overdue_days=max((p.overdue_days for p in debt_parts), default=0),
         name=DEBT if debt > 0 else DUE if due > 0 else NONE, parts=tuple(parts),
     )
+
+
+def _period_part(segment_id: str, unpaid: int, first: date, today: date, pay_due_days: int, pauses: Sequence[Tuple[date, date]], in_centre: bool) -> DuePart:
+    """The part of a period that is unpaid, named by the term that runs from ``first`` (the first charged day of the period - or the day a debt was confirmed): «к оплате до D» while the term lasts (a student who is in the centre),
+    else a debt with the days it is overdue (counted from the term, ``0`` when the term is 0 days: from the first day)."""
+    term = term_day(first, pay_due_days, pauses)
+    if in_centre and today <= term:
+        return DuePart(segment_id, "period", unpaid, DUE, term, term=term)
+    through = term if pay_due_days > 0 else first      # term 0: the first charged day is a debt without «просрочено» (K = 0), from the next day K = 1 (17.5)
+    return DuePart(segment_id, "period", unpaid, DEBT, None, bl.overdue_days(through, today, pauses) if today > through else 0, term=term if pay_due_days > 0 else None)
+
+
+def _renew(parts: List[DuePart], confirmed: Sequence[Tuple[date, int]], today: date, pay_due_days: int, pauses: Sequence[Tuple[date, date]]) -> List[DuePart]:
+    """LEDGER-FREEZE Б2: the confirmed sums are the NEWEST part of the debt (a debt is paid from the oldest: what is left unpaid is what came last).  Newest confirmation first, each takes ``min(its sum, what is left of the
+    debt of the periods)`` from the newest period parts back; the piece it takes is a new charge of the day of the confirmation: the same term and the same words as any period part (``_period_part``), for a student
+    in the centre and for one who left alike (the confirmation was about a debt that stands).  The parts of an opening balance and of a package keep their own terms; the rest of the debt is as it was."""
+    out = list(parts)
+    for day, amount in sorted(confirmed, key=lambda c: c[0], reverse=True):
+        left = amount
+        for i in range(len(out) - 1, -1, -1):
+            p = out[i]
+            if left <= 0:
+                break
+            if p.kind != "period" or p.unpaid <= 0 or p.confirmed_on is not None:
+                continue
+            take = min(left, p.unpaid)
+            left -= take
+            piece = replace(_period_part(p.segment_id, take, day, today, pay_due_days, pauses, True), confirmed_on=day)
+            out[i:i + 1] = ([replace(p, unpaid=p.unpaid - take)] if p.unpaid - take > 0 else []) + [piece]
+    return out
+
+
+def merged_part(parts: Sequence[DuePart]) -> DuePart:
+    """ONE part out of the parts of a period (``DueResult.parts_of``): the sum, the name «debt» when any of them is a debt (else «к оплате» with the nearest last day), the longest overdue."""
+    (first, *rest) = parts
+    if not rest:
+        return first
+    debts = [p for p in parts if p.name == DEBT]
+    dues = [p for p in parts if p.name == DUE and p.due_until]
+    return replace(first, unpaid=sum(p.unpaid for p in parts), name=DEBT if debts else DUE, due_until=None if debts else min((p.due_until for p in dues), default=None),
+                   overdue_days=max((p.overdue_days for p in debts), default=0), term=min((p.term for p in parts if p.term), default=None), confirmed_on=None)
 
 
 def _package_parts(lessons: List[Tuple[date, int, str]], closed: Dict[str, bool], today: date, limit: int, in_centre: bool) -> List[DuePart]:

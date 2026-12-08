@@ -28,6 +28,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from .recalc_issued import DebtConfirm
+
 from src.models.auth import (
     AttendanceExcuse,
     AttendanceExcuseFile,
@@ -284,6 +286,7 @@ class ExcuseItem(BaseModel):
     decided_after_deadline: Optional[bool] = None
     deadline_at_decision: Optional[str] = None
     money_effects: Optional[Dict[str, Any]] = None  # Money-1 A3: only the answer of a decision / a reset (and its dry run): the pack of the student, the saved sheets of the teacher
+    issued: Optional[Dict[str, Any]] = None  # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the window and a confirmed write); None - nothing handed out
 
 
 class ExcuseListResponse(BaseModel):
@@ -309,10 +312,12 @@ class ReviewRequest(BaseModel):
     # the row is locked (another administrator decided first), nothing is written and the answer is 409 EXCUSE_CHANGED.
     # Absent = the old behaviour (the decision overwrites).
     expected_status: Optional[str] = Field(None, pattern=STATUS_PATTERN)
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` of the window (a decision that makes a lesson of a package count again may leave a debt over money already handed out)
 
 
 class ResetRequest(BaseModel):
     expected_status: Optional[str] = Field(None, pattern=STATUS_PATTERN)
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: as for a decision
 
 
 class BulkReviewRequest(ReviewRequest):
@@ -332,6 +337,7 @@ class BulkReviewResponse(BaseModel):
     dry_run: bool = False
     # Money-1 G-14: only with ``dry_run`` - the lessons of the packs that go back / are spent and the change of the pay of the teachers (the sums: the money right only), summed over the items that would be decided
     money_effects: Optional[Dict[str, Any]] = None
+    issued: Optional[Dict[str, Any]] = None        # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» of the whole batch (with ``dry_run`` and after a confirmed write)
 
 
 # ============================================================================

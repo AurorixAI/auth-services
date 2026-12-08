@@ -15,6 +15,28 @@
         "title": "Body_import_preview_api_v1_auth_org_opening_balances_import_preview_post",
         "type": "object"
       },
+      "DebtConfirm": {
+        "description": "One entry of the list the screen confirms: the membership the debt falls on and the sum it saw.",
+        "properties": {
+          "debt": {
+            "minimum": 1.0,
+            "title": "Debt",
+            "type": "integer"
+          },
+          "membershipId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Membershipid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "debt"
+        ],
+        "title": "DebtConfirm",
+        "type": "object"
+      },
       "OpeningBatchApplied": {
         "description": "``POST /org/opening-balances/batch``: all or nothing.  ``replayed`` = the same ``idempotency_key`` came again (the same answer; nothing is\nwritten twice).  ``state`` = ``payments.openings_state`` after the write.",
         "properties": {
@@ -29,6 +51,18 @@
           },
           "impact": {
             "$ref": "#/components/schemas/OpeningBatchImpact"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "replayed": {
             "default": false,
@@ -56,7 +90,8 @@
           "summary",
           "impact",
           "changed",
-          "state"
+          "state",
+          "issued"
         ],
         "title": "OpeningBatchApplied",
         "type": "object"
@@ -224,6 +259,18 @@
           "impact": {
             "$ref": "#/components/schemas/OpeningBatchImpact"
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OpeningItemResult"
@@ -254,7 +301,8 @@
           "summary",
           "impact",
           "needs_reason",
-          "items"
+          "items",
+          "issued"
         ],
         "title": "OpeningBatchPreview",
         "type": "object"
@@ -289,6 +337,20 @@
       },
       "OpeningBatchRequest": {
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "digest": {
             "maxLength": 64,
             "title": "Digest",
@@ -1246,6 +1308,18 @@
           "impact": {
             "$ref": "#/components/schemas/OpeningBatchImpact"
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OpeningItemResult"
@@ -1284,6 +1358,7 @@
           "impact",
           "needs_reason",
           "items",
+          "issued",
           "file",
           "rows",
           "batch_items"

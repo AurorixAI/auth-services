@@ -54,6 +54,7 @@ from .payments_income_schemas import (
     PaymentsJournal,
 )
 from .export_safety import FORMULA_STARTS, csv_safe_row  # noqa: F401  (one rule for every export; re-exported for the callers of this module)
+from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE
 from .payments_reports import MAX_DAY_SERIES_DAYS, PaymentsReports, method_clause, validate_range
 from .payments_service import (
     AUDIT_PAYMENT_REPLACE, AUDIT_PAYMENT_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, DECISION_ACTIONS, InvalidPeriod, PaymentInvalid, PaymentService, earlier_versions)
@@ -73,6 +74,9 @@ EVENT_KINDS = {
     "pause_moved": ("membership_pause_set", lambda s: and_(s["via"].astext == "transfer", s["moved_from_pause_id"].astext.isnot(None)), "Пауза перенесена в новую группу"),
 }
 DECISION_LABELS = {**DECISION_LABELS, **{kind: label for kind, (_, _, label) in EVENT_KINDS.items()}}
+# LEDGER-FREEZE Б1: a correction of the past that left a debt over money already handed out (the owner confirmed it / a mark of attendance wrote it) and its opposite line: these lines live in the journal of money (``org_money_audit``)
+MONEY_LINE_LABELS = {DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки", DEBT_CONFIRMED_UNDONE: "Долг после исправления снят"}
+DECISION_LABELS = {**DECISION_LABELS, **MONEY_LINE_LABELS}
 
 
 def decision_kind(action: str, snapshot: Dict[str, Any]) -> str:
@@ -889,7 +893,8 @@ class IncomeReports:
         if actor:
             query = query.filter(GroupAudit.actor_id == actor)
         total = query.count()
-        found = query.order_by(GroupAudit.created_at.desc(), GroupAudit.id.desc()).offset((page - 1) * size).limit(size).all()
+        extra = self._money_lines(org_id, lo, hi, kind, actor)          # LEDGER-FREEZE Б1: few lines, read whole; with them the page is cut from the two sources together
+        found = query.order_by(GroupAudit.created_at.desc(), GroupAudit.id.desc()).offset(0 if extra else (page - 1) * size).limit(page * size if extra else size).all()
         student_ids = [UUID(a.snapshot["student_id"]) for a in found if a.snapshot.get("student_id")]
         students = {s.id: s for s in self.db.query(Student).filter(Student.org_id == org_id, Student.id.in_(student_ids)).all()} if student_ids else {}
         groups = {g.id: g for g in self.db.query(Group).filter(Group.org_id == org_id, Group.id.in_({a.group_id for a in found})).all()} if found else {}
@@ -912,8 +917,40 @@ class IncomeReports:
                 used_text=tx.forgiven_used_text(used_of.get(str(a.id)), int(snap.get("amount") or 0)), receipt_no=snap.get("receipt_no"), reason=snap.get("reason"),
                 actor_name=_staff(users.get(a.actor_id)), debt_before=snap.get("debt_before"), debt_after=snap.get("debt_after"),
                 consequence=tx.decision_consequence(snap, owner=owner)))
+        if extra:
+            rows = sorted([*rows, *extra], key=lambda r: (r.at or "", r.id), reverse=True)[(page - 1) * size: page * size]
+            total += len(extra)
         return DecisionsPage(as_of=ps.business_today(), **{"from": first}, to=last, page=page, size=size, total=total, pages=(total + size - 1) // size,
                              since=_business_moment(earliest).date() if earliest else None, rows=rows)
+
+    def _money_lines(self, org_id: str, lo: datetime, hi: datetime, kind: Optional[str], actor: Optional[UUID]) -> List[DecisionRow]:
+        """LEDGER-FREEZE Б1: the lines of the journal of money «долг после исправления / после отметки / снят» of the period as rows of the journal of decisions (one line - one student; the words are the server's)."""
+        from src.models.auth import OrgMoneyAudit
+
+        if kind and kind not in MONEY_LINE_LABELS:
+            return []
+        actions = (kind,) if kind else tuple(MONEY_LINE_LABELS)
+        query = self.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action.in_(actions), OrgMoneyAudit.occurred_at >= lo, OrgMoneyAudit.occurred_at < hi)
+        if actor:
+            query = query.filter(OrgMoneyAudit.actor_id == actor)
+        found = query.order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(MAX_JOURNAL_PAGE * 10).all()
+        if not found:
+            return []
+        student_ids = [UUID(a.details["studentId"]) for a in found if (a.details or {}).get("studentId")]
+        students = {st.id: st for st in self.db.query(Student).filter(Student.org_id == org_id, Student.id.in_(student_ids)).all()} if student_ids else {}
+        group_ids = [UUID(a.details["groupId"]) for a in found if (a.details or {}).get("groupId")]
+        groups = {g.id: g for g in self.db.query(Group).filter(Group.org_id == org_id, Group.id.in_(group_ids)).all()} if group_ids else {}
+        users = self.service._users(a.actor_id for a in found)
+        out = []
+        for a in found:
+            d = a.details or {}
+            student = students.get(UUID(d["studentId"])) if d.get("studentId") else None
+            group = groups.get(UUID(d["groupId"])) if d.get("groupId") else None
+            out.append(DecisionRow(
+                id=str(a.id), at=_iso(a.occurred_at), kind=a.action, kind_label=MONEY_LINE_LABELS[a.action], student_id=d.get("studentId"),
+                student_name=person_name(student.last_name, student.first_name) or "" if student else "", group_name=group.name if group else None,
+                amount=int(d.get("total") or d.get("debt") or 0), actor_name=_staff(users.get(a.actor_id)), text=d.get("text")))
+        return out
 
     def _forgiveness_used(self, org_id: str, found) -> Dict[str, int]:
         """``{audit line id: used}`` for the forgiveness lines of a page of decisions that are still live (PAY-TAILS Р5: the line keeps the sum that was entered; the words say how much of it covered a charge)."""

@@ -11,7 +11,7 @@ Nothing here commits except ``return_completed_lesson``.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from src.models.auth import AttendanceExcuse, Group, GroupAttendance, GroupAtten
 
 from . import business_clock as bc
 from . import money_effects as me
+from .recalc_issued import DebtConfirm
 from .closed_period import ClosedPeriods, lesson_teacher_ids
 from .ops_rules import OpsError, conflict, forbidden, not_found
 
@@ -34,6 +35,7 @@ class ReturnLessonRequest(BaseModel):
     reason: str = Field("", max_length=2000)             # 3..500 after the trim is checked by the function (``REASON_REQUIRED``, a Russian sentence) - not by pydantic's English 422
     expectedVersion: Optional[int] = Field(None, ge=1)   # REQUIRED unless ``dryRun`` (R3 #11): a late duplicate of a request must not return the lesson a second time
     dryRun: bool = False
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` of the window
 
 
 class AttendanceImpactRequest(BaseModel):

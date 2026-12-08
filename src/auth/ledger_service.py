@@ -534,6 +534,7 @@ class LedgerLoader:
         self.closing_at = membership_periods.naive_utc(closing_at) if closing_at is not None else None        # TRANSFER-PRORATION А4: the MOMENT of that closing (the window: now; no moment = after all the lessons of the day)
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
+        self._confirmed: Optional[Dict[str, List[Tuple[date, int]]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
         self.cancels: Dict[UUID, List[bl.CentreCancel]] = {}      # group id -> lessons the centre cancelled (kind ``centre``)
         self._cancels_loaded: Set[UUID] = set()
         self.makeups: Dict[Tuple[UUID, date, str], MakeupFacts] = {}       # #154: (group, day, lesson) of a cancelled lesson that has a make-up -> its facts
@@ -1516,7 +1517,16 @@ class LedgerLoader:
     def classify(self, ledger: bl.Ledger, student_id: Any, membership_id: Any = None) -> pay_due.DueResult:
         """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched)."""
         return pay_due.classify(ledger, self.today, self.settings.pay_due_days, self.settings.pay_due_lessons, self.in_centre(student_id),
-                                closed=membership_id is not None and UUID(str(membership_id)) in self.closing)
+                                closed=membership_id is not None and UUID(str(membership_id)) in self.closing,
+                                confirmed=self.confirmed_days(membership_id) if ledger.debt > 0 and membership_id is not None else ())
+
+    def confirmed_days(self, membership_id: Any) -> List[Tuple[date, int]]:
+        """LEDGER-FREEZE Б2: the days the debts of this membership were confirmed on (the journal of money, read ONCE per loader, and only when a debt is looked at)."""
+        if self._confirmed is None:
+            from . import recalc_issued
+
+            self._confirmed = recalc_issued.confirmed_days(self.db, self.org_id)
+        return self._confirmed.get(str(membership_id), [])
 
     def load(self, **select_kwargs) -> List[MembershipLedger]:
         return self.run(self.select(**select_kwargs))

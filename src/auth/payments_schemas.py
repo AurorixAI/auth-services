@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
+from .recalc_issued import DebtConfirm
+
 MAX_MONEY = 10_000_000_000
 
 PeriodMode = Literal["calendar", "lessons"]
@@ -217,8 +219,20 @@ class PaymentSettings(BaseModel):
     # debt for the months before ALGO).  GET always returns the EFFECTIVE date: the stored setting, else the centre's
     # earliest live payment date / the migration day (stored by the migration), else the day the centre was created.
     accounting_start_date: Optional[date_type] = None
+    # LEDGER-FREEZE Б4: the owner's GET and the answer of the PUT name the span the date may move inside (a saved sheet of the payroll is a bound) - the route fills it
+    accounting_start_bounds: Optional["AccountingStartBounds"] = None
     updated_by: Optional[str] = None
     updated_at: Optional[str] = None
+
+
+class AccountingStartBounds(BaseModel):
+    """LEDGER-FREEZE Б4: the dates the start of the accounting may take now (a month with a SAVED sheet of the payroll is never crossed).  ``min_date`` / ``max_date`` are inclusive, ``None`` - no limit on that side;
+    ``min_reason`` / ``max_reason`` are the words of the server for the refusal beyond the bound (the screen shows them, builds none)."""
+
+    min_date: Optional[date_type] = None
+    max_date: Optional[date_type] = None
+    min_reason: Optional[str] = None
+    max_reason: Optional[str] = None
 
 
 class PaymentSettingsUpdate(BaseModel):
@@ -241,6 +255,7 @@ class PaymentSettingsUpdate(BaseModel):
     # REGIME-PREVIEW FIX1 п. 1: the day (``computed_on``) of the answer of the window «Изменить способ оплаты?» the owner confirms.  A change of the way of counting saved on ANOTHER business day is refused (409
     # ``REGIME_PREVIEW_STALE``, nothing written); absent = an old client, the saving goes as before.
     preview_computed_on: Optional[date_type] = None
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` of the window of the new start of the accounting
 
 
 class CarriedFromOut(BaseModel):
@@ -602,6 +617,7 @@ class PriceImpact(BaseModel):
 
 
 class GroupPriceUpdate(BaseModel):
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
     amount: StrictInt = Field(..., ge=0, le=MAX_MONEY)   # R3 2: ``true`` / "500000" are 422
     valid_from: Optional[date_type] = None  # default: today (Tashkent); a past day is allowed
     note: Optional[str] = Field(None, max_length=200)
@@ -612,6 +628,7 @@ class GroupPriceUpdate(BaseModel):
 
 class GroupPriceChanged(BaseModel):
     """``PUT /org/groups/{id}/price``: the new state + the impact; with ``?dry_run=1`` only the impact."""
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
 
     dry_run: bool = False
     money_effects: Optional[Dict[str, Any]] = None  # Money-1 V9: the saved sheets of the teachers whose pay the price moves (the sums only for the owner)
@@ -679,6 +696,7 @@ class MembershipPriceOut(BaseModel):
 class PriceOverrideUpdate(BaseModel):
     """``amount`` a sum: the individual price from ``valid_from`` (``reason`` 3..200 characters is mandatory);
     ``amount`` null: from that day the price of the group again (``reason`` optional)."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     amount: Optional[StrictInt] = Field(None, ge=0, le=MAX_MONEY)   # R3 2
     valid_from: Optional[date_type] = None
@@ -689,6 +707,7 @@ class PriceOverrideUpdate(BaseModel):
 
 
 class PriceOverrideChanged(MembershipPriceOut):
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
     row: "MembershipPaymentRow"
     dry_run: bool = False
     # LOGIC-A: what this price of this membership touches - the same block as the group price: the counters, the stale sheets (the list for
@@ -702,6 +721,7 @@ class PaymentCreate(BaseModel):
     422 ``METHOD_REQUIRED``.  ``valid_from`` / ``valid_to`` / ``lessons_count`` are accepted and IGNORED (one release).
     The header ``Idempotency-Key: <uuid>``: a second POST with the same key creates nothing and answers 409
     ``DUPLICATE_PAYMENT`` whose detail carries ``payment_id`` of the payment the first call created."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     amount: StrictInt  # MN-42: ``true`` / "100" / 1.5 are 422, never coerced
     paid_on: date
@@ -724,6 +744,7 @@ class PaymentReplace(PaymentCreate):
 
 class PaymentRestore(BaseModel):
     """Money-2 T7: «Восстановить оплату» - the reason is mandatory (3..500)."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     reason: str = Field(..., max_length=500)
 
@@ -737,6 +758,7 @@ class PaymentRestore(BaseModel):
 
 
 class PaymentVoid(BaseModel):
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
     reason: str = Field(..., max_length=500)
 
     @field_validator("reason")
@@ -755,6 +777,7 @@ class PaymentWarningOut(BaseModel):
 
 class PaymentCreated(BaseModel):
     """PAY-2: ``allocation`` (where the money went) is always filled by the server."""
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
 
     payment: PaymentOut
     allocation: Optional[AllocationSummary] = None
@@ -768,6 +791,7 @@ class PaymentCreated(BaseModel):
 
 
 class PaymentVoided(BaseModel):
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
     payment: PaymentOut
     row: MembershipPaymentRow
     money_effects: Optional[Dict[str, Any]] = None  # Money-1 A3: the saved payroll sheets whose pay the operation moves (``money_effects.run_with_effects``)
@@ -1445,6 +1469,7 @@ class PaymentSettingsChanged(PaymentSettings):
     regime_impact: Optional["RegimeImpact"] = None
     # PAY-DUE: with ``dry_run`` and a new term: how many students change name by it (null when the term does not change).  Nothing is written.
     pay_due_impact: Optional["PayDueImpact"] = None
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: a new start of the accounting that leaves money already handed out above «можно вернуть»: the block (the same form as the window of the kind of a cancellation)
 
 
 class PayDueImpact(PayModel):
@@ -1537,6 +1562,7 @@ class OpeningIn(BaseModel):
 class OpeningPut(OpeningIn):
     """``PUT /org/memberships/{id}/opening-balance``: all three empty = void of the live one.  ``reason`` is required
     (3..500) when the membership already has money, write-offs or refunds."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     note: Optional[str] = Field(None, max_length=300)
 
@@ -1557,6 +1583,7 @@ class OpeningOut(PayModel):
 
 class OpeningSaved(PayModel):
     """``opening`` null: the call voided the live one (or ``dry_run`` of such a call)."""
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
 
     opening: Optional[OpeningOut] = None
     impact: ImpactMoney
@@ -1566,6 +1593,7 @@ class OpeningSaved(PayModel):
 
 
 class OpeningVoided(PayModel):
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
     opening: OpeningOut
     impact: ImpactMoney
     row: MembershipPaymentRow
@@ -1575,12 +1603,14 @@ class OpeningVoided(PayModel):
 
 
 class PauseCreate(BaseModel):
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
     first_day: date_type
     last_day: date_type
     reason: Optional[str] = Field(None, max_length=300)
 
 
 class PausePatch(BaseModel):
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
     first_day: Optional[date_type] = None
     last_day: Optional[date_type] = None
     reason: Optional[str] = Field(None, max_length=300)
@@ -1650,6 +1680,7 @@ class PauseChargeLater(PayModel):
 
 
 class PauseSaved(PauseOtherGroups):
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
     pause: PauseOut
     impact: Optional[ImpactMoney] = None  # null without access to money
     charge_rows: List[PauseChargeRow] = Field(default_factory=list)           # Б11.40 С1': empty = the old one line (``impact.charged_delta``)
@@ -1661,6 +1692,7 @@ class PauseSaved(PauseOtherGroups):
 
 
 class PauseVoided(PauseOtherGroups):
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the same form as the window of the kind of a cancellation); the window and the answer of a write; None - nothing handed out
     pause: PauseOut
     impact: Optional[ImpactMoney] = None
     charge_rows: List[PauseChargeRow] = Field(default_factory=list)
@@ -1671,6 +1703,12 @@ class PauseVoided(PauseOtherGroups):
 
 class PauseVoid(RecordVoid):
     """Cancel a pause: the reason 3..500 characters."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
+
+
+class OpeningVoidIn(RecordVoid):
+    """Cancel an opening balance: the reason 3..500 characters (LEDGER-FREEZE Б1: and the confirmation of the debt it may leave)."""
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
 
 # ---- leave / archive with money ---------------------------------------------------------------------

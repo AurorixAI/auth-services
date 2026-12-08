@@ -850,3 +850,10 @@ def transfer_in_sub(e) -> str:
     if e.debt_amount > 0:
         parts.append(f"долг {num(e.debt_amount)} остаётся в этой группе")
     return " · ".join(parts)
+
+
+def accounting_start_saved_text(month: date, bound: date, *, earlier: bool) -> str:
+    """LEDGER-FREEZE Б4: why the start of the accounting does not move beyond ``bound`` - a month has a SAVED sheet of the payroll (``month`` = the first day of that month)."""
+    from .closed_period import MONTH_NAMES
+
+    return (f"Зарплата за {MONTH_NAMES[month.month - 1]} уже сохранена — начало учёта нельзя перенести {'раньше' if earlier else 'позже'} {bound.strftime('%d.%m')}")

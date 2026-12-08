@@ -49,6 +49,7 @@ from src.models.auth import (
     MembershipTransfer,
     Organization,
     OrgMoneyAudit,
+    PayrollSheet,
     PaymentReceiptSnapshot,
     Student,
     StudentGroup,
@@ -71,6 +72,7 @@ from . import payments_texts as tx
 from . import payments_views as pv
 from . import pricing
 from . import regime_preview as rp
+from .closed_period import month_first, month_last
 from .money_words import amount_words
 from .payments_files import (
     MAX_FILE_BYTES,
@@ -83,6 +85,7 @@ from .payments_files import (
 )
 from .payments_schemas import (
     MAX_MONEY,
+    AccountingStartBounds,
     AccountingStartImpact,
     CarriedFromOut,
     DebtAgeBasket,
@@ -555,7 +558,7 @@ class PaymentService:
         return ls.regime_key(ls.regime_from_block(was, date.min)) != ls.regime_key(ls.regime_from_block(now, date.min))
 
     def _wanted_settings(self, before: PaymentSettings, changes: Dict[str, Any]) -> PaymentSettings:
-        merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "centre_cancel_recalc", "recalc_hint")}
+        merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "centre_cancel_recalc", "recalc_hint", "accounting_start_bounds")}
         return PaymentSettings(**merged)
 
     def _regime_changes(self, org_id: str, changes: Dict[str, Any]) -> bool:
@@ -570,6 +573,7 @@ class PaymentService:
         to ``billing_history`` from TODAY (what was charged before is never recalculated); ``accounting_start_date`` is
         the owner's (not later than today + 31 days).  ``dry_run``: nothing is written, the result carries the ``impact``."""
         changes = patch.model_dump(exclude_none=True)
+        changes.pop("confirmDebts", None)          # LEDGER-FREEZE Б1: the confirmation belongs to the route (``issued_check``), it is not a setting
         computed_on = changes.pop("preview_computed_on", None)
         today = ps.business_today()
         if computed_on is not None and computed_on != today and not dry_run and self._regime_changes(org_id, changes):
@@ -593,7 +597,7 @@ class PaymentService:
         if dry_run:
             if new_start is not None and new_start != before.accounting_start_date:
                 impact = self._accounting_start_impact(org_id, new_start)
-            merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "pay_due_example")}
+            merged = {k: changes.get(k, getattr(before, k)) for k in PaymentSettings.model_fields if k not in ("accounting_start_date", "updated_by", "updated_at", "pay_due_example", "accounting_start_bounds")}
             regime_impact = None
             wanted = PaymentSettings(**{**merged})
             if self._regime_differs(self._regime_fields(wanted), self._regime_fields(before)):
@@ -780,6 +784,7 @@ class PaymentService:
         event of the centre (a payment, a write-off, a refund, a transfer): that money would lose its place in the account."""
         if new_start < ACCOUNTING_START_MIN:
             raise AccountingStartRange("Начало учёта оплат — не раньше 01.01.2020")
+        self._check_saved_payroll(org_id, new_start)
         if new_start > today + timedelta(days=ACCOUNTING_START_AHEAD_DAYS):
             raise AccountingStartRange("Начало учёта оплат — не позже, чем через 31 день от сегодня")
         firsts = [
@@ -797,6 +802,36 @@ class PaymentService:
         earliest = min((d for d in firsts if d is not None), default=None)
         if earliest is not None and new_start > earliest:
             raise AccountingStartRange(f"Есть оплаты до этой даты: {earliest.strftime('%d.%m.%Y')}")
+
+    def _saved_payroll_months(self, org_id: str) -> List[date]:
+        """LEDGER-FREEZE Б4: the first days of the months that have a SAVED sheet of the payroll (any teacher), oldest first."""
+        return [m for (m,) in self.db.query(PayrollSheet.period_month).filter(PayrollSheet.org_id == org_id).distinct().order_by(PayrollSheet.period_month).all()]
+
+    def accounting_start_bounds(self, org_id: str) -> AccountingStartBounds:
+        """LEDGER-FREEZE Б4: the dates the start of the accounting may take NOW, and why the others are refused (the words of the server; the screen does not offer a date beyond them).  A month with a saved sheet of
+        the payroll is never crossed: the start moves only inside the span that touches no such month.  ``min_date`` / ``max_date`` are inclusive; ``None`` - no limit on that side."""
+        old = self.get_settings(org_id).accounting_start_date
+        saved = self._saved_payroll_months(org_id)
+        last_before = month_first(old - timedelta(days=1))         # the last month a move EARLIER would touch (the month of the day before the start)
+        earlier = [m for m in saved if m <= last_before]
+        later = [m for m in saved if m >= month_first(old)]
+        low = min(old, (month_last(earlier[-1]) + timedelta(days=1))) if earlier else None
+        high = max(old, later[0]) if later else None
+        return AccountingStartBounds(
+            min_date=low, max_date=high,
+            min_reason=tx.accounting_start_saved_text(earlier[-1], low, earlier=True) if low is not None else None,
+            max_reason=tx.accounting_start_saved_text(later[0], high, earlier=False) if high is not None else None)
+
+    def _check_saved_payroll(self, org_id: str, new_start: date) -> None:
+        """LEDGER-FREEZE Б4: a month with a saved sheet between the old and the new start (either way) is refused: the sheet is a fact the teacher was told, the accounting start would move what it was made of."""
+        old = self.get_settings(org_id).accounting_start_date
+        if new_start == old:
+            return
+        bounds = self.accounting_start_bounds(org_id)
+        if new_start < old and bounds.min_date is not None and new_start < bounds.min_date:
+            raise AccountingStartRange(bounds.min_reason)
+        if new_start > old and bounds.max_date is not None and new_start > bounds.max_date:
+            raise AccountingStartRange(bounds.max_reason)
 
     def _check_openings_for_start(self, org_id: str, new_start: date, old_start: date) -> None:
         """OPENING-BULK: an opening balance is a fact with dates.  Moving the start EARLIER makes the days from the new start chargeable: a debt dated
@@ -1262,6 +1297,15 @@ class PaymentService:
             .all()
         )
         return [r[0] for r in rows]
+
+    def _lock_family_after_group(self, org_id: str, membership: Any) -> List[UUID]:
+        """LEDGER-FREEZE Б1 (path 12): a refund, a forgiveness and their cancellations are judged on their own day by ``refund_limit`` - they take THE lock of the memberships of the group (``recalc_issued.lock_memberships``, ascending
+        id, before anything else, the order of ``issued_check``): a correction of the past that is being checked for money handed out and a refund never run at the same moment (a refund entered between the check and
+        the write of the correction would be judged by the old account)."""
+        from . import recalc_issued
+
+        recalc_issued.lock_memberships(self.db, membership.group_id)
+        return self._lock_family(org_id, membership.student_id)
 
     def _family_check(self, org_id: str, family: Sequence[UUID]) -> None:
         """After a void / replace / refund: no outflow may exceed the money that is left (409 VOID_BREAKS_REFUND)."""
@@ -1980,7 +2024,7 @@ class PaymentService:
             self._check_date(effective_on, today, "Дата прощения")
             self._check_backdate(effective_on, today, actor_role, changing=False)
             membership = self._membership(org_id, membership_id)
-            family = self._lock_family(org_id, membership.student_id)
+            family = self._lock_family_after_group(org_id, membership)
             twin = self._same_key(StudentWriteoff, org_id, idempotency_key)
             if twin is not None:
                 raise DuplicateWriteoff("Это прощение уже внесено", writeoff_id=str(twin))
@@ -2033,7 +2077,7 @@ class PaymentService:
             )
             if probe is None:
                 raise PaymentNotFound("Прощение не найдено")
-            family = self._lock_family(org_id, probe.student_id)
+            family = self._lock_family_after_group(org_id, probe)
             row = (
                 self.db.query(StudentWriteoff).filter(StudentWriteoff.id == writeoff_id)
                 .populate_existing().with_for_update().first()
@@ -2082,7 +2126,7 @@ class PaymentService:
             reason = self._check_reason(reason)         # Money-1 V6: money is returned for a stated reason (3..500)
             note = (note or "").strip() or None
             membership = self._membership(org_id, membership_id)
-            family = self._lock_family(org_id, membership.student_id)
+            family = self._lock_family_after_group(org_id, membership)
             loader = self._loader(org_id, today)
             loader.load_facts([membership_id])
             inp = loader.build_input(membership_id)
@@ -2147,7 +2191,7 @@ class PaymentService:
             probe = self.db.query(StudentRefund).filter(StudentRefund.id == refund_id, StudentRefund.org_id == org_id).first()
             if probe is None:
                 raise PaymentNotFound("Возврат не найден")
-            self._lock_family(org_id, probe.student_id)
+            self._lock_family_after_group(org_id, probe)
             row = (
                 self.db.query(StudentRefund).filter(StudentRefund.id == refund_id)
                 .populate_existing().with_for_update().first()
@@ -2461,6 +2505,9 @@ class PaymentService:
         state_text = tx.receipt_state_text(account.debt, account.advance, cover, partial=pv.partial_words(account, entry.due, closed) is not None, closed=closed, forward=pv.forward_phrase(account, entry.due, closed))
         snap = self.db.query(PaymentReceiptSnapshot.snapshot).filter(PaymentReceiptSnapshot.payment_id == payment.id).scalar()
         extra: Dict[str, Any] = {"valid_from": payment.valid_from, "valid_to": payment.valid_to}   # legacy receipts
+        if int(payment.print_count or 0) > 0:          # LEDGER-FREEZE Б5: a COPY shows the state the original was issued with; a receipt issued before the state was kept shows none (the live account never stands in for it)
+            kept = snap.get("issue_state") if isinstance(snap, dict) else None
+            extra_state, state_text = (ReceiptState.model_validate(kept["state"]), kept["text"]) if isinstance(kept, dict) else (None, None)
         if isinstance(snap, dict):
             parsed = ReceiptSnapshot.model_validate(snap)
             moved = [x for x in parsed.allocations if x.segment_id != bl.ADVANCE_SEGMENT]
@@ -2514,11 +2561,20 @@ class PaymentService:
             copy = before > 1                                               # the same click again: the same paper as the first
         else:
             copy = before > 0
+            if before == 0:
+                self._keep_issue_state(payment_id, self.receipt(org_id, payment_id))          # LEDGER-FREEZE Б5: the original is ISSUED - the state it shows is kept, every copy shows it
             row.print_count, row.last_printed_at = before + 1, now
         self.db.commit()
         out = self.receipt(org_id, payment_id)
         out.is_copy = copy
         return out
+
+    def _keep_issue_state(self, payment_id: UUID, issued: ReceiptOut) -> None:
+        """LEDGER-FREEZE Б5: the line of the state of the receipt («оплачено до…», the debt, the advance) goes into the snapshot of the receipt when the original is issued.  A payment with no snapshot (written before it) keeps none."""
+        row = self.db.query(PaymentReceiptSnapshot).filter(PaymentReceiptSnapshot.payment_id == payment_id).with_for_update().first()
+        if row is None or not isinstance(row.snapshot, dict) or issued.state_on_issue is None:
+            return
+        row.snapshot = {**row.snapshot, "issue_state": {"state": issued.state_on_issue.model_dump(mode="json"), "text": issued.receipt_state_text}}
 
     # ------------------------------------------------- coverage (payroll, excuses)
 

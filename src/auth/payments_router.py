@@ -24,7 +24,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from src.core.database import get_db
 
-from . import payments_group_prices, pricing
+from . import issued_check, payments_group_prices, pricing
 from .dependencies import require_payments_access, require_payments_settings
 from .payments_files import MAX_BODY_BYTES, MAX_FILE_BYTES, file_headers
 from .logica_router import router as logica_router
@@ -73,6 +73,11 @@ def _memberships_of_payment_student(db, org_id, payment_id) -> list:
                .filter(StudentPayment.id == payment_id, StudentPayment.org_id == org_id).scalar_subquery())
     return [r[0] for r in db.query(StudentGroup.id).filter(StudentGroup.student_id == student).all()]
 
+def _watch(db, user: dict, request, membership_ids, what: str, source: dict) -> issued_check.IssuedWatch:
+    """LEDGER-FREEZE Б1: the check of the money handed out for a payment path (the road is the money right's: ``require_payments_access``)."""
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=membership_ids, actor_role=user["org_role"], confirm=request.confirmDebts, what=what, source=source)
+
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Payments"])
@@ -100,6 +105,7 @@ def get_payment_settings(user: dict = Depends(require_payments_settings), db: Se
     service = PaymentService(db)
     settings = service.get_settings(user["org_id"])
     settings.pay_due_example = service.pay_due_example(user["org_id"], settings.pay_due_days, settings.pay_due_lessons)
+    settings.accounting_start_bounds = service.accounting_start_bounds(user["org_id"])          # LEDGER-FREEZE Б4: the span the start may move inside, with the words of the refusal
     return settings
 
 
@@ -113,9 +119,27 @@ def update_payment_settings(
     """Изменить настройки оплат (поля, которых нет в теле, не меняются). PAY-2: ``accounting_start_date`` — начало
     учёта оплат (только владелец); ``?dry_run=1`` — сколько членств получат новый долг и на какую сумму."""
     try:
-        return PaymentService(db).update_settings(user["org_id"], user["user_id"], request, dry_run=dry_run)
+        service = PaymentService(db)
+        if request.accounting_start_date is None:
+            out = service.update_settings(user["org_id"], user["user_id"], request, dry_run=dry_run)
+        else:          # LEDGER-FREEZE Б1: a new start of the accounting changes the charges of the past: the memberships that hold money handed out are watched
+            watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=_memberships_with_outflows(db, user["org_id"]), actor_role=user["org_role"],
+                                             confirm=request.confirmDebts, what="начало учёта оплат изменено", source={"kind": "accounting_start"})
+            out, block = issued_check.run(db, watch, lambda dry: service.update_settings(user["org_id"], user["user_id"], request, dry_run=dry), dry_run=dry_run)
+            out.issued = block
+        out.accounting_start_bounds = service.accounting_start_bounds(user["org_id"])
+        return out
     except PaymentError as exc:
         raise _http(exc)
+
+
+def _memberships_with_outflows(db, org_id) -> list:
+    """Every membership of the centre that holds money handed out (a live refund, a live transfer out): the scope of the check of a change that moves the charges of the whole centre."""
+    from src.models.auth import MembershipTransfer, StudentRefund
+
+    refunded = db.query(StudentRefund.membership_id).filter(StudentRefund.org_id == org_id, StudentRefund.voided_at.is_(None))
+    moved = db.query(MembershipTransfer.from_membership_id).filter(MembershipTransfer.org_id == org_id, MembershipTransfer.voided_at.is_(None))
+    return list({m for (m,) in refunded.all()} | {m for (m,) in moved.all()})
 
 
 @router.get("/org/settings/payments/history")
@@ -189,20 +213,25 @@ def set_membership_fee_gone(membership_id: UUID, user: dict = Depends(require_pa
 # ---- group price and individual price (ROADMAP #105) ------------------------------------------------
 
 
-def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, dry_run: bool):
+def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, dry_run: bool, watch: issued_check.IssuedWatch):
     """Money-1 V9: a price write with the block of what it does to the saved sheets of the teachers (``money_effects``).  The window (``dry_run``) keeps its own answer (the impact and the
     ``warnings`` of an unusual sum) and measures the effect with a real write inside a transaction that is rolled back (the sum was asked about separately, so it is confirmed there);
-    a failure of the measurement is ``unavailable``, never an error of the price.  The real write is not measured again."""
+    a failure of the measurement is ``unavailable``, never an error of the price.  The real write is not measured again.  LEDGER-FREEZE Б1: the same real write inside a rolled-back transaction measures the
+    money handed out (``watch``: the block ``issued``), the write itself runs inside the check - an unconfirmed debt is a 409.  Returns ``(answer, effects, issued)``."""
     owner = user.get("org_role") == "owner"
     if not dry_run:
-        return write(False, confirmed), None      # the write itself runs once and in its own order (the lock of the group first: MN-39); the effects are the business of the window before it
+        return watch.around(lambda: write(False, confirmed))(), None, watch.block      # the write itself runs once and in its own order (the lock of the group first: MN-39); the effects are the business of the window before it
     out = write(True, confirmed)
     try:
-        _, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, lambda: write(False, True, True), dry_run=True)
+        _, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, watch.around(lambda: write(False, True, True)), dry_run=True)
     except Exception:
         logger.exception("the effects of a price on the sheets could not be measured org=%s", user.get("org_id"))      # R3 К7: not silent; the answer says «недоступно»
         effects = money_effects.unavailable(False)
-    return out, effects
+    if not watch.measured:          # the pass of the effects failed before the money handed out was read (its failure is only «недоступно»): the block is never guessed - it is measured on its own, errors out
+        with money_effects.writes_rolled_back(db):
+            watch.around(lambda: write(False, True, True))()
+    watch.refuse_without_right()
+    return out, effects, watch.block
 
 
 @router.get("/org/group-prices", response_model=GroupPriceList)
@@ -257,7 +286,9 @@ def set_group_price(
                 note=request.note, dry_run=dry, owner_view=user.get("org_role") == "owner",
                 confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
 
-        out, effects = _price_with_effects(db, user, ids, write, request.confirm_unusual, dry_run)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts,
+                                         what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)})
+        out, effects, out["issued"] = _price_with_effects(db, user, ids, write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
         out["teacher_share"] = {"text": "Зарплата преподавателей этой группы тоже изменится: процент считается от фактической цены"}      # Money-1 V9 (ЗПД-7)
         return out
@@ -315,7 +346,9 @@ def set_price_override(
                 owner_view=user.get("org_role") == "owner",
                 confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
 
-        out, effects = _price_with_effects(db, user, [membership_id], write, request.confirm_unusual, dry_run)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts,
+                                         what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)})
+        out, effects, out["issued"] = _price_with_effects(db, user, [membership_id], write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
         out["teacher_share"] = {"text": money_effects.teacher_share_text(request.amount)}               # Money-1 V9 (ДП-03)
         out["row"] = PaymentService(db)._row(user["org_id"], membership_id)
@@ -394,9 +427,11 @@ def create_payment(
     """Внести оплату. PAY-2: только сумма, дата, способ, примечание — период и распределение считает система
     (``allocation`` в ответе). ``Idempotency-Key`` защищает от двойного клика.  ``dry_run`` — окно подтверждения: что изменится в ведомостях (R3 #15)."""
     try:
+        watch = _watch(db, user, request, [membership_id], "оплата внесена", {"kind": "payment", "membershipId": str(membership_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], [membership_id], user.get("org_role") == "owner",
-            lambda: PaymentService(db).create_payment(user["org_id"], membership_id, user["user_id"], request, idempotency_key, actor_role=user["org_role"]), dry_run=dry_run)
+            lambda: PaymentService(db).create_payment(user["org_id"], membership_id, user["user_id"], request, idempotency_key, actor_role=user["org_role"]), dry_run=dry_run, watch=watch)
+        out.issued = watch.block
         out.money_effects, out.dry_run = effects, dry_run                   # A3: a late payment moves the saved sheets - ALL the months it touches (R3 #17)
         return out
     except PaymentError as exc:
@@ -414,10 +449,12 @@ def replace_payment(
 ):
     """Исправить оплату: старая отменяется, новая создаётся — одной транзакцией."""
     try:
+        watch = _watch(db, user, request, _memberships_of_payment_student(db, user["org_id"], payment_id), "оплата исправлена", {"kind": "payment_replace", "paymentId": str(payment_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], _memberships_of_payment_student(db, user["org_id"], payment_id), user.get("org_role") == "owner",
-            lambda texts: PaymentService(db).replace_payment(user["org_id"], payment_id, user["user_id"], request, request.reason, idempotency_key, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True)
+            lambda texts: PaymentService(db).replace_payment(user["org_id"], payment_id, user["user_id"], request, request.reason, idempotency_key, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.new_debts_text(out.new_debts, done=not dry_run, advance_drops=out.advance_drops)), dry_run
+        out.issued = watch.block
         return out
     except PaymentError as exc:
         raise _http(exc)
@@ -433,10 +470,12 @@ def restore_payment(
 ):
     """Money-2 T7: восстановить отменённую оплату — новая оплата той же суммы, даты и способа; причина 3..500; один раз."""
     try:
+        watch = _watch(db, user, request, _memberships_of_payment_student(db, user["org_id"], payment_id), "оплата восстановлена", {"kind": "payment_restore", "paymentId": str(payment_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], _memberships_of_payment_student(db, user["org_id"], payment_id), user.get("org_role") == "owner",
-            lambda texts: PaymentService(db).restore_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True)
+            lambda texts: PaymentService(db).restore_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.other_gains_text(out.other_gains, done=not dry_run)), dry_run
+        out.issued = watch.block
         return out
     except PaymentError as exc:
         raise _http(exc)
@@ -452,10 +491,12 @@ def void_payment(
 ):
     """Отменить оплату (удаления нет); причина 3..500 символов."""
     try:
+        watch = _watch(db, user, request, _memberships_of_payment_student(db, user["org_id"], payment_id), "оплата отменена", {"kind": "payment_void", "paymentId": str(payment_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], _memberships_of_payment_student(db, user["org_id"], payment_id), user.get("org_role") == "owner",
-            lambda texts: PaymentService(db).void_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True)
+            lambda texts: PaymentService(db).void_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.new_debts_text(out.new_debts, done=not dry_run, advance_drops=out.advance_drops)), dry_run
+        out.issued = watch.block
         return out
     except PaymentError as exc:
         raise _http(exc)

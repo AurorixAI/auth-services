@@ -14,6 +14,7 @@
   "centre_cancel_recalc": false,
   "recalc_hint": null,
   "accounting_start_date": "2026-10-01",
+  "accounting_start_bounds": null,
   "updated_by": "Арслан",
   "updated_at": "2026-10-01T08:00:00",
   "dry_run": true,
@@ -43,5 +44,6 @@
     "unmarked_before_students": 0,
     "cancel_rows": []
   },
-  "pay_due_impact": null
+  "pay_due_impact": null,
+  "issued": null
 }

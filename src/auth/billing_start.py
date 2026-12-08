@@ -292,7 +292,7 @@ def immediate_parts(begun: Any, lesson_days: Any, due: pay_due.DueResult, inp: O
     the price of those lessons.  The amounts add up to ``amount``, the lessons to ``lessons``."""
     parts = []
     for seg in begun:
-        (named,) = due.parts_of(seg.id)
+        named = pay_due.merged_part(due.parts_of(seg.id))          # LEDGER-FREEZE Б2: a period may hold two parts (the debt that was confirmed later has its own term)
         inside = set(seg.days)
         whole = seg.basis == "full" or (seg.basis == "lessons" and seg.lessons_in_part is not None and seg.lessons_in_part == seg.lessons_in_period)       # nothing of the period is lost
         parts.append({

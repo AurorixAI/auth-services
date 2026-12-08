@@ -1,6 +1,59 @@
 {
   "components": {
     "schemas": {
+      "AccountingStartBounds": {
+        "description": "LEDGER-FREEZE Б4: the dates the start of the accounting may take now (a month with a SAVED sheet of the payroll is never crossed).  ``min_date`` / ``max_date`` are inclusive, ``None`` - no limit on that side;\n``min_reason`` / ``max_reason`` are the words of the server for the refusal beyond the bound (the screen shows them, builds none).",
+        "properties": {
+          "max_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Date"
+          },
+          "max_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Reason"
+          },
+          "min_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Date"
+          },
+          "min_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Reason"
+          }
+        },
+        "title": "AccountingStartBounds",
+        "type": "object"
+      },
       "AccountingStartImpact": {
         "description": "What moving the start of the accounting does (all centre-wide, today): new debts AND changes of the advance / of what\ncan be refunded (an earlier start charges more, so advances shrink).",
         "properties": {
@@ -51,6 +104,20 @@
       "AddStudentToGroupRequest": {
         "description": "Optional body of \"add a student to a group\".\n\nWithout a body the student follows the price of the group.  ``price_override`` is an explicit individual\nprice (sum + reason) and needs the right to manage payments.",
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "expected_as_of": {
             "anyOf": [
               {
@@ -815,6 +882,28 @@
         "title": "DebtAgeBasket",
         "type": "object"
       },
+      "DebtConfirm": {
+        "description": "One entry of the list the screen confirms: the membership the debt falls on and the sum it saw.",
+        "properties": {
+          "debt": {
+            "minimum": 1.0,
+            "title": "Debt",
+            "type": "integer"
+          },
+          "membershipId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Membershipid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "debt"
+        ],
+        "title": "DebtConfirm",
+        "type": "object"
+      },
       "DiffBrief": {
         "properties": {
           "amount": {
@@ -1406,6 +1495,18 @@
           "impact": {
             "$ref": "#/components/schemas/PriceImpact"
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "money_effects": {
             "anyOf": [
               {
@@ -1587,6 +1688,20 @@
             "minimum": 0.0,
             "title": "Amount",
             "type": "integer"
+          },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
           },
           "confirm_unusual": {
             "default": false,
@@ -3788,6 +3903,20 @@
       "OpeningPut": {
         "description": "``PUT /org/memberships/{id}/opening-balance``: all three empty = void of the live one.  ``reason`` is required\n(3..500) when the membership already has money, write-offs or refunds.",
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "debt_amount": {
             "anyOf": [
               {
@@ -3862,6 +3991,18 @@
           "impact": {
             "$ref": "#/components/schemas/ImpactMoney"
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "opening": {
             "anyOf": [
               {
@@ -3887,6 +4028,7 @@
           }
         },
         "required": [
+          "issued",
           "opening",
           "impact",
           "dry_run",
@@ -3896,10 +4038,75 @@
         "title": "OpeningSaved",
         "type": "object"
       },
+      "OpeningVoidIn": {
+        "description": "Cancel an opening balance: the reason 3..500 characters (LEDGER-FREEZE Б1: and the confirmation of the debt it may leave).",
+        "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
+          "expected_advance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Отмена возврата: ТЕКУЩИЙ аванс ученика ДО отмены (`row.advance`), а не «аванс станет X». null - без проверки.",
+            "title": "Expected Advance"
+          },
+          "expected_debt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Отмена прощения: ТЕКУЩИЙ долг ученика ДО отмены - то, что человек видит сейчас (`row.debt`), а не «долг станет X». Другое число сейчас - 409 BALANCE_CHANGED. null - без проверки.",
+            "title": "Expected Debt"
+          },
+          "reason": {
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "OpeningVoidIn",
+        "type": "object"
+      },
       "OpeningVoided": {
         "properties": {
           "impact": {
             "$ref": "#/components/schemas/ImpactMoney"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "opening": {
             "$ref": "#/components/schemas/OpeningOut"
@@ -3909,6 +4116,7 @@
           }
         },
         "required": [
+          "issued",
           "opening",
           "impact",
           "row"
@@ -4113,6 +4321,20 @@
       },
       "PauseCreate": {
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "first_day": {
             "format": "date",
             "title": "First Day",
@@ -4310,6 +4532,20 @@
       },
       "PausePatch": {
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "first_day": {
             "anyOf": [
               {
@@ -4414,6 +4650,18 @@
               }
             ]
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "lessons": {
             "$ref": "#/components/schemas/PauseLessons"
           },
@@ -4473,6 +4721,7 @@
           "advance_drops",
           "other_gains",
           "other_groups_text",
+          "issued",
           "pause",
           "impact",
           "charge_rows",
@@ -4488,6 +4737,20 @@
       "PauseVoid": {
         "description": "Cancel a pause: the reason 3..500 characters.",
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "expected_advance": {
             "anyOf": [
               {
@@ -4566,6 +4829,18 @@
               }
             ]
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "new_debts": {
             "items": {
               "additionalProperties": true,
@@ -4612,6 +4887,7 @@
           "advance_drops",
           "other_gains",
           "other_groups_text",
+          "issued",
           "pause",
           "impact",
           "charge_rows",
@@ -4823,6 +5099,20 @@
             "title": "Amount",
             "type": "integer"
           },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "lessons_count": {
             "anyOf": [
               {
@@ -4933,6 +5223,18 @@
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "money_effects": {
             "anyOf": [
@@ -5401,6 +5703,20 @@
             "title": "Amount",
             "type": "integer"
           },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "lessons_count": {
             "anyOf": [
               {
@@ -5501,6 +5817,16 @@
       "PaymentSettingsChanged": {
         "description": "``PUT /org/settings/payments``.  ``?dry_run=true`` writes nothing: the CURRENT settings + the impact of the\nrequested ``accounting_start_date`` (``impact``); a real write returns the new settings and ``impact`` null.",
         "properties": {
+          "accounting_start_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountingStartBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "accounting_start_date": {
             "anyOf": [
               {
@@ -5581,6 +5907,18 @@
                 "type": "null"
               }
             ]
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "lessons_per_payment": {
             "default": 12,
@@ -5743,6 +6081,20 @@
               }
             ],
             "title": "Centre Cancel Recalc"
+          },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
           },
           "excuse_deadline_days": {
             "anyOf": [
@@ -7788,6 +8140,18 @@
               }
             ]
           },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
           "membership_id": {
             "title": "Membership Id",
             "type": "string"
@@ -7977,6 +8341,20 @@
               }
             ],
             "title": "Amount"
+          },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
           },
           "confirm_unusual": {
             "default": false,
@@ -8241,45 +8619,6 @@
           "text"
         ],
         "title": "RecalcOut",
-        "type": "object"
-      },
-      "RecordVoid": {
-        "description": "Cancel a write-off / a refund: the reason 3..500 characters.  ``expected_debt`` (a write-off) / ``expected_advance`` (a refund): the sum the person SAW (Money-1 V1; null: no check).",
-        "properties": {
-          "expected_advance": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Отмена возврата: ТЕКУЩИЙ аванс ученика ДО отмены (`row.advance`), а не «аванс станет X». null - без проверки.",
-            "title": "Expected Advance"
-          },
-          "expected_debt": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Отмена прощения: ТЕКУЩИЙ долг ученика ДО отмены - то, что человек видит сейчас (`row.debt`), а не «долг станет X». Другое число сейчас - 409 BALANCE_CHANGED. null - без проверки.",
-            "title": "Expected Debt"
-          },
-          "reason": {
-            "maxLength": 500,
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "title": "RecordVoid",
         "type": "object"
       },
       "RegimeCancelRow": {
@@ -13121,7 +13460,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecordVoid"
+                "$ref": "#/components/schemas/OpeningVoidIn"
               }
             }
           },

@@ -4,7 +4,7 @@ Owner / admin of the centre give, list and cancel a day off; any member of the c
 from __future__ import annotations
 
 from datetime import date
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -14,7 +14,8 @@ from src.core.database import get_db
 
 from .dependencies import require_org_member
 from .cancellation_kind import ChangeCancellationKind, change_cancellation_kind
-from .days_off import DayOffApplied, DayOffDates, DayOffForDate, DayOffOut, DayOffPlan, DayOffRequest, DaysOffService, DayOffVoided
+from . import issued_check
+from .days_off import DayOffVoidIn, DayOffApplied, DayOffDates, DayOffForDate, DayOffOut, DayOffPlan, DayOffRequest, DaysOffService, DayOffVoided
 from .dependencies import require_payments_access
 from .ops_router import _manager
 
@@ -60,9 +61,25 @@ def apply_day_off(day_off_id: UUID, user: dict = Depends(require_payments_access
 
 
 @router.post("/org/days-off/{day_off_id}/void", response_model=DayOffVoided)
-def void_day_off(day_off_id: UUID, dry_run: bool = Query(False), user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
-    """«Отменить выходной»: its own, untouched, future lessons come back; the others are listed (``dry_run``: only the lists)."""
-    return _service(db).void(user["org_id"], user["user_id"], user["org_role"], day_off_id, dry_run=dry_run)
+def void_day_off(day_off_id: UUID, request: Optional[DayOffVoidIn] = None, dry_run: bool = Query(False), user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
+    """«Отменить выходной»: its own, untouched, future lessons come back; the others are listed (``dry_run``: only the lists).  LEDGER-FREEZE Б1: the lessons that come back count again - money already handed out
+    over what they cost is a block ``issued`` (409 without the confirmation ``confirmDebts``)."""
+    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=_day_off_groups(db, user["org_id"], day_off_id), actor_role=user["org_role"],
+                                     confirm=request.confirmDebts if request else None, what="выходной отменён", source={"kind": "day_off_void", "id": str(day_off_id)})
+    out, block = issued_check.run(db, watch, lambda dry: _service(db).void(user["org_id"], user["user_id"], user["org_role"], day_off_id, dry_run=dry), dry_run=dry_run)
+    out.issued = block
+    return out
+
+
+def _day_off_groups(db: Session, org_id, day_off_id: UUID) -> list:
+    """The groups that have a cancelled lesson on a date of the day off (the scope of the check of the money handed out); an unknown day off is the service's own 404."""
+    from src.models.auth import GroupAttendance, OrgDayOff
+
+    row = db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id, OrgDayOff.org_id == org_id).first()
+    if row is None:
+        return []
+    return [g for (g,) in db.query(GroupAttendance.group_id).filter(GroupAttendance.org_id == org_id, GroupAttendance.status == "cancelled", GroupAttendance.lesson_date >= row.date_from.isoformat(),
+                                                                      GroupAttendance.lesson_date <= row.date_to.isoformat()).distinct().all()]
 
 
 @router.put("/org/groups/{group_id}/attendance/cancellation-kind")

@@ -1,6 +1,59 @@
 {
   "components": {
     "schemas": {
+      "AccountingStartBounds": {
+        "description": "LEDGER-FREEZE Б4: the dates the start of the accounting may take now (a month with a SAVED sheet of the payroll is never crossed).  ``min_date`` / ``max_date`` are inclusive, ``None`` - no limit on that side;\n``min_reason`` / ``max_reason`` are the words of the server for the refusal beyond the bound (the screen shows them, builds none).",
+        "properties": {
+          "max_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Date"
+          },
+          "max_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Reason"
+          },
+          "min_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Date"
+          },
+          "min_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Reason"
+          }
+        },
+        "title": "AccountingStartBounds",
+        "type": "object"
+      },
       "AccountingStartImpact": {
         "description": "What moving the start of the accounting does (all centre-wide, today): new debts AND changes of the advance / of what\ncan be refunded (an earlier start charges more, so advances shrink).",
         "properties": {
@@ -644,6 +697,28 @@
           "bucket"
         ],
         "title": "DebtAgeBasket",
+        "type": "object"
+      },
+      "DebtConfirm": {
+        "description": "One entry of the list the screen confirms: the membership the debt falls on and the sum it saw.",
+        "properties": {
+          "debt": {
+            "minimum": 1.0,
+            "title": "Debt",
+            "type": "integer"
+          },
+          "membershipId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Membershipid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "debt"
+        ],
+        "title": "DebtConfirm",
         "type": "object"
       },
       "DueNearest": {
@@ -1526,6 +1601,20 @@
             "title": "Amount",
             "type": "integer"
           },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "lessons_count": {
             "anyOf": [
               {
@@ -1636,6 +1725,18 @@
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "money_effects": {
             "anyOf": [
@@ -2226,6 +2327,20 @@
             "title": "Amount",
             "type": "integer"
           },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "lessons_count": {
             "anyOf": [
               {
@@ -2325,6 +2440,16 @@
       },
       "PaymentSettings": {
         "properties": {
+          "accounting_start_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountingStartBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "accounting_start_date": {
             "anyOf": [
               {
@@ -2471,6 +2596,16 @@
       "PaymentSettingsChanged": {
         "description": "``PUT /org/settings/payments``.  ``?dry_run=true`` writes nothing: the CURRENT settings + the impact of the\nrequested ``accounting_start_date`` (``impact``); a real write returns the new settings and ``impact`` null.",
         "properties": {
+          "accounting_start_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountingStartBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "accounting_start_date": {
             "anyOf": [
               {
@@ -2551,6 +2686,18 @@
                 "type": "null"
               }
             ]
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "lessons_per_payment": {
             "default": 12,
@@ -2713,6 +2860,20 @@
               }
             ],
             "title": "Centre Cancel Recalc"
+          },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
           },
           "excuse_deadline_days": {
             "anyOf": [
@@ -2894,6 +3055,20 @@
       },
       "PaymentVoid": {
         "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "reason": {
             "maxLength": 500,
             "title": "Reason",
@@ -2920,6 +3095,18 @@
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "money_effects": {
             "anyOf": [

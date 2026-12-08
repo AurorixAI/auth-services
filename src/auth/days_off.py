@@ -34,6 +34,7 @@ from src.models.auth import Group, GroupAttendance, GroupAttendanceAudit, GroupA
 
 from . import business_clock as bc
 from . import exam_release
+from .recalc_issued import DebtConfirm
 from .closed_period import ClosedPeriods, lesson_teacher_ids
 from . import payments_texts as tx
 from .ops_rules import conflict, hhmm_to_minutes, not_found, short_name, unprocessable
@@ -172,6 +173,7 @@ class DayOffVoided(BaseModel):
     dryRun: bool = False
     summary: str = ""                 # LESSON-TAILS S3: «Вернём в расписание: …» (the dry run) / «Выходной отменён. В расписание вернулось: …» (the result); a part with a zero is left out
     examsNote: str = EXAMS_NOTE_VOID
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» (the window and a confirmed write): the lessons that come back count again; None - nothing handed out
     warnings: List[DayOffWarning] = Field(default_factory=list)      # W1: ``SUBSTITUTE_NOT_RESTORED`` - a lesson that came back without the substitute the day off took off it
 
 
@@ -946,3 +948,9 @@ class DaysOffService:
         if group is None or group.status != "active":
             return "Группа закрыта"
         return None
+
+
+class DayOffVoidIn(BaseModel):
+    """The optional body of «Отменить выходной» (LEDGER-FREEZE Б1): the list «membership -> debt» the screen saw in the block ``issued`` of the window."""
+
+    confirmDebts: Optional[List[DebtConfirm]] = None

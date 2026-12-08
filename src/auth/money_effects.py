@@ -137,6 +137,21 @@ def writes_rolled_back(db):
         db.rollback()
 
 
+@contextmanager
+def commits_held(db):
+    """LEDGER-FREEZE Б1: run a money action that COMMITS inside, but keep its commit back: ``commit`` only flushes until the exit, the caller commits (or rolls back) once the world after the action has been measured and
+    the debt confirmed - the sibling of ``writes_rolled_back`` (the same replacement of ``commit``), without the rollback at the exit."""
+    had = "commit" in db.__dict__
+    previous = db.__dict__.get("commit")
+    db.commit = db.flush
+    try:
+        yield
+    finally:
+        db.__dict__.pop("commit", None)
+        if had:
+            db.__dict__["commit"] = previous
+
+
 def is_preview(db) -> bool:
     """True inside ``writes_rolled_back``: the code that runs is a PREVIEW of an action - whatever it does outside the database (a call of exam-service, a letter) must not happen."""
     return bool(db.info.get("money_preview"))
@@ -481,7 +496,7 @@ class MembershipProbe:
 
 
 def run_with_effects(db, org_id: Any, membership_ids: Iterable[Any], owner: bool, action: Callable[[], Any], *, dry_run: bool,
-                     after_ids: Callable[[Any], Iterable[Any]] = lambda result: (), action_month: Optional[str] = None, journal: bool = False) -> Tuple[Any, Dict[str, Any]]:
+                     after_ids: Callable[[Any], Iterable[Any]] = lambda result: (), action_month: Optional[str] = None, journal: bool = False, watch: Any = None) -> Tuple[Any, Dict[str, Any]]:
     """Run ``action()`` (a service call of the money of a student that COMMITS) and say what it does to the saved sheets of the teachers.
 
     First the action runs inside a transaction that is rolled back (``writes_rolled_back``): its refusals are the refusals of the real one, the coverage of the lessons after it names the months, the
@@ -489,7 +504,12 @@ def run_with_effects(db, org_id: Any, membership_ids: Iterable[Any], owner: bool
     runs again for real and the block of the first pass is what the answer says (the same numbers the confirmation showed).  A failure of the numbers is ``unavailable``, never an error of the action.
 
     ``journal`` (G3M Р3-2, the money decisions that leave a line in the journal of decisions): ``action`` takes ONE argument - the payroll sentence for the line (``decision_texts`` of the block of the first
-    pass; ``None`` in the pre-pass) - and writes it in the line in its own transaction: the journal says what the answer says, and a rolled-back action leaves neither."""
+    pass; ``None`` in the pre-pass) - and writes it in the line in its own transaction: the journal says what the answer says, and a rolled-back action leaves neither.
+
+    ``watch`` (LEDGER-FREEZE Б1, ``issued_check.IssuedWatch``): the check of the money already handed out - both passes run inside it: the pre-pass measures the block ``watch.block`` (the window says it), the real pass
+    runs under the locks with its commit held back and refuses an unconfirmed debt (409); with ``dry_run`` a role that does not hold the right is refused here, without a number."""
+    if watch is not None:
+        action = watch.around(action)
     probe = None
     try:
         with db.begin_nested():
@@ -522,6 +542,8 @@ def run_with_effects(db, org_id: Any, membership_ids: Iterable[Any], owner: bool
             raise                                   # a refusal of the action (PaymentError, ...) is the answer of the dry run - and of the real run: the pre-pass ran the same code, no second round of attempts
         block = unavailable(True)                   # any other failure of the pre-pass (not of the action itself): the real run decides, it gives its own refusal or its own answer
     if dry_run:
+        if watch is not None:
+            watch.refuse_without_right()
         return preview, block
     return (action(decision_texts(block, owner)) if journal else action()), block
 

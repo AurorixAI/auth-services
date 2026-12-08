@@ -31,7 +31,7 @@ from src.models.auth import Group, GroupAttendance, MembershipTransfer, OrgMoney
 
 from . import billing_ledger as bl
 from . import business_clock as bc
-from .money_journal_actions import RECALC_REMOVED
+from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, DEBT_LINES, RECALC_REMOVED
 from .ops_rules import conflict
 from .payments_texts import NBSP, num, plural
 
@@ -73,9 +73,14 @@ class IssuedLine:
 def centre_worlds(db: Session, org_id: Any, group_id: Any, *, transfers: bool = False) -> Dict[str, MoneyWorld]:
     """``{membership id: MoneyWorld}`` of every membership of the group (``transfers``: and of the memberships its LIVE transfers went to).  A failure is raised, never answered with an empty world:
     a world nobody could read must not look like «nothing was handed out»."""
+    return worlds_of(db, org_id, [mid for (mid,) in db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id).all()], transfers=transfers)
+
+
+def worlds_of(db: Session, org_id: Any, membership_ids: Sequence[Any], *, transfers: bool = False) -> Dict[str, MoneyWorld]:
+    """LEDGER-FREEZE Б1: the same worlds for ANY set of memberships (the memberships of one student, of one group, of the groups a day off touches); ``transfers`` adds the memberships the LIVE transfers out of them went to."""
     from .payments_service import PaymentService
 
-    ids = [mid for (mid,) in db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id).all()]
+    ids = list(dict.fromkeys(membership_ids))
     known = set(ids)
     dest: Dict[Any, List[Tuple[str, str]]] = {}
     if transfers and ids:
@@ -109,10 +114,11 @@ def changes(was: Mapping[str, MoneyWorld], now: Mapping[str, MoneyWorld], group_
 
 
 def lock_memberships(db: Session, group_id: Any) -> None:
-    """DAYOFF-2А Р2-1: the write that may leave a family with a debt takes the memberships of the whole group (a row lock FOR UPDATE, ascending id - the order of ``pricing._lock_memberships``) AFTER the group and
-    the row of the lesson.  A refund takes the family only with ``FOR KEY SHARE``, which does not meet ``FOR KEY SHARE``: the lock here is the stronger one, so the two never run at the same moment - a refund
-    entered meanwhile is seen by the world measured under the lock, a refund that comes later waits for the commit and is judged by the new account."""
-    db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id).order_by(StudentGroup.id).with_for_update().all()
+    """DAYOFF-2А Р2-1 / LEDGER-FREEZE Б1: the write that may leave a family with a debt takes the memberships of the whole group (a row lock FOR NO KEY UPDATE, ascending id - the order and the strength of
+    ``pricing._lock_memberships``: a foreign-key insert, a payment, does not wait for it) AFTER the group and the row of the lesson.  A refund, a forgiveness and their cancellations take THE SAME lock first
+    (``PaymentService._lock_family_after_group``), so the two never run at the same moment: a refund entered meanwhile is seen by the world measured under the lock, a refund that comes later waits for the commit and
+    is judged by the new account."""
+    db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id).order_by(StudentGroup.id).with_for_update(key_share=True).all()
 
 
 @contextmanager
@@ -175,7 +181,7 @@ def debts_of(lines: Iterable[IssuedLine]) -> Dict[str, int]:
     return out
 
 
-def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str, Any]]:
+def issued_block(db: Session, lines: Sequence[IssuedLine], *, title: str = ISSUED_TITLE) -> Optional[Dict[str, Any]]:
     """The block «Из этого перерасчёта уже выдано — возникнет долг» in the words of the server; ``None`` when nothing was handed out.  Rows: student · kind (возврат / перевод в «…») · day · sum · debt;
     ``debts`` is the list the screen sends back to confirm.  Only for a role that holds the money right (the caller)."""
     if not lines:
@@ -193,22 +199,33 @@ def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str,
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
-    return {"title": ISSUED_TITLE, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
-            "text": f"{ISSUED_TITLE}: всего {num(total)}{NBSP}сум ({students} {plural(students, 'ученик', 'ученика', 'учеников')})"}
+    return {"title": title, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
+            "text": f"{title}: всего {num(total)}{NBSP}сум ({students} {plural(students, 'ученик', 'ученика', 'учеников')})"}
 
 
-def confirm_debts(block: Optional[Dict[str, Any]], confirmed: Optional[Sequence[DebtConfirm]], *, money_right: bool) -> None:
-    """The confirmation of a debt, ONE rule for the two actions (the change of the kind, the return of a lesson).  The caller measures the world without the deduction UNDER THE LOCKS of the write and gives the
+@dataclass(frozen=True)
+class DebtWords:
+    """The codes and the sentences of the three refusals of a confirmation (the lesson return / the change of the kind have their own words, the corrections of the past (LEDGER-FREEZE Б1) have theirs)."""
+    needs_right: Tuple[str, str]
+    required: Tuple[str, str]
+    changed: Tuple[str, str]
+
+
+LESSON_WORDS = DebtWords(("RECALC_ISSUED_NEEDS_MONEY_RIGHT", NEEDS_MONEY_RIGHT_TEXT), ("RECALC_DEBTS_REQUIRED", DEBTS_REQUIRED_TEXT), ("RECALC_DEBTS_CHANGED", DEBTS_CHANGED_TEXT))
+
+
+def confirm_debts(block: Optional[Dict[str, Any]], confirmed: Optional[Sequence[DebtConfirm]], *, money_right: bool, words: DebtWords = LESSON_WORDS) -> None:
+    """The confirmation of a debt, ONE rule for every action that may leave a family with a debt.  The caller measures the world after the action UNDER THE LOCKS of the write and gives the
     block: returns when there is no debt or the request confirmed exactly the list of debts the server has now; otherwise 409 with the FRESH block (nothing is written).  A role without the money right
     gets a refusal without a number (LESSONS 204) - it is not asked to confirm what it may not see."""
     if block is None:
         return
     if not money_right:
-        raise conflict("RECALC_ISSUED_NEEDS_MONEY_RIGHT", NEEDS_MONEY_RIGHT_TEXT)
+        raise conflict(*words.needs_right)
     if not confirmed:
-        raise conflict("RECALC_DEBTS_REQUIRED", DEBTS_REQUIRED_TEXT, issued=block)
+        raise conflict(*words.required, issued=block)
     if {d.membershipId: d.debt for d in confirmed} != {d["membershipId"]: d["debt"] for d in block["debts"]}:
-        raise conflict("RECALC_DEBTS_CHANGED", DEBTS_CHANGED_TEXT, issued=block)
+        raise conflict(*words.changed, issued=block)
 
 
 def journal_line(db: Session, org_id: Any, actor_id: Any, block: Dict[str, Any], *, what: str, group_id: Any, lesson_id: str, lesson_date: date) -> None:
@@ -233,27 +250,62 @@ class ConfirmedLine:
     source_membership: str
     outflow_id: str
     debt: int
+    lead: str = "Перерасчёт снят"          # how the statement names the line: the deduction taken away / a correction of the past / a mark of attendance
+
+
+LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки"}
 
 
 def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> Dict[str, List[ConfirmedLine]]:
-    """``{debt membership: [ConfirmedLine, oldest first]}`` of the lines ``RECALC_REMOVED`` of the journal of money (of one membership when ``membership_id`` is given).  A line without the id of the outflow (written
-    before this rule; none on stage or prod) is not read: it does not act."""
-    query = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == RECALC_REMOVED)
+    """``{debt membership: [ConfirmedLine, oldest first]}`` of the lines of the journal of money that say «this debt was confirmed / recorded» (``DEBT_LINES``: a deduction taken away, a correction of the past confirmed,
+    a mark that left a debt) - of one membership when ``membership_id`` is given - MINUS what the opposite lines took back (``DEBT_CONFIRMED_UNDONE``: the correction was cancelled).  A line without the id of the
+    outflow (written before this rule; none on stage or prod) is not read: it does not act."""
+    query = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action.in_(DEBT_LINES))
+    undo = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == DEBT_CONFIRMED_UNDONE)
     if membership_id is not None:
         query = query.filter(OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
+        undo = undo.filter(OrgMoneyAudit.details["membershipId"].astext == str(membership_id))
+    taken: Dict[Tuple[str, str, str], int] = {}          # (line, membership, outflow) -> the sum taken back
+    for row in undo.all():
+        d = row.details or {}
+        key = (str(d.get("of")), str(d.get("membershipId")), str(d.get("outflowId")))
+        taken[key] = taken.get(key, 0) + int(d.get("debt") or 0)
     out: Dict[str, List[ConfirmedLine]] = {}
     for row in query.order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all():
         d = row.details or {}
         for st in d.get("students", []):
             if not st.get("outflowId") or (membership_id is not None and st["membershipId"] != str(membership_id)):
                 continue
+            key = (str(row.id), st["membershipId"], st["outflowId"])
+            debt = int(st["debt"])
+            back = min(debt, taken.get(key, 0))
+            taken[key] = taken.get(key, 0) - back
+            if debt - back <= 0:
+                continue
             out.setdefault(st["membershipId"], []).append(ConfirmedLine(str(row.id), row.occurred_at, d.get("what") or "", d.get("groupId") or "", d.get("lessonId") or "", d.get("lessonDate") or "",
-                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], int(st["debt"])))
+                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], debt - back, LEADS.get(row.action, "Перерасчёт снят")))
+    return out
+
+
+def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]]:
+    """LEDGER-FREEZE Б2: ``{debt membership: [(the business day of the line, the sum still confirmed)]}`` - what the term of a debt (``pay_due.classify``) counts from.  One line of the journal is one entry (the sums of its outflows
+    added), the opposite lines are already taken off (``confirmed_lines``)."""
+    per_entry: Dict[Tuple[str, str], Tuple[date, int]] = {}
+    for mid, lines in confirmed_lines(db, org_id).items():
+        for line in lines:
+            key = (mid, line.entry_id)
+            day, total = per_entry.get(key, (bc.utc_to_business_date(line.occurred_at), 0))
+            per_entry[key] = (day, total + line.debt)
+    out: Dict[str, List[Tuple[date, int]]] = {}
+    for (mid, _entry), value in per_entry.items():
+        out.setdefault(mid, []).append(value)
     return out
 
 
 def _deduction_is_back(db: Session, line: ConfirmedLine) -> bool:
-    """The lesson is cancelled «по вине центра» again (its deduction is back, the debt that was confirmed is not the debt of this state): the confirmation was about the state without it."""
+    """The lesson is cancelled «по вине центра» again (its deduction is back, the debt that was confirmed is not the debt of this state): the confirmation was about the state without it.  A line that is not about a lesson (a correction of the past) has none."""
+    if not line.lesson_id:
+        return False
     return db.query(GroupAttendance.id).filter(GroupAttendance.group_id == line.group_id, GroupAttendance.lesson_id == line.lesson_id, GroupAttendance.lesson_date == line.lesson_date,
                                                GroupAttendance.status == "cancelled", GroupAttendance.cancellation_kind == "centre").first() is not None
 

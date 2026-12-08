@@ -7,12 +7,13 @@ change of the spec and of this file first, then ``scripts/openings_export_contra
 from __future__ import annotations
 
 from datetime import date as date_type
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, StrictInt
 
 from .payments_schemas import PayErrorDetail, PayModel, PeriodMode, PriceOut
+from .recalc_issued import DebtConfirm
 
 OpeningsState = Literal["none", "pending", "done", "skipped"]
 ReasonNotEditable = Literal["transfer", "free"]
@@ -156,6 +157,7 @@ class OpeningBatchPreviewRequest(BaseModel):
 
 class OpeningBatchRequest(OpeningBatchPreviewRequest):
     idempotency_key: UUID
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` of the preview
     digest: str = Field(..., max_length=64)  # from the preview of the same items
 
 
@@ -251,6 +253,7 @@ class OpeningBatchPreview(PayModel):
     impact: OpeningBatchImpact
     needs_reason: List[str] = []
     items: List[OpeningItemResult]
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the block «деньги уже выданы — возникнет долг» of the whole batch (the same form as the window of the kind of a cancellation); None - nothing handed out
 
 
 class OpeningBatchApplied(PayModel):
@@ -263,6 +266,7 @@ class OpeningBatchApplied(PayModel):
     impact: OpeningBatchImpact
     changed: int = 0
     state: OpeningsState = "none"
+    issued: Optional[Dict[str, Any]] = None      # LEDGER-FREEZE Б1: the list that was confirmed (None - nothing had been handed out)
 
 
 class OpeningFresh(PayModel):

@@ -1295,7 +1295,7 @@ def add_student_to_group(
     pay_from = request.pay_from if request else None
     _check_fee_right(price_override or opening_balance or pay_from, user, db)       # Money-1 B1 (LESSONS 99): the field that changes the charge is money
     try:
-        return _svc(db).add_student_to_group(
+        add = lambda: _svc(db).add_student_to_group(
             user["org_id"], group_id, student_id,
             mode=mode, price_override=price_override, actor_id=user["user_id"],
             payments_detail=has_payments_access(user, db), opening_balance=opening_balance, money_right=money_right, dry_run=dry_run, pay_from=pay_from,
@@ -1303,6 +1303,16 @@ def add_student_to_group(
             expected_carried=request.expected_carried if request else None,
             expected_as_of=request.expected_as_of if request else None,
         )
+        if dry_run or not opening_balance:
+            return add()          # no money of the past is written (an ordinary adding, a chosen «Оплата с» - it begins after the earlier stay (``check_pay_from_after_stay``), a transfer, the window of the adding: its own dry run)
+        from . import issued_check          # LEDGER-FREEZE Б1: an opening balance of the past is written inside the check of the money handed out (the window of the adding has no block: its dry run writes nothing)
+
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), groups=[group_id], actor_role=user.get("org_role"),
+                                         confirm=request.confirmDebts if request else None, what="ученик добавлен с остатком на начало", source={"kind": "add_student", "groupId": str(group_id)})
+        out = watch.around(add)()
+        if isinstance(out, dict) and watch.block is not None:
+            out = {**out, "issued": watch.block}
+        return out
     except MembershipConflict as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e))
     except PaymentError as e:  # LOGIC-A: the opening balance refused (OPENING_RANGE, OPENING_NOT_ALLOWED)
@@ -1749,7 +1759,8 @@ def save_group_attendance(
 ):
     """Сохранить отметки посещаемости за урок/дату"""
     try:
-        result = _svc(db).save_group_attendance(
+        watch = _mark_watch(db, user, money_right, group_id, request)          # LEDGER-FREEZE Б1: a mark is a FACT - never refused; a debt it leaves over money already handed out is written as a line of the journal
+        save = lambda: _svc(db).save_group_attendance(
             user["org_id"],
             group_id,
             request,
@@ -1759,6 +1770,7 @@ def save_group_attendance(
             money_right=money_right,
             owner=user.get("org_role") == "owner",
         )
+        result = watch.around(save)() if watch is not None else save()
         out = {"ok": True, "saved": True, "version": result["version"], "examSync": result["examSync"], "warnings": result["warnings"]}
         if result.get("kind") == "unconfirmed":            # C13.2: a cancellation of the past lesson by a role without the right of money WAITS - the answer says so, in the words of the dialog
             from . import money_effects as me
@@ -1775,6 +1787,28 @@ def save_group_attendance(
         raise HTTPException(400, str(e))
     except RuntimeError as e:
         raise HTTPException(503, str(e))
+
+
+def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, request) -> Optional["issued_check.IssuedWatch"]:
+    """LEDGER-FREEZE Б1: the check of the money handed out for a MARK of attendance (any role that may mark): only the students whose mark CHANGES are watched (their memberships of the group) - the world of the rest does
+    not move; ``None`` when nobody's mark changes or the lesson is cancelled / moved (a cancellation is not a mark)."""
+    from src.models.auth import GroupAttendance, StudentGroup
+    from . import issued_check
+
+    if getattr(request.status, "value", request.status) not in ("in_progress", "completed") or not request.records:
+        return None
+    row = db.query(GroupAttendance.records).filter(GroupAttendance.group_id == group_id, GroupAttendance.lesson_date == request.lessonDate.isoformat(), GroupAttendance.lesson_id == request.lessonId).first()
+    before = {str(k): v for k, v in ((row[0] if row else None) or {}).items()}
+    after = {str(k): v for k, v in request.records.items()}
+    changed = [sid for sid, mark in after.items() if before.get(sid) != mark]
+    if not changed:
+        return None
+    members = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id, StudentGroup.student_id.in_(changed)).all()]
+    if not members:
+        return None
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, memberships=members, actor_role=user.get("org_role"), record_only=True,
+                                    what=f"отметка урока {request.lessonDate.strftime('%d.%m')}", source={"kind": "mark", "groupId": str(group_id), "lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat()},
+                                    mark={"lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat(), "before": {sid: before.get(sid) for sid in changed}, "after": {sid: after[sid] for sid in changed}})
 
 
 @router.post("/org/groups/{group_id}/attendance/start", response_model=StartAttendanceOut)

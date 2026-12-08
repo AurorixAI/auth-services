@@ -2606,7 +2606,7 @@ class AuthService:
                 results.append({"student_id": str(student_id), "status": "skipped", **skipped_details[-1]})
             except ops_rules.OpsError as exc:
                 self.db.rollback()      # Money-1 A4 / Money-2 T1, T10: every coded refusal of ONE student (no right to money, no source, «Оплата с» out of range, ...) is his line, never the end of the request for the others
-                skipped_details.append({"student_id": str(student_id), "reason": exc.message, "code": exc.code})
+                skipped_details.append({"student_id": str(student_id), "reason": exc.message, "code": exc.code, **({"lesson": exc.extra["lesson"], "more": exc.extra["more"]} if exc.code == "LESSON_NOT_MARKED" else {})})
                 results.append({"student_id": str(student_id), "status": "skipped", **skipped_details[-1]})
             except OperationalError as exc:      # R3 Т10: a deadlock / a lock that could not be taken for ONE student is his line (repeat it); the students already written stay written, the request goes on
                 from .payments_service import CONCURRENT_EDIT_MESSAGE, is_deadlock

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator
 from pydantic_core import PydanticCustomError
 from . import password_rules
 from .payments_schemas import OpeningIn
+from .recalc_issued import DebtConfirm
 
 PASSWORD_NUL_MESSAGE = "Пароль содержит недопустимый символ"
 
@@ -356,6 +357,7 @@ class AddStudentToGroupRequest(BaseModel):
     opening_balance: Optional[OpeningIn] = None
     # Money-1 B1 «Оплата с»: the day the student is charged from.  Not sent = the first lesson of the group from today (the default of the server); sent = the money right only.  A transfer has its own day.
     pay_from: Optional[date] = None
+    confirmDebts: Optional[List[DebtConfirm]] = None  # LEDGER-FREEZE Б1: a past «Оплата с» / an opening balance that leaves money already handed out above «можно вернуть»: the list «membership -> debt» of the 409 ``ISSUED_DEBTS_REQUIRED``
     # Money-2 T1: the group a TRANSFER leaves (``mode=transfer``); the student's other groups are not touched.  R3 П2: always required for a student who has an active group (422 ``TRANSFER_SOURCE_REQUIRED``).
     from_group_id: Optional[UUID] = None
     # Money-2 T5: the sum the window showed as «перейдёт» (``effects.moves[code=money].amount`` of the dry run); the server works it out again under the locks and a difference is 409 ``BALANCE_CHANGED`` (nothing written).

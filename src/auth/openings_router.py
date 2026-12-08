@@ -7,7 +7,7 @@ Mounted by ``payments_router`` (under ``/api/v1/auth``).  The routes and their s
 or an admin with the right to money; everybody else 403); everything is limited to the organisation of the caller (a foreign id = not found).
 """
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from src.core.database import get_db
 
-from . import xlsx_style
+from . import issued_check, money_effects, xlsx_style
 from .dependencies import require_payments_access
 from .openings_schemas import (
     OpeningBatchApplied,
@@ -86,7 +86,14 @@ def openings_summary(user: dict = Depends(require_payments_access), db: Session 
 def preview_batch(request: OpeningBatchPreviewRequest, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Сухой прогон пакета: ошибки по строкам, сводка по видам, эффект на долги, digest. Ничего не пишется."""
     try:
-        return OpeningsService(db).preview(user["org_id"], request, _role(user))
+        out = OpeningsService(db).preview(user["org_id"], request, _role(user))
+        if out.ok:          # LEDGER-FREEZE Б1: the REAL batch runs once more inside a transaction that is rolled back: what it leaves above «можно вернуть» is the block of the window
+            watch = _watch(db, user, request, "остатки на начало заполнены")
+            with money_effects.writes_rolled_back(db):
+                watch.around(lambda: OpeningsService(db).apply(user["org_id"], user["user_id"], _role(user), OpeningBatchRequest(items=request.items, reason=request.reason or "проба расчёта", digest=out.digest, idempotency_key=uuid4())))()
+            watch.refuse_without_right()
+            out.issued = watch.block
+        return out
     except PaymentError as exc:
         raise _http(exc)
 
@@ -95,9 +102,19 @@ def preview_batch(request: OpeningBatchPreviewRequest, user: dict = Depends(requ
 def apply_batch(request: OpeningBatchRequest, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Применить пакет одной транзакцией (всё или ничего). Повтор того же idempotency_key — тот же ответ."""
     try:
-        return OpeningsService(db).apply(user["org_id"], user["user_id"], _role(user), request)
+        watch = _watch(db, user, request, "остатки на начало заполнены")
+        out = watch.around(lambda: OpeningsService(db).apply(user["org_id"], user["user_id"], _role(user), request))()
+        out.issued = watch.block
+        return out
     except PaymentError as exc:
         raise _http(exc)
+
+
+def _watch(db: Session, user: dict, request, what: str) -> issued_check.IssuedWatch:
+    """LEDGER-FREEZE Б1: the check of the money handed out for a batch of openings: the memberships of its rows (the road is the money right's)."""
+    ids = [UUID(i.membership_id) for i in request.items]
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=ids, actor_role=_role(user), what=what, confirm=getattr(request, "confirmDebts", None),
+                                    source={"kind": "openings_batch", "memberships": len(ids)})
 
 
 @router.post("/org/opening-balances/state", response_model=OpeningsSummary, responses=_ERRORS)

@@ -29,6 +29,7 @@ from .attendance_excuses import (
     ResetRequest,
     ReviewRequest,
 )
+from . import issued_check
 from .dependencies import money_rights_flag, require_org_admin, require_payments_access
 
 router = APIRouter(prefix="/auth", tags=["Attendance excuses"])
@@ -94,10 +95,11 @@ def review_excuses_bulk(
 ):
     """Подтвердить/отклонить несколько заявок; недоступные попадают в skipped.  Решение по справке меняет деньги (пакет ученика, зарплата): право на оплаты (Money-1 A4)."""
     try:
-        return AttendanceExcuseService(db).review_bulk(
-            user["org_id"], request.ids, user["user_id"], request.decision, request.note, request.expected_status,
-            dry_run=dry_run, owner=user.get("org_role") == "owner",
-        )
+        watch = _watch(db, user, request, request.ids, f"справки: решение «{'подтверждено' if request.decision == 'confirmed' else 'отклонено'}»")
+        out, block = issued_check.run(db, watch, lambda dry: AttendanceExcuseService(db).review_bulk(
+            user["org_id"], request.ids, user["user_id"], request.decision, request.note, request.expected_status, dry_run=dry, owner=user.get("org_role") == "owner"), dry_run=dry_run)
+        out.issued = block
+        return out
     except ExcuseError as exc:
         raise _http(exc)
 
@@ -112,10 +114,11 @@ def review_excuse(
 ):
     """Подтвердить или отклонить заявку; ответ: ``money_effects`` (пакет ученика, ведомость преподавателя). ``dry_run`` — окно подтверждения."""
     try:
-        return AttendanceExcuseService(db).review(
-            user["org_id"], excuse_id, user["user_id"], request.decision, request.note, request.expected_status,
-            dry_run=dry_run, owner=user.get("org_role") == "owner",
-        )
+        watch = _watch(db, user, request, [excuse_id], f"справка: решение «{'подтверждено' if request.decision == 'confirmed' else 'отклонено'}»")
+        out, block = issued_check.run(db, watch, lambda dry: AttendanceExcuseService(db).review(
+            user["org_id"], excuse_id, user["user_id"], request.decision, request.note, request.expected_status, dry_run=dry, owner=user.get("org_role") == "owner"), dry_run=dry_run)
+        out.issued = block
+        return out
     except ExcuseError as exc:
         raise _http(exc)
 
@@ -130,12 +133,23 @@ def reset_excuse(
 ):
     """Сбросить решение (заявка снова ожидает).  Тело необязательно: ``expected_status`` — статус, который видел клиент."""
     try:
-        return AttendanceExcuseService(db).reset(
-            user["org_id"], excuse_id, user["user_id"], request.expected_status if request else None,
-            dry_run=dry_run, owner=user.get("org_role") == "owner",
-        )
+        watch = _watch(db, user, request, [excuse_id], "справка: решение сброшено")
+        out, block = issued_check.run(db, watch, lambda dry: AttendanceExcuseService(db).reset(
+            user["org_id"], excuse_id, user["user_id"], request.expected_status if request else None, dry_run=dry, owner=user.get("org_role") == "owner"), dry_run=dry_run)
+        out.issued = block
+        return out
     except ExcuseError as exc:
         raise _http(exc)
+
+
+def _watch(db: Session, user: dict, request, excuse_ids, what: str) -> issued_check.IssuedWatch:
+    """LEDGER-FREEZE Б1: the check of the money handed out for a decision on excuses: the groups of their lessons (the road is the money right's)."""
+    from src.models.auth import AttendanceExcuse, GroupAttendance
+
+    groups = {g for (g,) in db.query(GroupAttendance.group_id).join(AttendanceExcuse, AttendanceExcuse.attendance_id == GroupAttendance.id)
+              .filter(AttendanceExcuse.org_id == user["org_id"], AttendanceExcuse.id.in_(list(excuse_ids))).all()}
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=groups, actor_role=user["org_role"], what=what,
+                                    confirm=getattr(request, "confirmDebts", None), source={"kind": "excuse", "ids": [str(i) for i in excuse_ids][:20]})
 
 
 # The request body is multipart: file + framing.  A declared length above this

@@ -14,6 +14,7 @@
     "memberships_with_new_debt": 0,
     "refundable_delta": 0
   },
+  "issued": null,
   "items": [
     {
       "after": {

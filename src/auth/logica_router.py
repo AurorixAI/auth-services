@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from src.core.database import get_db
 
+from . import issued_check
 from .leave_service import LeaveService
 from .lesson_types import LessonTypeService
 from .logica_service import OpeningService, PauseService
@@ -37,7 +38,7 @@ from .payments_schemas import (
     PauseSaved,
     PauseVoid,
     PauseVoided,
-    RecordVoid,
+    OpeningVoidIn,
 )
 
 router = APIRouter(tags=["LogicA"])  # the prefix /auth comes from payments_router
@@ -75,19 +76,35 @@ def put_opening(
 ):
     """Создать / заменить остаток на начало (все поля пустые = отменить живой)."""
     try:
-        return OpeningService(db).put(user["org_id"], membership_id, user["user_id"], request, dry_run=dry_run, actor_role=_role(user))
+        money = has_payments_access(user, db)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=[membership_id], actor_role=_role(user), confirm=request.confirmDebts,
+                                         what="остаток на начало изменён", source={"kind": "opening", "membershipId": str(membership_id)})
+        out, block = issued_check.run(db, watch, lambda dry: OpeningService(db).put(user["org_id"], membership_id, user["user_id"], request, dry_run=dry, actor_role=_role(user)), dry_run=dry_run)
+        out.issued = block
+        return out
     except PaymentError as exc:
         raise _http(exc)
 
 
 @router.post("/org/opening-balances/{opening_id}/void", response_model=OpeningVoided, responses=_ERRORS)
 def void_opening(
-    opening_id: UUID, request: RecordVoid, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
+    opening_id: UUID, request: OpeningVoidIn, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
 ):
     try:
-        return OpeningService(db).void(user["org_id"], opening_id, user["user_id"], request.reason, actor_role=_role(user))
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), actor_role=_role(user), confirm=request.confirmDebts, what="остаток на начало отменён",
+                                         memberships=_opening_memberships(db, user["org_id"], opening_id), source={"kind": "opening_void", "id": str(opening_id)})
+        out = watch.around(lambda: OpeningService(db).void(user["org_id"], opening_id, user["user_id"], request.reason, actor_role=_role(user)))()
+        out.issued = watch.block
+        return out
     except PaymentError as exc:
         raise _http(exc)
+
+
+def _opening_memberships(db: Session, org_id, opening_id: UUID) -> list:
+    """The membership of an opening balance (the scope of the check of the money handed out); an unknown opening is the service's own 404."""
+    from src.models.auth import MembershipOpeningBalance
+
+    return [m for (m,) in db.query(MembershipOpeningBalance.membership_id).filter(MembershipOpeningBalance.id == opening_id, MembershipOpeningBalance.org_id == org_id).all()]
 
 
 # ---- pause ----------------------------------------------------------------------------------------------
@@ -112,9 +129,13 @@ def create_pause(
 ):
     """Пауза: дни паузы не начисляются, место сохраняется. Те же даты повторно (двойной клик) - ничего нового."""
     try:
-        return PauseService(db).create(
-            user["org_id"], membership_id, user["user_id"], request, dry_run=dry_run, money=has_payments_access(user, db),
-            owner=user.get("org_role") == "owner", actor_role=_role(user))
+        money = has_payments_access(user, db)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=[membership_id], actor_role=_role(user), confirm=request.confirmDebts,
+                                         what=f"пауза {request.first_day.strftime('%d.%m')}–{request.last_day.strftime('%d.%m')} поставлена", source={"kind": "pause", "membershipId": str(membership_id)})
+        out, block = issued_check.run(db, watch, lambda dry: PauseService(db).create(
+            user["org_id"], membership_id, user["user_id"], request, dry_run=dry, money=money, owner=user.get("org_role") == "owner", actor_role=_role(user)), dry_run=dry_run)
+        out.issued = block
+        return out
     except PaymentError as exc:
         raise _http(exc)
 
@@ -128,9 +149,14 @@ def patch_pause(
     db: Session = Depends(get_db),
 ):
     try:
-        return PauseService(db).patch(
-            user["org_id"], pause_id, user["user_id"], request, dry_run=dry_run, money=has_payments_access(user, db),
-            owner=user.get("org_role") == "owner", actor_role=_role(user))
+        money = has_payments_access(user, db)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=_pause_memberships(db, user["org_id"], pause_id), actor_role=_role(user),
+                                         confirm=request.confirmDebts, what="пауза изменена", source={"kind": "pause", "id": str(pause_id)})
+        measuring = request.model_copy(update={"reason": request.reason or "проба расчёта"}) if dry_run else request      # the window asks no reason yet: the real pass that measures the block gets a placeholder
+        out, block = issued_check.run(db, watch, lambda dry: PauseService(db).patch(
+            user["org_id"], pause_id, user["user_id"], request if dry or not dry_run else measuring, dry_run=dry, money=money, owner=user.get("org_role") == "owner", actor_role=_role(user)), dry_run=dry_run)
+        out.issued = block
+        return out
     except PaymentError as exc:
         raise _http(exc)
 
@@ -138,10 +164,22 @@ def patch_pause(
 @router.post("/org/pauses/{pause_id}/void", response_model=PauseVoided, responses=_ERRORS)
 def void_pause(pause_id: UUID, request: PauseVoid, dry_run: bool = Query(False), user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     try:
-        return PauseService(db).void(user["org_id"], pause_id, user["user_id"], request.reason, money=has_payments_access(user, db),
-                                     actor_role=_role(user), dry_run=dry_run)
+        money = has_payments_access(user, db)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=_pause_memberships(db, user["org_id"], pause_id), actor_role=_role(user),
+                                         confirm=request.confirmDebts, what="пауза снята", source={"kind": "pause", "id": str(pause_id)})
+        out, block = issued_check.run(db, watch, lambda dry: PauseService(db).void(
+            user["org_id"], pause_id, user["user_id"], request.reason, money=money, actor_role=_role(user), dry_run=dry), dry_run=dry_run)
+        out.issued = block
+        return out
     except PaymentError as exc:
         raise _http(exc)
+
+
+def _pause_memberships(db: Session, org_id, pause_id: UUID) -> list:
+    """The membership of a pause (the scope of the check of the money handed out); a pause that is not there is the service's own 404 (the check is built with no scope)."""
+    from src.models.auth import MembershipPause
+
+    return [m for (m,) in db.query(MembershipPause.membership_id).filter(MembershipPause.id == pause_id, MembershipPause.org_id == org_id).all()]
 
 
 # ---- leave / archive with money -------------------------------------------------------------------------
