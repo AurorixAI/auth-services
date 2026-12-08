@@ -18,7 +18,7 @@ from tests.payf_helpers import D, cancel, pay
 pytestmark = [needs_pg, pytest.mark.time_limit(300)]  # a hang is a failure with a name (tests/hang_guard.py)
 FUTURE_MON = "2026-11-30"
 LINES = "recalc_removed_with_debt"
-TITLE = "Из этого перерасчёта уже выдано — возникнет долг"
+TITLE = "Появится долг 50\u00a0000\u00a0сум"          # LEDGER-FREEZE Д3: the title of the block carries the sum (the old words «Из этого перерасчёта уже выдано — возникнет долг» are gone)
 
 
 def export_answer(name: str, body) -> None:

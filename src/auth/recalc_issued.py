@@ -34,9 +34,9 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, DEBT_LINES, RECALC_REMOVED
 from .ops_rules import conflict
-from .payments_texts import NBSP, num, plural
+from .payments_texts import NBSP, num
 
-ISSUED_TITLE = "Из этого перерасчёта уже выдано — возникнет долг"
+DEBT_TITLE = "Появится долг"       # Д3: the title of the block of the money handed out in EVERY window (the sum and the number of students follow it): «Появится долг 200 000 сум» / «Появится долг 500 000 сум у 3 учеников»
 DEBTS_REQUIRED_TEXT = "Из перерасчёта уже выдано, поэтому возникнет долг. Проверьте список и подтвердите его"
 DEBTS_CHANGED_TEXT = "Список долгов изменился: проверьте новый список и подтвердите его"
 NEEDS_MONEY_RIGHT_TEXT = "Вернуть этот урок может владелец или администратор с правом на деньги"
@@ -182,8 +182,20 @@ def debts_of(lines: Iterable[IssuedLine]) -> Dict[str, int]:
     return out
 
 
-def issued_block(db: Session, lines: Sequence[IssuedLine], *, title: str = ISSUED_TITLE) -> Optional[Dict[str, Any]]:
-    """The block «Из этого перерасчёта уже выдано — возникнет долг» in the words of the server; ``None`` when nothing was handed out.  Rows: student · kind (возврат / перевод в «…») · day · sum · debt;
+def reason_text(kind: str, day: Any, to_name: Optional[str]) -> str:
+    """Д3: why the debt appears, one row: «Возврат 21.11 больше, чем положено после изменения» / «Перевод 21.11 в «6Б» больше, чем положено после изменения» (the group the debt falls on; the DAY the money was handed out, may be a past one)."""
+    ddmm = f"{day.day:02d}.{day.month:02d}"
+    return (f"Возврат {ddmm}" if kind == "refund" else f"Перевод {ddmm} в «{to_name}»") + " больше, чем положено после изменения"
+
+
+def issued_title(total: int, students: int) -> str:
+    """Д3: THE title (and the ``text``) of the block of the money handed out: the sum first, the students only when there are several."""
+    title = f"{DEBT_TITLE} {num(total)}{NBSP}сум"
+    return title + (f" у {students}{NBSP}{'ученика' if students % 10 == 1 and students % 100 != 11 else 'учеников'}" if students > 1 else "")
+
+
+def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str, Any]]:
+    """The block «Появится долг …» (the money is handed out already) in the words of the server; ``None`` when nothing was handed out.  Rows: student · kind (возврат / перевод в «…») · day · sum · debt;
     ``debts`` is the list the screen sends back to confirm.  Only for a role that holds the money right (the caller)."""
     if not lines:
         return None
@@ -196,12 +208,14 @@ def issued_block(db: Session, lines: Sequence[IssuedLine], *, title: str = ISSUE
         to_name = names.get(UUID(line.debt_membership))
         rows.append({"membershipId": line.debt_membership, "sourceMembershipId": line.source_membership, "outflowId": line.outflow.id, "studentId": line.student_id,
                      "kind": "refund" if line.outflow.kind == bl.REFUND else "transfer", "kindText": KIND_TEXT.get(line.outflow.kind) or f"перевод в «{to_name}»", "date": line.outflow.on.isoformat(),
-                     "amount": line.outflow.amount, "debt": line.debt, "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name})
+                     "amount": line.outflow.amount, "debt": line.debt, "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name,
+                     "reasonText": reason_text("refund" if line.outflow.kind == bl.REFUND else "transfer", line.outflow.on, to_name)})
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
+    title = issued_title(total, students)
     return {"title": title, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
-            "text": f"{title}: всего {num(total)}{NBSP}сум ({students} {plural(students, 'ученик', 'ученика', 'учеников')})"}
+            "text": title}
 
 
 @dataclass(frozen=True)

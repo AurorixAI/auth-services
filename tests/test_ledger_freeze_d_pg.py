@@ -276,3 +276,79 @@ def test_d1_3_the_budget_of_the_badge_does_not_grow_with_the_groups_that_have_a_
     twenty = many(19)
     assert len(twenty) == len(one), (len(one), len(twenty))
     assert not [q for q in twenty if "FROM student_groups" in q and "lesson_series" not in q and "student_group_periods" not in q and "payments" in q]
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д2: the refusal of Б3 is seen in the window
+def test_d2_1_the_probes_of_a_leaving_and_of_a_transfer_say_a_lesson_that_waits_for_its_mark_in_a_200(world, fixed_today):
+    # hand: the package student of ``package_world`` (3 lessons marked) has the lesson Thu 12.11 15:00 that began and is not marked; 12.11 17:00 the probe of the leaving is 200 with ``lessonNotMarked`` {lesson: the lesson of 12.11, more: 0,
+    # students: [one], message: the words of the refusal}; the probe of the transfer is 200 with the same field; the WRITE stays 409.  After the mark the field is null.
+    from tests.money1b_helpers import clock_at
+    from tests.pg_world import give_group_price, make_group
+    from tests.test_ledger_freeze_b_pg import mark_present, package_world
+
+    g, s = package_world(world, fixed_today)
+    g2 = make_group(world.db, world.org, world.teacher, "Б")
+    give_group_price(world.db, g2, 800_000)
+    fixed_today(D(2026, 11, 12))
+    with clock_at("17:00"):
+        leave = owner(world).get(f"{API}/org/groups/{g.id}/students/{s.id}/leave-preview")
+        moved = owner(world).post(f"{API}/org/groups/{g2.id}/students/{s.id}", params={"mode": "transfer", "dry_run": "true"}, json={"from_group_id": str(g.id)})
+        written = owner(world).post(f"{API}/org/groups/{g.id}/students/{s.id}/leave", json={"settle": []})
+    assert leave.status_code == 200 and moved.status_code == 200 and written.status_code == 409
+    want = {"groupId": str(g.id), "groupName": "5А", "lessonId": "lesson-thu" if False else leave.json()["lessonNotMarked"]["lesson"]["lessonId"], "lessonDate": "2026-11-12", "startTime": "15:00", "endTime": "16:00"}
+    for body in (leave.json()["lessonNotMarked"], moved.json()["lessonNotMarked"]):
+        assert body["lesson"] == want and body["more"] == 0 and body["message"] == "Сначала отметьте урок чт 12.11 — затем уберите ученика"
+        assert [x["studentId"] for x in body["students"]] == [str(s.id)] and not any(ch.isdigit() for ch in body["message"].replace("12.11", ""))
+    assert written.json()["detail"]["lesson"] == want and written.json()["detail"]["message"] == leave.json()["lessonNotMarked"]["message"]          # the window and the write say the same
+    mark_present(world, g, s, D(2026, 11, 12), "lesson-thu" if False else want["lessonId"])
+    with clock_at("17:00"):
+        assert owner(world).get(f"{API}/org/groups/{g.id}/students/{s.id}/leave-preview").json()["lessonNotMarked"] is None
+
+
+def test_d2_2_the_archive_probe_says_and_n_more_and_keeps_the_money_of_the_other_group(world, fixed_today):
+    # hand: the package student has the lessons Thu 12.11 and Tue 17.11 not marked; he is also in the group «Вторая» (no lessons, 500 000 paid for it); 18.11 17:00 the probe of the archive is 200: ``lessonNotMarked`` «чт 12.11 и ещё 1»,
+    # ``memberships`` has BOTH groups (the money of the second one is there: 500 000 paid -> an advance 500 000 in a group with no lessons yet... counted by the book), the write is 409.
+    from tests.money1b_helpers import add, clock_at, set_schedule
+    from tests.pg_world import give_group_price, make_group
+    from tests.test_ledger_freeze_b_pg import package_world
+
+    g, s = package_world(world, fixed_today, "Архив")
+    second = make_group(world.db, world.org, world.teacher, "Вторая")
+    give_group_price(world.db, second, 500_000)
+    set_schedule(world, [], second)
+    add(world, s, group=second, mode="add")
+    fixed_today(D(2026, 11, 18))
+    with clock_at("17:00"):
+        r = owner(world).get(f"{API}/org/students/{s.id}/archive-preview")
+        w = owner(world).post(f"{API}/org/students/{s.id}/archive", json={"settle": []})
+    assert r.status_code == 200 and w.status_code == 409, (r.text, w.text)
+    body = r.json()
+    assert body["lessonNotMarked"]["message"] == "Сначала отметьте урок чт 12.11 и ещё 1 — затем уберите ученика" and body["lessonNotMarked"]["more"] == 1
+    assert {m["group_name"] for m in body["memberships"]} == {"5А", "Вторая"} and all(m["money"] is not None for m in body["memberships"])
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д3: the block of the debt - the title with the sum, the reason in a line
+def test_d3_1_the_block_of_the_money_handed_out_has_the_sum_in_the_title_and_a_reason_in_every_line(world, fixed_today):
+    # hand (Б-1, Timur): the refund 500 000 on 21.11; the pause taken off 05.12 makes 600 000 charged, 200 000 may be refunded: the debt 300 000 on the same group.
+    # title = text = «Появится долг 300 000 сум» (one student: no «у N учеников»); the line says «Возврат 21.11 больше, чем положено после изменения» (the DAY of the refund, not the day it was typed).
+    from tests.test_ledger_freeze_b_pg import timur, void_pause
+
+    g, s, pause = timur(world, fixed_today)
+    fixed_today(D(2026, 12, 5))
+    block = void_pause(world, pause, dry=True).json()["issued"]
+    nb = " "
+    assert block["title"] == block["text"] == f"Появится долг 300{nb}000{nb}сум"
+    assert [x["reasonText"] for x in block["lines"]] == ["Возврат 21.11 больше, чем положено после изменения"]
+
+
+def test_d3_2_the_title_of_several_students_and_the_reason_of_a_transfer():
+    from datetime import date
+
+    from src.auth import recalc_issued as ri
+
+    nb = " "
+    assert ri.issued_title(500_000, 1) == f"Появится долг 500{nb}000{nb}сум"
+    assert ri.issued_title(500_000, 3) == f"Появится долг 500{nb}000{nb}сум у 3{nb}учеников"
+    assert ri.issued_title(1_000_000, 21) == f"Появится долг 1{nb}000{nb}000{nb}сум у 21{nb}ученика"
+    assert ri.reason_text("transfer", date(2026, 11, 21), "6Б") == "Перевод 21.11 в «6Б» больше, чем положено после изменения"
+    assert ri.reason_text("refund", date(2026, 11, 5), None) == "Возврат 05.11 больше, чем положено после изменения"

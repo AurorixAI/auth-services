@@ -35,7 +35,6 @@ from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRM
 from .ops_rules import OpsError
 from .payments_texts import NBSP, num, plural
 
-ISSUED_TITLE = "Деньги уже выданы — после этого изменения у ученика возникнет долг"
 NEEDS_RIGHT_TEXT = "Изменение создаёт долг у ученика — нужно решение владельца или администратора с доступом к деньгам"
 REQUIRED_TEXT = "Изменение создаёт долг у ученика. Проверьте список и подтвердите его"
 CHANGED_TEXT = "Список долгов изменился: проверьте новый список и подтвердите его"
@@ -154,7 +153,7 @@ class IssuedWatch:
         self.now = ri.worlds_of(self.db, self.org_id, [UUID(m) for m in self.was], transfers=True)
         self.lines = grown_lines(self.was, self.now)
         self.measured = True
-        self.block = ri.issued_block(self.db, self.lines, title=ISSUED_TITLE)
+        self.block = ri.issued_block(self.db, self.lines)
         return self.block
 
     # ---------------------------------------------------------------------------------------------- the decision
