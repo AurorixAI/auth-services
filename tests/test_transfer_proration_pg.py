@@ -631,9 +631,12 @@ def test_f5_a_slot_added_after_the_leaving_moves_neither_part_of_the_share(pg_se
     assert (seg.amount, seg.lessons_in_part, seg.lessons_in_period) == (485_000, 9, 13)
 
 
-def test_f5_no_template_before_the_day_either_the_share_goes_by_days(pg_session, clock):
+def test_f5_no_lesson_of_the_stay_inside_it_the_share_is_zero_not_by_days(pg_session, clock):
     # the Mon / Wed / Fri slots of A are closed from 11.11 (the day he joined), Tue / Thu / Sat begin 05.12: no template acted on 02.12 or on any day of the period before it, and the stay has no lesson either:
-    # by days, 11.11 - 02.12 = 22 days of 30 -> 700 000 x 22 / 30 = 513 333 -> 513 000
+    # LEDGER-FREEZE А1 (the rule of the composition, accepted 08.12): the composition of the period is the schedule as it was WRITTEN when the period was agreed (11.11: the Mon / Wed / Fri slots are already stopped, the
+    # Tue / Thu / Sat ones are written 05.12 - after the agreement - so they are outside); what is left is the 3 lessons of the stay's own days that the schedule still had (M = 3).  Not a single lesson of them lies inside
+    # the stay 11.11 - 02.12 (the student has had none): 0 of 3 -> 700 000 x 0 / 3 = 0, by the LESSONS.  The student received no lesson - there is nothing to pay for (it was 22 days of 30 = 513 000 "by days", the
+    # rule that the composition replaced: «by days» is only for a period with no composition at all).
     w = build_org(pg_session)
     a, b, s, ma = world3(w, clock)
     clock.set("2026-11-10 12:00")
@@ -647,7 +650,7 @@ def test_f5_no_template_before_the_day_either_the_share_goes_by_days(pg_session,
     clock.set("2026-12-02 08:00")
     leave(w, s, a)
     seg = book(w, clock, s, a)[1]
-    assert (seg.basis, seg.amount) == ("days", 513_000)
+    assert (seg.basis, seg.amount, seg.lessons_in_part, seg.lessons_in_period) == ("lessons", 0, 0, 3)
 
 
 def test_f6_a_pay_from_chosen_today_goes_with_the_student_to_the_group_of_a_transfer_on_the_same_day(pg_session, clock):
