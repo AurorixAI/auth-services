@@ -20,6 +20,7 @@ from src.models.auth import Group, GroupAudit, GroupLessonTypeHistory, User
 from . import payment_status as ps
 from .payments_schemas import GroupLessonTypeChanged, GroupLessonTypes, LessonTypeImpact, LessonTypePut, LessonTypeRow, LessonTypeSheet
 from .payments_service import PaymentError, PaymentInvalid, PaymentNotFound, _person
+from .sheet_freeze import SheetFreeze
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +47,6 @@ class LessonTypeBook:
             return self._fallback.get(group_id) or "group"
         i = bisect_right(days, day)
         return self._types[group_id][i - 1] if i else self._types[group_id][0]
-
-    def with_group(self, group_id: UUID, rows: List[Tuple[date, str]]) -> "LessonTypeBook":
-        """The same book with the history of one group replaced ("what if", the impact of a change)."""
-        merged = {gid: list(zip(self._days[gid], self._types[gid])) for gid in self._days}
-        merged[group_id] = sorted(rows)
-        return LessonTypeBook(merged, self._fallback)
 
 
 def load_book(db: Session, groups: Iterable[Group]) -> LessonTypeBook:
@@ -111,7 +106,7 @@ class LessonTypeService:
         """A new type moves the pay of the teachers of the group backwards to ``valid_from``: not into a month whose sheet is saved (the owner reopens it first)."""
         from .closed_period import ClosedPeriods, group_teacher_ids
 
-        ClosedPeriods.of(self.db, org_id).assert_range_open(group_teacher_ids(self.db, group, valid_from, today), valid_from, today, "тип занятий")
+        ClosedPeriods.of(self.db, org_id).assert_range_open(group_teacher_ids(self.db, group, valid_from, today), valid_from, today, "вид занятий")
 
     def _write(self, org_id, group: Group, rows, valid_from: date, lesson_type: str, was: str, actor_id: str, actor_role: str, today: date) -> None:
         """One history row (valid_from, type), the mirror ``groups.lesson_type`` and the audit row - in the caller's transaction (no commit)."""
@@ -151,8 +146,6 @@ class LessonTypeService:
         self, org_id: str, group_id: UUID, actor_id: str, body: LessonTypePut, *, dry_run: bool = False, owner: bool = False,
         actor_role: str = "admin",
     ) -> GroupLessonTypeChanged:
-        from .payroll_service import PayrollService
-
         today = ps.business_today()
         try:
             valid_from = body.valid_from or today
@@ -168,14 +161,18 @@ class LessonTypeService:
             if effective.lesson_type == body.lesson_type:
                 self.db.rollback()
                 return self._out(group, today, dry_run=dry_run)                      # R: the same type from the same day - nothing
-            before_rows = [(r.valid_from, r.lesson_type) for r in rows]
-            after_rows = [(d, t) for d, t in before_rows if d != valid_from] + [(valid_from, body.lesson_type)]
             impact = None
+            freeze = SheetFreeze(self.db, org_id, valid_from).start()          # LEDGER-FREEZE Д: the saved sheets of the centre BEFORE the write, measured again AFTER it (a preview is the same write rolled back)
+            self._write(org_id, group, rows, valid_from, body.lesson_type, effective.lesson_type, actor_id, actor_role, today)
+            changed = freeze.measure()
+            closed = freeze.closed()
+            if closed is not None:          # the new kind moves a saved sheet of a CLOSED month (a teacher of another group, a transfer, a substitute): the one refusal of the closed month
+                from .closed_period import ClosedPeriods
+
+                raise ClosedPeriods.of(self.db, org_id).refusal(closed, "вид занятий")
             if owner:
-                changed = PayrollService(self.db).sheets_changed_by_lesson_type(org_id, group, after_rows, valid_from)
                 impact = LessonTypeImpact(stale_payroll_sheets=len(changed), stale_sheets=[
                     LessonTypeSheet(sheet_id=c["sheet_id"], month=c["month"], teacher_name=c["teacher_name"]) for c in changed])
-            self._write(org_id, group, rows, valid_from, body.lesson_type, effective.lesson_type, actor_id, actor_role, today)
             out = self._out(group, today, impact=impact, dry_run=dry_run)
             if dry_run:
                 self.db.rollback()

@@ -222,14 +222,20 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
     if not dry_run:
         return watch.around(lambda: write(False, confirmed))(), None, watch.block      # the write itself runs once and in its own order (the lock of the group first: MN-39); the effects are the business of the window before it
     out = write(True, confirmed)
+    preview = None
     try:
-        _, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, watch.around(lambda: write(False, True, True)), dry_run=True)
-    except Exception:
+        preview, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, watch.around(lambda: write(False, True, True)), dry_run=True)
+    except Exception as exc:
+        if getattr(exc, "code", None) == "PERIOD_CLOSED":          # LEDGER-FREEZE Д: the real write of the window moved a saved sheet of a closed month - that is the answer of the window (409), not «недоступно»
+            raise
         logger.exception("the effects of a price on the sheets could not be measured org=%s", user.get("org_id"))      # R3 К7: not silent; the answer says «недоступно»
         effects = money_effects.unavailable(False)
     if not watch.measured:          # the pass of the effects failed before the money handed out was read (its failure is only «недоступно»): the block is never guessed - it is measured on its own, errors out
         with money_effects.writes_rolled_back(db):
-            watch.around(lambda: write(False, True, True))()
+            preview = watch.around(lambda: write(False, True, True))()
+    if preview is not None:          # the sheets the window names are the ones the REAL write of the preview moved (``SheetFreeze``): the same write, rolled back
+        for key in ("stale_payroll_sheets", "stale_sheets"):
+            out["impact"][key] = preview["impact"][key]
     watch.refuse_without_right()
     return out, effects, watch.block
 
@@ -271,6 +277,8 @@ def set_group_price(
     В ответе — новая история и ``impact``: сколько учеников возьмут цену (``students_following``), у скольких
     индивидуальная (``students_with_override``) и сколько сохранённых ведомостей зарплаты станут «данные изменились»
     (``stale_payroll_sheets``; их список ``stale_sheets`` — только владельцу). ``?dry_run=1`` — только ``impact``.
+    LEDGER-FREEZE Д: ведомости меряет сама запись (до и после, в одной транзакции; окно ``dry_run`` — та же запись с откатом): запись, после которой
+    у сохранённой ведомости ЗАКРЫТОГО месяца меняется отпечаток, — 409 ``PERIOD_CLOSED`` (``month``, ``can_reopen``) с исправлением опечатки и без.
     LOGIC-A: ``impact.money`` - что изменится у денег (долг / аванс / «оплачено до»); цена задним числом, которая меняет начисление
     уже начавшегося периода у ученика с оплатами, - 409 ``PRICE_BACKDATE_WITH_PAYMENTS``.
 

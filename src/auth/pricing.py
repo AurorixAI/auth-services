@@ -52,10 +52,9 @@ FOR KEY SHARE on the student) is compatible with all three.  A deadlock that Pos
 
 Impact of a change of the group price (what the confirmation window shows): ``students_following`` (active
 students of the group who follow the group price on the day the change reaches them), ``students_with_override``
-(who do not) and ``stale_payroll_sheets`` - the saved payroll sheets that would change: for every month from
-``valid_from`` on that has a saved sheet with a line of this group, the data fingerprint of the sheet's teacher is
-computed twice, with the current prices and with the new one (``PayrollService.sheets_changed_by_group_price``);
-a sheet whose fingerprint differs would turn "данные изменились".  Payments already entered never change: the
+(who do not) and ``stale_payroll_sheets`` - the saved payroll sheets that the write moves: LEDGER-FREEZE Д - the write is MADE (flushed,
+inside its transaction) and the fingerprints of ALL the saved sheets of the centre from the month of the change on are calculated before and after it (``sheet_freeze.SheetFreeze``); a sheet whose
+fingerprint differs would turn "данные изменились", and in a CLOSED month it is a 409 ``PERIOD_CLOSED`` for every kind of write (a correction or not; the window says it too, it runs the same write and rolls it back).  Payments already entered never change: the
 amount is stored in the payment itself.
 
 Audit trail
@@ -125,6 +124,7 @@ from . import business_clock as bc
 from . import payment_status as ps
 from . import payments_texts
 from .payments_files import staff_name
+from .sheet_freeze import SheetFreeze
 
 logger = logging.getLogger(__name__)
 
@@ -915,8 +915,6 @@ class PricingService:
         the group (not archived) who follow the group price, and who carry an individual price.  ``owner_view``
         adds the list of the sheets (payroll is the owner's alone); the count is always given.
         """
-        from .payroll_service import PayrollService  # lazy: payroll pulls in the payments service
-
         rows = (
             self.db.query(StudentGroup.id)
             .join(Student, Student.id == StudentGroup.student_id)
@@ -934,24 +932,18 @@ class PricingService:
         with_override = sum(
             1 for mid in ids if (o := books.override_book(mid).at(reach)) is not None and o[1] is not None
         )
-        book = books.group_book(group.id).with_step(valid_from, amount)
-        sheets = PayrollService(self.db).sheets_changed_by_group_price(org_id, group.id, book, valid_from)
         return {
             "students_following": len(ids) - with_override,
             "students_with_override": with_override,
-            "stale_payroll_sheets": len(sheets),
-            "stale_sheets": [
-                {
-                    "sheet_id": s["sheet_id"],
-                    "month": s["month"],
-                    "teacher_id": s["teacher_id"],
-                    "teacher_name": s["teacher_name"],
-                }
-                for s in sheets
-            ]
-            if owner_view
-            else [],
+            "stale_payroll_sheets": 0,          # LEDGER-FREEZE Д: the sheets a write moves are MEASURED by the write itself (``measured``), the window gets them from the real write inside a rolled-back transaction
+            "stale_sheets": [],
         }
+
+    @staticmethod
+    def measured(impact: Dict[str, Any], changed: List[Dict[str, Any]], owner_view: bool) -> None:
+        """The sheets the write moved (``SheetFreeze.measure``) into ``impact``: the count for everybody, the list for the owner alone."""
+        impact["stale_payroll_sheets"] = len(changed)
+        impact["stale_sheets"] = [{"sheet_id": c["sheet_id"], "month": c["month"], "teacher_id": c["teacher_id"], "teacher_name": c["teacher_name"]} for c in changed] if owner_view else []
 
     # --------------------------------------------- LOGIC-A: the money effect of a price (decision 4)
 
@@ -1198,10 +1190,7 @@ class PricingService:
                 same_day = self.db.query(GroupPrice).filter(GroupPrice.group_id == group.id, GroupPrice.valid_from == valid_from).first()       # R3 Д6 (a): only the correction of a record of the SAME day with another sum
                 if same_day is None or int(same_day.amount) == amount:
                     raise PriceInvalid("Исправить можно только цену с той же датой «действует с» и другой суммой: для новой цены укажите новую дату", code="CORRECTION_NOT_APPLICABLE")
-                from .payroll_service import PayrollService  # lazy: payroll pulls in the payments service
-
                 self._refuse_forgiveness_to_advance(converted)                                                                                  # Б11.8 п. 9
-                self._refuse_closed(org_id, PayrollService(self.db).sheets_changed_by_group_price(org_id, group.id, book, valid_from))          # (б) a closed month is not bypassed
                 correction_reason = check_correction_reason(correction_reason) if not dry_run else clean_text(correction_reason)           # (в)
                 impact["correction"] = {"students": released, "reason": correction_reason}
                 blocked = []
@@ -1209,6 +1198,8 @@ class PricingService:
             if dry_run:
                 self.db.rollback()
                 return {"dry_run": True, "impact": impact, "current": None, "history": None}
+            freeze = None if first_price_of_new_group else SheetFreeze(self.db, org_id, valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write (a group that is being created has no past)
+            changed: List[Dict[str, Any]] = []
             now, actor = _utcnow(), _uuid(actor_id)
             row = (
                 self.db.query(GroupPrice)
@@ -1244,6 +1235,10 @@ class PricingService:
                         )
                     )
                 self.db.flush()
+                if freeze is not None:
+                    changed = freeze.measure()
+                    self._refuse_closed(freeze.closed())          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind (the caller rolls back)
+                    self.measured(impact, changed, owner_view)
                 _add_audit(
                     self.db,
                     org_id=group.org_id,
@@ -1290,16 +1285,15 @@ class PricingService:
         out.update({"dry_run": False, "impact": impact})
         return out
 
-    def _refuse_closed(self, org_id: str, sheets: List[Dict[str, Any]]) -> None:
-        """Money-1 R3 Д6 (б): a correction of a price does not bypass a CLOSED month of a teacher - 409 ``PERIOD_CLOSED`` that says to reopen it (the rule of the closed month is one: ``closed_period``)."""
-        from .closed_period import ClosedPeriods, month_title
+    @staticmethod
+    def _refuse_closed(closed: Optional[Any]) -> None:
+        """Money-1 R3 Д6 (б), LEDGER-FREEZE Д: a write of a price does not move a saved sheet of a CLOSED month of a teacher - 409 ``PERIOD_CLOSED`` that says to reopen it (the rule of the closed month is one: ``closed_period``).
+        ``closed``: ``SheetFreeze.closed()`` - the closed month of the first moved sheet, ``None`` when there is none."""
+        from .closed_period import month_title
 
-        periods = ClosedPeriods.of(self.db, org_id)
-        for sheet in sheets:
-            first = date.fromisoformat(f"{sheet['month']}-01")
-            if periods.closed_for([sheet["teacher_id"]], first) is not None:
-                raise PriceConflict(f"Зарплата за {month_title(first)} уже сохранена, месяц закрыт. Чтобы исправить цену, переоткройте месяц",
-                                    code="PERIOD_CLOSED", month=first.strftime("%Y-%m"), can_reopen=True)
+        if closed is not None:
+            raise PriceConflict(f"Зарплата за {month_title(closed.month)} уже сохранена, месяц закрыт. Чтобы исправить цену, переоткройте месяц",
+                                code="PERIOD_CLOSED", month=closed.month.strftime("%Y-%m"), can_reopen=True)
 
     def _lock_membership(self, org_id: str, membership_id: UUID, *, lock: bool = True) -> Tuple[Student, StudentGroup]:
         """The lock order of an individual price (module docstring): student -> group -> membership, every one FOR NO
@@ -1463,24 +1457,18 @@ class PricingService:
             money, blocked, converted = self.money_impact(
                 org_id, [membership.id], valid_from=valid_from, today=today,
                 what_if=lambda books: books.with_override_books({membership.id: new_book}))
-            from .payroll_service import PayrollService  # lazy: payroll pulls in the payments service
-
-            sheets = PayrollService(self.db).sheets_changed_by_override(org_id, membership, new_book, valid_from)
             released = len(blocked) if correction else 0
             if correction:                                                        # Money-1 V3: a typo of the individual price; R3 Д6: the same four conditions as for the price of a group
                 same_day = next((r for d, r_amount, r_reason in old_book._rows if d == valid_from for r in [(r_amount, r_reason)]), None)
                 if same_day is None or (same_day[0] == amount and (same_day[1] or None) == (reason or None)):
                     raise PriceInvalid("Исправить можно только цену с той же датой «действует с» и другой суммой или причиной: для новой цены укажите новую дату", code="CORRECTION_NOT_APPLICABLE")
                 self._refuse_forgiveness_to_advance(converted)                                                                                  # Б11.8 п. 9
-                self._refuse_closed(org_id, sheets)
                 correction_reason = check_correction_reason(correction_reason or reason) if not dry_run else clean_text(correction_reason or reason)      # also for «вернуть цену группы»
                 blocked = []
             self._refuse_backdate(blocked)
             impact = {
                 "students_following": 1 if amount is None else 0, "students_with_override": 0 if amount is None else 1,
-                "stale_payroll_sheets": len(sheets),
-                "stale_sheets": [{"sheet_id": s["sheet_id"], "month": s["month"], "teacher_id": s["teacher_id"],
-                                  "teacher_name": s["teacher_name"]} for s in sheets] if owner_view else [],
+                "stale_payroll_sheets": 0, "stale_sheets": [],          # LEDGER-FREEZE Д: measured by the write itself below (``measured``)
                 "money": money, "warnings": warnings, "correction": {"students": released, "reason": reason} if correction else None}
             if dry_run:
                 self.db.rollback()
@@ -1493,11 +1481,15 @@ class PricingService:
                 out = self.override_history(org_id, membership_id)
                 out.update({"dry_run": False, "impact": impact})
                 return out
+            freeze = SheetFreeze(self.db, org_id, valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write
             write_override(
                 self.db, membership.id, actor_id, amount=amount, valid_from=valid_from, reason=reason,
                 seen_before=requested_at,
                 extra={"correction_reason": correction_reason, "corrected_with_payments": released} if correction else None,
             )
+            self.db.flush()
+            self.measured(impact, freeze.measure(), owner_view)
+            self._refuse_closed(freeze.closed())          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()

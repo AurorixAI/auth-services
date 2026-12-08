@@ -665,9 +665,6 @@ class PayrollService:
         *,
         teacher_ids: Optional[Set[UUID]] = None,
         with_open: bool = False,
-        group_books: Optional[Dict[UUID, pricing.GroupBook]] = None,
-        type_rows: Optional[Dict[UUID, List[Tuple[date, str]]]] = None,
-        override_books: Optional[Dict[UUID, "pricing.OverrideBook"]] = None,
         price_base: Optional[str] = None,
     ) -> MonthSeed:
         """Everything the month's calculation needs, in a fixed number of queries.
@@ -680,8 +677,7 @@ class PayrollService:
         7. the schedule of those groups (lesson times);
         8. the price history of those groups and memberships (two queries) - every lesson is priced in memory.
 
-        ``group_books`` replaces the price history of some groups ("what if", see ``sheets_changed_by_group_price``); ``type_rows``
-        the history of the lesson types of some groups (``sheets_changed_by_lesson_type``).
+        LEDGER-FREEZE Д: there is no "what if" with replaced price books here any more - the saved sheets a price or a kind of lessons moves are MEASURED by the write itself (``sheet_freeze.SheetFreeze``).
 
         LOGIC-A: the divisor is the one of the MONTH (F7); the price of a lesson is the price of the period / package that carries it
         (F1: what the student is charged - ``LessonCover.price``); the kind of lessons is the one of the DAY of the lesson (F14), so the
@@ -811,14 +807,8 @@ class PayrollService:
             org_id, [membership.id for membership, _ in memberships.values()], first, last
         )
         books = pricing.load_books(self.db, group_ids, [membership.id for membership, _ in memberships.values()])
-        if group_books:
-            books = books.with_group_books(group_books)
-        if override_books:
-            books = books.with_override_books(override_books)
         times = self._lesson_times([groups[gid] for gid in group_ids if gid in groups], first, last)
         types = lesson_types.load_book(self.db, groups.values())
-        for gid, rows_ in (type_rows or {}).items():
-            types = types.with_group(gid, rows_)
 
         for (teacher_id, group_id), lessons in by_pair.items():
             group = groups.get(group_id)
@@ -2118,130 +2108,6 @@ class PayrollService:
             row["changes"].append(f"{origin} вместо ручной {was}")
             found = True
         return found
-
-    # ---------------------------------------------------- price changes (#105)
-
-    def sheets_changed_by_group_price(
-        self, org_id: str, group_id: UUID, book: pricing.GroupBook, since: date
-    ) -> List[Dict[str, Any]]:
-        """Saved sheets that would turn "данные изменились" if the price history of ``group_id`` were ``book``.
-
-        Candidates: the saved sheets of the months from ``since`` on that have a line of this group.  For each
-        month the data fingerprint of those teachers is computed twice - with the prices as they are and with
-        ``book`` - and a sheet is listed when the two differ (a change that touches no lesson of the sheet, or
-        only a student with an individual price, leaves the fingerprint alone).  Reads only.
-        """
-        rows = (
-            self.db.query(PayrollSheet.id, PayrollSheet.teacher_id, PayrollSheet.period_month)
-            .filter(
-                PayrollSheet.org_id == org_id,
-                PayrollSheet.period_month >= since.replace(day=1),
-                PayrollSheet.lines.contains([{"group_id": str(group_id)}]),
-            )
-            .order_by(PayrollSheet.period_month, PayrollSheet.teacher_id)
-            .all()
-        )
-        by_month: Dict[date, List[Any]] = {}
-        for row in rows:
-            by_month.setdefault(row.period_month, []).append(row)
-        names = self._names(row.teacher_id for row in rows)
-        changed: List[Dict[str, Any]] = []
-        for first, sheets in by_month.items():
-            last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
-            teachers = {row.teacher_id for row in sheets}
-            try:
-                now = self._collect(org_id, first, last, teacher_ids=teachers)
-                then = self._collect(org_id, first, last, teacher_ids=teachers, group_books={group_id: book})
-            except PayrollBasisRequired:                     # no basis: no payroll part in the answer of a price change (B1, Б3)
-                continue
-            for row in sheets:
-                before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
-                empty = fingerprint_of(first, row.teacher_id, [])
-                if (before.fingerprint if before and before.fingerprint else empty) != (
-                    after.fingerprint if after and after.fingerprint else empty
-                ):
-                    changed.append(
-                        {
-                            "sheet_id": str(row.id),
-                            "month": month_label(first),
-                            "teacher_id": str(row.teacher_id),
-                            "teacher_name": names.get(row.teacher_id),
-                        }
-                    )
-        return changed
-
-    def sheets_changed_by_override(self, org_id: str, membership: StudentGroup, book: "pricing.OverrideBook", since: date) -> List[Dict[str, Any]]:
-        """Saved sheets that would turn "данные изменились" if the exception history of ``membership`` were ``book`` (same comparison)."""
-        sheets = (
-            self.db.query(PayrollSheet.id, PayrollSheet.teacher_id, PayrollSheet.period_month)
-            .filter(
-                PayrollSheet.org_id == org_id,
-                PayrollSheet.period_month >= since.replace(day=1),
-                PayrollSheet.lines.contains([{"membership_id": str(membership.id)}]),
-            )
-            .order_by(PayrollSheet.period_month, PayrollSheet.teacher_id)
-            .all()
-        )
-        names = self._names(s.teacher_id for s in sheets)
-        changed: List[Dict[str, Any]] = []
-        by_month: Dict[date, List[Any]] = {}
-        for row in sheets:
-            by_month.setdefault(row.period_month, []).append(row)
-        for first, items in by_month.items():
-            last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
-            teachers = {row.teacher_id for row in items}
-            try:
-                now = self._collect(org_id, first, last, teacher_ids=teachers)
-                then = self._collect(org_id, first, last, teacher_ids=teachers, override_books={membership.id: book})
-            except PayrollBasisRequired:
-                continue
-            for row in items:
-                before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
-                empty = fingerprint_of(first, row.teacher_id, [])
-                if (before.fingerprint if before and before.fingerprint else empty) != (
-                    after.fingerprint if after and after.fingerprint else empty
-                ):
-                    changed.append({"sheet_id": str(row.id), "month": month_label(first), "teacher_id": str(row.teacher_id),
-                                    "teacher_name": names.get(row.teacher_id)})
-        return changed
-
-    def sheets_changed_by_lesson_type(
-        self, org_id: str, group: Group, rows: List[Tuple[date, str]], since: date
-    ) -> List[Dict[str, Any]]:
-        """Saved sheets that would turn "данные изменились" if the lesson-type history of ``group`` were ``rows`` (F14): the same
-        two-fingerprint comparison as ``sheets_changed_by_group_price``.  Reads only."""
-        sheets = (
-            self.db.query(PayrollSheet.id, PayrollSheet.teacher_id, PayrollSheet.period_month)
-            .filter(
-                PayrollSheet.org_id == org_id,
-                PayrollSheet.period_month >= since.replace(day=1),
-                PayrollSheet.lines.contains([{"group_id": str(group.id)}]),
-            )
-            .order_by(PayrollSheet.period_month, PayrollSheet.teacher_id)
-            .all()
-        )
-        names = self._names(s.teacher_id for s in sheets)
-        changed: List[Dict[str, Any]] = []
-        by_month: Dict[date, List[Any]] = {}
-        for row in sheets:
-            by_month.setdefault(row.period_month, []).append(row)
-        for first, items in by_month.items():
-            last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
-            teachers = {row.teacher_id for row in items}
-            try:
-                now = self._collect(org_id, first, last, teacher_ids=teachers)
-                then = self._collect(org_id, first, last, teacher_ids=teachers, type_rows={group.id: rows})
-            except PayrollBasisRequired:
-                continue
-            for row in items:
-                before, after = now.teachers.get(row.teacher_id), then.teachers.get(row.teacher_id)
-                empty = fingerprint_of(first, row.teacher_id, [])
-                if (before.fingerprint if before and before.fingerprint else empty) != (
-                    after.fingerprint if after and after.fingerprint else empty
-                ):
-                    changed.append({"sheet_id": str(row.id), "month": month_label(first), "teacher_id": str(row.teacher_id),
-                                    "teacher_name": names.get(row.teacher_id)})
-        return changed
 
     # --------------------------------------------------------------- export
 
