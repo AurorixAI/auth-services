@@ -1472,6 +1472,36 @@ class GroupScheduleAudit(Base):
     )
 
 
+class LessonSeriesDecision(Base):
+    """LEDGER-FREEZE В1: the decisions of the centre about a WEEKLY slot (a series) of a group in the monthly modes of payment - one row per slot, written in the very transaction that adds it.
+
+    ``students``: the new lessons of the series (those of a period whose composition does not hold the slot, ``schedule_composition``) are ``free`` or ``paid`` for the students; ``wait`` = nobody has decided yet (the owner and an
+    administrator with the right of money choose when adding; a teacher and an administrator without it leave ``wait``).  ``payroll``: ``include`` (the lessons are paid to the teacher as ordinary held lessons) / ``none`` / ``wait``.
+    ``students_at`` is the MOMENT of the first decision ``paid`` of the students: the lessons that began before it stay free (nothing is charged backdated)."""
+
+    __tablename__ = "lesson_series_decisions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    org_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    group_id = Column(UUID(as_uuid=True), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False)
+    lesson_id = Column(String(100), nullable=False)
+    students = Column(String(8), nullable=False, default="wait", server_default="wait")
+    payroll = Column(String(8), nullable=False, default="wait", server_default="wait")
+    added_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    added_at = Column(DateTime, default=bc.utc_now, nullable=False)
+    students_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    students_at = Column(DateTime, nullable=True)
+    payroll_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    payroll_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "lesson_id", name="uq_lesson_series_decisions_slot"),
+        CheckConstraint("students IN ('wait', 'free', 'paid')", name="ck_lesson_series_decisions_students"),
+        CheckConstraint("payroll IN ('wait', 'include', 'none')", name="ck_lesson_series_decisions_payroll"),
+        Index("idx_lesson_series_decisions_org", "org_id"),
+    )
+
+
 # ============================================================================
 # STUDENT PAYMENTS (N13 P2)
 # ============================================================================
