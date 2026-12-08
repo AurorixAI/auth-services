@@ -13,12 +13,16 @@ Four more lists are made by the NEW image alone (they are the cases that the rul
 * ``crossing_archive`` - a stay of a membership that overlaps an archive interval of its group (the denominator of a closed stay no longer depends on it; expected: none);
 * the transfers that carried an «advance of a forgiveness» are the memberships whose ``transferred_out`` changed (the carried sum is derived, never stored); the receiving membership shows it in ``transferred_in``.
 
+LEDGER-FREEZE А4 (the release does not change what is closed - lesson 234): ``dump`` marks every membership that has NO open stay (``closed``); ``closed_gate(before, after, allow, head)`` prints the CLOSED totals (charged, debt,
+advance, carried: «было -> станет») and ``CLOSED-UNCHANGED OK <head>`` ONLY when no closed membership changed or each one that changed stands in the file of the decisions of the release (``--allow``: ``membership | reason | whose
+decision | date``, one per line, ``#`` for a comment); else the list of the changed closed memberships and the exit code of the script is not 0.
+
 Only counters, ids and sums - no names."""
 from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID
 
 from sqlalchemy import text
@@ -32,6 +36,7 @@ from . import ledger_service as ls
 from . import payment_status as ps
 from . import schedule_rules
 
+CLOSED_FIELDS = ("charged", "debt", "advance", "transferred_out", "transferred_in")      # the closed totals of the gate: what the family owes, holds and carried
 FIELDS = ("charged", "debt", "advance", "refundable", "written_off", "covered_through", "lessons_left", "transferred_out", "transferred_in")
 CHUNK = 150
 
@@ -42,6 +47,12 @@ def _row(ledger) -> Dict[str, Any]:
         "written_off_granted": int(getattr(ledger, "written_off_granted", ledger.written_off)),
         "covered_through": ledger.covered_through.isoformat() if ledger.covered_through else None,
         "lessons_left": ledger.lessons.left if ledger.lessons else None, "transferred_out": int(ledger.transferred_out), "transferred_in": int(ledger.transferred_in)}
+
+
+def _closed(entry) -> bool:
+    """LEDGER-FREEZE А4: the membership has NO open stay (every stay of its ledger ended) - a closed calculation: the release must not move it."""
+    stays = entry.inp.stays if entry.inp is not None else ()
+    return bool(stays) and all(s.last is not None for s in stays)
 
 
 def _crossing(entry) -> List[str]:
@@ -101,7 +112,7 @@ def dump(db: Session, org_ids: Optional[Iterable[Any]] = None, today: Optional[d
             loader = ls.LedgerLoader(db, str(org_id), today)
             for entry in loader.run(ids[start:start + CHUNK]):
                 key = str(entry.membership.id)
-                out["memberships"][key] = {"org": str(org_id), **_row(entry.ledger)}
+                out["memberships"][key] = {"org": str(org_id), **_row(entry.ledger), "closed": _closed(entry)}
                 out["refunds_over_limit"].extend(_refunds_over_limit(loader, entry))
                 paused = _om_pause_forgiven(entry)
                 if paused:
@@ -132,6 +143,53 @@ def diff(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
     summary.extend(f"OM PAUSE + FORGIVENESS membership={c['membership']} pauses={c['pauses']} granted={c['granted']}" for c in after.get("om_pause_forgiven", []))
     summary.extend(f"CROSSES ARCHIVE membership={c['membership']} stays={','.join(c['stays'])}" for c in after["crossing_archive"])
     return summary + lines
+
+
+def parse_allow(lines: Iterable[str]) -> Tuple[Dict[str, Tuple[str, str, str]], List[str]]:
+    """The file of the decisions of the release: ``membership | reason | whose decision | date`` per line (``#`` starts a comment).  ``({membership: (reason, who, date)}, the lines that are not whole)`` - a line with an empty
+    field allows nothing and is named."""
+    allowed: Dict[str, Tuple[str, str, str]] = {}
+    broken: List[str] = []
+    for number, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) != 4 or not all(parts):
+            broken.append(f"line {number}: a decision needs «membership | reason | whose decision | date»")
+            continue
+        allowed[parts[0]] = (parts[1], parts[2], parts[3])
+    return allowed, broken
+
+
+def closed_gate(before: Dict[str, Any], after: Dict[str, Any], allow: Optional[Dict[str, Tuple[str, str, str]]] = None, head: str = "", broken: Sequence[str] = ()) -> Tuple[bool, List[str]]:
+    """LEDGER-FREEZE А4 (lesson 234): the gate of the release for the CLOSED memberships (the ones that have no open stay in either file).  Returns ``(ok, lines)``: the totals of the closed, one line per closed membership that
+    changed (with the decision that allows it, or ``NOT ALLOWED``), and the last line - ``CLOSED-UNCHANGED OK <head>`` when no closed membership changed or every changed one stands in ``allow``; else ``CLOSED-UNCHANGED FAILED``."""
+    allow = allow or {}
+    keys = sorted(k for k in set(before["memberships"]) | set(after["memberships"]) if (before["memberships"].get(k) or {}).get("closed") or (after["memberships"].get(k) or {}).get("closed"))
+    lines: List[str] = []
+    totals = {f: [0, 0] for f in CLOSED_FIELDS}
+    changed: List[str] = []
+    for key in keys:
+        old, new = before["memberships"].get(key), after["memberships"].get(key)
+        for f in CLOSED_FIELDS:
+            totals[f][0] += int((old or {}).get(f) or 0)
+            totals[f][1] += int((new or {}).get(f) or 0)
+        if old is None or new is None:
+            changed.append(key)
+            lines.append(f"CLOSED {key} {'NEW' if old is None else 'GONE'} in the second file")
+            continue
+        moves = [f"{f}: {old.get(f)} -> {new.get(f)}" for f in CLOSED_FIELDS if old.get(f) != new.get(f)]
+        if moves:
+            changed.append(key)
+            reason = allow.get(key)
+            lines.append(f"CLOSED {key} org={new.get('org')} " + "; ".join(moves) + (f" | ALLOWED: {reason[0]} ({reason[1]}, {reason[2]})" if reason else " | NOT ALLOWED"))
+    head_line = "CLOSED totals closed=%d changed=%d " % (len(keys), len(changed)) + " ".join(f"{f} {a} -> {b}" for f, (a, b) in totals.items())
+    open_ones = [k for k in changed if k not in allow]
+    ok = not open_ones and not broken
+    lines = [head_line, *lines, *(f"BROKEN DECISION {b}" for b in broken)]
+    lines.append(f"CLOSED-UNCHANGED OK {head}".rstrip() if ok else f"CLOSED-UNCHANGED FAILED not_allowed={len(open_ones)} broken={len(broken)}")
+    return ok, lines
 
 
 def save(path: str, data: Dict[str, Any]) -> None:
