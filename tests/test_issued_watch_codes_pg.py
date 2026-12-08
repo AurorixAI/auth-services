@@ -15,7 +15,7 @@ from sqlalchemy import event
 from src.models.auth import Group, OrganizationMember, StudentGroup
 from tests.test_payment_carry_over_pg import engine  # noqa: F401  (engine = fixture)
 from tests.pg_world import (  # noqa: F401  (fixtures)
-    give_group_price, make_client, make_group, make_student, needs_pg, pg_session, world,
+    business_today, give_group_price, make_client, make_group, make_student, needs_pg, pg_session, world,
 )
 
 pytestmark = [needs_pg, pytest.mark.time_limit(90)]          # a request that queues behind a held lock stops at the lock timeout (1.5 s); the whole test has its own limit (LESSONS 210-211)
@@ -84,7 +84,7 @@ def _places(w):
     """``name -> (method, path, body, the places where the code stands)``: every place of ``IssuedWatch(`` that takes a code the caller wrote."""
     fm = str(_foreign_membership(w).id)
     fg = str(w.foreign_group.id)
-    today = date.today().isoformat()
+    today = business_today().isoformat()
     return {
         # place: router.py add_student_to_group (the group in the path is a plain string)
         "add_student_with_an_opening": [
@@ -106,7 +106,7 @@ def _places(w):
         "payment_restore": [("POST", f"{API}/org/payments/{{GU}}/restore", {"reason": "проверка"})],
         "opening_put": [("PUT", f"{API}/org/memberships/{{MU}}/opening-balance", {"debt_amount": 1000, "debt_on": "2026-01-01"})],
         "opening_void": [("POST", f"{API}/org/opening-balances/{{GU}}/void", {"reason": "проверка"})],
-        "pause_create": [("POST", f"{API}/org/memberships/{{MU}}/pauses", {"first_day": today, "last_day": (date.today() + timedelta(days=3)).isoformat(), "reason": "проверка"})],
+        "pause_create": [("POST", f"{API}/org/memberships/{{MU}}/pauses", {"first_day": today, "last_day": (business_today() + timedelta(days=3)).isoformat(), "reason": "проверка"})],
         "pause_patch": [("PATCH", f"{API}/org/pauses/{{GU}}", {"reason": "проверка"})],
         "pause_void": [("POST", f"{API}/org/pauses/{{GU}}/void", {"reason": "проверка"})],
         "day_off_void": [("POST", f"{API}/org/days-off/{{GU}}/void", {"reason": "проверка"})],
@@ -187,7 +187,7 @@ def test_a_pause_that_overlaps_at_the_final_commit_is_a_409_never_a_500(world, m
     from sqlalchemy.exc import IntegrityError
 
     membership = world.db.query(StudentGroup).filter_by(student_id=world.students[0].id, group_id=world.group.id).one()
-    first = date.today() + timedelta(days=2)
+    first = business_today() + timedelta(days=2)
     body = {"first_day": first.isoformat(), "last_day": (first + timedelta(days=3)).isoformat(), "reason": "проверка"}
     original = world.db.commit
 
@@ -223,5 +223,5 @@ def test_a_deadlock_of_the_adding_with_an_opening_keeps_its_old_answer(world, mo
     monkeypatch.setattr(AuthService, "add_student_to_group", dead)
     other = make_group(world.db, world.org, world.teacher2, "Вторая")
     world.db.commit()
-    r = _owner(world).post(f"{API}/org/groups/{other.id}/students/{world.students[0].id}?mode=add", json={"opening_balance": {"debt_amount": 1000, "debt_on": date.today().isoformat()}})
+    r = _owner(world).post(f"{API}/org/groups/{other.id}/students/{world.students[0].id}?mode=add", json={"opening_balance": {"debt_amount": 1000, "debt_on": business_today().isoformat()}})
     assert r.status_code == 409 and r.json()["detail"] == CONCURRENT_EDIT_MESSAGE, r.text
