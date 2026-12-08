@@ -4389,7 +4389,7 @@ class AuthService:
         org_id: str,
         req: CreateLessonRequest,
         *,
-        actor_id: Optional[str] = None,
+        actor_id: str,
         is_org_admin: bool = False,
     ) -> ScheduleLessonResponse:
         """A new weekly slot with its "valid from" date (LOGIC-B O1 / O11): see ``schedule_rules.ScheduleRules.create_lesson``."""

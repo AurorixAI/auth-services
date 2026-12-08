@@ -582,3 +582,234 @@ def test_g2_13_the_file_of_the_statement_has_the_new_lessons_row_in_the_words_of
     assert r.status_code == 200, r.text[:200]
     cells = [(c.value) for sheet_row in load_workbook(io.BytesIO(r.content)).active.iter_rows() for c in sheet_row if c.value is not None]
     assert any(isinstance(c, str) and row["sub"].replace("\u00a0", " ") in c for c in cells) and any(isinstance(c, str) and c.startswith("Новые уроки") for c in cells) and 200_000 in cells, ([repr(c) for c in cells if isinstance(c, str) and "18.11" in c], repr(row["sub"]))
+
+
+# ---------------------------------------------------------------------------------------------------------------- Г1-г: у каждого слота есть запись решения
+def test_g1g_a_slot_added_in_a_package_centre_has_the_record_free_and_include_with_nobody_deciding(world, fixed_today):
+    # hand: the centre counts by packages: the Wednesday added through the route has a record at once - students «free», payroll «include» - like the slots of before (the migration): nobody decided (no author of the decision), no
+    # line of the journal «решение по новым урокам», no block in the answer.  Nothing waits for a decision.
+    from src.models.auth import OrgMoneyAudit
+
+    g = stand(world, fixed_today, period_mode="lessons", lessons_per_payment=8)
+    made = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18")
+    assert made["newLessons"] is None
+    row = row_of(world, g, made["id"])
+    assert (row.students, row.payroll) == ("free", "include") and row.students_by is None and row.payroll_by is None and row.added_by == world.owner.id
+    assert row.students_at is not None and row.payroll_at is not None
+    assert world.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == world.org.id, OrgMoneyAudit.action == "series_decided").count() == 0
+    assert waiting_series(world) == []
+
+
+def test_g1g_a_slot_of_the_package_era_in_a_centre_that_went_over_to_the_month_the_same_day_is_paid_and_the_sheet_is_saved(world, fixed_today):
+    # hand (the chain of ONE day c = Wed 18.11): 10:00 the Wednesday 16:00 is added in a package centre; 14:00 the centre goes over to the personal month; the lesson of 18.11 is held (16:00, marked at 18:00).  The record
+    # «free / include» was written at 10:00: the pair of the student is paid to the teacher, nothing waits, the sheet of November is saved (no SERIES_NOT_DECIDED), the student pays nothing for the lesson separately (a lesson of a
+    # slot with the decision «free» is no «new lesson» of the piece).
+    from types import SimpleNamespace
+
+    from tests.test_payroll_pg import save
+    from tests.test_regime_preview_pg import put
+
+    g = stand(world, fixed_today, period_mode="lessons", lessons_per_payment=8)
+    s = student(world, fixed_today, g, "Аля", D(2026, 11, 2))
+    paid(world, fixed_today, s, g, 800_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 18))
+    with clock_at("10:00"):
+        r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": 3, "startTime": "16:00", "endTime": "17:00", "validFrom": "2026-11-18", "format": "offline"})
+    assert r.status_code == 201, r.text
+    wed = r.json()["id"]
+    with clock_at("14:00"):
+        put(world, {"period_mode": "calendar", "billing_anchor": "payment_date"}, dry=False)
+    hold(world, fixed_today, g, wed, D(2026, 11, 18), owner(world), [s], hhmm="18:00")
+    assert (row_of(world, g, wed).students, row_of(world, g, wed).payroll) == ("free", "include")
+    fixed_today(D(2026, 12, 2))
+    assert waiting_series(world) == []
+    states, _ = pair_states(world)
+    assert states[("Аля", "2026-11-18")][0] == "counted", states
+    save(world, SimpleNamespace(label="2026-11"))          # 201: the sheet is saved, nothing waits
+    assert series_piece(led(world, s, g, D(2026, 12, 2))) == []
+
+
+# ---------------------------------------------------------------------------------------------------------------- Г1-в: сеть под удержанной записью
+def test_g1v_net_a_full_rollback_inside_a_held_action_that_comes_back_normally_is_an_error_with_the_place(world, caplog):
+    from src.auth import money_effects as me
+
+    db = world.db
+    with caplog.at_level("ERROR"):
+        with pytest.raises(me.HeldRollback) as caught:
+            with me.commits_held(db):
+                db.rollback()                        # the action loses what was written and answers «done»
+    assert not isinstance(caught.value, (RuntimeError, ValueError))          # NOT a 503 / 400 of the roads of a mark and of an adding
+    assert "test_g1v_net_a_full_rollback_inside" in caplog.text                # the stack of the place is in the journal
+    assert "rollback" not in db.__dict__ and "commit" not in db.__dict__ and "rollback_stacks" not in db.info
+
+
+def test_g1v_net_a_flying_exception_is_never_replaced_a_savepoint_and_a_rollback_after_the_block_are_not_counted(world):
+    from src.auth import money_effects as me
+
+    db = world.db
+    with pytest.raises(KeyError):
+        with me.commits_held(db):
+            db.rollback()
+            raise KeyError("the action's own error")
+    with me.commits_held(db):
+        with db.begin_nested() as savepoint:
+            savepoint.rollback()                  # a savepoint is how a failed read takes back only itself
+    db.rollback()                                 # a rollback after the block is the caller's
+    # the nesting: the inner block remembers where the list stood - ONE rollback is ONE entry, whichever block counts it
+    with pytest.raises(me.HeldRollback):
+        with me.commits_held(db):
+            with me.writes_rolled_back(db):
+                pass                              # the preview ends with ITS rollback, inside the held action: it is the full rollback of the session all the same
+    original = db.rollback
+    db.rollback = lambda: original()              # something (a test, a wrapper) put its own ``rollback`` on the session: it comes back
+    try:
+        with me.commits_held(db):
+            pass
+        assert "rollback" in db.__dict__
+    finally:
+        db.__dict__.pop("rollback", None)
+
+
+def test_g1v_net_a_preview_that_rolls_back_inside_itself_only_warns(world, caplog):
+    from src.auth import money_effects as me
+
+    with caplog.at_level("WARNING"):
+        with me.writes_rolled_back(world.db):
+            world.db.rollback()
+    assert "a preview action rolled the whole session back" in caplog.text
+
+
+def refunded_world(world, fixed_today):
+    """``excused_world`` of the part Б (X left with 500 000 refunded) and the student Y who stays also has money handed out: a refund of 100 000 (Y paid 800 000, 4 lessons = 400 000 spent).  The check of the money handed out
+    is on for the memberships of the group (a refund exists); Y is the participant the actions below touch."""
+    from tests.test_ledger_freeze_b_pg import excused_world
+
+    g, x, y, excuse = excused_world(world, fixed_today)
+    fixed_today(D(2026, 11, 13))
+    r = owner(world).post(f"{API}/org/memberships/{membership(world, y, g).id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "Вернули лишнее"})
+    assert r.status_code == 201, r.text
+    return g, x, y, excuse
+
+
+def test_g1v_site_a_repeat_of_a_returned_lesson_gives_the_old_answer_not_a_500(world, fixed_today):
+    # place: lesson_return.py (the lesson is not held any more: a repeat, nothing is written).  The first return passes, the same request again is 200 ``changed: false`` - under the check, with money handed out
+    from src.models.auth import GroupAttendance
+
+    g, x, y, excuse = refunded_world(world, fixed_today)
+    fixed_today(D(2026, 11, 13))
+    world.db.expire_all()
+    row = world.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-11-12", lesson_id="s4").one()
+    body = {"lessonDate": "2026-11-12", "lessonId": "s4", "reason": "Урока не было", "expectedVersion": int(row.version or 1)}
+    first = owner(world).post(f"{API}/org/groups/{g.id}/attendance/return", json=body)
+    assert first.status_code == 200 and first.json()["changed"] is not False, first.text
+    again = owner(world).post(f"{API}/org/groups/{g.id}/attendance/return", json=body)
+    assert again.status_code == 200 and again.json()["changed"] is False, again.text
+
+
+def test_g1v_site_the_same_pause_again_gives_the_old_answer_not_a_500(world, fixed_today):
+    # place: logica_service.py (the same range again: a double click).  The first pause 201, the same again 200/201 with the same pause - under the check, with money handed out
+    g, x, y, excuse = refunded_world(world, fixed_today)
+    fixed_today(D(2026, 11, 14))
+    url = f"{API}/org/memberships/{membership(world, y, g).id}/pauses"
+    body = {"first_day": "2026-11-16", "last_day": "2026-11-18", "reason": "Болезнь"}
+    first = owner(world).post(url, json=body)
+    assert first.status_code == 201, first.text
+    again = owner(world).post(url, json=body)
+    assert again.status_code in (200, 201) and again.json()["pause"]["id"] == first.json()["pause"]["id"], again.text
+    world.db.expire_all()
+    from src.models.auth import MembershipPause
+
+    assert world.db.query(MembershipPause).filter_by(membership_id=membership(world, y, g).id, voided_at=None).count() == 1
+
+
+def test_g1v_site_a_replayed_batch_of_openings_gives_the_old_answer_not_a_500(world, fixed_today):
+    # place: openings_service.py (the key of a saved batch again: the network broke after the answer).  The first batch is saved, the same key and body again: «replayed» - under the check, with money handed out
+    import uuid
+
+    g, x, y, excuse = refunded_world(world, fixed_today)
+    fixed_today(D(2026, 11, 20))
+    c = owner(world)
+    rows = c.get(f"{API}/org/opening-balances").json()
+    version = next(r["version"] for grp in rows["groups"] for r in grp["memberships"] if r["membership_id"] == str(membership(world, y, g).id))
+    items = [{"membership_id": str(membership(world, y, g).id), "version": version, "debt_amount": 50_000, "debt_on": "2026-10-31"}]
+    pre = c.post(f"{API}/org/opening-balances/batch/preview", json={"items": items, "reason": "Долг на начало учёта"})
+    assert pre.status_code == 200, pre.text
+    body = {"items": items, "reason": "Долг на начало учёта", "digest": pre.json()["digest"], "idempotency_key": str(uuid.uuid4())}
+    if pre.json()["issued"] is not None:
+        from tests.test_ledger_freeze_b_pg import debts_of
+
+        body["confirmDebts"] = debts_of(pre.json()["issued"])
+    first = c.post(f"{API}/org/opening-balances/batch", json=body)
+    assert first.status_code == 200, first.text
+    again = c.post(f"{API}/org/opening-balances/batch", json=body)
+    assert again.status_code == 200 and again.json().get("replayed") is True, again.text
+
+
+def test_g1v_site_an_empty_return_to_the_group_price_gives_the_old_answer_not_a_500(world, fixed_today):
+    # place: pricing.py (an EMPTY «back to the group price» for a student with no individual price: nothing is written) - found by the net, not in the list of the brief.  Under the check, with money handed out
+    g, x, y, excuse = refunded_world(world, fixed_today)
+    fixed_today(D(2026, 11, 14))
+    r = owner(world).put(f"{API}/org/memberships/{membership(world, y, g).id}/price-override", json={"amount": None, "valid_from": "2026-11-14"})
+    assert r.status_code == 200 and r.json()["dry_run"] is False, r.text
+
+
+def test_g1v_site_a_failed_payment_read_after_the_decision_of_an_excuse_does_not_erase_the_decision(world, fixed_today, monkeypatch):
+    # place: attendance_excuses.py ``_payment_context`` (a read that fails inside the answer of a decision: ``except Exception: rollback`` took the decision itself away while the answer said 200).  The read is made to FAIL; the
+    # answer is 200 and the decision is WRITTEN (status «confirmed» in a fresh read).  The decision of Y: an excuse is made pending on 17.11 and confirmed - with money handed out in the group.
+    from src.auth import attendance_excuses as ae
+    from src.auth import billing_ledger as bl
+    from src.models.auth import AttendanceExcuse
+    from tests.test_ledger_freeze_b_pg import save_marks
+
+    g, x, y, excuse = refunded_world(world, fixed_today)
+    boss = owner(world)
+    fixed_today(D(2026, 11, 17))
+    save_marks(world, g, D(2026, 11, 17), TUE, {y: "excused"}, who=boss, hhmm="17:00", excuseReasons={str(y.id): "Болел, написал в Telegram"})
+    world.db.expire_all()
+    mine = world.db.query(AttendanceExcuse).filter_by(student_id=y.id).one()
+    calls = []
+
+    def failing(*args, **kwargs):
+        calls.append(1)
+        raise RuntimeError("the read fails on purpose")
+
+    monkeypatch.setattr(bl, "coverage_records", failing)
+    r = boss.post(f"{API}/org/attendance/excuses/{mine.id}/review", json={"decision": "confirmed"})
+    assert r.status_code == 200 and calls, (r.text, calls)
+    world.db.expire_all()
+    assert world.db.get(AttendanceExcuse, mine.id).status == "confirmed"
+
+
+@pytest.mark.parametrize("read", ["_payment_context", "_deadlines", "_open_lessons_count"])
+def test_g1v_site_each_failing_read_of_the_excuses_takes_back_only_itself(world, fixed_today, monkeypatch, read):
+    # the three readers (``_payment_context``, ``_deadlines``, ``_open_lessons_count``) answer a failure with «nothing»: inside a HELD transaction the write that stands in it (a flushed row) stays - no full rollback (HeldRollback),
+    # the row is still in the session.  (``_deadlines`` and ``_open_lessons_count`` are asked only by the list and the badge, which no watched action calls: the unit is the proof, not a road.)
+    from types import SimpleNamespace
+
+    from src.auth import attendance_excuses as ae
+    from src.auth import money_effects as me
+    from src.auth.service import AuthService
+    from src.models.auth import OrgMoneyAudit
+
+    db = world.db
+    svc = ae.AttendanceExcuseService(db)
+
+    def failing(*args, **kwargs):
+        raise RuntimeError("the read fails on purpose")
+
+    monkeypatch.setattr(ae.AttendanceExcuseService, "_pending_deadlines", failing)
+    monkeypatch.setattr(AuthService, "get_open_attendance_actions", failing)
+    monkeypatch.setattr(ae.ls.LedgerLoader if hasattr(ae, "ls") else __import__("src.auth.ledger_service", fromlist=["x"]).LedgerLoader, "run", failing)
+    with me.commits_held(db):
+        row = OrgMoneyAudit(org_id=world.org.id, actor_id=world.owner.id, action="g1v_probe", details={"total": 0})
+        db.add(row)
+        db.flush()
+        if read == "_payment_context":
+            assert svc._payment_context(world.org.id, {(world.students[0].id, world.group.id)}) is None
+        elif read == "_deadlines":
+            pending = [(SimpleNamespace(status="pending"), None, None, None)]
+            assert svc._deadlines(pending, SimpleNamespace()) == {}
+        else:
+            assert svc._open_lessons_count(str(world.org.id)) is None
+        assert row in db and row.id is not None        # still there: a full rollback would have expunged it
+    db.rollback()

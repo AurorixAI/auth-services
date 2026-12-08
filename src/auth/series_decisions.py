@@ -90,6 +90,14 @@ class SeriesDecisions:
             self._journal(org_id, group, row, actor_id, role, WAIT, WAIT, now)
         return block
 
+    def on_add_outside_month(self, group: Group, lesson_id: str, actor_id: Any) -> None:
+        """LEDGER-FREEZE Г1-г: the record of a slot that is added where there is no choice to make (a centre in packages): ``free`` / ``include`` AT ONCE, the way the migration wrote the slots of before (the old rule: nothing is charged
+        for new lessons, the teacher is paid for the held ones).  NOT through ``_apply``: nobody decided - ``students_by`` / ``payroll_by`` stay empty, there is no line of the journal and no block in the answer.  A centre that goes
+        over to the month later finds the record: the lessons of the slot of the package era are not «waiting»."""
+        now = bc.utc_now()
+        self.db.add(LessonSeriesDecision(org_id=group.org_id, group_id=group.id, lesson_id=lesson_id, students=FREE, payroll=INCLUDE, added_by=_uuid(actor_id), added_at=now, students_at=now, payroll_at=now))
+        self.db.flush()
+
     # ================================================================================================ the block
     def block(self, org_id: Any, group: Group, lesson_id: str, *, since: datetime, money: bool) -> Optional[Dict[str, Any]]:
         """The block «новые уроки» of the probe and of the answer of a new weekly lesson (``None`` = no student of the group is touched): the dates (inside the running periods of the touched students), how many students, the price of

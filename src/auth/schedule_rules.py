@@ -250,7 +250,7 @@ class ScheduleRules:
         return self.room_warnings(group, lesson_id, items, payload.get("room"), payload.get("format"))
 
     # ----------------------------------------------------------------------------------- recurring slot
-    def create_lesson(self, org_id: str, req, *, actor_id: Optional[str], is_org_admin: bool):
+    def create_lesson(self, org_id: str, req, *, actor_id: str, is_org_admin: bool):
         """``POST /org/schedule/lessons`` (SPEC 4.1, O1 / O11)."""
         from .ops_schemas import ScheduleLessonResponseB
         from .days_off import DaysOffService
@@ -279,7 +279,7 @@ class ScheduleRules:
         from .series_decisions import SeriesDecisions
 
         series = SeriesDecisions(self.svc)
-        monthly = actor_id is not None and series.is_monthly(org_id, valid_from)          # LEDGER-FREEZE В1: a weekly slot of a centre that counts by the month has a record of the decisions about its new lessons (a package has none)
+        monthly = series.is_monthly(org_id, valid_from)          # LEDGER-FREEZE В1: a weekly slot of a centre that counts by the month has a record of the decisions about its new lessons with the choice of whoever adds it; Г1-г: a slot of ANY other way has one too (see below)
         decides, role = series.check_request(org_id, actor_id, getattr(req, "studentsDecision", None), getattr(req, "payrollDecision", None)) if monthly else (False, "")
 
         # an equal slot (day + start + end) that is still running is a double click, whatever the teacher
@@ -317,16 +317,18 @@ class ScheduleRules:
         warnings = self.room_warnings(group, new_id, items, room, fmt)
         group.schedule = [*(group.schedule or []), new_slot]
         flag_modified(group, "schedule")
-        if actor_id:                    # LESSON-RULES С7: one line of the journal of the group - the owner reads «добавил урок в расписание» in the history (a teacher's own lines only are shown there)
-            from .models import GroupAudit
+        # LESSON-RULES С7: one line of the journal of the group - the owner reads «добавил урок в расписание» in the history (a teacher's own lines only are shown there); the author is always there (Г1-г)
+        from .models import GroupAudit
 
-            self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=actor_id, actor_role="admin" if is_org_admin else "teacher", action="lesson_added",
-                                   assigned_teacher_id=group.teacher_id, created_at=bc.utc_now(),
-                                   snapshot={"lessonId": new_id, "validFrom": valid_from.isoformat(), "dayOfWeek": req.dayOfWeek, "startTime": req.startTime, "endTime": req.endTime}))
+        self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=actor_id, actor_role="admin" if is_org_admin else "teacher", action="lesson_added",
+                               assigned_teacher_id=group.teacher_id, created_at=bc.utc_now(),
+                               snapshot={"lessonId": new_id, "validFrom": valid_from.isoformat(), "dayOfWeek": req.dayOfWeek, "startTime": req.startTime, "endTime": req.endTime}))
         new_lessons = None
         if monthly:         # LEDGER-FREEZE В1: the record of the decisions is written in the SAME transaction as the slot and its line of the journal (the commit is after it)
             self.db.flush()
             new_lessons = series.on_add(org_id, group, new_id, actor_id, students=getattr(req, "studentsDecision", None), payroll=getattr(req, "payrollDecision", None), decides=decides, role=role)
+        else:               # LEDGER-FREEZE Г1-г: EVERY slot added here has a record (the payroll reads the lack of it as «ждёт», the window of the decisions shows records only): a slot of a package centre is «бесплатно / включить» at once
+            series.on_add_outside_month(group, new_id, actor_id)
         self.db.commit()
         warnings += DaysOffService(self.svc).apply_to_lesson(org_id, actor_id, group.id, new_id, valid_from)      # the series does not stay on a day off of the centre that was given before it
         return ScheduleLessonResponseB(
