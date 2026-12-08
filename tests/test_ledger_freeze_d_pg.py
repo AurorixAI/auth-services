@@ -593,3 +593,150 @@ def test_d12_the_statement_gives_the_advance_line_of_the_server_and_the_file_say
     texts, cells = lines()
     # hand: she leaves 12.11 16:30, after the lesson of 12.11 began: 1 lesson of 8 = 100 000 is charged, 900 000 - 100 000 = 800 000 stay: «остаток»
     assert texts == [f"остаток 800{NB}000"] and any(texts[0].replace(NB, " ") in c.replace(NB, " ") for c in cells)
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д13: the cancel of a SCHEDULED price and the money handed out
+def test_d13_the_cancel_of_a_scheduled_price_inside_the_running_period_of_a_student_with_a_refund_does_not_move_the_account(world, fixed_today):
+    # hand (the world of Б-1 without the pause): 800 000 a month, 8 lessons (Tue / Thu: 3, 5, 10, 12, 17, 19, 24, 26.11); Тимур paid 800 000 on 03.11; 20.11 the owner schedules a group price 850 000 from 25.11 and an individual price 700 000 from
+    # 26.11 (both INSIDE November, the running period); 21.11 Тимур leaves: 6 lessons began (3, 5, 10, 12, 17, 19) = 6 / 8 x 800 000 = 600 000 charged, 200 000 go back (the price of a period is the price of ITS FIRST DAY: 800 000, a price that starts
+    # later in the period is not in it).  22.11 both scheduled prices are cancelled: charged 600 000, debt 0, advance 0, paid until the same, before = after for both ways - the cancel changes no account: no check of the money handed out is needed.
+    from tests.test_ledger_freeze_a_pg import leave, paid, stand, student
+
+    g = stand(world, fixed_today)
+    s = student(world, fixed_today, g, "Тимур", D(2026, 10, 28))
+    paid(world, fixed_today, s, g, 800_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 20))
+    m = membership(world, s, g)
+    r = owner(world).put(f"{API}/org/groups/{g.id}/price", json={"amount": 850_000, "valid_from": "2026-11-25", "confirm_unusual": True})
+    assert r.status_code == 200, r.text
+    r2 = owner(world).put(f"{API}/org/memberships/{m.id}/price-override", json={"amount": 700_000, "valid_from": "2026-11-26", "reason": "По договорённости с семьёй", "confirm_unusual": True})
+    assert r2.status_code == 200, r2.text
+    group_row = next(x for x in r.json()["history"] if x["valid_from"] == "2026-11-25")["id"]
+    own_row = next(x for x in r2.json()["history"] if x["valid_from"] == "2026-11-26")["id"]
+    leave(world, fixed_today, g, s, D(2026, 11, 21), refund=200_000)
+    fixed_today(D(2026, 11, 22))
+
+    def account():
+        a = led(world, s, g, D(2026, 11, 22))
+        return (a.charged, a.debt, a.advance, a.paid, a.refunded, a.covered_through, [(x.kind, x.amount) for x in a.segments])
+
+    before = account()
+    assert before[:6] == (600_000, 0, 0, 800_000, 200_000, before[5])
+    assert owner(world).delete(f"{API}/org/groups/{g.id}/prices/{group_row}").status_code == 200
+    assert account() == before
+    # a student who LEFT has no scheduled individual price any more (the leaving ends it: ``close_stay``): the row is gone, 404; the way is tested on a student who stays and has a refund (below)
+    assert owner(world).delete(f"{API}/org/memberships/{m.id}/price-override/{own_row}").status_code == 404
+
+
+def test_d13_the_cancel_of_a_scheduled_individual_price_of_a_student_who_stays_with_a_refund_does_not_move_the_account(world, fixed_today):
+    # hand: Алия paid 1 000 000 on 03.11 (the period of November 800 000, the rest 200 000 is the advance); 12.11 150 000 of it are refunded; 13.11 the owner schedules an individual price 700 000 from 26.11 (inside the running period, the price of the
+    # period is the price of its first day); 14.11 the price is cancelled: charged 800 000?, debt 0, advance 50 000 (200 000 - 150 000): before = after.
+    from tests.test_ledger_freeze_a_pg import paid, stand, student
+
+    g = stand(world, fixed_today)
+    s = student(world, fixed_today, g, "Алия", D(2026, 10, 28))
+    paid(world, fixed_today, s, g, 1_000_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 12))
+    m = membership(world, s, g)
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 150_000, "method": "cash", "reason": "Возврат аванса"})
+    assert r.status_code == 201, r.text
+    fixed_today(D(2026, 11, 13))
+    r2 = owner(world).put(f"{API}/org/memberships/{m.id}/price-override", json={"amount": 700_000, "valid_from": "2026-11-26", "reason": "По договорённости с семьёй", "confirm_unusual": True})
+    assert r2.status_code == 200, r2.text
+    own_row = next(x for x in r2.json()["history"] if x["valid_from"] == "2026-11-26")["id"]
+    fixed_today(D(2026, 11, 14))
+
+    def account():
+        a = led(world, s, g, D(2026, 11, 14))
+        return (a.charged, a.debt, a.advance, a.paid, a.refunded, [(x.kind, x.amount) for x in a.segments if x.begun]), a.covered_through          # the periods that have BEGUN: the next one (not begun) is priced by the scheduled price and is not an account yet
+
+    before, through_before = account()
+    assert (before[0], before[1], before[3], before[4]) == (800_000, 0, 1_000_000, 150_000)
+    assert owner(world).delete(f"{API}/org/memberships/{m.id}/price-override/{own_row}").status_code == 200
+    after, through_after = account()
+    # the ACCOUNT of the running period (the charges, the debt, the advance, the money, the periods) is the same: a price that starts later in a running period is not in the price of that period; no debt can appear over the refund.
+    # What the cancel DOES move is the day the advance reaches into the NEXT (not begun) period: 200 000 - 150 000 = 50 000 cover 2 / 700 000... days of December at the scheduled price and 1 day less at the price of the group (see the report)
+    assert after == before
+    assert (through_before, through_after) == (D(2026, 12, 2), D(2026, 12, 1))
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д14: ONE Idempotency-Key through the refusal ISSUED_DEBTS_REQUIRED
+def test_d14_1_a_payment_correction_one_key_through_the_409_and_the_confirmed_repeat_one_record(world, fixed_today):
+    # hand (A-3: left 12.11, 4 of 8 = 400 000 charged, paid 800 000, 400 000 refunded): the payment is corrected to 700 000: the money left 700 000 - 400 000 = 300 000 < 400 000 charged -> a debt of 100 000 over the refund.
+    # The window sends ONE Idempotency-Key: the first try (no ``confirmDebts``) is 409 ``ISSUED_DEBTS_REQUIRED`` and leaves NO record under the key; the second (the same key + ``confirmDebts``) passes: ONE new payment, the old one is cancelled.
+    import uuid
+
+    from src.models.auth import StudentPayment
+    from tests.test_ledger_freeze_b_pg import debts_of, leaver
+
+    g, s = leaver(world, fixed_today)
+    fixed_today(D(2026, 11, 20))
+    pid = world.db.query(StudentPayment).filter_by(student_id=s.id).one().id
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    body = {"amount": 700_000, "paid_on": "2026-11-03", "method": "cash", "reason": "Опечатка в сумме"}
+    win = owner(world).post(f"{API}/org/payments/{pid}/replace", params={"dry_run": "true"}, json=body, headers=key)
+    assert win.status_code == 201 and win.json()["issued"]["total"] == 100_000, win.text
+    first = owner(world).post(f"{API}/org/payments/{pid}/replace", json=body, headers=key)
+    assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", first.text
+    world.db.expire_all()
+    assert world.db.query(StudentPayment).filter_by(student_id=s.id).count() == 1
+    second = owner(world).post(f"{API}/org/payments/{pid}/replace", json={**body, "confirmDebts": debts_of(win.json()["issued"])}, headers=key)
+    assert second.status_code == 201, second.text
+    world.db.expire_all()
+    live = world.db.query(StudentPayment).filter(StudentPayment.student_id == s.id, StudentPayment.voided_at.is_(None)).all()
+    assert [int(p.amount) for p in live] == [700_000] and world.db.query(StudentPayment).filter_by(student_id=s.id).count() == 2
+    again = owner(world).post(f"{API}/org/payments/{second.json()['payment']['id']}/void", json={"reason": "проверка"})
+    assert again.status_code in (200, 409)           # the account is not the question here
+
+
+def test_d14_2_the_openings_batch_one_key_through_the_409_and_the_confirmed_repeat(world, fixed_today):
+    # hand: the world of Б-1 for the batch: 1 200 000 paid, 400 000 refunded 04.11; an opening debt 100 000 dated 01.11 stands 100 000 over the refund.  ONE idempotency_key in the body: the first try without ``confirmDebts`` is 409 and
+    # keeps NO trace under the key; the second (the same key + ``confirmDebts``) passes and the debt is 100 000 once.
+    import uuid
+
+    from tests.test_ledger_freeze_a_pg import paid, stand, student
+    from tests.test_ledger_freeze_b_pg import debts_of, journal
+
+    g = stand(world, fixed_today)
+    s = student(world, fixed_today, g, "Аванс", D(2026, 10, 28))
+    paid(world, fixed_today, s, g, 1_200_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 4))
+    m = membership(world, s, g)
+    assert owner(world).post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 400_000, "method": "cash", "reason": "Вернули лишнее"}).status_code == 201
+    fixed_today(D(2026, 11, 20))
+    c = owner(world)
+    rows = c.get(f"{API}/org/opening-balances").json()
+    version = next(r["version"] for grp in rows["groups"] for r in grp["memberships"] if r["membership_id"] == str(m.id))
+    items = [{"membership_id": str(m.id), "version": version, "debt_amount": 100_000, "debt_on": "2026-11-01"}]
+    pre = c.post(f"{API}/org/opening-balances/batch/preview", json={"items": items, "reason": "Долг за прошлый курс"}).json()
+    body = {"items": items, "reason": "Долг за прошлый курс", "digest": pre["digest"], "idempotency_key": str(uuid.uuid4())}
+    first = c.post(f"{API}/org/opening-balances/batch", json=body)
+    assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED"
+    second = c.post(f"{API}/org/opening-balances/batch", json={**body, "confirmDebts": debts_of(pre["issued"])})
+    assert second.status_code == 200 and second.json()["issued"]["total"] == 100_000 and led(world, s, g, D(2026, 11, 20)).debt == 100_000 and len(journal(world)) == 1
+    assert second.json().get("replayed") in (False, None)
+
+
+def test_d14_3_a_payment_that_is_created_has_no_debt_to_confirm_and_the_same_key_twice_is_one_record(world, fixed_today):
+    # a created payment ADDS money: it cannot make a debt over the money handed out, so the 409 of this road is not reachable (the block ``issued`` of a credit is null: ``IssuedWatch`` measures the debt after against the debt before);
+    # the world of Б-1 for a refund (1 200 000 paid, 400 000 refunded 04.11); 20.11 the student pays 50 000 more: ``issued`` null; the same key twice is ONE record (the second answer replays the first).
+    import uuid
+
+    from src.models.auth import StudentPayment
+    from tests.test_ledger_freeze_a_pg import paid, stand, student
+
+    g = stand(world, fixed_today)
+    s = student(world, fixed_today, g, "Аванс", D(2026, 10, 28))
+    paid(world, fixed_today, s, g, 1_200_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 4))
+    m = membership(world, s, g)
+    assert owner(world).post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 400_000, "method": "cash", "reason": "Вернули лишнее"}).status_code == 201
+    fixed_today(D(2026, 11, 20))
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    body = {"amount": 50_000, "paid_on": "2026-11-20", "method": "cash"}
+    one = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json=body, headers=key)
+    two = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json=body, headers=key)
+    assert one.status_code == 201 and one.json()["issued"] is None and two.status_code == 409 and two.json()["detail"]["code"] == "DUPLICATE_PAYMENT"          # the existing answer of a repeat of a record: it names the first payment
+    assert two.json()["detail"]["payment_id"] == one.json()["payment"]["id"]
+    world.db.expire_all()
+    assert world.db.query(StudentPayment).filter_by(student_id=s.id, amount=50_000).count() == 1
