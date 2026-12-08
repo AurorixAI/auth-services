@@ -213,7 +213,7 @@ class LeaveService:
                 has_open_balance=ledger.debt > 0 or ledger.advance > 0, allowed=allowed if money else ["keep"],
                 effects=leave_effects.build([snaps[m.id]], kind=kind, money=money),
                 recalc=leave_effects.recalc_of([snaps[m.id]]) if money else None, others=leave_effects.others_of([snaps[m.id]], money)))
-        return LeavePreview(as_of=today, memberships=items)
+        return LeavePreview(as_of=today, memberships=items, lessonNotMarked=lesson_not_marked.probe(self.db, org_id, memberships))      # Д2: a lesson of a package that waits for its mark is said by the probe (the write refuses with the same words)
 
     def preview_group(self, org_id: str, group_id: UUID, student_id: UUID, *, money: bool) -> LeavePreview:
         student = self.db.query(Student).filter(Student.id == student_id, Student.org_id == org_id).first()

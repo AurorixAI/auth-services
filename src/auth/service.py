@@ -2823,8 +2823,11 @@ class AuthService:
         if group.status != "active":
             raise ops_rules.GroupArchivedForEnrolment("Нельзя зачислить ученика в архивную группу")
         self._assert_no_open_attendance_for_groups(org_id, affected_group_ids)
-        if closing:
-            lesson_not_marked.assert_marked(self.db, org_id, closing)      # LEDGER-FREEZE Б3: a package is not closed while a lesson of the stay that began waits for its mark (the window and the write)
+        not_marked = None
+        if closing and dry_run and not batch_common:
+            not_marked = lesson_not_marked.probe(self.db, org_id, closing)      # Д2: the PROBE of ONE student says it in the answer (200, ``lessonNotMarked``), the money of the rest is not lost; the probe of a bulk transfer and the write are refused as before (a line per student in ``skipped_details``)
+        elif closing:
+            lesson_not_marked.assert_marked(self.db, org_id, closing)      # LEDGER-FREEZE Б3: a package is not closed while a lesson of the stay that began waits for its mark (the write)
         closing_prices: list[dict] = []
         if closing and payments_detail:       # Money-1 V10 (ОП-13): the individual price does NOT go with the student - the preview says it (the sum is money: only for a caller who may see it)
             closing_prices = self._closing_individual_prices(closing, group, ps.business_date(now_dt))
@@ -3027,6 +3030,7 @@ class AuthService:
             "recalc": leave_effects.recalc_of(before_close, done=not dry_run) if closing and payments_detail else None,      # PAY-TAILS Б1.3: what the closing does to the charges of the old group (lines of the server; null: no change)
             "others": [x for sn in before_close for x in sn.others] if closing and payments_detail else [],      # PAY-TAILS Б5.2: what the closing does to the other groups of the student (the new group's own line is ``transfer_balance_after``: when it charges from and what is left to pay)
             "individual_price_ends": bool(closing_prices),
+            "lessonNotMarked": not_marked,       # Д2: the content of the refusal ``LESSON_NOT_MARKED`` of the write, for the probe; null when nothing waits
             "billing": billing,                  # Money-1 B1: from which day he is charged (``pay_from``) and why; null for a transfer
             "dry_run": dry_run,
         }

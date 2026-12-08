@@ -87,12 +87,29 @@ def unmarked_of(db: Session, org_id: Any, memberships: Sequence[StudentGroup], *
     return out
 
 
+def probe(db: Session, org_id: Any, memberships: Sequence[StudentGroup], *, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Д2: the SAME answer as the refusal of the write (``{lesson, more, students, message}``) for a PROBE (the window of a leaving, an archive, a transfer): ``None`` when nothing waits.  It reads only - no rollback of the session
+    (``assert_marked`` rolls back before it refuses, a probe has still to say the rest of its numbers); no sum in it."""
+    found = unmarked_of(db, org_id, memberships, now=now)
+    if not found:
+        return None
+    entries, text = _answer(db, found)
+    return {"lesson": entries[0]["lesson"], "more": found[0].more, "students": entries, "message": text}
+
+
 def assert_marked(db: Session, org_id: Any, memberships: Sequence[StudentGroup], *, now: Optional[datetime] = None) -> None:
     """409 ``LESSON_NOT_MARKED`` when any of the memberships has a lesson of its stay that began and waits for its mark (nothing is written: the caller has not started to write).  One student: the lesson is
     ``lesson`` (group, date, code, times) and ``more``; several (a mass action): ``students`` - one entry per student, ``lesson`` is the first's."""
     found = unmarked_of(db, org_id, memberships, now=now)
     if not found:
         return
+    entries, text = _answer(db, found)
+    db.rollback()
+    raise conflict(CODE, text, lesson=entries[0]["lesson"], more=found[0].more, students=entries)
+
+
+def _answer(db: Session, found: List[Unmarked]) -> "tuple[List[Dict[str, Any]], str]":
+    """The entries and the sentence of the refusal / of the probe (ONE place: the window and the write say the same)."""
     entries = [{"studentId": u.student_id, "membershipId": u.membership_id, "lesson": {"groupId": u.group_id, "groupName": u.group_name, "lessonId": u.lesson_id, "lessonDate": u.lesson_date.isoformat(),
                                                                                         "startTime": u.start_time, "endTime": u.end_time}, "more": u.more} for u in found]
     first = found[0]
@@ -103,5 +120,4 @@ def assert_marked(db: Session, org_id: Any, memberships: Sequence[StudentGroup],
     names = {sid: " ".join(x for x in (last, name) if x) for sid, last, name in db.query(Student.id, Student.last_name, Student.first_name).filter(Student.id.in_([UUID(u.student_id) for u in found])).all()}
     for entry in entries:
         entry["studentName"] = names.get(UUID(entry["studentId"]), "")
-    db.rollback()
-    raise conflict(CODE, text, lesson=entries[0]["lesson"], more=first.more, students=entries)
+    return entries, text

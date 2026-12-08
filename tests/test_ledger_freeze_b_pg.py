@@ -621,7 +621,7 @@ def test_b1_an_individual_price_a_returned_lesson_and_a_day_off_run_inside_the_c
 
 def test_b6_a_transfer_and_a_bulk_transfer_are_stopped_by_a_lesson_that_waits_for_its_mark_for_each_student(world, fixed_today):
     # hand: the package student of ``package_world`` (3 lessons marked) has the lesson Thu 12.11 15:00 not marked; 12.11 17:00 the owner TRANSFERS him to the group «Б»: 409 ``LESSON_NOT_MARKED`` (the window, ``dry_run``, says
-    # the same), the student is still in «5А».  The BULK transfer of two such students answers a line PER student (``skipped_details``: the code, the words and the lesson of each).  After the mark the transfer passes.
+    # the same in the field ``lessonNotMarked`` of a 200 - Д2), the student is still in «5А».  The BULK transfer of two such students answers a line PER student (``skipped_details``: the code, the words and the lesson of each).  After the mark the transfer passes.
     from tests.money1b_helpers import add, clock_at
     from tests.pg_world import give_group_price, make_group
 
@@ -633,7 +633,7 @@ def test_b6_a_transfer_and_a_bulk_transfer_are_stopped_by_a_lesson_that_waits_fo
     fixed_today(D(2026, 11, 12))
     with clock_at("17:00"):
         r = owner(world).post(f"{API}/org/groups/{g2.id}/students/{s.id}", params={"mode": "transfer", "dry_run": "true"}, json={"from_group_id": str(g.id)})
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "LESSON_NOT_MARKED", r.text
+        assert r.status_code == 200 and r.json()["lessonNotMarked"]["lesson"]["lessonDate"] == "2026-11-12" and r.json()["lessonNotMarked"]["message"] == "Сначала отметьте урок чт 12.11 — затем уберите ученика", r.text      # LEDGER-FREEZE Д2: the probe of a transfer is 200 with ``lessonNotMarked`` (was 409); the write below stays 409
         r = owner(world).post(f"{API}/org/groups/{g2.id}/students/{s.id}", params={"mode": "transfer"}, json={"from_group_id": str(g.id)})
         assert r.status_code == 409 and r.json()["detail"]["code"] == "LESSON_NOT_MARKED" and r.json()["detail"]["lesson"]["lessonDate"] == "2026-11-12"
         export("b6_409_transfer", r.json()["detail"])

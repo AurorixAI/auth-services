@@ -1765,6 +1765,9 @@ class LeaveMembership(PayModel):
 class LeavePreview(PayModel):
     as_of: date_type
     memberships: List[LeaveMembership] = Field(default_factory=list)
+    # Д2 (LEDGER-FREEZE Б3): a lesson of the stay of a package that began and waits for its mark: ``{lesson, more, students, message}`` - the content of the refusal ``LESSON_NOT_MARKED`` of the write (no sum), ``null`` when nothing waits;
+    # the money of the other groups of the student is in ``memberships`` all the same
+    lessonNotMarked: Optional[Dict[str, Any]] = None
 
 
 class SettleItem(BaseModel):
