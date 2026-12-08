@@ -765,3 +765,23 @@ def test_the_preview_of_a_centre_of_300_students_answers_within_two_seconds(pg_s
         best = took if best is None else min(best, took)
     assert r.json()["students"] == 60 and r.json()["example_text"] is not None
     assert best <= 2.0, best
+
+
+def test_the_account_of_the_student_does_not_depend_on_the_rule_of_the_pay(pg_session, clock):
+    """Инвариант: долг и счёт ученика (начислено, оплачено, долг, «оплачено до») от режима зарплаты не зависят — в обоих режимах мир один."""
+    out = {}
+    for base in ("student", "group"):
+        w, g, people, members = world(pg_session, clock, base=base)
+        held_november(w, g, people, NOVEMBER_LESSONS[:5])
+        st = client(w, "owner").get(f"/api/v1/auth/org/memberships/{members[0].id}/statement").json()["summary"]
+        out[base] = (st["charged"], st["paid"], st["unpaid"], st["advance"], st.get("paid_until"))
+    assert out["student"] == out["group"] and out["student"][0] == 360_000
+
+
+def test_a_foreign_centre_and_an_administrator_without_the_money_get_no_sum_from_the_preview(pg_session, clock):
+    w, g, people, members = world(pg_session, clock, base="student")
+    for who in ("admin", "A"):
+        assert client(w, who).get(f"{ORG}/payroll/price-base/preview", params={"value": "group"}).status_code == 403
+    w2, g2, p2, _ = build(pg_session, clock, students=1)
+    other = client(w2, "owner").get(f"{ORG}/payroll/price-base/preview", params={"value": "group"})
+    assert other.status_code == 200 and other.json()["students"] == 0 and "сум" not in " ".join(other.json()["lines"]) .replace("сейчас", "")
