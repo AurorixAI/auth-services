@@ -5,7 +5,7 @@ from datetime import date
 from datetime import date as date_type
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_serializer
 
 from .recalc_issued import DebtConfirm
 
@@ -162,6 +162,16 @@ class Allocation(PayModel):
     # LOGIC-A: what is still unpaid of THAT period right after this piece (after the earlier payments / write-offs / refunds in
     # the order of the money line); null on the "advance" line and on a snapshot of a receipt made before LOGIC-A.
     segment_remaining_after: Optional[int] = None
+    # Д12 (ALGO-50): the ready line of the money that lies beyond the begun periods - «остаток 40 000» (the stay is closed) / «аванс на следующие уроки — 40 000» - ONE builder for the site and the file
+    # (``payments_statement_texts.advance_line``); only on the rows of the statement with ``bucket == "advance"``, absent elsewhere
+    advanceText: Optional[str] = None
+
+    @model_serializer(mode="wrap")
+    def _no_empty_advance_text(self, handler):
+        out = handler(self)
+        if out.get("advanceText") is None:
+            out.pop("advanceText", None)
+        return out
 
 
 class SnapshotPrice(PayModel):

@@ -127,6 +127,11 @@ def test_period_name_and_closed_words():
 # ---- entries ------------------------------------------------------------------------------------------------------
 
 def entries_of(rows, upcoming=()):
+    """The rows as the SERVER sends them: the line of the advance is its field ``advanceText`` (LEDGER-FREEZE Д12: one builder, ``with_advance_text``); the segments are those of the charge rows."""
+    segments = {r.details.segment.id: r.details.segment for r in rows if r.details and getattr(r.details, "segment", None)}
+    for r in rows:
+        if r.details and r.details.allocations:
+            t.with_advance_text(r.details.allocations, closed=False, segments=segments)
     return t.build_entries(rows, upcoming)
 
 

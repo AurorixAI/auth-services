@@ -113,6 +113,7 @@ def test_a_payment_of_the_probe_world_w2_reads_the_same_on_the_two_dates_nothing
 def _statement_line(after, today):
     row = StatementRow(seq=1, date=today, type="payment", title="", debit=0, credit=int(after.allocations[-1].amount), outflow=0, balance_after=None,
                        details=StatementDetails(receipt_no=1, method="cash", allocations=pv.allocations_of(after, "probe")))
+    st.with_advance_text(row.details.allocations, closed=False, segments={})          # LEDGER-FREEZE Д12: the server writes the line of the advance (``advanceText``), the file takes it
     entry = [e for e in st.build_entries([row]) if e.allocations][0]
     return entry.allocations
 

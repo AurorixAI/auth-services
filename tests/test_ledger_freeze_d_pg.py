@@ -559,3 +559,37 @@ def test_d9_the_second_change_of_the_day_to_another_day_of_the_common_month_says
     win = regime_put(world, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 15}, dry=True)["regime_impact"]
     (row,) = [r for r in win["special"] if r["student_name"] == "Ученик Ученик"]
     assert row["without"] == {"from": "2026-11-12", "to": "2026-11-30", "amount": 313_000, "next_charge_on": "2026-12-01"}
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д12 (ALGO-50): ONE word for the money beyond the begun periods - on the site and in the file
+def test_d12_the_statement_gives_the_advance_line_of_the_server_and_the_file_says_the_same(world, fixed_today):
+    # hand: «5А» 800 000, Alia pays 900 000 on 11.11 (in since 11.11: 5 of 8 = 500 000 for November): the rest 400 000 lies beyond the begun periods: the allocation with ``bucket == "advance"`` carries ``advanceText``
+    # «аванс на следующие уроки — 400 000» / «аванс на <период> — 400 000» (the student studies); after she leaves the same money is «остаток N».  The file (xlsx) has the SAME words (the second builder is gone).
+    import io
+
+    from openpyxl import load_workbook
+
+    from tests.test_ledger_freeze_a_pg import leave, paid, stand, student
+
+    g = stand(world, fixed_today)
+    alia = student(world, fixed_today, g, "Аля", D(2026, 11, 11), pay_from="2026-11-11")
+    paid(world, fixed_today, alia, g, 900_000, D(2026, 11, 11))
+    fixed_today(D(2026, 11, 12))
+    mid = membership(world, alia, g).id
+
+    def lines():
+        body = owner(world).get(f"{API}/org/memberships/{mid}/statement").json()
+        (pay,) = [r for r in body["rows"] if r["type"] == "payment"]
+        found = [a for a in pay["details"]["allocations"] if a["bucket"] == "advance"]
+        assert all("advanceText" not in a for a in pay["details"]["allocations"] if a["bucket"] != "advance")
+        file = owner(world).get(f"{API}/org/memberships/{mid}/statement/export", params={"format": "xlsx"})
+        assert file.status_code == 200, file.text
+        cells = [str(c.value) for sheet in load_workbook(io.BytesIO(file.content)).worksheets for row in sheet.iter_rows() for c in row if c.value is not None]
+        return [a["advanceText"] for a in found], cells
+
+    texts, cells = lines()
+    assert len(texts) == 1 and texts[0].startswith("аванс на") and texts[0].endswith(f"— 400{NB}000") and any(texts[0].replace(NB, " ") in c.replace(NB, " ") for c in cells), (texts, cells[:40])          # the file may keep plain spaces: the words are the same
+    leave(world, fixed_today, g, alia, D(2026, 11, 12), refund=None)
+    texts, cells = lines()
+    # hand: she leaves 12.11 16:30, after the lesson of 12.11 began: 1 lesson of 8 = 100 000 is charged, 900 000 - 100 000 = 800 000 stay: «остаток»
+    assert texts == [f"остаток 800{NB}000"] and any(texts[0].replace(NB, " ") in c.replace(NB, " ") for c in cells)

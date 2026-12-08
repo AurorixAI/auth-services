@@ -215,7 +215,16 @@ def advance_line(amount: int, *, closed: bool, period: Optional[str] = None) -> 
     return f"аванс на {period} — {tx.num(amount)}" if period else f"аванс на следующие уроки — {tx.num(amount)}"
 
 
-def build_entries(rows: Sequence, upcoming: Iterable = (), closed: bool = False) -> List[Entry]:
+def with_advance_text(allocations: List, *, closed: bool, segments: Dict[str, object]) -> List:
+    """Д12: the ready line of the advance on every allocation of the statement that lies beyond the begun periods (``bucket == "advance"``) - the site prints it, the file takes the same field (no second builder)."""
+    for line in allocations:
+        if line.bucket == "advance" or line.segment_id == "advance":
+            segment = segments.get(line.segment_id)
+            line.advanceText = advance_line(line.amount, closed=closed, period=None if line.segment_id == "advance" else period_name(line.period_from, line.period_to, segment.kind if segment else None))
+    return allocations
+
+
+def build_entries(rows: Sequence, upcoming: Iterable = ()) -> List[Entry]:
     """The rows of the WHOLE statement in the words of the page (``buildStatementItems``, the row part).  The balance after every
     row is the server's; only «осталось» of a period after a payment is recomputed for a statement without the server's remainder."""
     segments: Dict[str, object] = {}
@@ -244,7 +253,7 @@ def build_entries(rows: Sequence, upcoming: Iterable = (), closed: bool = False)
                 segment = segments.get(line.segment_id)
                 seg_kind = segment.kind if segment else None
                 if line.bucket == "advance" or line.segment_id == "advance":
-                    lines.append(advance_line(line.amount, closed=closed, period=None if line.segment_id == "advance" else period_name(line.period_from, line.period_to, seg_kind)))
+                    lines.append(line.advanceText)          # Д12: the line of the server (``with_advance_text``) - the site and the file say it with ONE builder
                     continue
                 name = period_name(line.period_from, line.period_to, seg_kind)
                 total = allocated.get(line.segment_id, 0)

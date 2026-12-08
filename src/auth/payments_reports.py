@@ -156,7 +156,7 @@ class PaymentsReports:
                     details=StatementDetails(
                         payment_id=str(p.id), receipt_no=p.receipt_no, method=p.method or "unknown",
                         created_by_name=_person(users.get(p.created_by)), note=p.note,
-                        allocations=pv.allocations_of(ledger, e.ref_id),
+                        allocations=st_tx.with_advance_text(pv.allocations_of(ledger, e.ref_id), closed=not entry.membership.is_active, segments=segments),
                         replaces_receipt_no=was.get(p.id, (None, None))[0], replaces_amount=was.get(p.id, (None, None))[1],
                         replaced_by_receipt_no=becomes.get(p.id)), **common))
             elif e.kind == bl.WRITEOFF:
@@ -181,7 +181,7 @@ class PaymentsReports:
                 explained = pv.transfer_explained(found) if found else None
                 rows.append(StatementRow(type="transfer_in", title=f"Деньги ученика перешли из группы «{name}»", sub=tx.transfer_in_sub(found) if found else None, details=StatementDetails(
                     from_group_name=name, from_membership_id=str(t.from_membership_id), transfer=explained,
-                    allocations=pv.allocations_of(ledger, e.ref_id)), **common))
+                    allocations=st_tx.with_advance_text(pv.allocations_of(ledger, e.ref_id), closed=not entry.membership.is_active, segments=segments)), **common))
             elif e.kind == bl.TRANSFER_OUT:
                 t = transfers[e.ref_id]
                 name = group_name(t.to_membership_id)

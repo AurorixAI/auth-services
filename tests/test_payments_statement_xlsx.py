@@ -20,8 +20,17 @@ def seg(start, end, charge, *, days_text=None, basis="full", written_off=0, paid
 
 
 def alloc(start, end, amount, *, bucket="current", closes=False, after=None):
-    return Allocation(segment_id=f"seg:{start}", period_from=start, period_to=end, amount=amount, days=0, bucket=bucket,
+    line = Allocation(segment_id=f"seg:{start}", period_from=start, period_to=end, amount=amount, days=0, bucket=bucket,
                       closes=closes, label="x", segment_remaining_after=after)
+    return advance_text(line)
+
+
+def advance_text(line):
+    """The line the SERVER writes on an advance allocation (LEDGER-FREEZE Д12: ``advanceText``; the file takes it as it is)."""
+    from src.auth.payments_statement_texts import with_advance_text
+
+    with_advance_text([line], closed=False, segments={})
+    return line
 
 
 AUG, SEP, OCT, NOV = ((D(2026, m, 1), D(2026, m, 28 if m == 2 else 30 if m in (4, 6, 9, 11) else 31)) for m in (8, 9, 10, 11))
