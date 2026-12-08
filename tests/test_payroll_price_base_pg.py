@@ -145,15 +145,15 @@ def test_c1_the_group_line_says_what_the_student_pays_and_does_not_say_individua
     held_november(w, g, people, NOVEMBER_LESSONS[:3])
     sheet = calc(w)
     line, plain = line_of(sheet, people[0]), line_of(sheet, people[1])
-    assert (line["monthly_fee"], line["price_source"], line["price_student_text"], line["group_price_missing"]) == (450_000, "group", "ученик платит 360 000", False)
-    assert (plain["monthly_fee"], plain["price_source"], plain["price_student_text"]) == (450_000, "group", None)
+    assert (line["monthly_fee"], line["price_source"], line.get("price_student_text"), line.get("group_price_missing", False)) == (450_000, "group", "ученик платит 360 000", False)
+    assert (plain["monthly_fee"], plain["price_source"], plain.get("price_student_text")) == (450_000, "group", None)
     assert all(m["price"] == 450_000 and m["student_price"] == 360_000 for m in line["marks"] if m["state"] == "counted")
     assert all("student_price" not in m or m["student_price"] is None for m in plain["marks"])
     student_mode = world(pg_session, clock, base="student")
     w2, g2, p2, _ = student_mode
     held_november(w2, g2, p2, NOVEMBER_LESSONS[:3])
     own = line_of(calc(w2), p2[0])
-    assert (own["monthly_fee"], own["price_source"], own["price_student_text"]) == (360_000, "override", None)
+    assert (own["monthly_fee"], own["price_source"], own.get("price_student_text")) == (360_000, "override", None)
 
 
 def test_c2_an_individual_price_above_the_group_is_the_group_price(pg_session, clock):
@@ -169,7 +169,7 @@ def test_c2_an_individual_price_above_the_group_is_the_group_price(pg_session, c
         clock.set("2026-11-27 18:00")
         held_november(w, g, people, NOVEMBER_LESSONS[:11])
         sheet = calc(w)
-        out[base] = (sheet["total_amount"], line_of(sheet, people[0])["price_student_text"])
+        out[base] = (sheet["total_amount"], line_of(sheet, people[0]).get("price_student_text"))
     assert out == {"student": (275_000, None), "group": (206_250, "ученик платит 600 000")}
 
 
@@ -188,7 +188,7 @@ def test_c3_a_free_student_with_an_unpaid_past_month_in_the_common_month(pg_sess
         held_november(w, g, people, NOVEMBER_LESSONS[:11])
         sheet = calc(w)
         line = line_of(sheet, people[0])
-        out[base] = (sheet["total_amount"], line["counted"], line["unpaid"], line["price_student_text"])
+        out[base] = (sheet["total_amount"], line["counted"], line["unpaid"], line.get("price_student_text"))
     assert out["student"] == (0, 0, 11, None) if basis == "paid" else out["student"] == (0, 11, 0, None)       # the world is real: «за оплаченные» the free lessons of the student are «не оплачено» by the prefix of «оплачено до»
     assert out["group"] == (206_250, 11, 0, "учится бесплатно")
 
@@ -210,7 +210,7 @@ def test_c4_a_group_without_a_common_price_is_paid_from_the_price_of_the_student
         held_november(w, g, people)
         sheet = calc(w)
         line = line_of(sheet, people[0])
-        out[base] = (sheet["total_amount"], line["group_price_missing"], line["price_student_text"], line["price_source"])
+        out[base] = (sheet["total_amount"], line.get("group_price_missing", False), line.get("price_student_text"), line["price_source"])
     assert out["student"] == (250_000, False, None, "override")
     assert out["group"] == (250_000, True, "цена ученика: у группы цена не задана", "override")
 
@@ -286,8 +286,8 @@ def test_c16_the_first_price_of_the_group_typed_in_the_middle_of_the_period_equa
     held_january(w, g, people, 8)
     sheet = calc(w, "2027-01")
     plain, own = line_of(sheet, people[1]), line_of(sheet, people[0])
-    assert (plain["amount"], own["amount"], own["group_price_missing"], own["monthly_fee"]) == (150_000, 150_000, False, 450_000)
-    assert own["price_student_text"] == "ученик платит 360\u00a0000"
+    assert (plain["amount"], own["amount"], own.get("group_price_missing", False), own["monthly_fee"]) == (150_000, 150_000, False, 450_000)
+    assert own.get("price_student_text") == "ученик платит 360\u00a0000"
 
 
 def test_c10_a_saved_january_stays_from_the_group_price_when_the_rule_is_turned_back_and_the_month_is_reopened(pg_session, clock):
@@ -625,7 +625,7 @@ def test_probe_a_basis_held_an_individual_price_backdated_into_a_closed_month_in
     assert (after["source_fingerprint"], after["total_amount"]) == (before["source_fingerprint"], 225_000)
     assert client(w, "owner").get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()[0]["stale"] is False
     kept = client(w, "owner").get(f"{ORG}/payroll/sheets/{saved.json()['id']}").json()
-    assert line_of(kept, people[0])["price_student_text"] == "ученик платит 360 000"
+    assert line_of(kept, people[0]).get("price_student_text") == "ученик платит 360 000"
     from src.auth.payments_service import PaymentService
     assert PaymentService(pg_session)._row(w.org.id, members[0].id).price.amount == 300_000
 

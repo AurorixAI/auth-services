@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_serializer, model_validator
 
 from . import centre_policy, payroll_engine as engine
 
@@ -285,6 +285,16 @@ class MarkOut(BaseModel):
     student_price: Optional[int] = None
     group_missing: bool = False
 
+    @model_serializer(mode="wrap")
+    def _no_empty_price_base_fields(self, handler):
+        """In a month paid from the price of the student the mark is as it always was: the two fields are ABSENT unless they say something."""
+        out = handler(self)
+        if out.get("student_price") is None:
+            out.pop("student_price", None)
+        if not out.get("group_missing"):
+            out.pop("group_missing", None)
+        return out
+
 
 class WarningOut(BaseModel):
     code: str
@@ -338,6 +348,16 @@ class LineOut(BaseModel):
     amount: int = 0
     warnings: List[WarningOut] = Field(default_factory=list)
 
+
+    @model_serializer(mode="wrap")
+    def _no_empty_price_base_fields(self, handler):
+        """In a month paid from the price of the student the line is as it always was: the two fields of ALGO-64 are ABSENT unless they say something."""
+        out = handler(self)
+        if out.get("price_student_text") is None:
+            out.pop("price_student_text", None)
+        if not out.get("group_price_missing"):
+            out.pop("group_price_missing", None)
+        return out
 
 class BlockDate(BaseModel):
     date: str

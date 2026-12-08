@@ -29,8 +29,6 @@
       "source_fee": 600000,
       "fee_overridden": false,
       "price_source": "group",
-      "price_student_text": null,
-      "group_price_missing": false,
       "price_changed": false,
       "price_steps": [],
       "no_price_lessons": null,
@@ -46,9 +44,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-03",
@@ -58,9 +54,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-06",
@@ -70,9 +64,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-08",
@@ -82,9 +74,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-10",
@@ -94,9 +84,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-13",
@@ -106,9 +94,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-15",
@@ -118,9 +104,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-17",
@@ -130,9 +114,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-20",
@@ -142,9 +124,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-22",
@@ -154,9 +134,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-24",
@@ -166,9 +144,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         },
         {
           "date": "2026-10-27",
@@ -178,9 +154,7 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money",
-          "student_price": null,
-          "group_missing": false
+          "cover": "money"
         }
       ],
       "counted": 12,

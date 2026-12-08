@@ -3096,6 +3096,17 @@
       "NewLessonsBlock": {
         "description": "LEDGER-FREEZE В4: the block «новые уроки» of the probe and of the answer of a new weekly lesson: the lessons of the series that fall into the running periods of the students it touches (no block = nobody is touched).",
         "properties": {
+          "calcText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calctext"
+          },
           "canDecide": {
             "title": "Candecide",
             "type": "boolean"
@@ -3111,6 +3122,22 @@
             "title": "Datestext",
             "type": "string"
           },
+          "headline": {
+            "default": "",
+            "title": "Headline",
+            "type": "string"
+          },
+          "paidLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paidlabel"
+          },
           "payrollDefault": {
             "default": "none",
             "title": "Payrolldefault",
@@ -3119,6 +3146,11 @@
           "pricePerStudent": {
             "default": false,
             "title": "Priceperstudent",
+            "type": "boolean"
+          },
+          "sameDates": {
+            "default": true,
+            "title": "Samedates",
             "type": "boolean"
           },
           "students": {

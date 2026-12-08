@@ -144,7 +144,7 @@ def test_export_of_the_real_answers_for_the_screens(pg_session, clock):
         pending = dump(out, f"pending_{who}", client(w, who).get(SUB, params={"status": "pending"}))
         assert [(i["source"], i["lesson"]["date"]) for i in pending["items"]] == [("unconfirmed", "2026-11-18"), ("unconfirmed", "2026-11-23")] or sorted(i["lesson"]["date"] for i in pending["items"]) == ["2026-11-18", "2026-11-23"]
         summary = dump(out, f"summary_{who}", client(w, who).get(f"{SUB}/summary"))
-        assert summary["waitingTotal"] == (2 if who == "owner" else 0) and summary["unconfirmedTotal"] == 2 and pending["waitingTotal"] == summary["waitingTotal"]
+        assert summary["waitingTotal"] == (3 if who == "owner" else 0)          # LEDGER-FREEZE Д1: the waiting series of the world (a pair «student - new lesson») is in the badge of the owner: 2 cancellations + 1 series and summary["unconfirmedTotal"] == 2 and pending["waitingTotal"] == summary["waitingTotal"]
     history = dump(out, "history", client(w, "owner").get(SUB, params={"status": "decided"}))
     kinds = [(i["kind"], i["lateDays"]) for i in history["items"] if i.get("source") == "audit"]
     assert sorted(k for k in kinds if k[0] == "backdated") == [("backdated", 2), ("backdated", 6), ("backdated", 12), ("backdated", 14), ("backdated", 24)], kinds

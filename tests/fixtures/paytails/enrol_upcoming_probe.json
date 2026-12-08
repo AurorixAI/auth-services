@@ -26,6 +26,7 @@
  "group_id": "id-2",
  "individual_price_ends": false,
  "leave_undo": null,
+ "lessonNotMarked": null,
  "membership_id": "id-3",
  "mode": "add",
  "others": [],

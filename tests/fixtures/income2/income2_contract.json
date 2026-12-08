@@ -4,6 +4,17 @@
       "Allocation": {
         "description": "A piece of one payment in one segment (\"where the money went\").",
         "properties": {
+          "advanceText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advancetext"
+          },
           "amount": {
             "title": "Amount",
             "type": "integer"
@@ -76,7 +87,8 @@
           "closes",
           "label",
           "price",
-          "segment_remaining_after"
+          "segment_remaining_after",
+          "advanceText"
         ],
         "title": "Allocation",
         "type": "object"
