@@ -50,6 +50,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from . import business_clock as bc
+from . import lesson_not_marked
 from . import payment_status as ps
 from .ops_rules import EnrolmentRefused
 from .models import DiagnosticInvite, Group, GroupAudit, Student, StudentDiagnosticResult, StudentGroup
@@ -349,6 +350,7 @@ class StudentArchiveService:
             # each other, and a roster never changes under a lesson that is in progress.
             service._lock_groups_for_membership_change(org_id, group_ids)
             service._assert_no_open_attendance_for_groups(org_id, group_ids)
+            lesson_not_marked.assert_marked(self.db, org_id, memberships)          # LEDGER-FREEZE Б3: a package is not closed while a lesson of the stay that began waits for its mark
         except ValueError as exc:
             self.db.rollback()
             raise ArchiveConflict(str(exc)) from exc

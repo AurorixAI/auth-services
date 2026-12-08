@@ -22,6 +22,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from . import payment_status as ps
+from . import lesson_not_marked
 from . import student_identity
 from . import user_sessions
 from .student_id_service import assign_display_id
@@ -2811,6 +2812,8 @@ class AuthService:
         if group.status != "active":
             raise ops_rules.GroupArchivedForEnrolment("Нельзя зачислить ученика в архивную группу")
         self._assert_no_open_attendance_for_groups(org_id, affected_group_ids)
+        if closing:
+            lesson_not_marked.assert_marked(self.db, org_id, closing)      # LEDGER-FREEZE Б3: a package is not closed while a lesson of the stay that began waits for its mark (the window and the write)
         closing_prices: list[dict] = []
         if closing and payments_detail:       # Money-1 V10 (ОП-13): the individual price does NOT go with the student - the preview says it (the sum is money: only for a caller who may see it)
             closing_prices = self._closing_individual_prices(closing, group, ps.business_date(now_dt))

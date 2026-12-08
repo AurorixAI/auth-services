@@ -24,6 +24,7 @@ from src.models.auth import Group, GroupAudit, Student, StudentGroup, StudentRef
 from . import billing_ledger as bl
 from . import business_clock as bc
 from . import leave_effects
+from . import lesson_not_marked
 from . import ledger_service as ls
 from . import payment_status as ps
 from . import payments_texts as tx
@@ -359,6 +360,7 @@ class LeaveService:
             self.require_money_right_for_balance(org_id, [sg.id], money, bc.utc_to_business_date(moment))
             svc._lock_groups_for_membership_change(org_id, [group.id])
             svc._assert_no_open_attendance_for_groups(org_id, [group.id])
+            lesson_not_marked.assert_marked(self.db, org_id, [sg])          # LEDGER-FREEZE Б3: a package is not closed while a lesson of the stay that began waits for its mark
             before_close = leave_effects.snapshot(self.db, org_id, [sg], bc.utc_to_business_date(moment), moment=moment)      # Money-2 T3: read before the stay is closed
             now = moment.replace(tzinfo=timezone.utc)
             close_stay(self.db, sg, now, actor_id, "leave")
