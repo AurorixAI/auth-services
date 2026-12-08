@@ -106,6 +106,90 @@ class PayrollBasisUpdate(BaseModel):
     expected: BasisSeen
 
 
+class PriceBaseOption(BaseModel):
+    """A card of the window of the rule «от какой цены считаем зарплату»: the words of the server (``title``, ``text``, ``example``), the screen prints them."""
+
+    value: str
+    words: str
+    title: str
+    text: str
+    example: str
+
+
+class PriceBasePending(BaseModel):
+    price_base: str
+    words: str
+    from_month: str
+    from_text: str          # «января 2027» (the month, as the basis says it)
+    from_day_text: str      # «1 января»
+
+
+class PayrollPriceBase(BaseModel):
+    """ALGO-64 С1: the rule «От какой цены считаем зарплату».  ``price_base``: ``student`` | ``group`` in force NOW; ``since``: the month it acts from (null = from the beginning); ``pending``: the change that has not started
+    yet.  ANY change acts from the 1st of the next month (``change_immediate`` is always false).  The block «что изменится» of the window is NOT here: it is the separate ask ``GET /org/payroll/price-base/preview``."""
+
+    label: str
+    price_base: str
+    words: str
+    since: Optional[str] = None
+    since_text: str
+    pending: Optional[PriceBasePending] = None
+    current_month: str
+    change_from: str
+    change_from_text: str
+    change_immediate: bool = False
+    change_text: str
+    change_button: str
+    modal_title: str
+    current_line: str
+    example_line: str
+    same_reason: str
+    since_line: str
+    pending_line: Optional[str] = None
+    cancel_label: Optional[str] = None
+    options: List[PriceBaseOption] = Field(default_factory=list)
+
+
+class PriceBaseSeen(BaseModel):
+    """What the owner SAW when he chose: the value in force and the month of the waiting change; the server writes only if it is still so (409 ``PAYROLL_PRICE_BASE_CHANGED`` with the current state)."""
+
+    model_config = ConfigDict(extra="forbid")
+    price_base: str
+    pending_from: Optional[str] = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+
+    @field_validator("price_base")
+    @classmethod
+    def _is_a_value_of_the_rule(cls, value: str) -> str:
+        if value not in centre_policy.KEYS[centre_policy.PAYROLL_PRICE_BASE].allowed:
+            raise ValueError("expected.price_base: not a value of the rule")
+        return value
+
+
+class PriceBaseUpdate(BaseModel):
+    """``PUT /org/payroll/price-base``: ``student`` | ``group``; anything else is 422 ``POLICY_VALUE_INVALID``.  ``expected`` is required (422 without it)."""
+
+    model_config = ConfigDict(extra="forbid")
+    price_base: str
+    expected: PriceBaseSeen
+
+
+class PriceBasePreview(BaseModel):
+    """``GET /org/payroll/price-base/preview?value=``: the block «что изменится» of the window, in the words of the server; nothing is written.  ``same``: the value asked is the one in force (no waiting change: nothing to
+    say; with a waiting change: ``cancels`` - the window says «Смена с 1 января отменится.» and its button is «Оставить как сейчас», which calls ``DELETE …/pending``).  A line that has nothing to say is ``null``."""
+
+    value: str
+    same: bool
+    cancels: bool
+    button: str
+    change_text: Optional[str] = None
+    students: int = 0
+    students_text: Optional[str] = None
+    example_text: Optional[str] = None
+    groups_without_price: int = 0
+    groups_text: Optional[str] = None
+    lines: List[str] = Field(default_factory=list)
+
+
 # ---- requests ---------------------------------------------------------------------
 
 
@@ -197,6 +281,9 @@ class MarkOut(BaseModel):
     price_source: Optional[str] = None  # LOGIC-A: group | override | none | day ("day": before the accounting start / transfer)
     # LOGIC-A (F1, decision 5): how the lesson is covered: money | writeoff | before_start | unpaid (null: not a money lesson)
     cover: Optional[str] = None
+    # ALGO-64: a month paid «от цены группы»: ``price`` is the price of the group, ``student_price`` what the student pays when that is another number; ``group_missing``: the group has no price in the period of the lesson
+    student_price: Optional[int] = None
+    group_missing: bool = False
 
 
 class WarningOut(BaseModel):
@@ -230,6 +317,10 @@ class LineOut(BaseModel):
     source_fee: Optional[int] = None
     fee_overridden: bool = False
     price_source: Optional[str] = None  # group | override ("индивидуальная цена") | none
+    # ALGO-64: the quiet line under the price of a month paid «от цены группы» - «ученик платит 360 000» / «учится бесплатно» / «цена ученика: у группы цена не задана» (the server's words; ``None`` in a month paid from the price of the student
+    # and for a student whose price is the price of the group); ``group_price_missing``: the group has no price, the price of the student is the base
+    price_student_text: Optional[str] = None
+    group_price_missing: bool = False
     price_changed: bool = False  # the price changed inside the month; ``price_steps`` lists the changes
     price_steps: List[PriceStepOut] = Field(default_factory=list)
     no_price_lessons: Optional[int] = None  # lessons of the line that have no price (null on a sheet saved before #105)
@@ -310,6 +401,12 @@ class SheetOut(BaseModel):
     # PAYROLL-MONTH B1: what THIS month is paid for: ``paid`` | ``held`` (a saved sheet: the basis it was saved with) and its words.  The screen and the Excel read it here, never from the settings of the centre.
     pay_basis: str
     pay_basis_words: str
+    # ALGO-64: what price the percent of THIS month is taken from (a saved sheet: the base it was saved with): ``student`` | ``group``; its words «процент от цены ученика» / «процент от цены группы»; ``pay_header_words`` - the header of the
+    # sheet in one piece: «за все проведённые уроки · процент от цены группы»
+    price_base: str = "student"
+    price_base_words: str = "процент от цены ученика"
+    pay_header_words: str = ""
+    price_header_hint: str = ""   # ALGO-64: the hint of the header of the column «Цена в месяц» by the base of the month (the screen prints it, it does not make it)
     stale: Optional[bool] = None  # saved: the data changed after the sheet was saved
     note: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -330,6 +427,9 @@ class SheetBrief(BaseModel):
     total_amount: int
     pay_basis: str                            # B1: what the month of the sheet is paid for (``paid`` | ``held``) and its words; REQUIRED - a forgotten pass fails in a test, not «за оплаченные» in silence
     pay_basis_words: str
+    price_base: str = "student"               # ALGO-64: what price the percent of the month of the sheet is taken from (see ``SheetOut``)
+    price_base_words: str = "процент от цены ученика"
+    pay_header_words: str = ""
     stale: Optional[bool] = None
     updated_by_name: Optional[str] = None
     updated_at: Optional[str] = None
@@ -340,6 +440,9 @@ class CalculateResponse(BaseModel):
     month_open: bool
     pay_basis: str                            # B1: what the month is paid for (``paid`` | ``held``) and its words (required)
     pay_basis_words: str
+    price_base: str = "student"               # ALGO-64 (see ``SheetOut``)
+    price_base_words: str = "процент от цены ученика"
+    pay_header_words: str = ""
     sheets: List[SheetOut]
 
 
@@ -403,6 +506,9 @@ class MonthOverview(BaseModel):
     divisor: int
     pay_basis: str                            # B1: what the month is paid for (``paid`` | ``held``) and its words (required) - the screen draws the list by it
     pay_basis_words: str
+    price_base: str = "student"               # ALGO-64 (see ``SheetOut``)
+    price_base_words: str = "процент от цены ученика"
+    pay_header_words: str = ""
     teachers: List[MonthTeacher]
     lessons_without_teacher: int = 0  # completed lessons whose teacher snapshot is empty: nobody is paid for them
 

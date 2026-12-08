@@ -723,10 +723,54 @@ def forgiveness_void_block(effects: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"teacher_pay": pay or None, "text": text}
 
 
-def teacher_share_text(new_amount: Optional[int]) -> str:
-    """The window of an individual price: the pay of the teacher is a percent of the REAL price of the student (owner's answer 04.11), so a discount lowers it."""
-    if new_amount is None:
-        return "Зарплата преподавателя за этого ученика снова считается от цены группы"
-    if new_amount == 0:
-        return "Зарплата преподавателя за этого ученика станет 0: процент считается от фактической цены"
-    return "Зарплата преподавателя за этого ученика тоже изменится: процент считается от фактической цены"
+def _price_base_rule(db, org_id: Any) -> Tuple[str, Optional[Tuple[str, date]]]:
+    """ALGO-64 С6: ``(the rule «от какой цены считаем зарплату» in force TODAY, (the value that waits, the day it starts) | None)``."""
+    from . import business_clock as bc
+    from . import centre_policy
+
+    view = centre_policy.CentrePolicy.of(db, org_id).month_view(centre_policy.PAYROLL_PRICE_BASE, bc.business_today())
+    pending = view["pending"]
+    return view["value"], None if pending is None else (pending["value"], pending["from"])
+
+
+def _pending_share_text(now: str, pending: Tuple[str, date]) -> str:
+    """«До 1 января зарплата преподавателя считается от цены ученика, с 1 января — от цены группы.»: the rule of today and the waiting one, no promise «изменится / не изменится»."""
+    from . import centre_policy
+    from .payments_texts import MONTHS_GENITIVE
+
+    key = centre_policy.KEYS[centre_policy.PAYROLL_PRICE_BASE]
+    day = f"1{NBSP}{MONTHS_GENITIVE[pending[1].month - 1]}"
+    return f"До {day} зарплата преподавателя считается {key.words(now)}, с {day}{NBSP}— {key.words(pending[0])}."
+
+
+def teacher_share_text(db, org_id: Any, group_id: Any = None) -> str:
+    """The window of an individual price (ALGO-64 С6): ONE phrase, no sums (LESSONS 151), about the RULE in force today (it does not guess in which month the pay moves).  A group with no price of its own: the percent is taken from the
+    price of the student whatever the rule says; a rule that is about to change: the phrase of the change."""
+    from . import centre_policy
+    from src.models.auth import GroupPrice
+
+    now, pending = _price_base_rule(db, org_id)
+    if pending is not None:
+        return _pending_share_text(now, pending)
+    has_price = group_id is None or db.query(GroupPrice.id).filter(GroupPrice.group_id == group_id).first() is not None
+    if now == centre_policy.PRICE_BASE_GROUP and has_price:
+        return f"Зарплата преподавателя считается от цены группы{NBSP}— индивидуальная цена её не меняет."
+    return f"Зарплата преподавателя считается от цены ученика{NBSP}— за этого ученика она изменится."
+
+
+def group_price_share_text(db, org_id: Any, *, students: int, with_override: int) -> str:
+    """The window of the price of a GROUP (ALGO-64 С6): the same one phrase; ``students`` = the active students of the group, ``with_override`` of them with an individual price today."""
+    from . import centre_policy
+
+    now, pending = _price_base_rule(db, org_id)
+    if pending is not None:
+        return _pending_share_text(now, pending)
+    everyone = students > 0 and with_override >= students
+    who = "У единственного ученика" if students == 1 else f"У всех {students} учеников"
+    if now == centre_policy.PRICE_BASE_GROUP:
+        if everyone:
+            return f"{who} индивидуальная цена{NBSP}— цена группы меняет только зарплату преподавателя."
+        return f"Зарплата преподавателя считается от цены группы{NBSP}— она изменится за всех учеников группы, в том числе с индивидуальной ценой."
+    if everyone:
+        return f"{who} индивидуальная цена{NBSP}— зарплата преподавателя не изменится."
+    return f"Зарплата преподавателя считается от цены ученика{NBSP}— она изменится за учеников без индивидуальной цены."

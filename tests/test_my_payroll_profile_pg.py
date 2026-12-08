@@ -151,7 +151,8 @@ ALLOWED_KEYS = {"month", "title", "state", "preliminary", "text", "pay_basis", "
                 "name", "kind", "kind_label", "substitution", "lessons_count", "attended", "roster", "unit", "lessons", "label", "min", "max",
                 "date", "start", "end", "lesson_id", "one_off", "present", "counted", "extra", "amount", "kind", "count",
                 "group_id", "group_name", "reason_code", "reason_text", "next_text", "can_mark", "method",
-                "can_remark", "remark_blocked_text", "remarks", "remarks_left_today"}          # step 2: the right to write a remark and his own remarks (the keys inside a remark: ``test_lesson_remarks_answers_pg``)
+                "can_remark", "remark_blocked_text", "remarks", "remarks_left_today",
+                "hint", "waitingOwner", "pairs", "items", "group", "students", "text"}          # ALGO-64 С7 (the hint of the unit) and Д6 (the block «Ждут решения владельца»: names no student, no price) are the spec's new keys; step 2: the right to write a remark and his own remarks (the keys inside a remark: ``test_lesson_remarks_answers_pg``)
 
 
 def test_the_answer_is_a_white_list_no_students_no_prices_no_other_teachers(pg_session, clock):

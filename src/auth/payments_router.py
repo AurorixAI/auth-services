@@ -290,7 +290,9 @@ def set_group_price(
                                          what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)}, guard=pricing.write_guard)
         out, effects, out["issued"] = _price_with_effects(db, user, ids, write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
-        out["teacher_share"] = {"text": "Зарплата преподавателей этой группы тоже изменится: процент считается от фактической цены"}      # Money-1 V9 (ЗПД-7)
+        impact = out.get("impact") or {}
+        out["teacher_share"] = {"text": money_effects.group_price_share_text(db, user["org_id"], students=int(impact.get("students_following") or 0) + int(impact.get("students_with_override") or 0),
+                                                                              with_override=int(impact.get("students_with_override") or 0))}      # ALGO-64 С6 (was Money-1 V9 ЗПД-7): the rule of the centre, no sums
         return out
     except (PaymentError, pricing.PriceError) as exc:
         raise _http(exc)
@@ -350,7 +352,8 @@ def set_price_override(
                                          what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)}, guard=pricing.write_guard)
         out, effects, out["issued"] = _price_with_effects(db, user, [membership_id], write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
-        out["teacher_share"] = {"text": money_effects.teacher_share_text(request.amount)}               # Money-1 V9 (ДП-03)
+        from src.models.auth import StudentGroup
+        out["teacher_share"] = {"text": money_effects.teacher_share_text(db, user["org_id"], db.query(StudentGroup.group_id).filter(StudentGroup.id == membership_id).scalar())}      # ALGO-64 С6 (was Money-1 V9 ДП-03): the rule of the centre, no sums
         out["row"] = PaymentService(db)._row(user["org_id"], membership_id)
         return out
     except (PaymentError, pricing.PriceError) as exc:

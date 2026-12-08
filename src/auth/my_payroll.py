@@ -155,7 +155,8 @@ class MyPayroll:
         ms = month_state(first, ctx.today, closed=closed, accounting_first=ctx.accounting_first, has_sheet=sheet is not None, has_payouts=bool(items))
         calc.state = ms
         basis = sheet.basis if sheet is not None else self.payroll.basis_at(org_id, first, ctx.policy)          # B1: what THIS month is paid for - a saved sheet by its own basis
-        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "state": ms.state, "preliminary": ms.preliminary,
+        price_base = (sheet.price_base if sheet is not None else self.payroll.price_base_at(org_id, first, ctx.policy)) or "student"       # ALGO-64: what price the percent of THIS month is taken from - a saved sheet by its own base
+        out = {"month": first.strftime("%Y-%m"), "month_label": month_label(first), "pay_basis": basis, "pay_basis_words": basis_words(basis), "price_base": price_base, "state": ms.state, "preliminary": ms.preliminary,
                "lessons_held": ctx.held, "lessons_in_pay": None, "total": None, "no_total_reason": None, "paid": 0, "balance": None, "carry_in": 0,          # a balance without a total is never given
                "text": ms.text, "updated_at": None}
         if ms.state == BEFORE_ACCOUNTING:

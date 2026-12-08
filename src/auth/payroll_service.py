@@ -161,7 +161,39 @@ def basis_words(basis: Optional[str]) -> str:
     return centre_policy.KEYS[centre_policy.PAYROLL_BASIS].words(basis)
 
 
+def price_base_words(base: Optional[str]) -> str:
+    """ALGO-64: «процент от цены группы» / «процент от цены ученика»: what price the percent of a month is taken from (the tail of the header of the sheet)."""
+    return f"процент {centre_policy.KEYS[centre_policy.PAYROLL_PRICE_BASE].words(base or centre_policy.PRICE_BASE_STUDENT)}"
+
+
+PRICE_HEADER_HINT_STUDENT = "Цена ученика на день каждого урока: цена его группы или индивидуальная. Здесь она не меняется — её задают в «Оплаты → Цены групп» и в карточке ученика."
+PRICE_HEADER_HINT_GROUP = "Цена группы на день каждого урока: от неё считается процент преподавателя. Что платит ученик, если это другая сумма, написано под ценой. Цены задают в «Оплаты → Цены групп» и в карточке ученика."
+
+
+def header_words(basis: Optional[str], base: Optional[str]) -> str:
+    """ALGO-64: the header of a month in one piece: «за все проведённые уроки · процент от цены группы»."""
+    return f"{basis_words(basis)} · {price_base_words(base)}"
+
+
+def price_student_text(line: Dict[str, Any], price_base: str) -> Optional[str]:
+    """ALGO-64 С4: the quiet line under the price of a line of a month paid «от цены группы»: «ученик платит 360 000» / «учится бесплатно» (the price of the student is another number than the base), «цена ученика: у группы цена не
+    задана»; ``None`` in the other cases.  Read from the last lesson of the line that carries money (the marks of a saved sheet carry ``student_price``), so a tick of a saved sheet keeps it."""
+    if price_base != centre_policy.PRICE_BASE_GROUP:
+        return None
+    money = [m for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING, engine.UNPAID) and "price" in m]
+    if not money:
+        return None
+    last = max(money, key=lambda m: (m["date"], m.get("lesson_id") or ""))
+    if last.get("group_missing"):
+        return PRICE_GROUP_MISSING_TEXT
+    student = last.get("student_price")
+    if student is None:
+        return None
+    return "учится бесплатно" if student == 0 else f"ученик платит {payments_texts.num(student)}"
+
+
 BASIS_REQUIRED_TEXT = "Выберите, за что платите преподавателям"
+PRICE_GROUP_MISSING_TEXT = "цена ученика: у группы цена не задана"
 IMMEDIATE_CHANGE_TEXT = "Начнёт действовать сразу: по зарплате ещё ничего не записано."      # the window of the owner while the first choice may still be corrected
 BASIS_STEP_HINT = "Изменить можно позже в настройках."
 BASIS_CHANGED_TEXT = "Настройку уже изменили: проверьте и выберите ещё раз"
@@ -341,6 +373,8 @@ class HeldLesson:
     roster: Optional[Set[str]]          # None = a legacy lesson without a snapshot: the marked students
     time: Optional[str]                 # «10:00–11:00» from the schedule (overrides and one-off lessons included)
     pay_state: Optional[str]            # #154: ``undecided`` / ``no_pay`` - the money of an additional lesson, else None
+    pay_series: bool = False            # Д6: the lesson has a pair that waits for the decision of its NEW series (``waitingOwner`` of «Моя зарплата» shows it; «Не вошли» does not repeat it)
+    series_none: bool = False           # Д6: the lesson has a pair whose series is decided «не включать»: the reason of a lesson with no paid pair is «Без оплаты — решение центра», not «Учеников в расчёте нет»
 
 
 @dataclass
@@ -354,6 +388,8 @@ class TeacherSeed:
     fingerprint: str = ""
     series_waiting: int = 0        # LEDGER-FREEZE В3: held lessons whose NEW series waits for the decision of the payroll
     undecided_lessons: int = 0     # #154: held lessons whose payment waits for a decision (an additional lesson ``wait``)
+    series_pairs: Dict[Tuple[UUID, date, str], int] = field(default_factory=dict)     # Д6: ``{(group, day, lesson id): the pairs «student - lesson» that wait for the decision of the NEW series}``, from the marks of the students
+    series_none: Set[Tuple[UUID, date, str]] = field(default_factory=set)             # Д6: the lessons that have a pair of a series decided «не включать»
 
 
 @dataclass
@@ -362,6 +398,7 @@ class MonthSeed:
     last: date
     divisor: int
     pay_basis: str                  # PAYROLL-MONTH B1: what the month is paid for (``paid`` | ``held``), read ONCE in ``_collect`` (``basis_at``); no default
+    price_base: str = centre_policy.PRICE_BASE_STUDENT      # ALGO-64: what price the percent is taken from (``student`` | ``group``), read ONCE in ``_collect`` (``price_base_at``)
     teachers: Dict[UUID, TeacherSeed] = field(default_factory=dict)
     lessons_without_teacher: int = 0
     open_unknown: bool = False          # Money-1 A6 (П7): the check of the unfinished lessons failed - «не удалось проверить», NOT «0»
@@ -459,11 +496,20 @@ class PayrollService:
         ``policy`` (``CentrePolicy.of``, one query) lets a list of months read many of them without a query each."""
         return (policy or centre_policy.CentrePolicy.of(self.db, org_id)).value(centre_policy.PAYROLL_BASIS, first)
 
-    def require_basis(self, org_id: str, first: date, message: str = BASIS_REQUIRED_TEXT) -> str:
-        basis = self.basis_at(org_id, first)
+    def price_base_at(self, org_id: str, first: date, policy: Optional["centre_policy.CentrePolicy"] = None) -> str:
+        """ALGO-64: ``student`` | ``group`` for the month that begins on ``first`` - THE ONE READ of the rule «от какой цены считаем зарплату» in the payroll (``_collect`` asks it once per calculation of a month; a month
+        reads the rule of ITS month, so a closed month never moves: the rule has no correction «задним числом»)."""
+        return (policy or centre_policy.CentrePolicy.of(self.db, org_id)).value(centre_policy.PAYROLL_PRICE_BASE, first)
+
+    def require_basis(self, org_id: str, first: date, message: str = BASIS_REQUIRED_TEXT, policy: Optional["centre_policy.CentrePolicy"] = None) -> str:
+        basis = self.basis_at(org_id, first, policy)
         if basis is None:
             raise PayrollBasisRequired(message)
         return basis
+
+    def basis_history(self, org_id: str, limit: int = 50) -> Dict[str, Any]:
+        """The journal of the choice of the basis (the lines of this rule only): who, when, «было → стало»."""
+        return centre_policy.history(self.db, org_id, limit=limit, section=centre_policy.PAYROLL_SECTION, key=centre_policy.PAYROLL_BASIS)
 
     def basis_view(self, org_id: str) -> Dict[str, Any]:
         """``GET /org/payroll/basis``: the value in force now, since when, the change that is waiting, and the words of the window of a change (the screen shows them, it does not make them)."""
@@ -622,6 +668,7 @@ class PayrollService:
         group_books: Optional[Dict[UUID, pricing.GroupBook]] = None,
         type_rows: Optional[Dict[UUID, List[Tuple[date, str]]]] = None,
         override_books: Optional[Dict[UUID, "pricing.OverrideBook"]] = None,
+        price_base: Optional[str] = None,
     ) -> MonthSeed:
         """Everything the month's calculation needs, in a fixed number of queries.
 
@@ -640,10 +687,13 @@ class PayrollService:
         (F1: what the student is charged - ``LessonCover.price``); the kind of lessons is the one of the DAY of the lesson (F14), so the
         line of a student splits in two when the group changed its type inside the month.
         """
-        basis = self.require_basis(org_id, first)         # B1 (Б3): THE door - a centre that has not chosen what it pays for has no payroll (``PayrollBasisRequired``, 409)
+        policy = centre_policy.CentrePolicy.of(self.db, org_id)              # ONE read of the rules of the centre serves the basis and the price base (the budget of queries of a month is as it was)
+        basis = self.require_basis(org_id, first, policy=policy)         # B1 (Б3): THE door - a centre that has not chosen what it pays for has no payroll (``PayrollBasisRequired``, 409)
         divisor = self.divisor_at(org_id, first)
-        seed = MonthSeed(first, last, divisor, basis)
+        base = price_base or self.price_base_at(org_id, first, policy)         # ALGO-64: read ONCE per calculation of the month (``price_base`` = the question of the preview «what if»)
+        seed = MonthSeed(first, last, divisor, basis, base)
         held = basis == centre_policy.BASIS_HELD
+        by_group = base == centre_policy.PRICE_BASE_GROUP
         found = self._open_lessons(org_id, first, last) if with_open else {}
         seed.open_unknown = found is None
         seed.open_items = {t: sorted(v, key=lambda x: (x["lessonDate"], x["groupId"])) for t, v in (found or {}).items()}
@@ -818,6 +868,11 @@ class PayrollService:
                     if cover is not None and cover.outside and in_roster and ps.lesson_counts(mark=mark, excuse_status=excuse):
                         series_state = self._series_pay_state(series, group_id, cover.series)      # LEDGER-FREEZE В3: the lesson of a slot outside the composition of the student's period (``bl.outside_composition``) - the decision of its series decides the money of the teacher for THIS pair
                         if series_state is not None:
+                            pair_key = (group_id, lesson.day, lesson.lesson_id)
+                            if series_state == engine.UNDECIDED:
+                                teacher.series_pairs[pair_key] = teacher.series_pairs.get(pair_key, 0) + 1
+                            else:
+                                teacher.series_none.add(pair_key)
                             marks.append(engine.Mark(lesson.day, lesson.lesson_id, series_state))      # «ждёт» (UNDECIDED) / «не платим» (NO_PAY); «включить» falls through: an ordinary held lesson
                             mark_type.append(types.type_at(group.id, lesson.day))
                             continue
@@ -836,7 +891,8 @@ class PayrollService:
                     if excuse == "pending":
                         pending += 1
                         pending_by_type[types.type_at(group.id, lesson.day)] = pending_by_type.get(types.type_at(group.id, lesson.day), 0) + 1
-                    if not centre_policy.lesson_counts(basis, cover.paid):          # B4 / Б9.4 (the one rule): «за все проведённые уроки» does not divide the lessons into paid and not paid: the lesson of a student who did not pay counts like any other
+                    paid_here = cover.paid or (by_group and cover.price is not None and cover.price.amount == 0)      # ALGO-64 С3: a free student (the price 0 of HIS period) owes nothing - his lesson is covered; asked of the price of the STUDENT, not of the base
+                    if not centre_policy.lesson_counts(basis, paid_here):          # B4 / Б9.4 (the one rule): «за все проведённые уроки» does not divide the lessons into paid and not paid: the lesson of a student who did not pay counts like any other
                         state = engine.UNPAID
                     elif excuse == "pending":
                         state = engine.EXCUSED_PENDING
@@ -844,18 +900,26 @@ class PayrollService:
                         state = engine.COUNTED
                     # F1: the base is the price of the PERIOD (package) that carries the lesson - what the student is charged;
                     # a lesson before the first charged day (accounting start / "paid until" / transfer day) has the price of its day
+                    student_price, group_missing = None, False
                     if cover.price is not None:
                         price_amount, price_source = cover.price.amount, cover.price.source
+                        price_amount, student_price, group_missing = self._pay_price(books, group.id, cover.price, base, cover.span or (lesson.day, None))
                     elif cover.cover_source == "before_start" or (held and cover.price is None):       # B4 / Б9.2: no price of a period (an account without a segment for the day) - the price of the day, PAID OR NOT (the sum of ``held`` does not depend on a payment), as for a lesson before the accounting
                         day_price = books.price(membership.id, membership.group_id, lesson.day)
                         price_amount, price_source = day_price.amount, "day"
+                        price_amount, student_price, group_missing = self._pay_price(books, group.id, day_price, base, (lesson.day, None))
                     else:
                         price_amount, price_source = None, "none"
-                    cover_label = None if held else "unpaid" if not cover.paid else (          # B4: the mark of the cover is about payments: «за все проведённые уроки» has none
+                    if by_group:
+                        price_source = self._based_source(price_source, group_missing)
+                        student_price = student_price if student_price != price_amount else None       # the mark says what the student pays only when that is another number
+                    else:
+                        student_price = None
+                    cover_label = None if held else "unpaid" if not paid_here else (          # B4: the mark of the cover is about payments: «за все проведённые уроки» has none
                         cover.cover_source if cover.cover_source in ("money", "writeoff", "before_start") else "money")
                     marks.append(
                         engine.Mark(
-                            lesson.day, lesson.lesson_id, state, lesson_divisor, price_amount, True, price_source, cover_label
+                            lesson.day, lesson.lesson_id, state, lesson_divisor, price_amount, True, price_source, cover_label, student_price, group_missing
                         )
                     )
                     mark_type.append(types.type_at(group.id, lesson.day))
@@ -875,9 +939,12 @@ class PayrollService:
                         ref_amount, ref_source = last_money.price, last_money.price_source
                         if ref_source == "day":   # a lesson before the accounting: the line still says whose price it was (group / exception)
                             ref_source = books.price(membership.id, membership.group_id, last_money.day).source
+                            if by_group:
+                                ref_source = self._based_source(ref_source, last_money.group_missing)
                     else:
                         reference = books.price(membership.id, membership.group_id, kind_marks[-1].day)
-                        ref_amount, ref_source = reference.amount, reference.source
+                        ref_amount, _, ref_missing = self._pay_price(books, group.id, reference, base, (kind_marks[-1].day, None))
+                        ref_source = self._based_source(reference.source, ref_missing) if by_group else reference.source
                     teacher.lines.append(
                         LineSeed(
                             identity={
@@ -899,6 +966,9 @@ class PayrollService:
                     )
 
         for tid, teacher in seed.teachers.items():
+            for held_lesson in teacher.held:
+                held_key = (held_lesson.group_id, held_lesson.day, held_lesson.lesson_id)
+                held_lesson.pay_series, held_lesson.series_none = held_key in teacher.series_pairs, held_key in teacher.series_none
             teacher.lines.sort(
                 key=lambda line: (
                     line.identity["group_name"].casefold(),
@@ -912,6 +982,19 @@ class PayrollService:
         for tid, count in open_by_teacher.items():
             self._open_into(seed, tid, count)
         return seed
+
+    @staticmethod
+    def _pay_price(books: "pricing.PriceBooks", group_id: UUID, price: Any, base: str, span: Tuple[date, Optional[date]]) -> Tuple[Optional[int], Optional[int], bool]:
+        """ALGO-64: ``engine.pay_price`` with the price of the GROUP for ``span`` (the period of the lesson; the lesson's own day when it has no period) read only when the price object has none."""
+        group_price = None
+        if base == centre_policy.PRICE_BASE_GROUP and price is not None and price.group_amount is None:
+            group_price = books.first_group_price(group_id, span[0], span[1])
+        return engine.pay_price(price, base, group_price)
+
+    @staticmethod
+    def _based_source(source: Optional[str], group_missing: bool) -> Optional[str]:
+        """ALGO-64: in a month paid from the price of the GROUP the line does not say «индивидуальная»: the price it was calculated from is the group's (the price of the student only when the group has none - then the old source stays)."""
+        return "group" if source == "override" and not group_missing else source
 
     def _series_decisions(self, org_id: str, group_ids: Iterable[UUID]) -> Dict[Tuple[UUID, str], str]:
         """LEDGER-FREEZE В3: ``{(group id, slot id): the decision of the payroll}`` (``include`` / ``none`` / ``wait``) of the weekly slots of the groups - ONE query."""
@@ -1079,6 +1162,7 @@ class PayrollService:
         fingerprint: str,
         stale: Optional[bool],
         pay_basis: str,
+        price_base: str = centre_policy.PRICE_BASE_STUDENT,
         note: Optional[str] = None,
         open_lessons: Optional[int] = None,
         payout: Optional[PayoutState] = None,
@@ -1089,6 +1173,10 @@ class PayrollService:
         return SheetOut(
             pay_basis=pay_basis,
             pay_basis_words=basis_words(pay_basis),
+            price_base=price_base,
+            price_base_words=price_base_words(price_base),
+            pay_header_words=header_words(pay_basis, price_base),
+            price_header_hint=PRICE_HEADER_HINT_GROUP if price_base == centre_policy.PRICE_BASE_GROUP else PRICE_HEADER_HINT_STUDENT,
             id=str(sheet.id) if sheet is not None else None,
             saved=sheet is not None,
             month=month_label(first),
@@ -1101,7 +1189,8 @@ class PayrollService:
             revision=revision,
             percents=percent_inputs,
             divisor_default=divisor_default,
-            lines=[LineOut(**{**line, "line_key": line.get("line_key") or line["membership_id"]}) for line in lines],
+            lines=[LineOut(**{**line, "line_key": line.get("line_key") or line["membership_id"], "price_student_text": price_student_text(line, price_base),
+                              "group_price_missing": price_student_text(line, price_base) == PRICE_GROUP_MISSING_TEXT}) for line in lines],
             groups=[GroupBlockOut(**block) for block in engine.group_blocks(lines)],
             total_amount=counters["total_amount"],
             counted_total=counters["counted"],
@@ -1167,6 +1256,7 @@ class PayrollService:
             fingerprint=sheet.source_fingerprint,
             stale=stale,
             pay_basis=sheet.basis or centre_policy.BASIS_PAID,
+            price_base=sheet.price_base or centre_policy.PRICE_BASE_STUDENT,
             note=note,
             payout=payout,
         )
@@ -1354,6 +1444,9 @@ class PayrollService:
             divisor=seed.divisor,
             pay_basis=seed.pay_basis,
             pay_basis_words=basis_words(seed.pay_basis),
+            price_base=seed.price_base,
+            price_base_words=price_base_words(seed.price_base),
+            pay_header_words=header_words(seed.pay_basis, seed.price_base),
             teachers=out,
             lessons_without_teacher=seed.lessons_without_teacher,
         )
@@ -1418,7 +1511,8 @@ class PayrollService:
             idle = {tid for tid in wanted - sheeted if tid in remarked and not self._has_month_work(seed.teachers.get(tid))}
             wanted = wanted - idle
             if not wanted:
-                return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), sheets=[])
+                return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), price_base=seed.price_base,
+                                    price_base_words=price_base_words(seed.price_base), pay_header_words=header_words(seed.pay_basis, seed.price_base), sheets=[])
         targets = [t for t in seed.teachers.values() if (t.lines or wanted) and t.teacher_id not in idle]
         names = self._names(
             [t.teacher_id for t in targets] + list(wanted or ())
@@ -1466,12 +1560,14 @@ class PayrollService:
                     fingerprint=teacher.fingerprint,
                     stale=None,
                     pay_basis=seed.pay_basis,
+                    price_base=seed.price_base,
                     open_lessons=None if seed.open_unknown else teacher.open_lessons,
                     open_lesson_items=seed.open_items.get(str(tid), []),
                     unconfirmed_items=seed.unconfirmed.get(str(tid), []),
                 )
             )
-        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), sheets=sheets)
+        return CalculateResponse(month=month_label(first), month_open=ps.business_today() <= last, pay_basis=seed.pay_basis, pay_basis_words=basis_words(seed.pay_basis), price_base=seed.price_base,
+                                 price_base_words=price_base_words(seed.price_base), pay_header_words=header_words(seed.pay_basis, seed.price_base), sheets=sheets)
 
     # ----------------------------------------------------------------- save
 
@@ -1614,6 +1710,7 @@ class PayrollService:
                 sheet.updated_at = now
                 sheet.confirmed_open_lessons = confirmed
                 sheet.basis = seed.pay_basis
+                sheet.price_base = seed.price_base
             else:
                 sheet = PayrollSheet(
                     org_id=UUID(str(org_id)),
@@ -1631,6 +1728,7 @@ class PayrollService:
                     updated_at=now,
                     confirmed_open_lessons=confirmed,
                     basis=seed.pay_basis,
+                    price_base=seed.price_base,
                 )
                 self.db.add(sheet)
                 self.db.flush()
@@ -1739,6 +1837,8 @@ class PayrollService:
         confirmed: Any = self._open_lessons_answer(org_id, probe[0], probe[1], body.confirm_open_lessons, probe[2]) if probe is not None else _KEEP
         if probe is not None:
             lock_advance_chain(self.db, org_id, probe[1])              # Р-8: before the lock of the sheet, like a payout
+            if body.recalculate:
+                self._lock_basis(org_id, shared=True)                  # ALGO-64: a recalculation reads the rule of its month (the basis and the price base) and writes it into the sheet - under the same lock as a save, before the sheet (the order of the save)
         sheet = self._lock_sheet(org_id, sheet_id, lock=True)
         try:
             if body.revision != sheet.revision:
@@ -1806,6 +1906,7 @@ class PayrollService:
             sheet.source_fingerprint = fingerprint
             if seed is not None:
                 sheet.basis = seed.pay_basis                      # a recalculation is by the basis of the month; a tick of a saved sheet (no collection) keeps the basis the sheet was saved with
+                sheet.price_base = seed.price_base                # ALGO-64: and by the price base of the month
             sheet.updated_by = actor
             sheet.updated_at = now
             if confirmed is not _KEEP:
@@ -1877,6 +1978,7 @@ class PayrollService:
             PayrollSheet.percent_inputs,
             PayrollSheet.lines.contains([{"fee_overridden": True}]).label("manual_fee"),
             PayrollSheet.basis,
+            PayrollSheet.price_base,
             PayrollSheet.updated_by,
             PayrollSheet.updated_at,
         ).filter(PayrollSheet.org_id == org_id)
@@ -1906,6 +2008,9 @@ class PayrollService:
                 total_amount=r.total_amount,
                 pay_basis=r.basis or centre_policy.BASIS_PAID,
                 pay_basis_words=basis_words(r.basis or centre_policy.BASIS_PAID),
+                price_base=r.price_base or centre_policy.PRICE_BASE_STUDENT,
+                price_base_words=price_base_words(r.price_base),
+                pay_header_words=header_words(r.basis or centre_policy.BASIS_PAID, r.price_base),
                 stale=(
                     fresh.get(r.teacher_id, fingerprint_of(first, r.teacher_id, [])) != r.source_fingerprint
                     or bool(r.manual_fee)

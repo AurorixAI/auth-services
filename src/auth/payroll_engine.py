@@ -146,6 +146,10 @@ class Mark:
     price_source: Optional[str] = None  # group | override | none | day ("day": a lesson before the first charged day, the price of that day)
     # LOGIC-A: how the lesson is covered (``Ledger.lesson_cover``): money | writeoff | before_start | unpaid
     cover: Optional[str] = None
+    # ALGO-64: a month paid «от цены группы» - ``price`` is the price of the GROUP; ``student_price`` is what the student pays when that is another number (``None``: the same, or the month is paid from the price of the student);
+    # ``group_missing``: the group has no price at all in the period of the lesson, the price of the student is the base (nothing is hidden: the sheet says so)
+    student_price: Optional[int] = None
+    group_missing: bool = False
 
     @property
     def mark(self) -> Optional[int]:
@@ -167,6 +171,10 @@ class Mark:
             out["price_source"] = self.price_source
         if self.cover is not None:
             out["cover"] = self.cover
+        if self.student_price is not None:
+            out["student_price"] = self.student_price
+        if self.group_missing:
+            out["group_missing"] = True
         return out
 
     @staticmethod
@@ -180,6 +188,8 @@ class Mark:
             priced="price" in item,
             price_source=item.get("price_source"),
             cover=item.get("cover"),
+            student_price=item.get("student_price"),
+            group_missing=bool(item.get("group_missing")),
         )
 
     @property
@@ -209,6 +219,22 @@ def split_marks(marks: Iterable[Mark], include_unpaid: bool) -> Tuple[List[Mark]
     paid = [m for m in marks if m.state in (COUNTED, EXCUSED_PENDING)]
     unpaid = [m for m in marks if m.state == UNPAID]
     return paid, unpaid, paid + (unpaid if include_unpaid else [])
+
+
+def pay_price(price: Any, base: str, group_price: Optional[int] = None) -> Tuple[Optional[int], Optional[int], bool]:
+    """ALGO-64 (С2): THE ONE choice of the price the teacher's percent is taken from - ``(amount, student_amount, group_price_missing)``.  ``price`` is the price object the money code already chose for the lesson (``billing_ledger.PriceInfo``
+    or ``pricing.Price``: both carry ``amount`` and ``group_amount``); ``None`` (a lesson with no price at all) gives ``(None, None, False)``.  ``base`` ``student``: the price of the student, as it always was.  ``group``: the price of the GROUP
+    of the same object (the same period, package or day); when that object has none (the first price of the group was typed in the middle of the period while the individual price acts from the 1st) ``group_price`` - the price of the
+    group for the period by the rule «the first price acts from the beginning» - stands in; the group has no price in the whole period: the price of the student and ``group_price_missing`` (never a silent zero)."""
+    if price is None:
+        return None, None, False
+    student = price.amount
+    if base != "group":
+        return student, student, False
+    group = price.group_amount if price.group_amount is not None else group_price
+    if group is None:
+        return student, student, student is not None
+    return group, student, False
 
 
 def mark_fee(mark: Mark, *, source_fee: Optional[int], fee_override: Optional[int]) -> Optional[int]:

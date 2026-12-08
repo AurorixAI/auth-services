@@ -30,9 +30,7 @@ def test_v9_the_words_about_the_pay_of_the_teacher_in_the_windows_of_a_price_and
     admin = me.forgiveness_block(closes, {"payroll": [{"month": "2026-10", "state": "open"}]})
     assert admin["text"] == "Прощение закроет период 06.10–05.11. Эти уроки будут оплачены преподавателю" and admin["teacher_pay"] is None
     assert me.forgiveness_block(None, {"payroll": []}) is None
-    assert me.teacher_share_text(480_000) == "Зарплата преподавателя за этого ученика тоже изменится: процент считается от фактической цены"
-    assert me.teacher_share_text(0) == "Зарплата преподавателя за этого ученика станет 0: процент считается от фактической цены"
-    assert me.teacher_share_text(None) == "Зарплата преподавателя за этого ученика снова считается от цены группы"
+    # ALGO-64 С6: the three old sentences («процент от фактической цены») are replaced by the ONE phrase about the rule of the centre - see ``test_payroll_price_base_pg.test_c14_...``
 
 
 def test_n7_the_parts_of_a_name():

@@ -20,6 +20,7 @@ from .dependencies import MONEY_RIGHT_REQUIRED_TEXT, money_rights_flag, require_
 from .lesson_remarks import LessonRemarkMonthSignal, LessonRemarkOwnerList, LessonRemarkOwnerOut, LessonRemarkResolveBody, LessonRemarks, remark_months
 from .ops_rules import forbidden
 from . import centre_policy, money_effects, payment_status, xlsx_style
+from .payroll_price_base import PriceBaseService
 from .payroll_export import UNSAVED_NOTE, XLSX_MIME, build_workbook, export_filename
 from .payroll_schemas import (
     CalculateRequest,
@@ -28,6 +29,9 @@ from .payroll_schemas import (
     MonthOverview,
     PayoutCreate,
     PayoutCreated,
+    PayrollPriceBase,
+    PriceBasePreview,
+    PriceBaseUpdate,
     PayoutError,
     PayoutOut,
     PayoutVoidRequest,
@@ -140,7 +144,43 @@ def cancel_payroll_basis_pending(
 @router.get("/org/payroll/basis/history")
 def payroll_basis_history(limit: int = Query(50, ge=1, le=200), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
     """Журнал выбора основы: кто, когда, «было → стало»."""
-    return centre_policy.history(db, user["org_id"], limit=limit, section=centre_policy.PAYROLL_SECTION)
+    return PayrollService(db).basis_history(user["org_id"], limit)
+
+
+# ---- the price the percent is taken from (ALGO-64) -------------------------------------
+
+
+@router.get("/org/payroll/price-base", response_model=PayrollPriceBase)
+def get_payroll_price_base(user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """От какой цены считаем зарплату: действующее сейчас значение, с какого месяца, ожидающая смена и слова строки и окна — всё словами сервера."""
+    return PriceBaseService(db).view(user["org_id"])
+
+
+@router.put("/org/payroll/price-base", response_model=PayrollPriceBase)
+def put_payroll_price_base(request: PriceBaseUpdate, user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Выбрать, от какой цены считаем зарплату (``student`` — от цены ученика, ``group`` — от цены группы): ЛЮБАЯ смена, первая тоже, действует с 1-го числа следующего месяца. ``expected`` — что владелец видел
+    (значение и месяц ожидающей смены): иначе 409 ``PAYROLL_PRICE_BASE_CHANGED`` с текущим состоянием, ничего не записано. Значение, которое уже действует, при ожидающей смене ничего не меняет."""
+    return PriceBaseService(db).set(user["org_id"], user["user_id"], request.price_base, request.expected.model_dump())
+
+
+@router.delete("/org/payroll/price-base/pending", response_model=PayrollPriceBase)
+def cancel_payroll_price_base_pending(
+    from_month: str = Query(..., alias="from", pattern=r"^\d{4}-(0[1-9]|1[0-2])$"), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)
+):
+    """Отменить ожидающую смену, которая начнётся с этого месяца (``from=ГГГГ-ММ``). Её уже нет — 409 ``PAYROLL_PRICE_BASE_CHANGED`` с текущим состоянием."""
+    return PriceBaseService(db).cancel_pending(user["org_id"], user["user_id"], from_month)
+
+
+@router.get("/org/payroll/price-base/preview", response_model=PriceBasePreview)
+def preview_payroll_price_base(value: str = Query(...), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """«Что изменится» при выборе значения ``value``: строки окна словами сервера. Ничего не пишет, сохранённых ведомостей не читает."""
+    return PriceBaseService(db).preview(user["org_id"], value)
+
+
+@router.get("/org/payroll/price-base/history")
+def payroll_price_base_history(limit: int = Query(50, ge=1, le=200), user: dict = Depends(require_payroll_owner), db: Session = Depends(get_db)):
+    """Журнал правила: кто, когда, «было → стало», с какого месяца."""
+    return centre_policy.history(db, user["org_id"], limit=limit, section=centre_policy.PAYROLL_SECTION, key=centre_policy.PAYROLL_PRICE_BASE)
 
 
 # ---- rates (UX-2) -----------------------------------------------------------------

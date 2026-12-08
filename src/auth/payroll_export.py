@@ -60,6 +60,12 @@ def basis_caption(words: Sequence[str]) -> str:
     return "Основа: " + " / ".join(dict.fromkeys(words))
 
 
+def _price_base_tail(sheets: Sequence[Mapping[str, Any]]) -> str:
+    """ALGO-64: « · процент от цены группы» after the basis in the caption of a month paid from the price of the group (the words of the server, ``price_base_words``); a month paid from the price of the student has no tail (the file is as it was)."""
+    grouped = [s for s in sheets if s.get("price_base") == "group"]
+    return f" · {grouped[0]['price_base_words']}" if grouped else ""
+
+
 def legend_line(show_included: bool, show_unpaid: bool = True) -> str:
     """The legend names the column «Включено в расчёт» only when the file has it; a sheet of a month paid «за все проведённые уроки» has no grey cell and no column «Не оплачено уроков» - no word about them."""
     if not show_unpaid:
@@ -106,7 +112,9 @@ def _price_note(line: Mapping[str, Any]) -> Optional[str]:
             amount = step.get("amount")
             steps.append(f"с {day:%d.%m}: " + ("не задана" if amount is None else f"{amount:,}".replace(",", " ") + " сум"))
         parts.append("Цена менялась в этом месяце — " + "; ".join(steps))
-    if line.get("price_source") == "override":
+    if line.get("price_student_text"):
+        parts.append(str(line["price_student_text"]))    # ALGO-64: a month paid from the price of the group - the words of the server under the price on the screen
+    elif line.get("price_source") == "override":
         parts.append("Индивидуальная цена ученика")
     return clean_text(". ".join(parts)) or None
 
@@ -198,7 +206,7 @@ def sheet_status(sheet: Mapping[str, Any]) -> str:
                    + (" (месяц открыт)" if payout.get("basis") == "fresh" else " — сохраните новую сумму"))
     if sheet.get("note"):
         status += f" · Примечание: {sheet['note']}"
-    status += f" · {basis_caption([sheet['pay_basis_words']])}"                     # Б9.5: in both modes
+    status += f" · {basis_caption([sheet['pay_basis_words']])}{_price_base_tail([sheet])}"                     # Б9.5: in both modes
     return status
 
 
@@ -378,7 +386,7 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
         rows.append((item.get("teacher_name") or "Преподаватель", None, item.get("note") or UNSAVED_NOTE))
     status = xs.words_join([f"По состоянию на {xs.date_ru(as_of)}" if as_of else None, f"Учителей: {len(rows)}",
                             f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None,
-                            basis_caption([s["pay_basis_words"] for s in sheets]) if sheets else None])
+                            basis_caption([s["pay_basis_words"] for s in sheets]) + _price_base_tail(sheets) if sheets else None])
     title = f"Зарплата — {xs.month_title(month)}" + (f" · {org_name}" if org_name else "")
     header_row = xs.title_block(ws, [clean_text(title), status,
                                      f"Заработано {_sum(totals[2])} · Выплачено {_sum(totals[3])} · К выплате {_sum(totals[4])}"], width)

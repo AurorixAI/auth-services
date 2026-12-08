@@ -20,7 +20,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_serializer
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 RULE_TEXT = "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром."
 RULE_TEXT_PAID = RULE_TEXT[:-1] + ", и кроме уроков, которые ученик ещё не оплатил."
 UNIT_LABEL_STUDENT, UNIT_LABEL_LESSON = "За ученика на уроке", "За урок"
+UNIT_HINT_GROUP = "Ваш процент от цены группы, делённый на {divisor}. Индивидуальные цены учеников на эту сумму не влияют."      # ALGO-64 С7: the «?» of the unit in a month paid from the price of the group (no price, no name of a student)
+UNIT_HINT_GROUP_MIXED = "число уроков в периоде оплаты"
 NOTE_HEAD = "Сумма может измениться: "
 NOTE_PAID_TAIL = "зависит от оплат учеников"                     # the basis «по оплаченным»: the sum moves with the payments of the students
 NOT_COUNTED_MONTHS_BACK = 1                      # the block «Не вошли» is built for the current and the previous month (С4)
@@ -66,6 +68,14 @@ class UnitOut(BaseModel):
     label: str
     min: int
     max: int
+    hint: Optional[str] = None       # ALGO-64 С7: the text of the «?» of the unit in a month paid from the price of the GROUP (the server's words); absent from the answer when there is none (the old ``rule_text`` stays)
+
+    @model_serializer(mode="wrap")
+    def _no_empty_hint(self, handler):
+        out = handler(self)
+        if out.get("hint") is None:
+            out.pop("hint", None)
+        return out
 
 
 class ExtraOut(BaseModel):
@@ -125,6 +135,20 @@ class ProfilePayoutOut(BaseModel):
     method: str
 
 
+class WaitingItemOut(BaseModel):
+    date: str
+    group: str
+    students: int
+    text: str                         # «ср 18.11 · 5А · 2 ученика»
+
+
+class WaitingOwnerOut(BaseModel):
+    lessons: int                      # the unit is the LESSON (as ``count`` of the refusal of the sheet)
+    pairs: int
+    items: List[WaitingItemOut]
+    text: str                         # «Ждут решения владельца · 1»
+
+
 class ProfileOut(BaseModel):
     month: str
     title: str
@@ -145,6 +169,7 @@ class ProfileOut(BaseModel):
     groups: List[GroupOut]
     not_counted: Optional[List[NotCountedOut]] = None
     payouts: List[ProfilePayoutOut]
+    waitingOwner: Optional["WaitingOwnerOut"] = None          # Д6: the lessons of a NEW series whose pay waits for the owner («Ждут решения владельца · 1»)
     remarks: List[lesson_remarks.LessonRemarkTeacherOut]          # TEACHER-PAYROLL step 2: the own remarks of the month (always, with or without a sum)
     remarks_left_today: int
 
@@ -243,6 +268,7 @@ class Facts:
     groups: List[Dict[str, Any]]
     in_pay: Dict[Tuple[str, str, str], Dict[str, Any]]
     items: Optional[List[Dict[str, Any]]]
+    waiting: Optional[Dict[str, Any]] = None      # Д6: ``waitingOwner`` - the lessons of a NEW series whose pay waits for the owner (None: nothing waits)
 
 
 # ------------------------------------------------------------------------------------------------------ the profile
@@ -286,9 +312,22 @@ class MyPayrollProfile:
             seed = self.my.seed_of(org_id, first, teacher_id)
         teacher = seed.teachers.get(teacher_id) or TeacherSeed(teacher_id)
         universe = self._universe(org_id, teacher_id, first, teacher)
-        groups, in_pay = self._groups(lines, teacher, universe, seed.divisor)
+        price_base = (ctx.sheet.price_base if ctx.sheet is not None else seed.price_base) or "student"        # ALGO-64: a saved sheet by its own base, the others by the rule of the month
+        groups, in_pay = self._groups(lines, teacher, universe, seed.divisor, price_base)
         items = self._not_counted(ctx, teacher, universe, in_pay, lines, now, no_rate) if first >= previous_month(ctx.today) else None
-        return Facts(groups, in_pay, items)
+        return Facts(groups, in_pay, items, self._waiting_owner(teacher))
+
+    @staticmethod
+    def _waiting_owner(teacher: TeacherSeed) -> Optional[Dict[str, Any]]:
+        """Д6: the lessons of a NEW series whose pay waits for the decision of the owner, built from the MARKS of the students (the pair «student - lesson» in the state «ждёт» by its series), not from the list of the lessons that are
+        out of the sum: a lesson that waits for only some of its students is IN the sum and would not be seen otherwise.  The unit is the LESSON (as in the refusal of the sheet): ``text`` «Ждут решения владельца · 1», a row per lesson
+        «ср 18.11 · 5А · 2 ученика».  ``None`` when nothing waits."""
+        if not teacher.series_pairs:
+            return None
+        names = {h.group_id: h.group_name for h in teacher.held}
+        items = [{"date": day.isoformat(), "group": names.get(gid) or "", "students": n, "text": f"{tx.WEEKDAYS[day.weekday()]} {tx.ddmm(day)} · {names.get(gid) or ''} · {n}{tx.NBSP}{tx.plural(n, 'ученик', 'ученика', 'учеников')}"}
+                 for (gid, day, _lesson), n in sorted(teacher.series_pairs.items(), key=lambda kv: (kv[0][1], str(kv[0][0]), kv[0][2]))]
+        return {"lessons": len(items), "pairs": sum(i["students"] for i in items), "items": items, "text": f"Ждут решения владельца · {len(items)}"}
 
     def _build(self, org_id: str, teacher_id: UUID, month: str) -> Tuple[Dict[str, Any], Any]:
         now = bc.business_now()                                          # ONE moment for the whole request (month-edge Р7)
@@ -307,10 +346,12 @@ class MyPayrollProfile:
             return out, ctx
         facts = self._facts(ctx, calc, now)
         out["groups"] = facts.groups
+        out["waitingOwner"] = facts.waiting
         if facts.items is not None:                                      # the block «Не вошли» is for the current and the previous month (С4)
-            out["not_counted"], out["not_counted_count"] = facts.items, len(facts.items)
+            shown = [{k: v for k, v in i.items() if k != "_series"} for i in facts.items if not i.get("_series")]      # Д6: a lesson of a series that waits is in ``waitingOwner`` only - it is not repeated here
+            out["not_counted"], out["not_counted_count"] = shown, len(shown)
             if ms.state != SAVED:
-                out["note"] = self._note(facts.items, facts.groups, ms, base["pay_basis"])
+                out["note"] = self._note(shown, facts.groups, ms, base["pay_basis"])
         return out, ctx
 
     # ---------------------------------------------------------------------------------------------- the lessons of the month that are mine by the schedule
@@ -339,7 +380,7 @@ class MyPayrollProfile:
             GroupAttendance.org_id == org_id, GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= last.isoformat(), which).all()}
 
     # ---------------------------------------------------------------------------------------------- «По группам»
-    def _groups(self, lines: List[Dict[str, Any]], teacher: TeacherSeed, universe: Universe, divisor: int) -> Tuple[List[Dict[str, Any]], Dict[Tuple[str, str, str], Dict[str, Any]]]:
+    def _groups(self, lines: List[Dict[str, Any]], teacher: TeacherSeed, universe: Universe, divisor: int, price_base: str = "student") -> Tuple[List[Dict[str, Any]], Dict[Tuple[str, str, str], Dict[str, Any]]]:
         numbers = engine.lesson_numbers(lines, divisor)                  # ONE pass: the sum and the number of marks of every lesson
         amounts = {key: amount for key, (amount, _n) in numbers.items()}
         counted = {key: n for key, (_amount, n) in numbers.items()}
@@ -374,12 +415,25 @@ class MyPayrollProfile:
             if not lessons:
                 continue
             unit = engine.unit_range(block_lines, divisor)
+            if unit is not None:
+                unit["hint"] = self._unit_hint(block_lines, divisor, price_base)
             name = block_lines[0]["group_name"] + (f" · {engine.LESSON_TYPE_LABELS.get(ltype, ltype).lower()}" if kinds_of_group[gid] > 1 else "")
             out.append({"group_id": str(gid), "name": name, "kind": ltype, "kind_label": engine.LESSON_TYPE_LABELS.get(ltype, ltype), "substitution": substitution, "lessons_count": len(lessons),
                         "attended": sum(x["present"] for x in lessons), "roster": sum(x["roster"] for x in lessons), "total": sum(int(l["amount"]) for l in block_lines),
                         "unit": {"label": UNIT_LABEL_LESSON if ltype == "individual" else UNIT_LABEL_STUDENT, **unit} if unit is not None else None, "lessons": lessons})
         out.sort(key=lambda g: (-g["total"], -g["lessons_count"], g["name"].casefold()))
         return out, in_pay
+
+    @staticmethod
+    def _unit_hint(block_lines: List[Dict[str, Any]], divisor: int, price_base: str) -> Optional[str]:
+        """ALGO-64 С7: the text of the «?» of the unit - the server's: a month paid from the price of the GROUP says so («делённый на 12 уроков»); the other: ``None`` - the screen shows the old rule text (``rule_text``)."""
+        if price_base != "group":
+            return None
+        sizes = {m.get("divisor") or divisor for line in block_lines for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING)}
+        if len(sizes) == 1:
+            n = next(iter(sizes))
+            return UNIT_HINT_GROUP.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
+        return UNIT_HINT_GROUP.format(divisor=UNIT_HINT_GROUP_MIXED)
 
     # ---------------------------------------------------------------------------------------------- «Не вошли в зарплату»
     def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: Dict[Tuple[str, str, str], Dict[str, Any]], lines: List[Dict[str, Any]], now: datetime, no_rate: bool = False) -> List[Dict[str, Any]]:
@@ -426,10 +480,10 @@ class MyPayrollProfile:
             if key in in_pay:
                 continue
             code, text = ((PAY_UNDECIDED, TEXT_PAY_UNDECIDED) if h.pay_state == engine.UNDECIDED else (NO_PAY, TEXT_NO_PAY) if h.pay_state == engine.NO_PAY else (NO_RATE_REASON, NO_RATE_TEXT) if no_rate else
-                         (UNPAID_ALL, TEXT_UNPAID_ALL) if key in unpaid_keys else (NO_STUDENTS, TEXT_NO_STUDENTS))
+                         (UNPAID_ALL, TEXT_UNPAID_ALL) if key in unpaid_keys else (NO_PAY, TEXT_NO_PAY) if h.series_none else (NO_STUDENTS, TEXT_NO_STUDENTS))      # Д6: every pair of the lesson is of a series decided «не включать» - «Без оплаты — решение центра»
             start, end = split_time(h.time)
             placed[key] = {"date": key[1], "start": start, "end": end, "lesson_id": key[2], "group_id": key[0], "group_name": h.group_name, **kind_of(key[0], key[1]), "reason_code": code, "reason_text": text,
-                           "next_text": NEXT_AFTER_PAYMENT if code == UNPAID_ALL else None, "can_mark": False}
+                           "next_text": NEXT_AFTER_PAYMENT if code == UNPAID_ALL else None, "can_mark": False, "_series": bool(h.pay_series)}
         candidates = set(universe.occurrences) | {k for k, r in rows.items() if r.teacher_id == me} | set(open_actions) | pending
         for key in sorted(candidates):
             if key in held or key in placed:

@@ -34,6 +34,8 @@ LESSONS_SECTION = "lessons"
 PAYROLL_BASIS = "payroll_basis"
 PAYROLL_SECTION = "payroll"
 BASIS_PAID, BASIS_HELD = "paid", "held"
+PAYROLL_PRICE_BASE = "payroll_price_base"
+PRICE_BASE_STUDENT, PRICE_BASE_GROUP = "student", "group"      # ALGO-64: what price the percent of the teacher is taken from: the one the student pays | the one of the group
 
 
 def lesson_counts(basis: str, paid: bool) -> bool:
@@ -54,6 +56,7 @@ class PolicyKey:
     hint: str
     by_month: bool = False           # acts from the 1st day of a month (see the head of the module)
     labels: Tuple[Tuple[Any, str], ...] = ()      # the words of the values that are not numbers / yes-no
+    first_correctable: bool = False  # a key by months whose FIRST choice may be corrected at once while nothing is written (the basis of the payroll); a key with a default has no «first choice»: every change acts from the next month
 
     def words(self, value: Any) -> str:
         if value is None:
@@ -76,7 +79,11 @@ KEYS: Dict[str, PolicyKey] = {k.name: k for k in (
     PolicyKey(PAYROLL_BASIS, PAYROLL_SECTION, None, (BASIS_PAID, BASIS_HELD),
               "За что платим преподавателю",
               "Новое правило начнёт действовать со следующего месяца: текущий и закрытые месяцы считаются по прежнему правилу.",
-              by_month=True, labels=((BASIS_PAID, "за оплаченные уроки"), (BASIS_HELD, "за все проведённые уроки"))),
+              by_month=True, labels=((BASIS_PAID, "за оплаченные уроки"), (BASIS_HELD, "за все проведённые уроки")), first_correctable=True),
+    PolicyKey(PAYROLL_PRICE_BASE, PAYROLL_SECTION, PRICE_BASE_STUDENT, (PRICE_BASE_STUDENT, PRICE_BASE_GROUP),
+              "От какой цены считаем зарплату",
+              "Любая смена начнёт действовать с 1-го числа следующего месяца: текущий и закрытые месяцы считаются по прежнему правилу.",
+              by_month=True, labels=((PRICE_BASE_STUDENT, "от цены ученика"), (PRICE_BASE_GROUP, "от цены группы"))),
 )}
 
 
@@ -276,7 +283,8 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any], *, 
         key = KEYS[name]
         versions = [dict(v) for v in (block.get(name) or []) if isinstance(v, dict)]
         if key.by_month:
-            versions, before, text, extra = _change_by_month(versions, key, value, today, now, nothing_written=nothing_written is not None and value_of(versions, key, today) not in (None, value) and nothing_written())
+            asks = nothing_written is not None and key.first_correctable and value_of(versions, key, today) not in (None, value)      # a key that has no «first choice» never reads it (ALGO-64)
+            versions, before, text, extra = _change_by_month(versions, key, value, today, now, nothing_written=asks and nothing_written())
             if text is None:
                 continue                                                  # the same value / the same pending change: nothing to write
             block[name] = versions
@@ -302,9 +310,12 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any], *, 
     return CentrePolicy.of(db, org_id).view()
 
 
-def history(db: Session, org_id: Any, *, limit: int = 50, section: str = LESSONS_SECTION) -> Dict[str, Any]:
-    """The journal of the rules of one section (the lessons by default), the newest first: who, when, «было → стало»."""
-    rows = (db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == POLICY_CHANGED, OrgMoneyAudit.details["section"].astext == section)
+def history(db: Session, org_id: Any, *, limit: int = 50, section: str = LESSONS_SECTION, key: Optional[str] = None) -> Dict[str, Any]:
+    """The journal of the rules of one section (the lessons by default), the newest first: who, when, «было → стало»; ``key``: the lines of one rule only."""
+    query = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == POLICY_CHANGED, OrgMoneyAudit.details["section"].astext == section)
+    if key is not None:
+        query = query.filter(OrgMoneyAudit.details["key"].astext == key)
+    rows = (query
             .order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(max(1, min(limit, 200))).all())
     names = {u.id: " ".join(p for p in (u.last_name, u.first_name) if p) for u in db.query(User).filter(User.id.in_({r.actor_id for r in rows if r.actor_id}))} if rows else {}
     return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None, "actor_name": names.get(r.actor_id) or (r.details or {}).get("by"),

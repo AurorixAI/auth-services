@@ -382,6 +382,19 @@ class PriceBooks:
         days = sorted({after, *self.group_book(group_id).starts_after(after), *self.override_book(membership_id).starts_after(after)})
         return next((day for day in days if self.price(membership_id, group_id, day).amount is not None), None)
 
+    def first_group_price(self, group_id: Any, first: date, end: Optional[date] = None) -> Optional[int]:
+        """ALGO-64: the price of the GROUP for a period that begins on ``first`` and ends on ``end`` (``None``: no end) by the rule «the first price acts from the beginning»: the row of the group on ``first``, else the earliest row that
+        begins in ``(first, end]``; ``None`` when the group has no price in the period.  Only the rows of the GROUP are read (``first_priced_day`` reads the individual ones too: it answers another question)."""
+        book = self.group_book(group_id)
+        row = book.at(first)
+        if row is not None:
+            return row[1]
+        for day in book.starts_after(first):
+            if end is not None and day > end:
+                return None
+            return book.at(day)[1]
+        return None
+
     def with_override_books(self, books: Dict[UUID, "OverrideBook"]) -> "PriceBooks":
         """The same books with the exception history of some memberships replaced ("what if this exception were written")."""
         return PriceBooks(self.groups, {**self.overrides, **books})

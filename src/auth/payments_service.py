@@ -494,6 +494,12 @@ class LessonCover:
     outside: bool = False
     # LEDGER-FREEZE В3: the id of the SLOT of the series the lesson stands for when it is ``outside`` (a copy of a move and a make-up stand for the lesson they copy / make up): the decision of that series decides the pair
     series: Optional[str] = None
+    # ALGO-64: the days of the period / package that carries the lesson - ``(its first billable day, its last day)`` - the payroll asks the PRICE OF THE GROUP for them when the price object has none (``payroll_engine.pay_price``)
+    span: Optional[Tuple[date, date]] = None
+
+
+def _span_of(seg: Any) -> Optional[Tuple[date, date]]:
+    return None if seg is None else (seg.days[0] if seg.days else seg.period_start, seg.period_end)
 
 
 # ============================================================================
@@ -2654,7 +2660,7 @@ class PaymentService:
                 out[(membership.id, day, lesson_id)] = LessonCover(
                     None, mode, size, paid,
                     info.price if info is not None else None, info.source if info is not None else "unpaid",
-                    info.segment_id if info is not None else None, info.outside if info is not None else False, info.series if info is not None else None)
+                    info.segment_id if info is not None else None, info.outside if info is not None else False, info.series if info is not None else None, _span_of(seg))
             for day, lesson_id, _attendance, origin in neutral.get(membership.id, ()):
                 if first_day <= day <= last_day and entry is not None:      # #154 (АД-5): covered - and priced - by the calendar day of the lesson it makes up for
                     info = entry.ledger.lesson_cover(origin, lesson_id)
@@ -2662,7 +2668,7 @@ class PaymentService:
                         covered = deducted[membership.id].ledger.lesson_cover(origin, lesson_id)
                         if covered is not None and covered.paid:
                             info = covered
-                    out[(membership.id, day, lesson_id)] = LessonCover(None, ps.CALENDAR, None, info.paid, info.price, info.source, info.segment_id)
+                    out[(membership.id, day, lesson_id)] = LessonCover(None, ps.CALENDAR, None, info.paid, info.price, info.source, info.segment_id, span=_span_of(by_segment[membership.id].get(info.segment_id) if info.segment_id else None))
             for day, lesson_id, _attendance in extra_paid.get(membership.id, ()):
                 if first_day <= day <= last_day:        # #154: an additional lesson the owner pays: the seam «before the accounting start» - the price of the day, the divisor of the month, the ledger of the student untouched
                     out[(membership.id, day, lesson_id)] = LessonCover(None, ps.CALENDAR, None, True, None, "before_start")

@@ -506,16 +506,16 @@ def test_v9_the_forgiveness_names_the_period_it_closes_and_that_the_teacher_is_p
     assert got["closes"] == block["period"] and writeoffs(world) == []              # the old window said nothing about the period and the teacher
 
 
-def test_v9_the_individual_price_says_that_the_pay_of_the_teacher_follows_the_real_price(world, fixed_today):
+def test_v9_the_individual_price_says_the_rule_of_the_centre_about_the_pay_of_the_teacher(world, fixed_today):
     m = e6_world(world)
     c = owner(world)
     got = c.put(f"{API}/org/memberships/{m.id}/price-override", params={"dry_run": "true"}, json={"amount": 300_000, "reason": "скидка"}).json()
-    assert got["teacher_share"]["text"] == "Зарплата преподавателя за этого ученика тоже изменится: процент считается от фактической цены"
+    assert got["teacher_share"]["text"] == "Зарплата преподавателя считается от цены ученика\u00a0— за этого ученика она изменится."          # ALGO-64 С6: the rule of the centre (the default «от цены ученика»), no sums
     assert "money_effects" in got and got["money_effects"]["dryRun"] is True
     zero = c.put(f"{API}/org/memberships/{m.id}/price-override", params={"dry_run": "true"}, json={"amount": 0, "reason": "бесплатно", "confirm_unusual": True}).json()
-    assert zero["teacher_share"]["text"].startswith("Зарплата преподавателя за этого ученика станет 0")
+    assert zero["teacher_share"]["text"] == got["teacher_share"]["text"]                          # one phrase for any amount (было: отдельная фраза «станет 0»)
     group = c.put(f"{API}/org/groups/{world.group.id}/price", params={"dry_run": "true"}, json={"amount": 600_000}).json()
-    assert "money_effects" in group and group["teacher_share"]["text"].startswith("Зарплата преподавателей этой группы тоже изменится")
+    assert "money_effects" in group and group["teacher_share"]["text"].startswith("Зарплата преподавателя считается от цены ученика\u00a0— она изменится за учеников без индивидуальной цены")
 
 
 # ---- R3: one way to create a refund, the winner of a race, photos in the database, the journal --------------------------------------------------

@@ -281,6 +281,14 @@ def check_drift(org_id: UUID, sheet_id: Any, month: str, fresh: Optional[int], s
 
 
 # ====================================================================================================== pure checks: I-4
+def check_price_base(org_id: UUID, sheet_id: Any, month: str, saved: str, rule: str) -> Optional[Found]:
+    """I-3 (ALGO-64): the base of the price a CLOSED sheet was saved with (``student`` | ``group``) is the rule of its month.  The base of a month cannot change after it began (a change acts from the 1st of the next month), so a
+    difference is the race of a change of the rule and a save (the lock of the basis is meant to forbid it) - the night finds what slipped past."""
+    if saved == rule:
+        return None
+    return Found(org_id, "I-3", f"sheet-price-base:{sheet_id}", str(sheet_id), month, 0, 1, {"what": "price_base", "saved": saved, "rule": rule})
+
+
 def check_unresolved(org_id: UUID, teacher_id: Any, month: str, unresolved: Sequence[str]) -> Optional[Found]:
     """I-4: a closed month of a teacher with lessons that nobody can resolve any more."""
     if not unresolved:
@@ -603,6 +611,8 @@ def _drift(db, org_uuid: UUID, closed_sheets: List[PayrollSheet], today: date, g
             if fresh is None:                  # no rate / a manual price: nothing to compare - and the night says so (it is not «checked»)
                 _gap(gaps, GAP_PAYROLL_NO_FRESH)
             if (item := check_drift(org_uuid, sheet.id, first.strftime("%Y-%m"), fresh, int(sheet.total_amount))) is not None:
+                out.append(item)
+            if (item := check_price_base(org_uuid, sheet.id, first.strftime("%Y-%m"), sheet.price_base or "student", seed.price_base)) is not None:
                 out.append(item)
     return out
 
