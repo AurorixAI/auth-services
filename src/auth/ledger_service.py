@@ -1062,16 +1062,14 @@ class LedgerLoader:
             self._lesson_days_cache[key] = found
         return self._lesson_days_cache[key]
 
-    def _days_off(self, start: date, end: date) -> Set[date]:
-        """LEDGER-FREEZE В, п. 8: the days of ``start .. end`` that a LIVE day off of the centre (``org_days_off``) covers - a lesson of a new series on such a day is not in the piece «Новые уроки» (the book does not charge a day off; the cancellation
+    def _days_off(self, start: date, end: date) -> List[Tuple[date, date, datetime]]:
+        """LEDGER-FREEZE В, п. 8 / Д11: the LIVE days off of the centre (``org_days_off``) that touch ``start .. end``: ``(first day, last day, the moment it was written (naive UTC))``.  A lesson of a new series that such a day off WOULD cancel
+        is not in the piece «Новые уроки» (the book does not charge a day off; the cancellation
         rows of the day off are written AFTER the writing of a slot, so the INPUT of the book has to know the day by itself: the probe, the answer of the adding and the account after the writing then give one number)."""
         key = ("days_off", start, end)
         if key not in self._lesson_days_cache:
-            days: Set[date] = set()
-            for first, last in self.db.query(OrgDayOff.date_from, OrgDayOff.date_to).filter(OrgDayOff.org_id == self.org_id, OrgDayOff.voided_at.is_(None), OrgDayOff.date_to >= start, OrgDayOff.date_from <= end):
-                lo = max(first, start)
-                days.update(lo + timedelta(days=k) for k in range((min(last, end) - lo).days + 1))
-            self._lesson_days_cache[key] = days
+            self._lesson_days_cache[key] = [(first, last, written) for first, last, written in self.db.query(OrgDayOff.date_from, OrgDayOff.date_to, OrgDayOff.created_at).filter(
+                OrgDayOff.org_id == self.org_id, OrgDayOff.voided_at.is_(None), OrgDayOff.date_to >= start, OrgDayOff.date_from <= end)]
         return self._lesson_days_cache[key]
 
     def series_lessons(self, group: Group, start: date, end: date) -> List[bl.SeriesLesson]:
@@ -1087,13 +1085,19 @@ class LedgerLoader:
                 GroupAttendance.lesson_date >= start.isoformat(), GroupAttendance.lesson_date <= end.isoformat())}
             copies = self._copies_of_slots(group, set(paid))
             off = self._days_off(start, end)
+            journal = {(day, lesson_id or "") for day, lesson_id in self.db.query(GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(      # a row of the journal in ANY status decides the lesson (held, going, cancelled: the usual way)
+                GroupAttendance.org_id == self.org_id, GroupAttendance.group_id == group.id, GroupAttendance.lesson_date >= start.isoformat(), GroupAttendance.lesson_date <= end.isoformat())} if off else set()
             out: List[bl.SeriesLesson] = []
             for item in self._occurrences(group, start, end):
                 lesson_id = str(item["id"])
                 slot = copies.get(lesson_id) if item.get("isOneOff") else lesson_id
-                if slot not in paid or (item["occurrenceDate"], lesson_id) in cancelled or date.fromisoformat(item["occurrenceDate"]) in off:
+                if slot not in paid or (item["occurrenceDate"], lesson_id) in cancelled:
                     continue
-                out.append(bl.SeriesLesson(slot, lesson_id, date.fromisoformat(item["occurrenceDate"]), _start_of(item), paid[slot]))
+                day, began = date.fromisoformat(item["occurrenceDate"]), _start_of(item)
+                if off and not item.get("isOneOff") and (item["occurrenceDate"], lesson_id) not in journal and began is not None and any(first <= day <= last and began > written for first, last, written in off):
+                    continue          # Д11: a day off written BEFORE the lesson began and the lesson has no row of the journal: it is the lesson the day off cancels (or would cancel) - the book does not charge it (the cancellations of the day off are written a moment later);
+                                      # a lesson that began before the day off was written, a one-off lesson (a copy of a move, a make-up) and a lesson with a row of the journal are decided by the journal and the usual cancellation
+                out.append(bl.SeriesLesson(slot, lesson_id, day, began, paid[slot]))
             self._lesson_days_cache[key] = out
         return self._lesson_days_cache[key]
 
