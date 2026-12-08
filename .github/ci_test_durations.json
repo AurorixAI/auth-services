@@ -73,6 +73,7 @@
  "tests/test_k4a_support_unit.py": 0.0,
  "tests/test_ledger_freeze_a_pg.py": 7.1,
  "tests/test_ledger_freeze_b_pg.py": 22.7,
+ "tests/test_ledger_freeze_closed_sheets_pg.py": 70.0,
  "tests/test_ledger_freeze_d_pg.py": 120.0,
  "tests/test_ledger_freeze_g2_pg.py": 28.2,
  "tests/test_ledger_freeze_v_migration_pg.py": 1.3,

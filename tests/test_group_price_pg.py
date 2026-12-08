@@ -401,13 +401,24 @@ def test_the_price_of_a_sheet_is_the_price_of_each_lesson_and_cannot_be_overwrit
 # ============================================================================================
 
 
-def saved_flat_month(w, price=400_000):
+def reopen(w, m):
+    """LEDGER-FREEZE Д: the sheet of the previous month is saved AFTER the month ended - the month is CLOSED, and a write of a price that moves the sheet is refused (``PERIOD_CLOSED``); the tests below are about the
+    sheet that turns «данные изменились», so the owner reopens the month first (the reopening of the screen: the revision he saw)."""
+    from tests.money1_helpers import reopen_now
+
+    reopen_now(w.db, w.org.id, w.teacher.id, m.label, w.owner.id, "Исправление цены")
+
+
+def saved_flat_month(w, price=400_000, reopened=True):
     """A saved sheet of the previous month, a price that never changed; lessons on the 10th, 12th, 15th and 17th."""
     m = previous_month()
     give_group_price(w.db, w.group, price, EPOCH)
     month_lessons(w, m, (10, 12, 15, 17))
     era_before(w, m)
-    return m, save_sheet(w, m)
+    saved = save_sheet(w, m)
+    if reopened:
+        reopen(w, m)
+    return m, saved
 
 
 def sheet_state(w, m, sheet):
@@ -426,6 +437,8 @@ def test_a_mid_month_change_with_the_same_last_price_and_total_is_stale_with_a_d
     month_lessons(world, m, (10, 12, 15, 17))                                       # 500 000, 400 000, 500 000, 500 000
     era_before(world, m)
     saved = save_sheet(world, m)
+    put_price(world, 500_000, valid_from=m.d(11), note="поправили", expect=409)               # the month is closed: the same write is refused (LEDGER-FREEZE Д)
+    reopen(world, m)
     # the dip moves from the 12th to the 10th: same lessons, same total, same last price - only the days differ
     put_price(world, 500_000, valid_from=m.d(11), note="поправили")
     put_price(world, 400_000, valid_from=m.d(9))
@@ -440,7 +453,10 @@ def test_a_mid_month_change_with_the_same_last_price_and_total_is_stale_with_a_d
 
 
 def test_a_price_set_backdated_marks_the_saved_sheet_stale_and_the_sheet_itself_does_not_change(world):
-    m, saved = saved_flat_month(world)
+    m, saved = saved_flat_month(world, reopened=False)
+    for dry in (True, False):                                                         # the month is CLOSED: the window and the write are refused, nothing changes (LEDGER-FREEZE Д; the covering scenarios are in test_ledger_freeze_closed_sheets_pg)
+        assert put_price(world, 450_000, valid_from=m.d(11), dry=dry, expect=409)["detail"]["code"] == "PERIOD_CLOSED"
+    reopen(world, m)
     assert sheet_state(world, m, saved)["stale"] is False and saved["total_amount"] == 3 * 66_667
     fingerprint = saved["source_fingerprint"]
     impact = put_price(world, 450_000, valid_from=m.d(11), dry=True)["impact"]

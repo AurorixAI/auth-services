@@ -630,18 +630,29 @@ def test_probe_a_basis_held_an_individual_price_backdated_into_a_closed_month_in
     assert PaymentService(pg_session)._row(w.org.id, members[0].id).price.amount == 300_000
 
 
-@pytest.mark.parametrize("base, stale", [("student", True), ("group", False)])
-def test_probe_b_the_closed_month_after_the_same_change_the_sheet_is_stale_in_student_and_not_in_group(pg_session, clock, base, stale):
-    """(б) ФАКТ, не совпавший с ТЗ: отказ «закрытый месяц зарплаты» (``PERIOD_CLOSED``) НЕ срабатывает на правку цены ученика задним числом ни в одном режиме — «что если» ``sheets_changed_by_override`` читает покрытие
-    уроков из счёта, а не из подменённых книг цен, и на базе ``0ed30b4`` даёт 0 листов (проверено в дереве сравнения).  Здесь закреплено то, что верно: правка проходит, а лист закрытого месяца после неё
-    «данные изменились» в режиме student (цена ученика — в зарплате) и НЕ изменились в group."""
+@pytest.mark.parametrize("base", ["student", "group"])
+def test_probe_b_the_closed_month_after_the_same_change_student_refuses_group_does_not_move_the_sheet(pg_session, clock, base):
+    """(б) LEDGER-FREEZE Д (ALGO-70; was: a FACT that did not match the spec - the refusal «закрытый месяц зарплаты» did not fire on a correction of the price of a student in either rule, because the lessons are priced by the
+    account, not by the replaced price books).  Now the write itself is measured: «от цены ученика» - the sheet of the closed month moves (12 x 15 000 = 180 000 -> 12 x 12 500 = 150 000) -> 409 ``PERIOD_CLOSED``
+    (window and write), the price stays 360 000; «от цены группы» - the price of the student is not in the pay (225 000 and the same fingerprint) -> 200, the sheet is not «данные изменились».  The scenarios of the
+    whole table: ``test_ledger_freeze_closed_sheets_pg``."""
     w, g, people, members = world(pg_session, clock, basis="held", base=base, students=1)
     held_november(w, g, people)
     assert save_sheet(w).status_code == 201
     clock.set("2026-12-03 10:00")
     assert save_sheet(w).status_code == 201                          # saved after the month is over: the month is CLOSED
-    assert _backdated(w, members[0], 300_000).status_code == 200
-    assert client(w, "owner").get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()[0]["stale"] is stale
+    owner = client(w, "owner")
+    if base == "student":
+        for dry in (True, False):
+            r = owner.put(f"/api/v1/auth/org/memberships/{members[0].id}/price-override", params={"dry_run": "true"} if dry else None,
+                          json={"amount": 300_000, "valid_from": "2026-11-01", "reason": "Исправление договорённости", "confirm_unusual": True, "correction": True, "correction_reason": "Опечатка в сумме"})
+            d = r.json()["detail"]
+            assert r.status_code == 409 and (d["code"], d["month"], d["can_reopen"]) == ("PERIOD_CLOSED", "2026-11", True), r.text
+        assert owner.get(f"/api/v1/auth/org/memberships/{members[0].id}/price-override").json()["price"]["amount"] == 360_000
+        assert calc(w)["total_amount"] == 180_000 and owner.get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()[0]["stale"] is False
+    else:
+        assert _backdated(w, members[0], 300_000).status_code == 200
+        assert owner.get(f"{ORG}/payroll/sheets", params={"month": "2026-11"}).json()[0]["stale"] is False
 
 
 # ------------------------------------------------------------------------------------------------ the pure choice of the price

@@ -249,22 +249,9 @@ def test_r3_d6_a_correction_is_only_the_correction_of_a_record_of_the_same_day_w
     assert c.put(url, json={"amount": 500_000, "valid_from": "2026-10-01", **base}).status_code == 200
 
 
-def test_r3_d6_a_closed_month_is_not_bypassed_by_a_correction(world, fixed_today, monkeypatch):
-    from uuid import uuid4
-
-    from src.auth import closed_period, pricing
-
-    class Closed:
-        def closed_for(self, teachers, day):
-            return object()
-
-    monkeypatch.setattr(closed_period.ClosedPeriods, "of", staticmethod(lambda db, org: Closed()))
-    import pytest
-
-    with pytest.raises(pricing.PriceConflict) as caught:
-        pricing.PricingService(world.db)._refuse_closed(str(world.org.id), [{"month": "2026-10", "teacher_id": str(uuid4())}])
-    detail = caught.value.detail
-    assert detail["code"] == "PERIOD_CLOSED" and "переоткройте месяц" in detail["message"] and detail["can_reopen"] is True
+# LESSONS 241 (a): the former ``test_r3_d6_a_closed_month_is_not_bypassed_by_a_correction`` replaced the closed-month function and called ``_refuse_closed`` directly - it never went the road of a person and passed while the refusal was
+# silent for every lesson covered by a piece of the account.  The refusal (code, month, ``can_reopen``, the words «переоткройте месяц») is covered through the HTTP routes with the condition made by data in
+# ``test_ledger_freeze_closed_sheets_pg`` (№ 1 - 15; the message is checked in ``refused_as_closed``).
 
 
 def test_r3_d6_the_individual_price_back_to_the_group_with_a_correction_needs_a_reason_and_is_in_the_audit(world, fixed_today):
