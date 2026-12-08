@@ -1091,7 +1091,7 @@ def test_the_correction_details_cost_no_extra_queries(world, seeded):
     more(45)
     big = {name: count_statements(world, fn)[1] for name, fn in probes.items()}
     print("QUERIES S3 small/big:", small, big)
-    assert all(n <= 24 for n in big.values()), big
+    assert all(n <= 28 for n in big.values()), big          # 21-22 -> 26-27 (LEDGER-FREEZE Г1, +5 for 3 and 48 corrections alike): the composition of a period (4 reads, А1) and the decisions of the new series (1 read, В2); the TERM of a debt (the journal of the confirmed debts) is not read by the journal
     for name in big:
         assert big[name] <= small[name] + 2, (name, small, big)                              # 15x the corrections: only the optional lookups (the correction chain) may appear
     full = probes["journal"]()

@@ -526,7 +526,7 @@ class LedgerLoader:
     """Loads the facts of a set of memberships (and of the memberships linked to them by transfers) and runs the ledger."""
 
     def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False, closing_at: Optional[datetime] = None,
-                 series_assume: Optional[Dict[Tuple[UUID, str], datetime]] = None) -> None:
+                 series_assume: Optional[Dict[Tuple[UUID, str], datetime]] = None, terms: bool = True) -> None:
         """``recalc=False``: the account WITHOUT the deduction for lessons the centre cancelled (payroll reads the money of the students as it was: PAY-F, scenario 17).
         ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record; ``closing_at``: at the moment of
         the probe (А4: the lessons of today that began before it are the stay's - the window says what the record of this very moment will say).
@@ -539,6 +539,7 @@ class LedgerLoader:
         self.closing_at = membership_periods.naive_utc(closing_at) if closing_at is not None else None        # TRANSFER-PRORATION А4: the MOMENT of that closing (the window: now; no moment = after all the lessons of the day)
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
+        self.terms = terms          # False: the caller does not read the TERM of a debt (the coverage of a lesson for payroll): the journal of the confirmed debts is not read for it
         self._confirmed: Optional[Dict[str, List[Tuple[date, int]]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
         self.cancels: Dict[UUID, List[bl.CentreCancel]] = {}      # group id -> lessons the centre cancelled (kind ``centre``)
         self._cancels_loaded: Set[UUID] = set()
@@ -1577,7 +1578,7 @@ class LedgerLoader:
         """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched)."""
         return pay_due.classify(ledger, self.today, self.settings.pay_due_days, self.settings.pay_due_lessons, self.in_centre(student_id),
                                 closed=membership_id is not None and UUID(str(membership_id)) in self.closing,
-                                confirmed=self.confirmed_days(membership_id) if ledger.debt > 0 and membership_id is not None else ())
+                                confirmed=self.confirmed_days(membership_id) if self.terms and ledger.debt > 0 and membership_id is not None else ())
 
     def confirmed_days(self, membership_id: Any) -> List[Tuple[date, int]]:
         """LEDGER-FREEZE Б2: the days the debts of this membership were confirmed on (the journal of money, read ONCE per loader, and only when a debt is looked at)."""

@@ -300,8 +300,15 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 67                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»; +1: the own remarks of the month and the count of the day, ONE query, step 2): the same for 5 and 10 groups, with and without the groups of the others;
+QUERIES = 73                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»; +1: the own remarks of the month and the count of the day, ONE query, step 2): the same for 5 and 10 groups, with and without the groups of the others;
                                      # FIX3: and for the world that grows every object (``growth_world``).  The ledger of the money (lessons regime, transfers between groups) adds its own reads per hop of a transfer - real data only, see the report
+# LEDGER-FREEZE Г1: 67 -> 73 (+6, the part А-В of the ledger; the number does not depend on the size of the centre: the same for 5 and 10 groups).  The six reads of the page, named:
+#   composition of a period (А1: which slots the price of a period stands on): the journal of the group (``lesson_added``) and the journal of the stops of the slots (2 reads, the ledger loader) +
+#   the one-off lessons and the overrides of the groups (2 reads: the loader reads its own schedule, the page of the payroll and the list of «Не вошли» read theirs - the facts are not shared between them);
+#   the decisions about the new series (В3): ``payroll`` for the pair «student - lesson» (payroll) and ``students`` for the piece «Новые уроки» (ledger) - 2 reads of one table, two columns of it.
+# Taken away from the +10 of the first measurement (77): the journal of the confirmed debts (2 reads - the page of the teacher does not read the TERM of a debt: ``LedgerLoader(terms=False)``) and the two reads of
+# the origins of a make-up / of a copy of a move (merged into the one read of ``_one_off_origins``).  A world with a MOVED lesson has one read more: the request that moved it (the copy stands for its lesson).
+QUERIES_WITH_A_MOVE = QUERIES + 1
 
 
 def test_the_number_of_queries_does_not_depend_on_the_lessons_and_the_groups(pg_session, clock):
@@ -433,4 +440,4 @@ def test_the_number_of_queries_does_not_grow_with_the_objects_of_not_counted_the
     assert (p["total"], p["lessons_in_pay"], p["not_counted_count"], reasons) == (1_593_750, 85, 30, [("cancel_pending", 10), ("moved", 5), ("replaced", 5), ("unmarked", 10)])
     check_invariants(p)
     print("SQL_COUNT growth:", len(statements))
-    assert len(statements) == QUERIES, len(statements)
+    assert len(statements) == QUERIES_WITH_A_MOVE, len(statements)          # five moves: + the read of the requests that moved them (Г1)

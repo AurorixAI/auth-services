@@ -732,7 +732,7 @@ class IncomeReports:
         members = list(dict.fromkeys(mid for _pid, mid, _amount in found))
         ledgers: Dict[UUID, bl.Ledger] = {}
         if members:
-            loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today())
+            loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today(), terms=False)      # LEDGER-FREEZE Г1: the page reads the account, not the TERM of a debt (no journal of confirmed debts)
             ledgers = {e.membership.id: e.ledger for e in loader.run(members)}
         ids: List[UUID] = []
         whole = part_sum = 0
@@ -817,7 +817,7 @@ class IncomeReports:
         if ledgers is None:
             ledgers = {}
             if live_members:
-                loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today())
+                loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today(), terms=False)
                 ledgers = {e.membership.id: e.ledger for e in loader.run(live_members)}
         ids = [p.id for p in payments]
         was = earlier_versions(self.db, org_id, [p.replaces_payment_id for p in payments])      # the earlier versions of the corrected payments: one query per STEP of the chain
@@ -961,7 +961,7 @@ class IncomeReports:
                 wanted[str(a.id)] = (snap["writeoff_id"], UUID(snap["membership_id"]))
         if not wanted:
             return {}
-        loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today())
+        loader = ls.LedgerLoader(self.db, str(org_id), ps.business_today(), terms=False)
         ledgers = {e.membership.id: e.ledger for e in loader.run(list({m for _, m in wanted.values()}))}
         voided = {str(i) for (i,) in self.db.query(StudentWriteoff.id).filter(StudentWriteoff.org_id == org_id, StudentWriteoff.id.in_([UUID(w) for w, _ in wanted.values()]), StudentWriteoff.voided_at.isnot(None)).all()}
         return {line: ledgers[m].forgiven_used_by.get(w, 0) for line, (w, m) in wanted.items() if m in ledgers and w not in voided}

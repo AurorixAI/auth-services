@@ -49,7 +49,7 @@ def substitute_pay_estimates(svc, org_id: Any, group, lesson_id: str, lesson_dat
     mids = [m.id for m in memberships]
     books = pricing.load_books(db, [group.id], mids)
     divisor = PayrollService(db).divisor_at(str(org_id), month)
-    loader = PaymentService(db)._loader(str(org_id), recalc=False)
+    loader = PaymentService(db)._loader(str(org_id), recalc=False, terms=False)
     entries = {e.membership.id: e for e in loader.run(mids)}
     lesson_type = lesson_types.load_book(db, [group]).type_at(group.id, day)
     book = RateBook(db.query(PayrollRate).filter(PayrollRate.org_id == org_id, PayrollRate.teacher_id.in_(ids)).all()) if ids else RateBook([])

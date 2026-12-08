@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -260,18 +261,21 @@ def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> D
     """``{debt membership: [ConfirmedLine, oldest first]}`` of the lines of the journal of money that say «this debt was confirmed / recorded» (``DEBT_LINES``: a deduction taken away, a correction of the past confirmed,
     a mark that left a debt) - of one membership when ``membership_id`` is given - MINUS what the opposite lines took back (``DEBT_CONFIRMED_UNDONE``: the correction was cancelled).  A line without the id of the
     outflow (written before this rule; none on stage or prod) is not read: it does not act."""
-    query = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action.in_(DEBT_LINES))
-    undo = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == DEBT_CONFIRMED_UNDONE)
+    lines = OrgMoneyAudit.action.in_(DEBT_LINES)
+    undone = OrgMoneyAudit.action == DEBT_CONFIRMED_UNDONE
     if membership_id is not None:
-        query = query.filter(OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
-        undo = undo.filter(OrgMoneyAudit.details["membershipId"].astext == str(membership_id))
+        lines = and_(lines, OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
+        undone = and_(undone, OrgMoneyAudit.details["membershipId"].astext == str(membership_id))
+    found = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, or_(lines, undone)).order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all()          # ONE read: the lines and the lines that took them back
     taken: Dict[Tuple[str, str, str], int] = {}          # (line, membership, outflow) -> the sum taken back
-    for row in undo.all():
+    for row in found:
+        if row.action != DEBT_CONFIRMED_UNDONE:
+            continue
         d = row.details or {}
         key = (str(d.get("of")), str(d.get("membershipId")), str(d.get("outflowId")))
         taken[key] = taken.get(key, 0) + int(d.get("debt") or 0)
     out: Dict[str, List[ConfirmedLine]] = {}
-    for row in query.order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all():
+    for row in (r for r in found if r.action != DEBT_CONFIRMED_UNDONE):
         d = row.details or {}
         for st in d.get("students", []):
             if not st.get("outflowId") or (membership_id is not None and st["membershipId"] != str(membership_id)):

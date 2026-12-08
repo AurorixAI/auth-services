@@ -874,8 +874,8 @@ class PaymentService:
 
     # -------------------------------------------------------------- loading
 
-    def _loader(self, org_id: str, today: Optional[date] = None, *, recalc: bool = True, preview: bool = False) -> ls.LedgerLoader:
-        return ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc, preview=preview)
+    def _loader(self, org_id: str, today: Optional[date] = None, *, recalc: bool = True, preview: bool = False, terms: bool = True) -> ls.LedgerLoader:
+        return ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc, preview=preview, terms=terms)
 
     # ------------------------------------------------------------ serialising
 
@@ -2608,18 +2608,17 @@ class PaymentService:
         detail: Dict[UUID, List[tuple]] = {}
         extra_paid: Dict[UUID, List[tuple]] = {}
         neutral: Dict[UUID, List[tuple]] = {}
-        loader = self._loader(org_id, recalc=False)       # PAY-F: the PRICE of a lesson is read from the money of the students as they paid it (the deduction for cancelled lessons is not a payment)
+        loader = self._loader(org_id, recalc=False, terms=False)       # LEDGER-FREEZE Г1: the coverage of a lesson does not read the TERM of a debt (the journal of the confirmed debts); PAY-F: the PRICE of a lesson is read from the money of the students as they paid it (the deduction for cancelled lessons is not a payment)
         entries = {e.membership.id: e for e in loader.run([m.id for m, _, _ in rows])}
         # Money-1 V7 (ЗПД-9, decision 06.11): WHETHER a lesson is paid is read from the account WITH the deduction - the centre cancelled a lesson, the student was not charged for it, so the
         # lesson he took instead is covered; the teacher held it and is paid (the centre carries the deduction itself).  Only a centre that has the setting on is read twice.
         deducted: Dict[UUID, ls.MembershipLedger] = {}
         if PAYROLL_COUNTS_DEDUCTION and any(v.on for v in loader.settings.recalc_versions):
-            deducted = {e.membership.id: e for e in self._loader(org_id, recalc=True).run([m.id for m, _, _ in rows])}
+            deducted = {e.membership.id: e for e in self._loader(org_id, recalc=True, terms=False).run([m.id for m, _, _ in rows])}
         # a lesson held on a day of a live pause is nobody's lesson (S-3): the student was not in its class
         skip = {mid: {d for p in e.pauses for d in ls._days(p.first_day, p.last_day)} for mid, e in entries.items() if e.pauses}
         self._counted_lesson_dates(org_id, rows, since=first_day, until=last_day, detail_out=detail, exclude_days=skip, extra_paid_out=extra_paid, neutral_out=neutral)
-        origins = self._makeup_origin_days(org_id, {g.id for _, _, g in rows}, first_day, last_day)
-        stands_for = self._copy_origins(org_id, {g.id for _, _, g in rows}, first_day, last_day)      # LEDGER-FREEZE В3: the lesson a copy of a move / a make-up stands for (its slot decides whether the lesson is in the price of the period)
+        origins, stands_for = self._one_off_origins(org_id, {g.id for _, _, g in rows}, first_day, last_day)      # LEDGER-FREEZE В3: ``stands_for`` - the lesson a copy of a move / a make-up stands for (its slot decides whether the lesson is in the price of a new series); one read with the make-up days
         regimes = loader.settings.regimes
         by_segment = {mid: {sg.id: sg for sg in e.ledger.segments} for mid, e in entries.items()}
         for mid, e in deducted.items():
@@ -2664,23 +2663,31 @@ class PaymentService:
                     out[(membership.id, day, lesson_id)] = LessonCover(None, ps.CALENDAR, None, True, None, "before_start")
         return out
 
-    def _copy_origins(self, org_id: str, group_ids: Iterable[UUID], first_day: date, last_day: date) -> Dict[Tuple[UUID, str], str]:
-        """LEDGER-FREEZE В3: ``{(group id, one-off lesson id): the lesson it STANDS FOR}`` of the one-off lessons dated ``first_day .. last_day`` that are a copy of a move (the request that moved it names the lesson) or a make-up
-        (``made_up_lesson_id``): they inherit the decision of the series of that lesson.  Two queries."""
+    def _one_off_origins(self, org_id: str, group_ids: Iterable[UUID], first_day: date, last_day: date) -> Tuple[Dict[Tuple[UUID, str], date], Dict[Tuple[UUID, str], str]]:
+        """ONE read of the one-off lessons dated ``first_day .. last_day`` that are a make-up or a copy of a move: ``({(group id, make-up lesson id): date of the lesson it makes up for}``  (the same answer as
+        ``_makeup_origin_days``), ``{(group id, one-off lesson id): the lesson it STANDS FOR}``) - LEDGER-FREEZE В3: they inherit the decision of the series of that lesson (a make-up: ``made_up_lesson_id``; a copy of a
+        move: the request that moved it names the lesson).  One query for the lessons and, only when there is a copy, one for the requests."""
         groups = list(group_ids)
-        out: Dict[Tuple[UUID, str], str] = {}
+        days: Dict[Tuple[UUID, str], date] = {}
+        stands: Dict[Tuple[UUID, str], str] = {}
         if not groups:
-            return out
-        window = (GroupScheduleOneOffLesson.org_id == org_id, GroupScheduleOneOffLesson.group_id.in_(groups), GroupScheduleOneOffLesson.lesson_date >= first_day.isoformat(), GroupScheduleOneOffLesson.lesson_date <= last_day.isoformat())
-        for gid, lid, made in self.db.query(GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.made_up_lesson_id).filter(*window, GroupScheduleOneOffLesson.purpose == "makeup"):
-            out[(gid, lid)] = made
-        copies = {lid for (lid,) in self.db.query(GroupScheduleOneOffLesson.id).filter(*window, GroupScheduleOneOffLesson.purpose == "moved")}
+            return days, stands
+        one = GroupScheduleOneOffLesson
+        copies = set()
+        for gid, lid, purpose, made_date, made in self.db.query(one.group_id, one.id, one.purpose, one.made_up_date, one.made_up_lesson_id).filter(
+                one.org_id == org_id, one.group_id.in_(groups), one.lesson_date >= first_day.isoformat(), one.lesson_date <= last_day.isoformat(), one.purpose.in_(("makeup", "moved"))):
+            if purpose == "makeup":
+                if made_date:
+                    days[(gid, lid)] = date.fromisoformat(made_date)
+                stands[(gid, lid)] = made
+            else:
+                copies.add(lid)
         if copies:
             from src.models.auth import LessonSubstitutionRequest as Req
 
             for gid, moved_to, original in self.db.query(Req.group_id, Req.moved_to_lesson_id, Req.lesson_id).filter(Req.group_id.in_(groups), Req.status == "rescheduled", Req.moved_to_lesson_id.in_(copies)):
-                out[(gid, moved_to)] = original
-        return out
+                stands[(gid, moved_to)] = original
+        return days, stands
 
     def _makeup_origin_days(self, org_id: str, group_ids: Iterable[UUID], first_day: date, last_day: date) -> Dict[Tuple[UUID, str], date]:
         """``{(group id, make-up lesson id): date of the lesson it makes up for}`` of the make-ups held in ``first_day .. last_day``."""
