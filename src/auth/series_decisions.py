@@ -7,21 +7,22 @@ Two independent decisions per series (``lesson_series_decisions``, one row per s
 
 ``wait`` is what a teacher and an administrator without the right of money leave (and what stays when no student was touched at adding: there is no silent «не включать»).  The series that waits is in the list «ждут решения» once a pair exists.
 The change of a decision: ``paid -> free`` and the payroll - any time (the month of the lessons must be open); ``free -> paid`` - only before the first lesson of the series began; the first ``wait -> paid`` at any time (the lessons before
-it stay free).  A student who has left with money handed out is judged by ``issued_check.IssuedWatch`` (part Б), not by a second mechanism.  Every decision is a line of the journal of money (``SERIES_DECIDED``, «Оплаты → Решения»)."""
+it stay free).  The decision «платно» never makes an already handed-out refund «over the limit» (the piece does not exist in a world before the MOMENT of the decision, ``billing_ledger.series_pieces``), so it has no check of the money handed out.  Every decision is a line of the journal of money (``SERIES_DECIDED``, «Оплаты → Решения»)."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm.attributes import flag_modified  # noqa: F401  (kept for the callers that edit the schedule in the same transaction)
 
-from src.models.auth import Group, GroupAttendance, LessonSeriesDecision, OrgMoneyAudit, OrganizationMember, User
+from src.models.auth import Group, GroupAttendance, LessonSeriesDecision, OrgMoneyAudit, OrganizationMember, StudentGroup, StudentGroupPeriod, User
 
 from . import billing_ledger as bl
 from . import business_clock as bc
 from . import ledger_service as ls
+from . import membership_periods
 from . import payment_status as ps
 from . import payments_texts as tx
 from .closed_period import assert_lesson_open
@@ -35,7 +36,6 @@ MONEY_RIGHT_TEXT = "Решить по новым урокам могут вла�
 ONLY_BEFORE_FIRST_TEXT = "Сделать уроки платными можно только до первого урока"
 NOTHING_TO_DECIDE_TEXT = "Выберите, что решить: уроки для учеников или зарплата"
 TITLE = "Новые уроки по расписанию — решить"
-PAIRS_AHEAD_DAYS = 45                 # the pairs «student - lesson» are looked for this many days ahead of today (a period never runs longer)
 LONG_AGO = datetime(2000, 1, 1)         # «paid since always»: every lesson of the series is a candidate (the probe of the pairs)
 STUDENTS_WORDS = {FREE: "ученикам бесплатно", PAID: "ученикам платно", WAIT: "ученикам: ждёт решения"}
 PAYROLL_WORDS = {INCLUDE: "в зарплату включить", NONE: "в зарплату не включать", WAIT: "зарплата: ждёт решения"}
@@ -115,39 +115,53 @@ class SeriesDecisions:
                 "unitPrice": (next(iter(prices)) if len(prices) == 1 else None) if money else None, "pricePerStudent": len(prices) > 1 if money else False,
                 "studentsDefault": FREE, "payrollDefault": NONE}
 
-    def pairs(self, org_id: Any, group: Group, lesson_id: str) -> Tuple[int, List[date]]:
-        """The pairs «student - lesson» of the series (the lesson is OUTSIDE the composition of the period of the student - the very predicate of the payroll, ``Ledger.lesson_cover``): ``(how many students, the dates)``.  The
-        lessons are the regular ones of the slot, the copies of a move and the make-ups of it that the centre did not cancel."""
-        slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == lesson_id), None)
-        today = bc.business_today()
-        loader = ls.LedgerLoader(self.db, str(org_id), today, series_assume={(group.id, lesson_id): LONG_AGO})
-        first = date.fromisoformat(slot["validFrom"]) if slot and isinstance(slot.get("validFrom"), str) and len(slot["validFrom"]) == 10 else loader.settings.accounting_start
-        lessons = [l for l in loader.series_lessons(group, max(first, loader.settings.accounting_start), today + timedelta(days=PAIRS_AHEAD_DAYS)) if l.series_id == lesson_id]
-        students: set = set()
-        found: set = set()
-        if not lessons:
-            return 0, []
+    def pairs_of_group(self, org_id: Any, group: Group, slots: List[str]) -> Dict[str, Tuple[int, List[date]]]:
+        """The pairs «student - lesson» of the series ``slots`` of ``group`` (the lesson is OUTSIDE the composition of the period of the student - the very predicate of the payroll, ``bl.outside_composition``): ``{slot id: (how many
+        students, the dates)}`` for the slots that have a pair.  ONE pass of the book of the whole group for all its slots (every one is read as «платно» since always).  The lessons are looked for in the periods the book itself has
+        (no window of a fixed number of days: a pause of up to a year lengthens a period of «свой месяц»): the regular lessons of the slot, the copies of a move and the make-ups of it that the centre did not cancel."""
+        loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), series_assume={(group.id, slot): LONG_AGO for slot in slots})
+        students: Dict[str, set] = {slot: set() for slot in slots}
+        found: Dict[str, set] = {slot: set() for slot in slots}
         for entry in loader.run(loader.select(group_id=group.id, scope="all")):
-            for lesson in lessons:
-                cover = entry.ledger.lesson_cover(lesson.day, lesson.lesson_id, None if lesson.lesson_id == lesson.series_id else lesson.series_id)
-                if cover.outside and cover.series == lesson_id:
-                    students.add(entry.membership.id)
-                    found.add(lesson.day)
-        return len(students), sorted(found)
+            for seg in entry.ledger.segments:
+                if seg.kind != "period" or not seg.days:
+                    continue
+                inside = set(seg.days)
+                for lesson in loader.series_lessons(group, min(seg.days), max(seg.days)):
+                    if lesson.series_id in students and lesson.day in inside and bl.outside_composition(seg, lesson.series_id):
+                        students[lesson.series_id].add(entry.membership.id)
+                        found[lesson.series_id].add(lesson.day)
+        return {slot: (len(students[slot]), sorted(found[slot])) for slot in slots if students[slot]}
 
     # ================================================================================================ the list «ждут решения»
     def pending(self, org_id: Any, *, owner: bool) -> List[Dict[str, Any]]:
-        """The series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson»: the items of the list of the decisions (the kind ``series``), next to the additional lessons."""
-        rows = (self.db.query(LessonSeriesDecision, Group).join(Group, Group.id == LessonSeriesDecision.group_id)
-                .filter(LessonSeriesDecision.org_id == org_id, Group.status == "active", or_(LessonSeriesDecision.students == WAIT, LessonSeriesDecision.payroll == WAIT))
+        """The series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson»: the items of the list of the decisions (the kind ``series``), next to the additional lessons.  A series of a group in
+        any status (an archived group too: its held lessons stop the sheet all the same).  The list is read, nothing is written; it costs the same for any number of records that have no pair: a record whose group had no stay that began before the record
+        (a pair is possible only in a period whose agreement is earlier than the slot, А1.1; the closed stays are counted) does not touch the book, and the others of ONE group are read by ONE pass of its book."""
+        first_joined = (self.db.query(func.min(StudentGroupPeriod.joined_at)).join(StudentGroup, StudentGroup.id == StudentGroupPeriod.membership_id)
+                        .filter(StudentGroup.group_id == LessonSeriesDecision.group_id).correlate(LessonSeriesDecision).scalar_subquery())
+        rows = (self.db.query(LessonSeriesDecision, Group, first_joined).join(Group, Group.id == LessonSeriesDecision.group_id)
+                .filter(LessonSeriesDecision.org_id == org_id, or_(LessonSeriesDecision.students == WAIT, LessonSeriesDecision.payroll == WAIT))
                 .order_by(LessonSeriesDecision.added_at, LessonSeriesDecision.id).all())
-        users = {u.id: u for u in self.db.query(User).filter(User.id.in_({r.added_by for r, _ in rows if r.added_by})).all()} if rows else {}
-        roles = {m.user_id: m.org_role for m in self.db.query(OrganizationMember).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_([r.added_by for r, _ in rows if r.added_by])).all()} if rows else {}
+        by_group: Dict[Any, List[LessonSeriesDecision]] = {}
+        groups: Dict[Any, Group] = {}
+        for row, group, joined in rows:
+            if joined is None or (row.added_at is not None and membership_periods.naive_utc(joined) >= membership_periods.naive_utc(row.added_at)):
+                continue                # no stay of the group began before the record: no period has the slot outside its composition
+            by_group.setdefault(group.id, []).append(row)
+            groups[group.id] = group
+        found: Dict[Tuple[Any, str], Tuple[int, List[date]]] = {}
+        for gid, mine in by_group.items():
+            found.update({(gid, slot): pair for slot, pair in self.pairs_of_group(org_id, groups[gid], [r.lesson_id for r in mine]).items()})
+        shown = [(row, groups[row.group_id]) for rows_of in by_group.values() for row in rows_of if (row.group_id, row.lesson_id) in found]
+        if not shown:
+            return []
+        shown.sort(key=lambda x: (x[0].added_at or datetime.min, str(x[0].id)))
+        users = {u.id: u for u in self.db.query(User).filter(User.id.in_({r.added_by for r, _ in shown if r.added_by})).all()}
+        roles = {m.user_id: m.org_role for m in self.db.query(OrganizationMember).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_([r.added_by for r, _ in shown if r.added_by])).all()}
         items = []
-        for row, group in rows:
-            count, dates = self.pairs(org_id, group, row.lesson_id)
-            if not count:
-                continue
+        for row, group in shown:
+            count, dates = found[(group.id, row.lesson_id)]
             slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == row.lesson_id), {})
             author = users.get(row.added_by)
             items.append({
@@ -163,8 +177,7 @@ class SeriesDecisions:
     # ================================================================================================ the decision
     def decide(self, org_id: Any, actor_id: Any, actor_role: str, group_id: Any, lesson_id: str, *, students: Optional[str], payroll: Optional[str], dry_run: bool = False) -> Dict[str, Any]:
         """«Решить» by ONE record per series: the students and / or the payroll.  Under the lock of the group (two administrators never both decide); the owner or an administrator with the right of money (read under the
-        lock).  ``dry_run``: everything runs, the answer carries what would change and nothing is written.  The first ``wait -> paid`` of a student who has left with money handed out is the check of part Б (the route wraps this
-        call in ``issued_check``)."""
+        lock).  ``dry_run``: everything runs, the answer carries what would change and nothing is written.  The first ``wait -> paid`` of a student who has left with money handed out has no check of the money handed out (see the head of the file)."""
         if actor_role not in ("owner", "admin"):
             raise forbidden("DECISION_FORBIDDEN", MONEY_RIGHT_TEXT)
         if students is None and payroll is None:
