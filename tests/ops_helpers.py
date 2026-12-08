@@ -198,7 +198,7 @@ def new_group(db, org, ids: Ids, key: str, name: str, teacher: Optional[User], s
 
 
 def migrated_series_decisions(db, org, *groups: Group) -> None:
-    """LEDGER-FREEZE В1: the record of the decision the migration ``lf2b3c4d5e6f`` writes for every slot of the groups that was added LATER than the first day of the schedule (+ 1 day) - «бесплатно / включить» (a slot of a world
+    """LEDGER-FREEZE В1: the record of the decision the migration ``pp1a2b3c4d5e`` writes for every slot of the groups that was added LATER than the first day of the schedule (+ 1 day) - «бесплатно / включить» (a slot of a world
     that is written straight into ``Group.schedule`` has none: its pair would wait for a decision for ever; the product writes the record when the slot is added, ``schedule_rules.create_lesson``)."""
     from src.models.auth import LessonSeriesDecision
 

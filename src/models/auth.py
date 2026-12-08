@@ -1814,6 +1814,8 @@ class PayrollSheet(Base):
     confirmed_open_lessons = Column(JSONB, nullable=True)
     # PAYROLL-MONTH B1: what the month was paid for when the sheet was saved: ``paid`` («за оплаченные уроки») | ``held`` («за все проведённые уроки»).  A sheet of before the basis is ``paid``.
     basis = Column(String(8), nullable=False, default="paid", server_default="paid")
+    # ALGO-64: what price the percent of the teacher was taken from when the sheet was saved: ``student`` (the price the student pays) | ``group`` (the price of the group).  A sheet of before it is ``student``.
+    price_base = Column(String(8), nullable=False, default="student", server_default="student")
 
     revisions = relationship(
         "PayrollSheetRevision",
@@ -1829,6 +1831,7 @@ class PayrollSheet(Base):
         CheckConstraint("revision >= 1", name="ck_payroll_sheets_revision"),
         CheckConstraint("divisor_default BETWEEN 1 AND 31", name="ck_payroll_sheets_divisor"),
         CheckConstraint("basis IN ('paid', 'held')", name="ck_payroll_sheets_basis"),
+        CheckConstraint("price_base IN ('student', 'group')", name="ck_payroll_sheets_price_base"),
         Index("idx_payroll_sheets_org_month", "org_id", "period_month"),
     )
 

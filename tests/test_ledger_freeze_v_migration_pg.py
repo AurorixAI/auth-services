@@ -37,11 +37,11 @@ def money_counts(engine):
         return {t: c.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in MONEY}
 
 
-def test_the_revision_is_the_head_after_lf1():
+def test_the_revision_sits_on_lf1_and_ALGO64_sits_on_it():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(config())
-    assert script.get_heads() == [REVISION] and script.get_revision(REVISION).down_revision == BEFORE
+    assert script.get_heads() == ["pp1a2b3c4d5e"] and script.get_revision("pp1a2b3c4d5e").down_revision == REVISION and script.get_revision(REVISION).down_revision == BEFORE        # ALGO-64 (price base of a sheet) sits on top
 
 
 def test_up_down_up_the_later_slot_gets_the_record_the_original_ones_do_not_and_no_money_table_is_written(engine):
@@ -50,7 +50,7 @@ def test_up_down_up_the_later_slot_gets_the_record_the_original_ones_do_not_and_
     with engine.begin() as c:
         seed(c)
     before = money_counts(engine)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert version(engine) == REVISION and TABLE in inspect(engine).get_table_names()
     assert rows(engine) == [(GROUP_A, "lesson-wed", "free", "include")]               # the Wednesday only: the pay of the open month stays as it shows, the students are not charged for it
     assert money_counts(engine) == before                                              # a money table is not written
@@ -58,7 +58,7 @@ def test_up_down_up_the_later_slot_gets_the_record_the_original_ones_do_not_and_
         c.execute(text(f"INSERT INTO {TABLE} (id, org_id, group_id, lesson_id, students, payroll, added_at) VALUES (gen_random_uuid(), '{ORG}', '{GROUP_B}', 'x', 'bogus', 'wait', now())"))
     command.downgrade(cfg, BEFORE)
     assert version(engine) == BEFORE and TABLE not in inspect(engine).get_table_names()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert rows(engine) == [(GROUP_A, "lesson-wed", "free", "include")]
 
 
@@ -67,16 +67,16 @@ def test_a_repeat_keeps_the_record_somebody_has_already_changed(engine):
     command.upgrade(cfg, BEFORE)
     with engine.begin() as c:
         seed(c)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     with engine.begin() as c:
         c.execute(text(f"UPDATE {TABLE} SET students = 'paid' WHERE lesson_id = 'lesson-wed'"))
     command.downgrade(cfg, BEFORE)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert rows(engine) == [(GROUP_A, "lesson-wed", "free", "include")]                # the table was dropped and made again: the rule gives the same rows
-    command.upgrade(cfg, "head")                                                       # repeating is harmless
+    command.upgrade(cfg, REVISION)                                                       # repeating is harmless
     with engine.begin() as c:
         c.execute(text(f"UPDATE {TABLE} SET students = 'paid'"))
     command.stamp(cfg, BEFORE)                                                          # the revision runs again over the table that is there
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert version(engine) == REVISION
     assert rows(engine) == [(GROUP_A, "lesson-wed", "paid", "include")]                # ON CONFLICT DO NOTHING: what a person changed stays
