@@ -138,6 +138,15 @@ class MembershipConflict(ValueError):
 BUSINESS_TIMEZONE = business_clock.BUSINESS_TIMEZONE   # SV-20: ONE zone object (business_clock owns it)
 
 
+def _is_code(value) -> bool:
+    """LEDGER-FREEZE Г1-а: is ``value`` a code (a UUID)?  A code of an address or of a row that is not a code names nothing: the reader answers «not found» instead of handing it to the database (a ``DataError``, a 500)."""
+    try:
+        UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
 def missed_lesson_window_start(today: date) -> date:
     """First day a never-started lesson is still offered for follow-up.
 
@@ -2707,6 +2716,7 @@ class AuthService:
             .filter(Student.id == student_id, Student.org_id == org_id)
             .with_for_update()
             .first()
+            if _is_code(student_id) else None          # LEDGER-FREEZE Г1-а: a code that is not a code is a student that is not there (the answer of an unknown student), never a DataError
         )
         if not student:
             raise ValueError("Ученик не найден")
@@ -2719,6 +2729,7 @@ class AuthService:
             self.db.query(Group)
             .filter(Group.id == group_id, Group.org_id == org_id)
             .first()
+            if _is_code(group_id) else None          # LEDGER-FREEZE Г1-а: the same answer as a stranger's group (400 «Группа не найдена»)
         )
         if not group:
             raise ops_rules.GroupNotFoundForEnrolment("Группа не найдена")
@@ -3321,6 +3332,7 @@ class AuthService:
             self.db.query(Group)
             .filter(Group.id == group_id, Group.org_id == org_id)
             .first()
+            if _is_code(group_id) else None          # LEDGER-FREEZE Г1-а: a code that is not a code is a group that is not there (as a stranger's group), not a DataError of the database
         )
         if not group:
             raise ops_rules.not_found("GROUP_NOT_FOUND", "Группа не найдена")

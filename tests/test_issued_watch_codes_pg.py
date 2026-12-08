@@ -26,10 +26,11 @@ ZERO = "00000000-0000-0000-0000-000000000000"
 
 
 # the answers of the actions themselves: measured on the head before the part Б (``282de66``) for the old places; ``decide_a_series`` (a new road of the part В) answers 404 ``GROUP_NOT_FOUND`` like a stranger's group.
-# ``add_student_with_an_opening`` and ``mark_attendance``: a bad code of the group in the path is a ``DataError`` of the action's own read (it was so before the release 2; the check adds nothing to it).
+# ``add_student_with_an_opening`` and ``mark_attendance``: a bad code of the group in the path was a ``DataError`` of the action's own read (a 500; it was so before the release 2).  Г1-а: a code that is not a code is a group that is not there -
+# the answer of a stranger's group: the mark 404 ``GROUP_NOT_FOUND``, the adding 400 «Группа не найдена» (the table of ``test_a_bad_code_of_an_enrolment_is_answered_like_an_unknown_one`` below).
 EXPECTED_BAD = {
-    'mark_attendance': ('EXC', 'DataError'),
-    'add_student_with_an_opening': ('EXC', 'DataError'),
+    'mark_attendance': (404, 'GROUP_NOT_FOUND'),
+    'add_student_with_an_opening': (400, None),
     'decide_a_series': (404, 'GROUP_NOT_FOUND'),
     'openings_batch': (404, 'NOT_FOUND'),
     'openings_batch_preview': (404, 'NOT_FOUND'),
@@ -225,3 +226,67 @@ def test_a_deadlock_of_the_adding_with_an_opening_keeps_its_old_answer(world, mo
     world.db.commit()
     r = _owner(world).post(f"{API}/org/groups/{other.id}/students/{world.students[0].id}?mode=add", json={"opening_balance": {"debt_amount": 1000, "debt_on": business_today().isoformat()}})
     assert r.status_code == 409 and r.json()["detail"] == CONCURRENT_EDIT_MESSAGE, r.text
+
+
+ENROLMENT_PLACES = {
+    "add_bad_group": ("POST", "/org/groups/{G}/students/{S}?mode=add", {}),
+    "add_bad_group_with_an_opening": ("POST", "/org/groups/{G}/students/{S}?mode=add", {"opening_balance": {"debt_amount": 1000, "debt_on": "2026-01-01"}}),
+    "add_bad_student": ("POST", "/org/groups/{GR}/students/{X}?mode=add", {}),
+    "add_bad_student_with_an_opening": ("POST", "/org/groups/{GR}/students/{X}?mode=add", {"opening_balance": {"debt_amount": 1000, "debt_on": "2026-01-01"}}),
+    "bulk_bad_group": ("POST", "/org/groups/{G}/students/bulk?mode=add", {"student_ids": ["{S}"]}),
+    "bulk_bad_student": ("POST", "/org/groups/{GR}/students/bulk?mode=add", {"student_ids": ["{X}"]}),
+}
+
+
+@pytest.mark.parametrize("place", sorted(ENROLMENT_PLACES))
+def test_a_bad_code_of_an_enrolment_is_answered_like_an_unknown_one(world, place):
+    """LEDGER-FREEZE Г1-а: a code of a group or a student that is not a code is a group / a student that is not there: the answer is the one of a well-formed code of nobody (measured on ``282de66``: a ``DataError``, a 500;
+    an unknown group: 400 «Группа не найдена», an unknown student: 400 «Ученик не найден»; the bulk: a line of ``skipped_details``).  A bad code is never an exception."""
+    method, path, body = ENROLMENT_PLACES[place]
+    ids = {"S": str(world.students[0].id), "GR": str(world.group.id)}
+
+    def ask(code):
+        codes = {**ids, "G": code, "X": code}
+
+        def sub(value):
+            if isinstance(value, str):
+                for k, v in codes.items():
+                    value = value.replace("{" + k + "}", v)
+                return value
+            if isinstance(value, list):
+                return [sub(x) for x in value]
+            if isinstance(value, dict):
+                return {k: sub(v) for k, v in value.items()}
+            return value
+
+        r = _owner(world).request(method, f"{API}{sub(path)}", json=sub(body))
+        world.db.rollback()
+        return r.status_code, r.json(), code
+
+    bad_status, bad_body, _ = ask(BAD)
+    zero_status, zero_body, _ = ask(ZERO)
+    assert bad_status == zero_status == (200 if place.startswith("bulk") else 400), (bad_status, bad_body)
+    dump = lambda b, c: json.dumps(b, ensure_ascii=False).replace(c, "<code>")          # noqa: E731
+    assert dump(bad_body, BAD) == dump(zero_body, ZERO)
+    if not place.startswith("bulk"):
+        assert bad_body == {"detail": "Ученик не найден" if "student" in place else "Группа не найдена"}
+
+
+@pytest.mark.parametrize("branch", ["watched", "no_check"])
+def test_a_deadlock_on_a_mark_is_the_coded_409_to_repeat_on_both_branches(world, monkeypatch, branch):
+    """LEDGER-FREEZE Г1-б (through the HTTP client of the application): a deadlock inside the check of the money handed out (``deadlock_as_409`` -> ``ConcurrentEdit``) and the same deadlock on the branch with no check (nobody's mark
+    changes: the plain ``save()``) are ONE answer on the road itself: 409 ``CONCURRENT_EDIT`` with the text «повторите», nothing is written (a rollback) - not a 500."""
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import OperationalError
+
+    from src.auth.payments_service import CONCURRENT_EDIT_MESSAGE
+    from src.auth.service import AuthService
+
+    def dead(self, *args, **kwargs):
+        raise OperationalError("UPDATE", {}, SimpleNamespace(pgcode="40P01"))
+
+    monkeypatch.setattr(AuthService, "save_group_attendance", dead)
+    records = {str(world.students[0].id): "present"} if branch == "watched" else {}          # an empty mark changes nobody's: no watch
+    r = _owner(world).post(f"{API}/org/groups/{world.group.id}/attendance", json={"lessonDate": business_today().isoformat(), "lessonId": "x", "status": "completed", "records": records})
+    assert r.status_code == 409 and r.json()["detail"] == {"code": "CONCURRENT_EDIT", "message": CONCURRENT_EDIT_MESSAGE}, r.text

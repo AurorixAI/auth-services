@@ -131,7 +131,7 @@ from .dependencies import (
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from .attendance_excuses import ExcusePauseRefused
-from .payments_service import CONCURRENT_EDIT_MESSAGE, PaymentError, is_deadlock
+from .payments_service import CONCURRENT_EDIT_MESSAGE, ConcurrentEdit, PaymentError, is_deadlock
 from src.core.database import get_db
 from src.api.internal_router import has_valid_internal_token, require_internal_service_token
 
@@ -1800,6 +1800,14 @@ def save_group_attendance(
         raise HTTPException(403, str(e))
     except ExcusePauseRefused as e:  # LOGIC-A: an excuse on a day of the student's pause
         raise HTTPException(422, {"code": e.code, "message": str(e)})
+    except ConcurrentEdit as e:  # LEDGER-FREEZE Г1-б: a deadlock INSIDE the check of the money handed out (``recalc_issued.deadlock_as_409``): the coded 409 on the road itself
+        db.rollback()
+        raise HTTPException(e.status_code, e.detail)
+    except OperationalError as e:  # LEDGER-FREEZE Г1-б: the same deadlock on the branch with no check (nobody's mark changes, a cancellation: the plain ``save()``) was a 500
+        if not is_deadlock(e):
+            raise
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": ConcurrentEdit.code, "message": CONCURRENT_EDIT_MESSAGE})
     except ValueError as e:
         raise HTTPException(400, str(e))
     except RuntimeError as e:
@@ -1814,6 +1822,8 @@ def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, reque
 
     if getattr(request.status, "value", request.status) not in ("in_progress", "completed") or not request.records:
         return None
+    if not issued_check.codes([group_id]):
+        return None          # LEDGER-FREEZE Г1-а: a code of a group that is not a code has no memberships to watch: the mark itself answers (404 GROUP_NOT_FOUND), as for a stranger's group
     row = db.query(GroupAttendance.records).filter(GroupAttendance.group_id == group_id, GroupAttendance.lesson_date == request.lessonDate.isoformat(), GroupAttendance.lesson_id == request.lessonId).first()
     before = {str(k): v for k, v in ((row[0] if row else None) or {}).items()}
     after = {str(k): v for k, v in request.records.items()}
