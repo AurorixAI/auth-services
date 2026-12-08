@@ -596,8 +596,7 @@ class PauseService(_Base):
                 before = after = entry.ledger
                 out = self._saved(org_id, membership, same, before, after, money=money, owner=owner, dry_run=dry_run, today=today,
                                   first=same.first_day, last=same.last_day, regimes=entry.inp.regimes)
-                self.db.rollback()
-                return out
+                return out          # Г1-в: this branch wrote nothing: no full rollback (it would lose what the check of the money handed out holds)
             self._assert_days_open(org_id, membership, _days(body.first_day, body.last_day), today)
             self._assert_no_lesson_in_progress(membership, body.first_day, body.last_day)
             if any(p.first_day <= body.last_day and body.first_day <= p.last_day for p in live):

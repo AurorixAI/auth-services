@@ -1476,7 +1476,7 @@ class PricingService:
                 return out
             in_force = old_book.at(valid_from)
             if amount is None and reason is None and not correction and (in_force is None or in_force[1] is None) and not old_book.starts_after(valid_from):
-                self.db.rollback()          # PAY-TAILS Б1.6: an EMPTY «back to the group price» (no reason) for a student who has no individual price in force (and none is scheduled) writes NOTHING - no row of the book, no line of the journal
+                # LEDGER-FREEZE Г1-в: no full rollback here (it would lose what the check of the money handed out holds; nothing was written before it).  PAY-TAILS Б1.6: an EMPTY «back to the group price» (no reason) for a student who has no individual price in force (and none is scheduled) writes NOTHING - no row of the book, no line of the journal
                 out = self.override_history(org_id, membership_id)
                 out.update({"dry_run": False, "impact": impact})
                 return out

@@ -81,8 +81,7 @@ def return_completed_lesson(db, org_id: Any, group_id: Any, req: ReturnLessonReq
         db.rollback()
         raise not_found("LESSON_NOT_HELD", "Проведённого урока нет: возвращать нечего")
     if row.status == IN_PROGRESS:                                   # a repeat (a double click, a lost answer): it is not held any more
-        version = int(row.version or 1)
-        db.rollback()
+        version = int(row.version or 1)          # Г1-в: no rollback here - this branch wrote nothing, and a full rollback inside the check of the money handed out would lose what the check holds (the locks stay until the request ends)
         return {"ok": True, "changed": False, "version": version, "status": IN_PROGRESS, "moneyEffects": {"students": [], "payroll": [], "text": "", "dryRun": False}}
     if req.expectedVersion is not None and int(req.expectedVersion) != int(row.version or 1):
         version = int(row.version or 1)

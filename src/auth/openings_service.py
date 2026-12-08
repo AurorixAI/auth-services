@@ -596,7 +596,6 @@ class OpeningsService(_Base):
                 if old.get("key") == key:
                     if old.get("body") != body_hash:
                         raise IdempotencyMismatch("Этот ключ уже использован для другого пакета")
-                    self.db.rollback()
                     answer = OpeningBatchApplied.model_validate({**old["answer"], "replayed": True})
                     return answer
             state_now = _state_of(block)

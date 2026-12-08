@@ -107,6 +107,14 @@ def _event(audit: GroupAttendanceAudit, users: Dict[UUID, User]) -> Dict[str, An
             "reason": audit.correction_reason, "changes": _changes(audit)}
 
 
+def _take_back(savepoint) -> None:
+    """LEDGER-FREEZE Г1-в: the read that failed is taken back to ITS savepoint (the sibling of ``money_effects.safe``): the transaction around it - the decision of an excuse that a held commit has only flushed - stays."""
+    try:
+        savepoint.rollback()
+    except Exception:  # pragma: no cover - defensive
+        pass
+
+
 def lesson_key(att: GroupAttendance) -> str:
     """The instance key used by the attendance journal (``date_lessonId``)."""
     return f"{att.lesson_date}_{att.lesson_id or f'lesson_{att.lesson_date}'}"
@@ -681,6 +689,7 @@ class AttendanceExcuseService:
         """Open lessons for the sidebar badge; never breaks the summary (None on failure)."""
         from .service import AuthService  # lazy: service imports this module
 
+        savepoint = self.db.begin_nested()          # LEDGER-FREEZE Г1-в: a failed READ takes back only itself - a full rollback here would erase the decision a held transaction has just written (the answer would still say «done»)
         try:
             return len(
                 AuthService(self.db).get_open_attendance_actions(
@@ -689,10 +698,7 @@ class AttendanceExcuseService:
             )
         except Exception:
             logger.exception("Could not count open lessons for org %s", org_id)
-            try:
-                self.db.rollback()
-            except Exception:  # pragma: no cover - defensive
-                pass
+            _take_back(savepoint)
             return None
 
     def _pending_query(self, org_id: str):
@@ -912,6 +918,7 @@ class AttendanceExcuseService:
         from . import ledger_service as ls
         from . import payment_status as ps
 
+        savepoint = self.db.begin_nested()          # LEDGER-FREEZE Г1-в: a failed read takes back only itself (``money_effects.safe`` does the same), never the whole transaction
         try:
             membership_of: Dict[tuple, UUID] = {}
             if pairs:
@@ -938,10 +945,7 @@ class AttendanceExcuseService:
             if propagate:
                 raise
             logger.exception("Could not load the payments of the excuses")
-            try:
-                self.db.rollback()
-            except Exception:  # pragma: no cover - defensive
-                pass
+            _take_back(savepoint)
             return None
 
     @staticmethod
@@ -964,14 +968,12 @@ class AttendanceExcuseService:
         pending = [(e, a, g, s) for e, a, g, s in rows if e.status == "pending"]
         if not pending or context is None:
             return {}
+        savepoint = self.db.begin_nested()          # LEDGER-FREEZE Г1-в: a failed read takes back only itself
         try:
             return self._pending_deadlines(pending, context)
         except Exception:
             logger.exception("Could not work out excuse deadlines")
-            try:
-                self.db.rollback()
-            except Exception:  # pragma: no cover - defensive
-                pass
+            _take_back(savepoint)
             return {}
 
     def _pending_deadlines(

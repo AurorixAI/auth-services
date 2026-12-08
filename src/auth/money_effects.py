@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import traceback
 from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -119,17 +120,54 @@ def safe(done_of: Callable[..., bool] = lambda *a, **k: True):
     return wrap
 
 
+class HeldRollback(Exception):
+    """LEDGER-FREEZE Г1-в: an action that runs inside ``commits_held`` did a FULL ``rollback()`` of the session and came back WITHOUT an exception - the records the check had held back (and its locks) are gone, the answer would say
+    «done».  It is an error of the code (a place of the inventory that was not fixed), not of the person: nothing was written, the place of the rollback is in the log.  NOT a ``RuntimeError`` (the roads of a mark and of an adding
+    answer that with a 503) and NOT a ``ValueError`` (400): it is a 500 of the common handler, with the stack of the place in the journal."""
+
+
+@contextmanager
+def _counting_rollbacks(db):
+    """The full ``rollback()`` calls of the session inside the block, with the stack of every call: ``rolled()`` returns the list so far (of THIS block).  ``rollback`` is replaced in the dict of the instance the way ``commit``
+    is (the previous value comes back in ``finally``); a nested block does not replace it again - it only remembers where the list stood when it began.  A savepoint (``begin_nested``) and a rollback after the block are not counted."""
+    stacks = db.info.get("rollback_stacks")
+    owner = stacks is None
+    if owner:
+        stacks = db.info["rollback_stacks"] = []
+        had = "rollback" in db.__dict__
+        previous = db.__dict__.get("rollback")
+        real = db.rollback
+
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            stacks.append("".join(traceback.format_stack(limit=14)[:-1]))
+            return real(*args, **kwargs)
+
+        db.rollback = counted
+    begin = len(stacks)
+    try:
+        yield lambda: stacks[begin:]
+    finally:
+        if owner:
+            db.__dict__.pop("rollback", None)
+            if had:
+                db.__dict__["rollback"] = previous
+            db.info.pop("rollback_stacks", None)
+
+
 @contextmanager
 def writes_rolled_back(db):
     """Run a money action to its last line WITHOUT writing (R3 #15): ``commit`` only flushes, and at the exit everything is rolled back.  The action sees its own writes (it builds its answer from them),
-    nothing reaches the database."""
+    nothing reaches the database.  A full rollback INSIDE the action (it loses what the preview has written so far) is only a warning in the journal with the stack: a preview answers anyway."""
     had = "commit" in db.__dict__
     previous = db.__dict__.get("commit")                  # something (a test, a wrapper) may have put its own ``commit`` on the session: it comes back, not the class method
     db.commit = db.flush
     db.info["money_preview"] = True
     db.info["money_held"] = True
     try:
-        yield
+        with _counting_rollbacks(db) as rolled:
+            yield
+            if rolled():
+                logger.warning("a preview action rolled the whole session back inside itself (what the preview wrote before it is lost): %s", "\n--\n".join(rolled()))
     finally:
         db.__dict__.pop("commit", None)
         if had:
@@ -142,13 +180,18 @@ def writes_rolled_back(db):
 @contextmanager
 def commits_held(db):
     """LEDGER-FREEZE Б1: run a money action that COMMITS inside, but keep its commit back: ``commit`` only flushes until the exit, the caller commits (or rolls back) once the world after the action has been measured and
-    the debt confirmed - the sibling of ``writes_rolled_back`` (the same replacement of ``commit``), without the rollback at the exit."""
+    the debt confirmed - the sibling of ``writes_rolled_back`` (the same replacement of ``commit``), without the rollback at the exit.  Г1-в: a full ``rollback()`` of the session inside the action that comes back with no exception
+    would silently lose the writes and the locks the check holds: at a NORMAL exit it is ``HeldRollback`` (nothing is written, the place of the rollback in the log); an exception that is flying is never replaced."""
     had = "commit" in db.__dict__
     previous = db.__dict__.get("commit")
     db.commit = db.flush
     db.info["money_held"] = True
     try:
-        yield
+        with _counting_rollbacks(db) as rolled:
+            yield
+            if rolled():
+                logger.error("a held action rolled the whole session back and came back without an error: %s", "\n--\n".join(rolled()))
+                raise HeldRollback("The action rolled the transaction back inside the check of the money handed out")
     finally:
         db.__dict__.pop("commit", None)
         if had:
