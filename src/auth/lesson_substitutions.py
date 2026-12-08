@@ -887,7 +887,9 @@ class SubstitutionsBase:
         expiring = 0
         waiting_cancellations = self.db.query(func.count(GroupAttendance.id)).filter(GroupAttendance.org_id == org_id, GroupAttendance.status == "cancelled",
                                                                                       GroupAttendance.cancellation_kind == "unconfirmed").scalar() or 0       # LESSON-RULES: counted for who may decide them, like the money rows of the one-off lessons
-        one_off = OneOffPurpose(self.svc).pending_count(org_id)          # #154: the decisions of the money of additional lessons are in the same badge (the 1st-of-the-month window and «urgent» do not apply to them)
+        from .series_decisions import SeriesDecisions
+
+        one_off = OneOffPurpose(self.svc).pending_count(org_id) + SeriesDecisions(self.svc).waiting_count(org_id)          # #154: the decisions of the money of additional lessons are in the same badge (the 1st-of-the-month window and «urgent» do not apply to them); Д1: a series that waits for a decision is one of them (a group in the archive too, a series with no pair is not)
         return {"pendingTotal": pending, "urgentTotal": urgent, "overdueTotal": overdue, "expiringTotal": expiring, "oneOffDecisionsTotal": one_off, "unconfirmedTotal": waiting_cancellations,
                 "waitingTotal": pending + ((one_off + waiting_cancellations) if money_right else 0)}
 

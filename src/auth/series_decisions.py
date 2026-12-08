@@ -14,7 +14,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import func, or_
+from sqlalchemy import exists, func, or_
 from sqlalchemy.orm.attributes import flag_modified  # noqa: F401  (kept for the callers that edit the schedule in the same transaction)
 
 from src.models.auth import Group, GroupAttendance, LessonSeriesDecision, OrgMoneyAudit, OrganizationMember, StudentGroup, StudentGroupPeriod, User
@@ -142,34 +142,38 @@ class SeriesDecisions:
         return {slot: (len(students[slot]), sorted(found[slot])) for slot in slots if students[slot]}
 
     # ================================================================================================ the list «ждут решения»
-    def pending(self, org_id: Any, *, owner: bool) -> List[Dict[str, Any]]:
-        """The series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson»: the items of the list of the decisions (the kind ``series``), next to the additional lessons.  A series of a group in
-        any status (an archived group too: its held lessons stop the sheet all the same).  The list is read, nothing is written; it costs the same for any number of records that have no pair: a record whose group had no stay that began before the record
-        (a pair is possible only in a period whose agreement is earlier than the slot, А1.1; the closed stays are counted) does not touch the book, and the others of ONE group are read by ONE pass of its book."""
-        first_joined = (self.db.query(func.min(StudentGroupPeriod.joined_at)).join(StudentGroup, StudentGroup.id == StudentGroupPeriod.membership_id)
-                        .filter(StudentGroup.group_id == LessonSeriesDecision.group_id).correlate(LessonSeriesDecision).scalar_subquery())
-        rows = (self.db.query(LessonSeriesDecision, Group, first_joined).join(Group, Group.id == LessonSeriesDecision.group_id)
-                .filter(LessonSeriesDecision.org_id == org_id, or_(LessonSeriesDecision.students == WAIT, LessonSeriesDecision.payroll == WAIT))
+    def _waiting(self, org_id: Any) -> List[Tuple[LessonSeriesDecision, Group, int, List[date]]]:
+        """Д1: ``[(record, group, the number of students, the dates)]`` of the series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson» - THE ONE selection of the list of the decisions
+        and of the badge of «Замены» (the badge asks the count only: it builds no item).  A series of a group in any status.  The records are narrowed in SQL to those of groups that have a stay that WAS GOING at the moment of the record
+        (``joined_at < added_at`` and the stay ended later or is open): only for them a period has the slot outside its composition (А1.1); the others of ONE group are read by ONE pass of its book, a group with no such record is not read."""
+        went_on = (exists().where(StudentGroup.group_id == LessonSeriesDecision.group_id, StudentGroupPeriod.membership_id == StudentGroup.id, StudentGroupPeriod.joined_at < LessonSeriesDecision.added_at,
+                                  or_(StudentGroupPeriod.left_at.is_(None), StudentGroupPeriod.left_at > LessonSeriesDecision.added_at)).correlate(LessonSeriesDecision))
+        rows = (self.db.query(LessonSeriesDecision, Group).join(Group, Group.id == LessonSeriesDecision.group_id)
+                .filter(LessonSeriesDecision.org_id == org_id, or_(LessonSeriesDecision.students == WAIT, LessonSeriesDecision.payroll == WAIT), LessonSeriesDecision.added_at.isnot(None), went_on)
                 .order_by(LessonSeriesDecision.added_at, LessonSeriesDecision.id).all())
         by_group: Dict[Any, List[LessonSeriesDecision]] = {}
         groups: Dict[Any, Group] = {}
-        for row, group, joined in rows:
-            if joined is None or (row.added_at is not None and membership_periods.naive_utc(joined) >= membership_periods.naive_utc(row.added_at)):
-                continue                # no stay of the group began before the record: no period has the slot outside its composition
+        for row, group in rows:
             by_group.setdefault(group.id, []).append(row)
             groups[group.id] = group
         found: Dict[Tuple[Any, str], Tuple[int, List[date]]] = {}
         for gid, mine in by_group.items():
             found.update({(gid, slot): pair for slot, pair in self.pairs_of_group(org_id, groups[gid], [r.lesson_id for r in mine]).items()})
-        shown = [(row, groups[row.group_id]) for rows_of in by_group.values() for row in rows_of if (row.group_id, row.lesson_id) in found]
+        shown = [(row, groups[row.group_id], *found[(row.group_id, row.lesson_id)]) for rows_of in by_group.values() for row in rows_of if (row.group_id, row.lesson_id) in found]
+        shown.sort(key=lambda x: (x[0].added_at, str(x[0].id)))
+        return shown
+
+    def pending(self, org_id: Any) -> List[Dict[str, Any]]:
+        """The series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson»: the items of the list of the decisions (the kind ``series``), next to the additional lessons.  A series of a group in
+        any status (an archived group too: its held lessons stop the sheet all the same).  The list is read, nothing is written; it costs the same for any number of records that have no pair: a record whose group had no stay that began before the record
+        (a pair is possible only in a period whose agreement is earlier than the slot, А1.1; the closed stays are counted) does not touch the book, and the others of ONE group are read by ONE pass of its book."""
+        shown = self._waiting(org_id)
         if not shown:
             return []
-        shown.sort(key=lambda x: (x[0].added_at or datetime.min, str(x[0].id)))
-        users = {u.id: u for u in self.db.query(User).filter(User.id.in_({r.added_by for r, _ in shown if r.added_by})).all()}
-        roles = {m.user_id: m.org_role for m in self.db.query(OrganizationMember).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_([r.added_by for r, _ in shown if r.added_by])).all()}
+        users = {u.id: u for u in self.db.query(User).filter(User.id.in_({r.added_by for r, *_ in shown if r.added_by})).all()}
+        roles = {m.user_id: m.org_role for m in self.db.query(OrganizationMember).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_([r.added_by for r, *_ in shown if r.added_by])).all()}
         items = []
-        for row, group in shown:
-            count, dates = found[(group.id, row.lesson_id)]
+        for row, group, count, dates in shown:
             slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == row.lesson_id), {})
             author = users.get(row.added_by)
             items.append({
@@ -180,7 +184,8 @@ class SeriesDecisions:
         return items
 
     def waiting_count(self, org_id: Any) -> int:
-        return len(self.pending(org_id, owner=False))
+        """Д1: the number of the series that wait and have a pair - the badge of «Замены» (``LessonSubstitutions.summary``); it builds no item (no name, no role) and reads one book per group that may have a pair."""
+        return len(self._waiting(org_id))
 
     # ================================================================================================ the decision
     def decide(self, org_id: Any, actor_id: Any, actor_role: str, group_id: Any, lesson_id: str, *, students: Optional[str], payroll: Optional[str], dry_run: bool = False) -> Dict[str, Any]:

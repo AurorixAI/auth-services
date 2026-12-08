@@ -144,7 +144,7 @@ def one_off_decisions(user: dict = Depends(_manager), db: Session = Depends(get_
     out = _purposes(db).pending(user["org_id"], owner=user.get("org_role") == "owner")
     from .series_decisions import SeriesDecisions
 
-    series = SeriesDecisions(_svc(db)).pending(user["org_id"], owner=user.get("org_role") == "owner")          # LEDGER-FREEZE В4: the new series that wait are in the same list
+    series = SeriesDecisions(_svc(db)).pending(user["org_id"])          # LEDGER-FREEZE В4: the new series that wait are in the same list
     return {"total": out["total"] + len(series), "items": [*out["items"], *series]}
 
 
