@@ -492,6 +492,8 @@ class LessonCover:
     segment_id: Optional[str] = None
     # LEDGER-FREEZE А1.7: the lesson is of a slot that is NOT in the composition of the student's period (``bl.outside_composition``): the student pays nothing for it, the payroll waits for a decision about it
     outside: bool = False
+    # LEDGER-FREEZE В3: the id of the SLOT of the series the lesson stands for when it is ``outside`` (a copy of a move and a make-up stand for the lesson they copy / make up): the decision of that series decides the pair
+    series: Optional[str] = None
 
 
 # ============================================================================
@@ -2617,6 +2619,7 @@ class PaymentService:
         skip = {mid: {d for p in e.pauses for d in ls._days(p.first_day, p.last_day)} for mid, e in entries.items() if e.pauses}
         self._counted_lesson_dates(org_id, rows, since=first_day, until=last_day, detail_out=detail, exclude_days=skip, extra_paid_out=extra_paid, neutral_out=neutral)
         origins = self._makeup_origin_days(org_id, {g.id for _, _, g in rows}, first_day, last_day)
+        stands_for = self._copy_origins(org_id, {g.id for _, _, g in rows}, first_day, last_day)      # LEDGER-FREEZE В3: the lesson a copy of a move / a make-up stands for (its slot decides whether the lesson is in the price of the period)
         regimes = loader.settings.regimes
         by_segment = {mid: {sg.id: sg for sg in e.ledger.segments} for mid, e in entries.items()}
         for mid, e in deducted.items():
@@ -2631,9 +2634,10 @@ class PaymentService:
                 origin = origins.get((membership.group_id, lesson_id or ""))
                 if origin is not None and bl.regime_at(regimes, day).mode == ps.CALENDAR and bl.regime_at(regimes, origin).mode == ps.CALENDAR:
                     probe = origin          # #154 (АД-4): a make-up is covered - and priced - as the lesson it makes up for (the day of the ORIGINAL), not by the day of the payment that happens to cover its own date
-                info = entry.ledger.lesson_cover(probe, lesson_id or "") if entry else None
+                origin_lesson = stands_for.get((membership.group_id, lesson_id or ""))
+                info = entry.ledger.lesson_cover(probe, lesson_id or "", origin_lesson) if entry else None
                 if info is not None and not info.paid and membership.id in deducted:      # V7: not paid by the student's money, but covered once the deduction is counted
-                    covered = deducted[membership.id].ledger.lesson_cover(probe, lesson_id or "")
+                    covered = deducted[membership.id].ledger.lesson_cover(probe, lesson_id or "", origin_lesson)
                     if covered is not None and covered.paid:
                         info = covered
                 seg = by_segment[membership.id].get(info.segment_id) if info is not None and info.segment_id else None
@@ -2646,7 +2650,7 @@ class PaymentService:
                 out[(membership.id, day, lesson_id)] = LessonCover(
                     None, mode, size, paid,
                     info.price if info is not None else None, info.source if info is not None else "unpaid",
-                    info.segment_id if info is not None else None, info.outside if info is not None else False)
+                    info.segment_id if info is not None else None, info.outside if info is not None else False, info.series if info is not None else None)
             for day, lesson_id, _attendance, origin in neutral.get(membership.id, ()):
                 if first_day <= day <= last_day and entry is not None:      # #154 (АД-5): covered - and priced - by the calendar day of the lesson it makes up for
                     info = entry.ledger.lesson_cover(origin, lesson_id)
@@ -2658,6 +2662,24 @@ class PaymentService:
             for day, lesson_id, _attendance in extra_paid.get(membership.id, ()):
                 if first_day <= day <= last_day:        # #154: an additional lesson the owner pays: the seam «before the accounting start» - the price of the day, the divisor of the month, the ledger of the student untouched
                     out[(membership.id, day, lesson_id)] = LessonCover(None, ps.CALENDAR, None, True, None, "before_start")
+        return out
+
+    def _copy_origins(self, org_id: str, group_ids: Iterable[UUID], first_day: date, last_day: date) -> Dict[Tuple[UUID, str], str]:
+        """LEDGER-FREEZE В3: ``{(group id, one-off lesson id): the lesson it STANDS FOR}`` of the one-off lessons dated ``first_day .. last_day`` that are a copy of a move (the request that moved it names the lesson) or a make-up
+        (``made_up_lesson_id``): they inherit the decision of the series of that lesson.  Two queries."""
+        groups = list(group_ids)
+        out: Dict[Tuple[UUID, str], str] = {}
+        if not groups:
+            return out
+        window = (GroupScheduleOneOffLesson.org_id == org_id, GroupScheduleOneOffLesson.group_id.in_(groups), GroupScheduleOneOffLesson.lesson_date >= first_day.isoformat(), GroupScheduleOneOffLesson.lesson_date <= last_day.isoformat())
+        for gid, lid, made in self.db.query(GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.made_up_lesson_id).filter(*window, GroupScheduleOneOffLesson.purpose == "makeup"):
+            out[(gid, lid)] = made
+        copies = {lid for (lid,) in self.db.query(GroupScheduleOneOffLesson.id).filter(*window, GroupScheduleOneOffLesson.purpose == "moved")}
+        if copies:
+            from src.models.auth import LessonSubstitutionRequest as Req
+
+            for gid, moved_to, original in self.db.query(Req.group_id, Req.moved_to_lesson_id, Req.lesson_id).filter(Req.group_id.in_(groups), Req.status == "rescheduled", Req.moved_to_lesson_id.in_(copies)):
+                out[(gid, moved_to)] = original
         return out
 
     def _makeup_origin_days(self, org_id: str, group_ids: Iterable[UUID], first_day: date, last_day: date) -> Dict[Tuple[UUID, str], date]:

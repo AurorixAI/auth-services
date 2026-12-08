@@ -553,6 +553,26 @@ def allocation_label(*, bucket: str, closes: bool, start: date, end: date, packa
     return f"Аванс на {span}"
 
 
+WEEKDAYS = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+SERIES_TITLE = "Новые уроки"
+
+
+def series_dates_text(dates: Sequence[date]) -> str:
+    """LEDGER-FREEZE В4: the dates of the lessons of «Новые уроки»: ``ср 18.11, ср 25.11``; four and more - the first and the number of the rest: ``ср 18.11 и ещё 3``."""
+    names = [f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in dates]
+    return ", ".join(names) if len(names) <= 3 else f"{names[0]} и ещё {len(names) - 1}"
+
+
+def series_row_text(dates: Sequence[date], unit: int) -> str:
+    """The sub-line of the row «Новые уроки» of a statement: ``ср 18.11, ср 25.11 · 2 × 100 000``."""
+    return f"{series_dates_text(dates)} · {len(dates)} × {num(unit)}"
+
+
+def series_label(dates: Sequence[date], closes: bool) -> str:
+    """Where a payment went when it landed on «Новые уроки»."""
+    return ("Погашено за новые уроки (" if closes else "Частично погашено за новые уроки (") + series_dates_text(dates) + ")"
+
+
 def opening_label(day: date, closes: bool) -> str:
     """Where a payment went when it landed on the opening debt."""
     on = day.strftime("%d.%m.%Y")

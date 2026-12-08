@@ -142,6 +142,9 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
             since = seg.period_start
             parts.append(DuePart(seg.id, "opening", seg.unpaid, DEBT, None, max(0, (today - since).days)))
             continue
+        if seg.kind == "series":       # LEDGER-FREEZE В2.2: «Новые уроки» is a charge of the DAY OF THE DECISION - the term runs from it (the same device as a confirmed debt, Б2); it is no part of the debt that a confirmation takes over
+            parts.append(replace(_period_part(seg.id, seg.unpaid, seg.decided_on or _first_day(seg), today, pay_due_days, pauses, in_centre), confirmed_on=seg.decided_on))
+            continue
         parts.append(_period_part(seg.id, seg.unpaid, _first_day(seg), today, pay_due_days, pauses, in_centre))
     parts.extend(_package_parts(lessons, closed_pkg, today, pay_due_lessons, in_centre))
     parts = _fit(parts, ledger.debt)

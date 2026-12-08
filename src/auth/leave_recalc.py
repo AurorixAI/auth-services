@@ -38,6 +38,11 @@ def _label(start: date, end: date) -> str:
     return tx.period_text(start, end)
 
 
+def _key(seg: bl.Segment) -> Any:
+    """A period is found again by its start, a piece «Новые уроки» (LEDGER-FREEZE В) by its id - it starts on the day of its first lesson and shares nothing with the period."""
+    return seg.id if seg.kind == "series" else seg.period_start
+
+
 def _basis(seg: bl.Segment, transfer: bool = False) -> str:
     """The grey line under a charge: what the NEW sum is counted from (read from the segment, never recomputed); Б11.21 п. 4: and, quietly, the deduction for the lessons the centre cancelled that the NET sum above already has."""
     head = "пересчёт по день перевода" if transfer else "пересчёт по день ухода"
@@ -52,15 +57,15 @@ def items(before: Optional[bl.Ledger], after: Optional[bl.Ledger], transfer: boo
     """The lines of the change, oldest period first (see the module docstring); empty when the closing changes no charge and cancels no period that was paid ahead."""
     if before is None or after is None:
         return []
-    begun_after = {s.period_start: s for s in after.segments if s.begun and s.kind != "opening"}
+    begun_after = {_key(s): s for s in after.segments if s.begun and s.kind != "opening"}
     out: List[RecalcItem] = []
     for seg in before.segments:
         if seg.kind == "opening" or not seg.begun:
             continue
-        new = begun_after.get(seg.period_start)
+        new = begun_after.get(_key(seg))
         was, now = seg.amount - seg.recalculated, (new.amount - new.recalculated if new is not None else 0)       # Б11.21 п. 4: the NET cost - the very numbers the debt and the advance of the window are made of
         if now != was:
-            out.append(RecalcItem("charge", _label(seg.period_start, seg.period_end), was, now, _basis(new, transfer) if new is not None else None))
+            out.append(RecalcItem("charge", tx.SERIES_TITLE if seg.kind == "series" else _label(seg.period_start, seg.period_end), was, now, _basis(new, transfer) if new is not None else None))
     if out and before.written_off != after.written_off and before.written_off > 0:       # the forgiveness that covered the period falls with it: the money did not vanish
         out.append(RecalcItem("forgiven", "Прощено", before.written_off, after.written_off))
     for seg in before.segments:                                                           # paid ahead, never begins: what stays is the MONEY laid on it

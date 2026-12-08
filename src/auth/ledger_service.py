@@ -29,6 +29,8 @@ from src.models.auth import (
     GroupAudit,
     GroupScheduleAudit,
     GroupScheduleOneOffLesson,
+    LessonSeriesDecision,
+    LessonSubstitutionRequest,
     MembershipOpeningBalance,
     MembershipPause,
     MembershipTransfer,
@@ -515,13 +517,16 @@ class _Marked:
             return None          # the stay was closed by the transfer that CANCELLED the leaving of the other group (there and back in one day): as before the pack, only the mark of the lesson makes it a day (П8 Ф3: only THAT stay - a later stay of the day, closed by another transfer, is judged by the schedule)
         lo = membership_periods.naive_utc(joined_at)
         hi = membership_periods.naive_utc(left_at) if left_at is not None else bl.NO_MOMENT
-        return any(at is not None and lo <= at < hi for d, at in loader._lesson_starts(group, day, day, regular=day >= bl.REGULAR_SCHEDULE_FROM))
+        # LEDGER-FREEZE В: «has the stay a lesson that began between the two moments» is asked of the COMPOSITION of the stay's period (the lessons its price holds; a Wednesday of a new series is no lesson of it - its own piece of the ledger), not of the bare schedule
+        stays = [bl.Stay(day, day, joined_at, left_at)]
+        return any(at is not None and lo <= at < hi for d, at in loader.composition_on(group, stays, day).starts(day, day, day >= bl.REGULAR_SCHEDULE_FROM))
 
 
 class LedgerLoader:
     """Loads the facts of a set of memberships (and of the memberships linked to them by transfers) and runs the ledger."""
 
-    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False, closing_at: Optional[datetime] = None) -> None:
+    def __init__(self, db: Session, org_id: str, today: date, settings: Optional[LedgerSettings] = None, *, recalc: bool = True, closing: Optional[Set[UUID]] = None, preview: bool = False, closing_at: Optional[datetime] = None,
+                 series_assume: Optional[Dict[Tuple[UUID, str], datetime]] = None) -> None:
         """``recalc=False``: the account WITHOUT the deduction for lessons the centre cancelled (payroll reads the money of the students as it was: PAY-F, scenario 17).
         ``closing``: the memberships whose open stay is about to be closed ``today`` (Money-2 У2: the window and the answer of a leaving) - their stays are judged as closed today, by the very rule of the record; ``closing_at``: at the moment of
         the probe (А4: the lessons of today that began before it are the stay's - the window says what the record of this very moment will say).
@@ -576,6 +581,8 @@ class LedgerLoader:
         self._audited: Set[UUID] = set()
         self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]]]] = {}
         self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
+        self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
+        self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
         self._loaded: Set[UUID] = set()
         self._links_at: Dict[Tuple[UUID, Any], Dict[UUID, MembershipTransfer]] = {}      # (student, instant) -> the links loaded so far
         self._link_ranks: Dict[Tuple[UUID, Any], Tuple[Tuple[int, int], Dict[UUID, int]]] = {}      # (student, instant of the links) -> (what was known when it was worked out, link id -> place)
@@ -1024,6 +1031,57 @@ class LedgerLoader:
             self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides)
         return self._group_facts[group.id]
 
+    def series_rows(self, group: Group) -> Dict[str, Tuple[str, Optional[datetime]]]:
+        """LEDGER-FREEZE В1: the decisions of the students about the weekly slots of ``group`` - ``{slot id: (students, students_at)}`` (the table ``lesson_series_decisions``; ONE query for all the groups the loader has read)."""
+        if group.id not in self._series_rows:
+            self._read_schedule(group)
+            wanted = [gid for gid in self._scheduled if gid not in self._series_rows]
+            for gid in wanted:
+                self._series_rows[gid] = {}
+            for row in self.db.query(LessonSeriesDecision).filter(LessonSeriesDecision.org_id == self.org_id, LessonSeriesDecision.group_id.in_(wanted)):
+                self._series_rows[row.group_id][row.lesson_id] = (row.students, membership_periods.naive_utc(row.students_at) if row.students_at is not None else None)
+            for (gid, slot), moment in self.series_assume.items():
+                if gid in self._series_rows:
+                    self._series_rows[gid][slot] = ("paid", moment)
+        return self._series_rows.get(group.id, {})
+
+    def _copies_of_slots(self, group: Group, slots: Set[str]) -> Dict[str, str]:
+        """LEDGER-FREEZE В3: ``{one-off lesson id: the slot it stands for}`` of the lessons of ``group`` that carry a slot of ``slots`` on - the COPY of a move (``purpose = 'moved'``: the request that moved it names the lesson) and the MAKE-UP
+        of a cancelled lesson (``made_up_lesson_id``).  A copy and a make-up inherit the decision of the series of their lesson."""
+        key = ("copies", group.id, tuple(sorted(slots)))
+        if key not in self._lesson_days_cache:
+            found: Dict[str, str] = {}
+            for lesson_id, made in self.db.query(GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.made_up_lesson_id).filter(
+                    GroupScheduleOneOffLesson.group_id == group.id, GroupScheduleOneOffLesson.purpose == "makeup", GroupScheduleOneOffLesson.made_up_lesson_id.in_(slots)):
+                found[lesson_id] = made
+            for moved_to, original in self.db.query(LessonSubstitutionRequest.moved_to_lesson_id, LessonSubstitutionRequest.lesson_id).filter(
+                    LessonSubstitutionRequest.group_id == group.id, LessonSubstitutionRequest.status == "rescheduled", LessonSubstitutionRequest.moved_to_lesson_id.isnot(None), LessonSubstitutionRequest.lesson_id.in_(slots)):
+                found[moved_to] = original
+            self._lesson_days_cache[key] = found
+        return self._lesson_days_cache[key]
+
+    def series_lessons(self, group: Group, start: date, end: date) -> List[bl.SeriesLesson]:
+        """LEDGER-FREEZE В2: the lessons of ``group`` in ``start .. end`` of the weekly series whose decision for the students is «платно», for the piece «Новые уроки» of the book: the regular lessons of the slot, the copy of a move
+        and the make-up of such a lesson (they stand for it); a lesson the centre cancelled (any kind of cancellation: the original of a move too) is not given."""
+        paid = {slot: at for slot, (students, at) in self.series_rows(group).items() if students == "paid" and at is not None}
+        if not paid:
+            return []
+        key = ("series", group.id, start, end)
+        if key not in self._lesson_days_cache:
+            cancelled = {(day, lesson_id or "") for day, lesson_id in self.db.query(GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(
+                GroupAttendance.org_id == self.org_id, GroupAttendance.group_id == group.id, GroupAttendance.status == "cancelled",
+                GroupAttendance.lesson_date >= start.isoformat(), GroupAttendance.lesson_date <= end.isoformat())}
+            copies = self._copies_of_slots(group, set(paid))
+            out: List[bl.SeriesLesson] = []
+            for item in self._occurrences(group, start, end):
+                lesson_id = str(item["id"])
+                slot = copies.get(lesson_id) if item.get("isOneOff") else lesson_id
+                if slot not in paid or (item["occurrenceDate"], lesson_id) in cancelled:
+                    continue
+                out.append(bl.SeriesLesson(slot, lesson_id, date.fromisoformat(item["occurrenceDate"]), _start_of(item), paid[slot]))
+            self._lesson_days_cache[key] = out
+        return self._lesson_days_cache[key]
+
     def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
         """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
         and the cancellations of regular lessons are read from.  Memoised by the agreement."""
@@ -1416,6 +1474,7 @@ class LedgerLoader:
             lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b),
             regular_lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b, regular=True),
             composition=lambda moment, closed, _g=group: self.composition(_g, moment, closed),
+            series=lambda a, b, _g=group: self.series_lessons(_g, a, b),
             regular_only_from=bl.REGULAR_SCHEDULE_FROM,
             counted_lessons=tuple(self.counted.get(mid, [])),
             expiring_days=self.settings.expiring_days,

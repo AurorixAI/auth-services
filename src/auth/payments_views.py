@@ -48,7 +48,7 @@ def segment_out(seg: bl.Segment, due=None) -> Segment:
     return Segment(
         parts=[SegmentPart(**p) for p in parts_of_segment(due, seg.id)] if due is not None else [],
         id=seg.id, kind=seg.kind, period_from=seg.period_start, period_to=seg.period_end, billable_days=len(seg.days),
-        days_text=None if seg.until is not None else seg.days_text, price=price_out(seg.price), charge=seg.amount, basis=seg.basis,
+        days_text=tx.series_row_text(seg.days, seg.price.amount) if seg.kind == "series" else None if seg.until is not None else seg.days_text, price=price_out(seg.price), charge=seg.amount, basis=seg.basis,
         lessons=SegmentLessons(in_part=seg.lessons_in_part, in_period=seg.lessons_in_period)
         if seg.kind == "package" or seg.basis == "lessons" else None,
         paid=seg.money, written_off=seg.forgiven, recalculated=seg.recalculated, unpaid=seg.unpaid, remaining=seg.unpaid, covered_days=seg.covered_days,
@@ -544,6 +544,8 @@ def period_label(seg: bl.Segment, today: date, *, advance: bool = False) -> str:
     ``Долг на начало учёта``; ``advance``: ``Аванс на январь`` / ``Аванс на 15.11–14.12`` / ``Аванс: уроки следующего пакета``."""
     if seg.kind == "opening":
         return "Долг на начало учёта"
+    if seg.kind == "series":
+        return "Аванс на новые уроки" if advance else tx.SERIES_TITLE
     if seg.kind == "package":
         return "Аванс: уроки следующего пакета" if advance else f"Пакет № {seg.package_no}" if seg.package_no is not None else "Пакет"
     first, last = seg.period_start, seg.period_end
@@ -558,8 +560,8 @@ def _folding_kind(seg: bl.Segment) -> str:
     """Б11.36 п. 6: the KIND of a period for the folding of closed lines: a package, a calendar month (named by its month), a cell of the common month with another billing day (named by dates), a personal period (named by dates), the opening debt (never folded)."""
     if seg.kind == "package":
         return "package"
-    if seg.kind == "opening":
-        return "opening"
+    if seg.kind in ("opening", "series"):
+        return seg.kind
     if not seg.by_cell:
         return "personal"
     calendar = seg.period_start.day == 1 and (seg.period_end + timedelta(days=1)).day == 1 and (seg.period_start.year, seg.period_start.month) == (seg.period_end.year, seg.period_end.month)
@@ -569,7 +571,7 @@ def _folding_kind(seg: bl.Segment) -> str:
 def _next_period(prev: bl.Segment, seg: bl.Segment) -> bool:
     """``seg`` comes right after ``prev`` and is of the same kind: a package whose number is the next one, a period that begins the day after ``prev`` ends (a month after a month, a personal period after a personal one)."""
     kind = _folding_kind(prev)
-    if kind != _folding_kind(seg) or kind == "opening":
+    if kind != _folding_kind(seg) or kind in ("opening", "series"):
         return False
     if kind == "package":
         return prev.package_no is not None and seg.package_no == prev.package_no + 1
@@ -660,7 +662,7 @@ def _later_days(before: bl.Ledger, after: bl.Ledger, changed: Iterable[date], re
     days = sorted(set(changed))
     if not days:
         return []
-    units = [[s for s in led.segments if s.kind != "opening" and s.begun] for led in (after, before)]
+    units = [[s for s in led.segments if s.kind not in ("opening", "series") and s.begun] for led in (after, before)]
     begun_end = max((s.period_end for u in units for s in u), default=None)
     later = [d for d in days if begun_end is None or d > begun_end]
     packages = [w for led in (before, after) for w in led.lessons_windows]
@@ -675,7 +677,7 @@ def _later_days(before: bl.Ledger, after: bl.Ledger, changed: Iterable[date], re
 
 def _outside_cells(ledger: bl.Ledger) -> int:
     """The charge of the begun units that are NOT a cell of the common month (a personal period, a package): the lines of a pause do not explain it."""
-    return sum(s.amount for s in ledger.segments if s.kind != "opening" and s.begun and not (s.slot is not None and s.slot[0] == "c"))
+    return sum(s.amount for s in ledger.segments if s.kind not in ("opening", "series") and s.begun and not (s.slot is not None and s.slot[0] == "c"))
 
 
 def pause_charge_rows(before: bl.Ledger, after: bl.Ledger, today: date, changed: Iterable[date], *, money: bool, membership_id: object = None, regimes: Sequence[bl.Regime]) -> Tuple[List[PauseChargeRow], Optional[PauseChargeLater]]:
@@ -782,6 +784,8 @@ def _segment_word(seg: Optional[bl.Segment]) -> str:
         return "аванс"
     if seg.kind == "opening":
         return "долг на начало учёта"
+    if seg.kind == "series":
+        return "за новые уроки"
     if seg.kind == "package" and seg.package_no is not None:
         return f"пакет №{seg.package_no}"
     first, last = seg.period_start, seg.period_end

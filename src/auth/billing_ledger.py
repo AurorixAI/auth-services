@@ -231,6 +231,19 @@ class Composition:
 
 
 @dataclass(frozen=True)
+class SeriesLesson:
+    """LEDGER-FREEZE В2: a lesson of a weekly series whose students' decision is «платно» (``lesson_series_decisions``) - the ``new lessons`` that a period whose composition does not hold the slot charges as their own piece.
+    ``series_id``: the id of the SLOT (a copy of a move and a make-up carry the slot of the lesson they stand for; ``lesson_id`` is the lesson itself); ``start``: the start by the schedule (naive UTC, ``None`` = unknown);
+    ``since``: the moment of the decision «платно» - a lesson that began before it stays free (nothing is charged backdated).  Only lessons the centre did not cancel are given."""
+
+    series_id: str
+    lesson_id: str
+    day: date
+    start: Optional[datetime]
+    since: datetime
+
+
+@dataclass(frozen=True)
 class LedgerInput:
     today: date
     accounting_start: date
@@ -267,6 +280,8 @@ class LedgerInput:
     # LEDGER-FREEZE А1: ``composition(moment, closed_at)`` = the lessons of the group that are in the price of a period whose agreement was made at ``moment`` (``closed_at``: the moment the last stay of the student in the period was
     # closed, ``None`` = he is still in it).  ``None`` = the input has the lessons of the group only (the lists above are read as they are: every lesson of the schedule is in every period)
     composition: Optional[Callable[[datetime, Optional[datetime]], Composition]] = None
+    # LEDGER-FREEZE В2: ``series(a, b)`` = the lessons in ``a .. b`` of the weekly series whose decision for the students is «платно» (``SeriesLesson``); ``None`` = the input knows no series (every lesson is as the composition says)
+    series: Optional[Callable[[date, date], Sequence[SeriesLesson]]] = None
 
 
 # ================================================================================================================
@@ -322,6 +337,12 @@ class Segment:
     # (a package, the debt of an opening, a pure input).  ``holds(lesson id)`` = the lesson belongs to the composition (see ``outside_composition``)
     contract: Optional[Tuple[datetime, Optional[datetime]]] = field(default=None, repr=False, compare=False)
     holds: Optional[Callable[[str], bool]] = field(default=None, repr=False, compare=False)
+    # LEDGER-FREEZE В2: the lessons of a period of its composition (``M``), asked LAZILY: the price of a lesson of «Новые уроки» = ``round_1000(the full price of the period / M)``
+    series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
+    # LEDGER-FREEZE В2 (kind ``series``): the day the students' decision «платно» was made - the term of payment runs from it; ``of_period``: the id of the period the piece belongs to
+    decided_on: Optional[date] = None
+    of_period: Optional[str] = None
+    of_series: Tuple[str, ...] = ()        # kind ``series``: the SLOT of every lesson of the piece, in the order of ``days`` (one entry per lesson)
 
     @property
     def cells(self) -> Tuple[date, ...]:
@@ -440,6 +461,7 @@ class LessonCoverInfo:
     price: Optional[PriceInfo] = None  # the price of the SEGMENT that covers the lesson (null: no segment / no price)
     segment_id: Optional[str] = None
     outside: bool = False  # LEDGER-FREEZE А1.7: the lesson is of a slot that is NOT in the composition of the period that carries its day (``outside_composition``): the period does not count it
+    series: Optional[str] = None  # LEDGER-FREEZE В3: the id of the SLOT of the series the lesson stands for when it is ``outside`` (a copy of a move and a make-up carry the slot of the lesson they stand for): the decision of that series decides the pair
 
 
 @dataclass(frozen=True)
@@ -508,12 +530,13 @@ class Ledger:
         """Whether the lesson of ``day`` is paid (what payroll reads): see ``lesson_cover``."""
         return self.lesson_cover(day, lesson_id).paid
 
-    def lesson_cover(self, day: date, lesson_id: Optional[str] = None) -> LessonCoverInfo:
+    def lesson_cover(self, day: date, lesson_id: Optional[str] = None, origin: Optional[str] = None) -> LessonCoverInfo:
         """How the lesson of ``day`` is covered and at WHAT PRICE (the price of the period / package that carries it).
 
         Days before the first charged day (before the accounting start, up to "paid until", the transfer day, before the student
         came) are "grace": not charged, so not owed - ``before_start``, paid, no price.  Lessons mode: the package of the place of
-        the lesson in hand-out order; calendar: the segment that holds the day, covered when the day is not after "paid until".
+        the lesson in hand-out order; calendar: the segment that holds the day, covered when the day is not after "paid until".  ``origin`` (LEDGER-FREEZE В3): the lesson that ``lesson_id`` STANDS FOR - the lesson a move copied or a
+        make-up makes up: its slot decides whether the lesson is in the composition of the period.
         """
         if self.first_billable is None or day < self.first_billable:
             return LessonCoverInfo(True, "before_start")
@@ -536,14 +559,15 @@ class Ledger:
         if found is None:
             return LessonCoverInfo(paid, "unpriced")
         seg, place = found
-        outside = outside_composition(seg, lesson_id)      # А1.7: the lesson of a slot that is not in the composition of the period (the seam, see ``outside_composition``)
+        outside = outside_composition(seg, origin or lesson_id)      # А1.7: the lesson of a slot that is not in the composition of the period (the seam, see ``outside_composition``)
+        slot_of = (origin or lesson_id) if outside else None
         if seg.units is not None:             # a share by lessons: the place of the lesson is among the lessons of the share (А6)
             place = sum(1 for u in seg.units if u < day)
         if seg.unpriced:
-            return LessonCoverInfo(paid, "unpriced", None, seg.id, outside)
+            return LessonCoverInfo(paid, "unpriced", None, seg.id, outside, slot_of)
         if not paid:
-            return LessonCoverInfo(False, "unpaid", seg.price, seg.id, outside)
-        return LessonCoverInfo(True, "money" if place < _cover(seg, seg.money) else "writeoff", seg.price, seg.id, outside)
+            return LessonCoverInfo(False, "unpaid", seg.price, seg.id, outside, slot_of)
+        return LessonCoverInfo(True, "money" if place < _cover(seg, seg.money) else "writeoff", seg.price, seg.id, outside, slot_of)
 
     def _segment(self, seg_id: str) -> Optional[Segment]:
         return next((s for s in self.segments if s.id == seg_id), None)
@@ -789,8 +813,19 @@ class _Gen:
         seg_id = f"seg:{chain}:{start.isoformat()}"
         contract = self.contract(start, end)
         comp = self.composition(contract)
+        def whole_lessons() -> int:
+            """LEDGER-FREEZE В2: ``M`` - the lessons of the composition in the whole period (the denominator of the share; a cell of the common month: the whole cell, a personal period: its days without the pauses)."""
+            if comp is None:
+                return 0
+            if by_lessons:
+                return len(comp.pattern(*cell, self.regular(cell[0])))
+            whole = nominal_days or days
+            inside = set(whole)
+            return sum(1 for d, _ in comp.pattern(min(whole), max(whole), True) if d in inside) if whole else 0
+
         common = dict(id=seg_id, kind="period", period_start=start, period_end=end, days=tuple(days),
-                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, contract=contract, holds=comp.holds if comp is not None else None)
+                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, contract=contract, holds=comp.holds if comp is not None else None,
+                      series_m=whole_lessons if comp is not None else None)
         if price.amount is None:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, unpriced=True, **common)
         amount = price.amount
@@ -850,6 +885,45 @@ class _Gen:
             return None
         dates = tuple(d for d, _ in took)
         return ps.prorated(amount, len(dates), total), "lessons", len(dates), total, None, lambda: dates, dates
+
+    # ---------------------------------------------------------------- «Новые уроки» (LEDGER-FREEZE В2)
+
+    def series_pieces(self, periods: Sequence[Segment]) -> List[Segment]:
+        """LEDGER-FREEZE В2: the piece of the book ``series`` («Новые уроки») of every period of a student that is charged for the lessons of a weekly series written down AFTER the agreement of the period (not in its composition,
+        А1.3) when the centre decided «платно» for the students.  The price of a lesson = ``round_1000(the FULL price of the period / M)`` (the price of the month, not the share of it); ``k`` = the lessons of such series inside the stay
+        in the period that began AFTER the moment of the decision (a lesson before it stays free), not on a pause (``days`` has none), not cancelled (the input gives none of them), before the moment of a leaving or a transfer
+        (``inside``).  One piece per period and per day of decision (its term of payment runs from that day); the date of the piece = its first lesson, ``units`` = the dates of its lessons.  It is a charge from the day of the decision
+        (the account asks for all ``k`` lessons forward, like a period) and it never moves «оплачено до» (the days are closed by the period): the money is laid on it by date like on any charge."""
+        if self.inp.series is None:
+            return []
+        out: List[Segment] = []
+        for seg in periods:
+            if seg.kind != "period" or seg.holds is None or seg.series_m is None or seg.unpriced or not seg.price.amount or not seg.days:
+                continue
+            inside_days = set(seg.days)
+            by_decision: Dict[date, List[SeriesLesson]] = {}
+            for lesson in self.inp.series(min(seg.days), max(seg.days)):
+                if lesson.day not in inside_days or seg.holds(lesson.series_id) or not self.inside(lesson.day, lesson.start):
+                    continue
+                decided = ps.business_date(lesson.since)
+                if (lesson.start is not None and lesson.start < lesson.since) or (lesson.start is None and lesson.day <= decided):
+                    continue        # it began before the decision: free, nothing is charged backdated
+                by_decision.setdefault(decided, []).append(lesson)
+            if not by_decision:
+                continue
+            whole = seg.series_m()
+            if whole <= 0:
+                continue        # no lessons in the composition (an empty composition, every slot stopped): the period has no price of a lesson, the piece is none
+            unit = round_1000(seg.price.amount, whole)
+            for decided in sorted(by_decision):
+                chosen = sorted(by_decision[decided], key=lambda l: (l.day, l.start or datetime.min, l.lesson_id))
+                dates = tuple(l.day for l in chosen)
+                price = replace(seg.price, amount=unit)
+                out.append(Segment(
+                    id=f"{seg.id}:series:{decided.isoformat()}", kind="series", period_start=dates[0], period_end=dates[-1], days=dates, price=price, amount=unit * len(dates), basis="series", nominal_days=len(dates),
+                    lessons_in_part=len(dates), lessons_in_period=whole, begun=True, ended=dates[-1] < self.today, by_cell=seg.by_cell, units=dates, decided_on=decided, of_period=seg.id, of_series=tuple(l.series_id for l in chosen),
+                    slot=("s", *(seg.slot if seg.slot is not None else (seg.id,)), decided.isoformat())))
+        return out
 
     # ---------------------------------------------------------------- calendar: payment date
 
@@ -1814,6 +1888,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
                 so_far = sum(s.amount for s in segments)
                 segments.extend(gen.payment_date_chain(_first_unpaused(pause_days, lo), hi, so_far, pause_days, piece=lo, leaving=leaving))
 
+    segments.extend(gen.series_pieces(segments))        # LEDGER-FREEZE В2: «Новые уроки» of the periods, in the same book
     segments.sort(key=lambda s: (s.kind != "opening", (s.days[0] if s.days else s.period_start), s.period_start, s.id))
     return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)
 
@@ -1909,6 +1984,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
                 credit_id=c.id, segment_id=s.id, amount=part, days=after - before, bucket=bucket, closes=closes,
                 price=s.price.amount,
                 label=(tx.opening_label(s.period_start, closes) if s.kind == "opening" else
+                       tx.series_label(s.days, closes) if s.kind == "series" else
                        tx.allocation_label(bucket=bucket, closes=closes, start=s.period_start, end=s.period_end,
                                            package_no=s.package_no)),
                 period_start=s.period_start, period_end=s.period_end,
@@ -1951,7 +2027,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     # ---- coverage prefix ("paid until" of the opening balance is where it starts; an unpaid opening debt stops it)
     through: Optional[date] = opening.paid_until if opening is not None else None
     for s in segments:
-        if s.unpriced:
+        if s.unpriced or s.kind == "series":        # LEDGER-FREEZE В2.3: «Новые уроки» never moves «оплачено до» (the days are closed by the period): it only decides the debt and the balance
             continue
         if s.kind == "opening":
             if s.unpaid > 0:
@@ -1967,7 +2043,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     # only the continuous prefix counts for the total
     covered_prefix = 0
     for s in segments:
-        if s.unpriced:
+        if s.unpriced or s.kind == "series":
             continue
         if s.kind == "opening":
             if s.unpaid > 0:
@@ -1981,7 +2057,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     partial_credit = 0
     if not prefix_all:
         for s in segments:
-            if s.unpriced or s.kind == "opening":
+            if s.unpriced or s.kind in ("opening", "series"):
                 continue
             if s.covered_days < len(s.cells):
                 partial_credit = s.partial_credit
@@ -2090,7 +2166,7 @@ def _cover_words(segments: Sequence[Segment], opening: Optional[Opening], mode: 
     partial: Optional[Tuple[int, int, int]] = None
     ahead: Optional[Tuple[Optional[date], int]] = None
     for s in segments:
-        if s.unpriced:
+        if s.unpriced or s.kind == "series":
             continue
         if s.kind == "opening":
             if s.unpaid > 0:

@@ -123,9 +123,10 @@ class PaymentsReports:
             common.update(pv.open_of_row(e.kind, e.ref_id, ledger, entry.due, segments, today, recalc_adv))
             if e.kind == "charge":
                 seg = segments[e.ref_id]
-                title = f"Стоимость {tx.period_text(seg.period_start, seg.period_end)}" if seg.kind == "period" else (
+                title = tx.SERIES_TITLE if seg.kind == "series" else f"Стоимость {tx.period_text(seg.period_start, seg.period_end)}" if seg.kind == "period" else (
                     f"Стоимость: пакет №{seg.package_no} ({tx.period_text(seg.period_start, seg.period_end)})")
                 cut = tx.cut_period_sub(lessons_in_part=seg.lessons_in_part, lessons_in_period=seg.lessons_in_period, days_in_part=len(seg.days), days_in_period=seg.nominal_days, price=seg.price.amount if seg.price else None) if seg.until is not None else None      # А8: the words of the server, once (no «с 11.11 … до 02.12» twice)
+                cut = tx.series_row_text(seg.days, seg.price.amount) if seg.kind == "series" else cut           # LEDGER-FREEZE В: «Новые уроки» - the dates and the price of a lesson
                 rows.append(StatementRow(type="charge", title=title, sub=cut, details=StatementDetails(segment=pv.segment_out(seg, entry.due)), **common))
             elif e.kind == "opening_debt":
                 seg = segments[e.ref_id]

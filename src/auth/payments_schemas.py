@@ -57,8 +57,8 @@ PaymentMethod = Literal["cash", "card", "bank_transfer", "click", "payme", "othe
 NewPaymentMethod = Literal["cash", "card", "bank_transfer", "click", "payme", "other"]
 PaymentKind = Literal["payment", "legacy_carry"]
 AllocationBucket = Literal["past_debt", "current", "advance"]
-SegmentKind = Literal["period", "package", "opening"]  # "opening": the debt of the opening balance (LOGIC-A)
-SegmentBasis = Literal["full", "lessons", "days", "zero", "opening"]
+SegmentKind = Literal["period", "package", "opening", "series"]  # "opening": the debt of the opening balance (LOGIC-A); "series": «Новые уроки» (LEDGER-FREEZE В)
+SegmentBasis = Literal["full", "lessons", "days", "zero", "opening", "series"]
 # closed: nothing unpaid; future: the period has not begun, something is unpaid; partial: begun, some money, not all;
 # open: begun, no money; unpriced: no price is set for the period (nothing is charged).
 SegmentState = Literal["closed", "partial", "open", "future", "unpriced"]

@@ -130,6 +130,8 @@ def part_words(days_text: str) -> str:
 def charge_words(segment) -> Tuple[str, str]:
     """``(title, sub)``: «Август 2026 — неполный месяц (с 28.08, 2 урока из 13)» / «Сентябрь 2026» / «Период 15.09–14.10» /
     «Пакет уроков 25.09–21.10 (12 уроков из 12)»; sub = «цена 500 000 сум в месяц · индивидуальная цена»."""
+    if segment.kind == "series":          # LEDGER-FREEZE В: «Новые уроки» - the dates and the price of a lesson are the words of the server (``days_text``)
+        return tx.SERIES_TITLE, segment.days_text or ""
     price = segment.price.amount if segment.price else None
     unit = "за пакет" if segment.kind == "package" else "в месяц"
     if price is None:
