@@ -72,6 +72,9 @@ def leave_window(w, s, g):
 
 
 def leave(w, s, g, *, expect=200, **item):
+    from tests.waiting_lessons import resolve
+
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old world never marked them)
     body = {"settle": [{"membership_id": str(member(w, s, g).id), "action": "keep", **item}]}
     r = client(w, "owner").post(f"{API}/org/groups/{g.id}/students/{s.id}/leave", json=body)
     assert r.status_code == expect, r.text

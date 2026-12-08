@@ -40,7 +40,9 @@ def two(world):
 
 def transfer(w, group, student=None, client=None, expect=200, body=None, **params):
     from tests.transfer_source import source_of
+    from tests.waiting_lessons import resolve
 
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old world never marked them)
     s = student or w.student
     if params.get("mode", "transfer") == "transfer" and "from_group_id" not in (body or {}) and source_of(w.db, s.id, group.id):      # R3 П2: a transfer names its source
         body = {**(body or {}), "from_group_id": source_of(w.db, s.id, group.id)}

@@ -57,6 +57,9 @@ def test_a_package_participation_that_is_closed_owes_everything_at_once(pg_sessi
     w, g, st, ms = package_world(pg_session, clock)
     a = row_of(status_page(w, "all"), ms[0])
     assert (a["debt_amount"], a["due_amount"]) == (75_000, 150_000)    # before leaving: the newest two are «к оплате»
+    from tests.waiting_lessons import resolve
+
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old world never marked them)
     r = client(w, "owner").post(f"{API}/org/groups/{g.id}/students/{st[0].id}/leave", json={})
     assert r.status_code == 200, r.text
     a = row_of(status_page(w, "debtors", scope="all"), ms[0])

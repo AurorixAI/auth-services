@@ -518,6 +518,11 @@ def _c1_world(two, monkeypatch, price_a=None, amount=600_000):
 
 def _c1_replace(two, p, amount, paid_on=None, dry=False, expect=201):
     body = {"amount": amount, "paid_on": paid_on or p["paid_on"], "method": "cash", "reason": "Исправление суммы"}
+    if not dry and expect == 201:          # LEDGER-FREEZE Б1: the money a transfer carried shrinks - the debt in the new group is a block the person CONFIRMS (the list of its own window), the rest of the check is as before
+        window = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"}, json=body)
+        block = window.json().get("issued") if window.status_code == 201 else None
+        if block:
+            body["confirmDebts"] = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]
     r = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"} if dry else None, json=body)
     assert r.status_code == expect, r.text
     return r.json() if expect == 201 else r.json()["detail"]

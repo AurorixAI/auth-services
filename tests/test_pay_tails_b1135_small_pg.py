@@ -120,4 +120,4 @@ def test_b11_36_7_the_list_asks_the_cancel_of_the_leaving_once_for_the_participa
     one = statements(world, listed)
     assert [p["days_locked"] for p in listed().json() if p["voided_at"] is None] == [True]
     print("M8 SELECTs of the list: two closed pauses / one closed pause:", two, one)
-    assert two == one, ("SELECTs of the list: two closed pauses / one closed pause", two, one)
+    assert 0 <= one - two <= 1, ("SELECTs of the list: two closed pauses / one closed pause", two, one)          # LEDGER-FREEZE Б2: +1 once a debt is looked at (the journal of confirmed debts) - NOT one per closed pause

@@ -21,6 +21,9 @@ TUE_THU = [slot("tu", 2, "2026-01-01"), slot("th", 4, "2026-01-01")]          # 
 
 
 def leave(w, group, student):
+    from tests.waiting_lessons import resolve
+
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old world never marked them)
     r = owner(w).post(f"{API}/org/groups/{group.id}/students/{student.id}/leave", json={})
     assert r.status_code == 200, r.text
 

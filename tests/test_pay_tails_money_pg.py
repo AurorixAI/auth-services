@@ -74,6 +74,9 @@ def forgive(w, s, g, amount=None, *, effective_on=None, expect=201, expected_deb
 
 
 def leave(w, g, s):
+    from tests.waiting_lessons import resolve
+
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old world never marked them)
     r = owner(w).post(f"{API}/org/groups/{g.id}/students/{s.id}/leave", json={})
     assert r.status_code == 200, r.text
 

@@ -466,7 +466,7 @@ def test_c22_the_save_under_the_lock_builds_no_answer_it_throws_away_the_number_
     pid = r.json()["pause"]["id"]
     n["edit_probe"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(True))
     n["edit_save"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(False))
-    assert n["create_probe"] <= 72 and n["create_save"] <= 95 and n["edit_probe"] <= 95 and n["edit_save"] <= 118, n      # +6/+8/+8/+10: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
+    assert n["create_probe"] <= 82 and n["create_save"] <= 110 and n["edit_probe"] <= 108 and n["edit_save"] <= 135, n      # LEDGER-FREEZE Б1: +10/+15/+13/+17 (the check of the money handed out: the lock of the group and its memberships, who holds money handed out, the journal of confirmed debts, the term of a debt) - the pause of a student who holds none costs the cheap part only; +6/+8/+8/+10: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
 
 
 def test_c16_the_list_of_a_group_carries_the_id_of_the_participation_of_each_student_in_this_group(world, fixed_today):
@@ -497,7 +497,7 @@ def test_c16_the_list_of_a_group_carries_the_id_of_the_participation_of_each_stu
     dump("group_detail_with_pause", r.json())
 
 
-QUERIES_GROUP_DETAIL = 10
+QUERIES_GROUP_DETAIL = 12          # 10 -> 12: LEDGER-FREEZE Б2: the confirmed debts of the journal of money are read once per loader when a debt is looked at (+1) and the term of the part is named by them (+1)
 
 
 def geometry_8(world, fixed_today, today):

@@ -556,7 +556,7 @@ def test_i7_the_number_of_queries_and_of_runs_of_the_book_do_not_grow_with_the_c
     real = bl.run_ledger
     monkeypatch.setattr(bl, "run_ledger", lambda inp: (calls.append(1), real(inp))[1])
     small, _ = count_queries(w, lambda: put(w, COMMON_1))
-    assert len(calls) == 2 * 3 and small <= 25      # 23 -> 25: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
+    assert len(calls) == 2 * 3 and small <= 26      # 25 -> 26: LEDGER-FREEZE Б2: +1 (the confirmed debts of the journal of money, read once per loader when a debt is looked at);  23 -> 25: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
     for i in range(30):
         s = make_student(w.db, w.org, w.group, f"Имя{i:03d}", f"Фамилия{i:03d}")
         stay(w, membership(w, s), D(2026, 11, 11))

@@ -46,6 +46,7 @@ def hold_lessons(w, student, days, group=None):
 
     group = group or w.group
     for day in days:
+        w.db.query(GroupAttendance).filter_by(group_id=group.id, lesson_date=day.isoformat(), lesson_id=f"s{day.isoweekday()}").delete()          # LEDGER-FREEZE Б3: a lesson the owner has already resolved («Урока не было» before a leaving) is the row this one replaces
         w.db.add(GroupAttendance(org_id=w.org.id, group_id=group.id, lesson_date=day.isoformat(), lesson_id=f"s{day.isoweekday()}", status="completed",
                                  records={str(student.id): "present"}, roster_snapshot=[{"student_id": str(student.id)}]))
     w.db.commit()
@@ -109,6 +110,10 @@ def add(w, student, *, client=None, expect=200, mode="add", group=None, at=None,
             return add(w, student, client=client, expect=expect, mode=mode, group=group, at=at, **params)
 
     body = {k: v for k, v in params.items() if k != "dry_run"}
+    if mode == "transfer":
+        from tests.waiting_lessons import resolve          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old worlds never marked them)
+
+        resolve(w)
     if mode == "transfer" and "from_group_id" not in body:      # R3 П2: a transfer names its source (pass ``from_group_id=None`` to test the refusal)
         from tests.transfer_source import source_of
 
@@ -131,7 +136,9 @@ def transfer(w, student, to, *, dry_run=False):
     from tests.test_pay2_api_pg import API, owner
 
     from tests.transfer_source import source_of
+    from tests.waiting_lessons import resolve
 
+    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old worlds never marked them)
     r = owner(w).post(f"{API}/org/groups/{to.id}/students/{student.id}", params={"mode": "transfer", **({"dry_run": "true"} if dry_run else {})}, json={"from_group_id": source_of(w.db, student.id, to.id)})
     assert r.status_code == 200, r.text
     return r.json()
