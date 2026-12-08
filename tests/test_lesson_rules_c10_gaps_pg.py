@@ -54,7 +54,7 @@ MODES = {
 }
 
 
-def _history(seed, w, g, people, members, step):
+def _history(seed, w, g, people, members, step, mode="common-month"):
     """One random fact of the history (the same call in both worlds): an extra payment, a pause that covers no lesson day of the cancelled one, a payment and its refund, a leaving."""
     from tests.pg_world import leave_group
 
@@ -69,6 +69,16 @@ def _history(seed, w, g, people, members, step):
         pay(w, members[who], 100_000, D(2026, 11, 24))
         r = client(w, "owner").post(f"{API}/org/memberships/{members[who].id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "Вернули"})
         assert r.status_code == 201, r.text
+    elif MODES[mode].get("period_mode") == "lessons":
+        # LEDGER-FREEZE Б3 (the old test left the student here): in a PACKAGE a student is not taken out while a lesson of his stay that has begun waits for its mark - here ten lessons (since 21.10) do, in BOTH worlds.
+        # The fact of the history is the refusal itself: 409 ``LESSON_NOT_MARKED``, nothing is written - the two worlds must stay one world (the account of every student is compared right after).
+        from src.auth.ops_rules import OpsError
+
+        with pytest.raises(OpsError) as refused:
+            leave_group(w.db, w.org.id, g.id, people[who].id, w.owner.id)
+        assert refused.value.detail["code"] == "LESSON_NOT_MARKED", refused.value.detail
+        w.db.rollback()
+        kind = "leave-refused"
     else:
         leave_group(w.db, w.org.id, g.id, people[who].id, w.owner.id)
     return kind
@@ -90,7 +100,7 @@ def test_property_an_unconfirmed_cancellation_moves_no_account_in_any_history_an
         kinds = []
         for step in (1, 2):
             clock.set(f"2026-11-2{4 + step} 12:00")
-            kinds.append(_history(seed, w, g, people, members, step))
+            kinds.append(_history(seed, w, g, people, members, step, mode))
         clock.set("2026-11-26 12:00")
         seen.append((kinds, accounts(w, members)))
     assert seen[0] == seen[1], seen

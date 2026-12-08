@@ -9,7 +9,7 @@ from src.auth.ops_schemas import LessonTeacherPut
 from src.models.auth import LessonTeacherAssignment, PayrollRate
 
 from tests.b2_helpers import API, client, clock, code_of, decide, events_of, needs_pg, pg_session, requests_of, row_of  # noqa: F401  (fixtures)
-from tests.ops_helpers import closed_sheet, run_parallel
+from tests.ops_helpers import closed_sheet, migrated_series_decisions, run_parallel
 from tests.test_integration_ab_pg import money, pay, member, sheet_of
 from tests.test_lesson_move_direct_pg import move
 from tests.test_ops_b2_decide_pg import L, Sync, one, sync, w  # noqa: F401
@@ -207,6 +207,7 @@ def test_s5_two_identical_assignments_at_the_same_moment_make_one_record(w):
 def test_s6_payroll_pays_the_substitute_one_lesson_and_the_main_teacher_none(w, clock, sync):
     """[6] Computed: 600 000 / 12 * 30 % = 15 000 per student, three students.  The substitution set from the sheet (with its journal record) is paid ONCE, to D; A has no mark on that day;
     nothing about the record is a second source of the lesson."""
+    migrated_series_decisions(w.db, w.org, w.G1)          # lesson-l2 was added 14.10, after the first lesson of the schedule: a world written straight into the schedule has the record the migration gives it (free / include)
     money(w, w.G1, 600_000)
     for s in (w.s1, w.s2, w.s3):
         pay(w, member(w, s, w.G1), 600_000, date(2026, 10, 1))

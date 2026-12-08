@@ -138,7 +138,7 @@ def transfer(w, student, to, *, dry_run=False):
     from tests.transfer_source import source_of
     from tests.waiting_lessons import resolve
 
-    resolve(w)          # LEDGER-FREEZE Б3: the lessons that wait for a mark are resolved by the owner first (the old worlds never marked them)
+    resolve(w, source_of(w.db, student.id, to.id))          # LEDGER-FREEZE Б3: the lessons of the group the student leaves that wait for a mark are resolved by the owner first (the old worlds never marked them); only those that BLOCK the transfer
     r = owner(w).post(f"{API}/org/groups/{to.id}/students/{student.id}", params={"mode": "transfer", **({"dry_run": "true"} if dry_run else {})}, json={"from_group_id": source_of(w.db, student.id, to.id)})
     assert r.status_code == 200, r.text
     return r.json()

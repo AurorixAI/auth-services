@@ -197,6 +197,23 @@ def new_group(db, org, ids: Ids, key: str, name: str, teacher: Optional[User], s
     return group
 
 
+def migrated_series_decisions(db, org, *groups: Group) -> None:
+    """LEDGER-FREEZE В1: the record of the decision the migration ``lf2b3c4d5e6f`` writes for every slot of the groups that was added LATER than the first day of the schedule (+ 1 day) - «бесплатно / включить» (a slot of a world
+    that is written straight into ``Group.schedule`` has none: its pair would wait for a decision for ever; the product writes the record when the slot is added, ``schedule_rules.create_lesson``)."""
+    from src.models.auth import LessonSeriesDecision
+
+    now = datetime(2026, 9, 1, 0, 0)
+    for group in groups:
+        slots = [x for x in (group.schedule or []) if isinstance(x, dict)]
+        if not slots:
+            continue
+        first = min(date.fromisoformat(x["validFrom"]) for x in slots)
+        for slot in slots:
+            if date.fromisoformat(slot["validFrom"]) > first + timedelta(days=1):
+                db.add(LessonSeriesDecision(org_id=org.id, group_id=group.id, lesson_id=slot["id"], students="free", payroll="include", added_at=now, students_at=now, payroll_at=now))
+    db.flush()
+
+
 def new_slot(lesson_id: str, dow: int, start: str, end: str, valid_from: str, *, room: Optional[str] = None, fmt: str = "offline") -> dict:
     return {"id": lesson_id, "dayOfWeek": dow, "startTime": start, "endTime": end, "subject": "Математика", "room": room, "format": fmt,
             "color": "blue", "topic": None, "validFrom": valid_from}

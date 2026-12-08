@@ -84,9 +84,9 @@ def test_p2_a_student_moved_between_groups_in_the_middle_of_the_month_is_paid_in
     pay(w, w.db.query(StudentGroup).filter_by(group_id=d.id, student_id=z.id).one(), 450_000, D(2026, 11, 1))
     y = people[0]
     clock.set("2026-11-10 12:00")
+    hold_days(w, g, people, (2, 4, 6, 9))          # LEDGER-FREEZE Б3: the lessons of the stay that began wait for their mark - the owner holds them BEFORE the student goes (the helper of the transfer would cancel them: «Пропущенный урок уже отменён»)
     transfer(w, y, d)
     clock.set("2026-11-26 12:00")
-    hold_days(w, g, people, (2, 4, 6, 9))
     hold_days(w, g, people[1:], (11, 13, 16, 18, 20, 23, 25))
     for day, roster in ((5, [z]), (12, [z, y]), (19, [z, y]), (26, [z, y])):
         hold(w, d, roster, f"2026-11-{day:02d}", THU)
