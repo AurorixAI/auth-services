@@ -243,7 +243,7 @@ def test_g2_10_records_without_a_pair_cost_nothing_the_book_is_read_once_per_gro
 
     def listed():
         world.db.expire_all()
-        return SeriesDecisions(AuthService(world.db)).pending(world.org.id, owner=True)
+        return SeriesDecisions(AuthService(world.db)).pending(world.org.id)          # LEDGER-FREEZE Д1: the unused ``owner`` is gone
 
     fixed_today(D(2026, 11, 14))
     zero, items = count_queries(world.db, listed)
@@ -268,7 +268,7 @@ def test_g2_10_records_without_a_pair_cost_nothing_the_book_is_read_once_per_gro
         assert r.status_code == 201, r.text
     calls.clear()
     count, items = count_queries(world.db, listed)
-    assert len(items) == 3 and len(calls) == 1, (len(items), calls)
+    assert len(items) == 3 and len(calls) == 2, (len(items), calls)          # Д4: ONE pass of the book of the group for the pairs + ONE for the calculation of the three cards («если платно сейчас»), not one per card
     assert all(i["studentsTotal"] == 1 for i in items)
 
 

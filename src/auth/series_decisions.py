@@ -102,26 +102,46 @@ class SeriesDecisions:
     def block(self, org_id: Any, group: Group, lesson_id: str, *, since: datetime, money: bool) -> Optional[Dict[str, Any]]:
         """The block «новые уроки» of the probe and of the answer of a new weekly lesson (``None`` = no student of the group is touched): the dates (inside the running periods of the touched students), how many students, the price of
         a lesson (ONE number when it is the same for all, else ``pricePerStudent``), may the role decide.  It is worked out by the book itself - the series is taken as «платно» from ``since`` and the pieces of the book are read
-        (no second formula); the sums only for a role that holds the money (LESSONS 151)."""
+        (no second formula); the sums only for a role that holds the money (LESSONS 151).  Д5: ``headline`` (the words of the title by the way of the centre) and ``sameDates``; Д15 / Д16 (the money only): ``calcText`` and ``paidLabel``."""
         loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), series_assume={(group.id, lesson_id): since})
-        dates: set = set()
-        prices: set = set()
-        touched = 0
-        for entry in loader.run(loader.select(group_id=group.id, scope="tracked")):
-            mine = [(s, [i for i, slot in enumerate(s.of_series) if slot == lesson_id]) for s in entry.ledger.segments if s.kind == "series"]
-            mine = [(s, idx) for s, idx in mine if idx]
-            if not mine:
-                continue
-            touched += 1
-            for s, idx in mine:
-                dates |= {s.days[i] for i in idx}
-                prices.add(s.price.amount)
-        if not touched:
+        pieces = self._pieces(loader, group, lesson_id)
+        if not pieces:
             return None
-        ordered = sorted(dates)
-        return {"dates": [d.isoformat() for d in ordered], "datesText": tx.series_dates_text(ordered), "students": touched, "canDecide": money,
-                "unitPrice": (next(iter(prices)) if len(prices) == 1 else None) if money else None, "pricePerStudent": len(prices) > 1 if money else False,
-                "studentsDefault": FREE, "payrollDefault": NONE}
+        dates = sorted({d for ds, _ in pieces for d in ds})
+        prices = {unit for _, rows in pieces for unit, _ in rows}
+        unit = next(iter(prices)) if len(prices) == 1 else None
+        out = {"dates": [d.isoformat() for d in dates], "datesText": tx.series_dates_text(dates), "students": len(pieces), "canDecide": money,
+               "unitPrice": unit if money else None, "pricePerStudent": len(prices) > 1 if money else False, "studentsDefault": FREE, "payrollDefault": NONE,
+               "headline": self.headline(org_id, dates, len(pieces)), "sameDates": len({tuple(ds) for ds, _ in pieces}) == 1}
+        if money:
+            out["calcText"] = calc_text(pieces, "Если платно")
+            out["paidLabel"] = paid_label(unit)
+        return out
+
+    def headline(self, org_id: Any, dates: List[date], students: int) -> str:
+        """Д5: the title of the block by the WAY of the centre, not by whether the dates coincide (in the common month the dates differ with a student on a pause): the common month (``fixed_day``) names the dates, the own month
+        (``payment_date``) the number of the students."""
+        regime = bl.regime_at(ls.load_settings(self.db, str(org_id)).regimes, bc.business_today())
+        if regime.anchor == ps.FIXED_DAY:
+            return f"Попадают в идущий месяц учеников: {tx.series_dates_text(dates)}"
+        return f"У {students}{tx.NBSP}{tx.genitive_students(students)} месяц уже идёт"
+
+    @staticmethod
+    def _pieces(loader: Any, group: Group, lesson_id: str) -> List[Tuple[List[date], List[Tuple[int, int]]]]:
+        """``[(the dates of the lessons of the series in the piece of a student, [(the price of a lesson, the sum of the piece)])]`` - ONE entry per student the series touches in a running period, read from the pieces of the book."""
+        return SeriesDecisions._pieces_of(loader, group, [lesson_id])[lesson_id]
+
+    @staticmethod
+    def _pieces_of(loader: Any, group: Group, slots: List[str]) -> Dict[str, List[Tuple[List[date], List[Tuple[int, int]]]]]:
+        """``{slot: pieces}`` of several series of ONE group from ONE pass of its book."""
+        out: Dict[str, List[Tuple[List[date], List[Tuple[int, int]]]]] = {slot: [] for slot in slots}
+        for entry in loader.run(loader.select(group_id=group.id, scope="tracked")):
+            for slot in slots:
+                mine = [(s, [i for i, of in enumerate(s.of_series) if of == slot]) for s in entry.ledger.segments if s.kind == "series"]
+                mine = [(s, idx) for s, idx in mine if idx]
+                if mine:
+                    out[slot].append((sorted(s.days[i] for s, idx in mine for i in idx), [(s.price.amount, s.amount) for s, _ in mine]))
+        return out
 
     def pairs_of_group(self, org_id: Any, group: Group, slots: List[str]) -> Dict[str, Tuple[int, List[date]]]:
         """The pairs «student - lesson» of the series ``slots`` of ``group`` (the lesson is OUTSIDE the composition of the period of the student - the very predicate of the payroll, ``bl.outside_composition``): ``{slot id: (how many
@@ -145,9 +165,9 @@ class SeriesDecisions:
     def _waiting(self, org_id: Any) -> List[Tuple[LessonSeriesDecision, Group, int, List[date]]]:
         """Д1: ``[(record, group, the number of students, the dates)]`` of the series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson» - THE ONE selection of the list of the decisions
         and of the badge of «Замены» (the badge asks the count only: it builds no item).  A series of a group in any status.  The records are narrowed in SQL to those of groups that have a stay that WAS GOING at the moment of the record
-        (``joined_at < added_at`` and the stay ended later or is open): only for them a period has the slot outside its composition (А1.1); the others of ONE group are read by ONE pass of its book, a group with no such record is not read."""
-        went_on = (exists().where(StudentGroup.group_id == LessonSeriesDecision.group_id, StudentGroupPeriod.membership_id == StudentGroup.id, StudentGroupPeriod.joined_at < LessonSeriesDecision.added_at,
-                                  or_(StudentGroupPeriod.left_at.is_(None), StudentGroupPeriod.left_at > LessonSeriesDecision.added_at)).correlate(LessonSeriesDecision))
+        (a stay of the group BEGAN before the record: only then a period of a student has the slot outside its composition, А1.1; a student who came back after the record keeps the agreement of his EARLIEST stay - the stay that
+        went on at the record would drop him, so the condition is not «went on»); the others of ONE group are read by ONE pass of its book, a group with no such record is not read."""
+        went_on = (exists().where(StudentGroup.group_id == LessonSeriesDecision.group_id, StudentGroupPeriod.membership_id == StudentGroup.id, StudentGroupPeriod.joined_at < LessonSeriesDecision.added_at).correlate(LessonSeriesDecision))
         rows = (self.db.query(LessonSeriesDecision, Group).join(Group, Group.id == LessonSeriesDecision.group_id)
                 .filter(LessonSeriesDecision.org_id == org_id, or_(LessonSeriesDecision.students == WAIT, LessonSeriesDecision.payroll == WAIT), LessonSeriesDecision.added_at.isnot(None), went_on)
                 .order_by(LessonSeriesDecision.added_at, LessonSeriesDecision.id).all())
@@ -163,7 +183,7 @@ class SeriesDecisions:
         shown.sort(key=lambda x: (x[0].added_at, str(x[0].id)))
         return shown
 
-    def pending(self, org_id: Any) -> List[Dict[str, Any]]:
+    def pending(self, org_id: Any, *, money: bool = False) -> List[Dict[str, Any]]:
         """The series that wait (the students or the payroll not decided) and have at least one pair «student - new lesson»: the items of the list of the decisions (the kind ``series``), next to the additional lessons.  A series of a group in
         any status (an archived group too: its held lessons stop the sheet all the same).  The list is read, nothing is written; it costs the same for any number of records that have no pair: a record whose group had no stay that began before the record
         (a pair is possible only in a period whose agreement is earlier than the slot, А1.1; the closed stays are counted) does not touch the book, and the others of ONE group are read by ONE pass of its book."""
@@ -173,15 +193,68 @@ class SeriesDecisions:
         users = {u.id: u for u in self.db.query(User).filter(User.id.in_({r.added_by for r, *_ in shown if r.added_by})).all()}
         roles = {m.user_id: m.org_role for m in self.db.query(OrganizationMember).filter(OrganizationMember.org_id == org_id, OrganizationMember.user_id.in_([r.added_by for r, *_ in shown if r.added_by])).all()}
         items = []
+        now = bc.utc_now()
+        pieces = self._cards_pieces(org_id, shown, now)
         for row, group, count, dates in shown:
+            card = self._card_calc(org_id, group, row, dates, now, money, pieces.get((group.id, row.lesson_id)))
+            count = card.pop("students", count)          # the number of the students the decision touches NOW (running stays): ONE number for the title and the calculation; the dates of the title stay the dates of the pairs
+            card.pop("dates", None)
             slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == row.lesson_id), {})
             author = users.get(row.added_by)
             items.append({
                 "kind": "series", "lessonId": row.lesson_id, "groupId": str(group.id), "groupName": group.name, "lessonDate": dates[0].isoformat(), "startTime": slot.get("startTime"), "endTime": slot.get("endTime"),
                 "purpose": "series", "title": TITLE, "teacher": None, "dates": [d.isoformat() for d in dates], "datesText": tx.series_dates_text(dates), "studentsPresent": 0, "studentsTotal": count,
                 "createdBy": {"id": str(row.added_by), "name": short_name(author), "role": roles.get(row.added_by)} if row.added_by else None, "addedAt": row.added_at.isoformat() if row.added_at else None,
-                "studentsDecision": row.students, "payrollDecision": row.payroll})
+                "studentsDecision": row.students, "payrollDecision": row.payroll, **card})
         return items
+
+    def _actual_block(self, org_id: Any, group: Group, row: LessonSeriesDecision, now: datetime) -> Optional[Dict[str, Any]]:
+        """Д4: the ACTUAL block after a decision (the screen shows the result from it): what is charged now - a decision «платно» pressed after the first lesson began charges less than the card showed; ``None`` for «бесплатно» (nothing is charged)
+        and when no student is touched.  Only for the money role (the decision is theirs)."""
+        card = self._card_calc(org_id, group, row, [], now, True)
+        if "calcText" not in card:
+            return None
+        return {"dates": [d.isoformat() for d in card["dates"]], "datesText": tx.series_dates_text(card["dates"]), "students": card["students"], "canMakePaid": card["canMakePaid"], "calcText": card["calcText"], "paidLabel": card["paidLabel"]}
+
+    def _cards_pieces(self, org_id: Any, shown: List[Tuple[LessonSeriesDecision, Group, int, List[date]]], now: datetime) -> Dict[Tuple[Any, str], List[Tuple[List[date], List[Tuple[int, int]]]]]:
+        """The pieces of the book for the cards of the list, ONE pass of the book of a group for the series that wait («если платно сейчас», all of them assumed paid from ``now``) and one for the series already decided «платно» (what is
+        really charged): the cost of the list grows with the groups, not with the series."""
+        out: Dict[Tuple[Any, str], List[Tuple[List[date], List[Tuple[int, int]]]]] = {}
+        by_group: Dict[Any, Dict[bool, List[LessonSeriesDecision]]] = {}
+        groups: Dict[Any, Group] = {}
+        for row, group, _count, _dates in shown:
+            if row.students != FREE:
+                by_group.setdefault(group.id, {}).setdefault(row.students == PAID, []).append(row)
+                groups[group.id] = group
+        for gid, kinds in by_group.items():
+            for is_paid, rows in kinds.items():
+                loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), **({} if is_paid else {"series_assume": {(gid, r.lesson_id): now for r in rows}}))
+                found = self._pieces_of(loader, groups[gid], [r.lesson_id for r in rows])
+                out.update({(gid, slot): pieces for slot, pieces in found.items()})
+        return out
+
+    def _card_calc(self, org_id: Any, group: Group, row: LessonSeriesDecision, pair_dates: List[date], now: datetime, money: bool, pieces: Optional[List[Tuple[List[date], List[Tuple[int, int]]]]] = None) -> Dict[str, Any]:
+        """Д4: what the card of a series says besides who and when - the calculation of the SERVER (the screen repeats no rule and adds no sum): ``dates`` (when the lessons of the series go in the running periods of the students, not the dates of the
+        queue), ``students`` (those the decision touches NOW: one number for the title and the calculation), ``canMakePaid`` (may «платно» still be chosen: the rule of the first lesson is the server's) and, for a role with the money, ``calcText`` and
+        ``paidLabel``.  The students are not decided («ждёт»): the calculation «если платно сейчас» (the book with the series taken as paid from this moment: the lessons that have already begun are free, the line says so); decided «платно»
+        (only the payroll waits): what is really charged; «бесплатно»: no calculation."""
+        began = row.students == FREE and self._first_lesson_began(org_id, group, row.lesson_id, now)
+        out: Dict[str, Any] = {"canMakePaid": row.students != PAID and not began}
+        if row.students == FREE:
+            return out
+        paid = row.students == PAID
+        if pieces is None:
+            loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), **({} if paid else {"series_assume": {(group.id, row.lesson_id): now}}))
+            pieces = self._pieces(loader, group, row.lesson_id)
+        if not pieces:
+            return out
+        dates = sorted({d for ds, _ in pieces for d in ds})
+        out.update(dates=dates, students=len(pieces))
+        if money:
+            unit = next(iter({u for _, rows in pieces for u, _ in rows})) if len({u for _, rows in pieces for u, _ in rows}) == 1 else None
+            out["calcText"] = calc_text(pieces, "Начислено" if paid else "Если платно", past=any(d not in set(dates) for d in pair_dates))
+            out["paidLabel"] = paid_label(unit)
+        return out
 
     def waiting_count(self, org_id: Any) -> int:
         """Д1: the number of the series that wait and have a pair - the badge of «Замены» (``LessonSubstitutions.summary``); it builds no item (no name, no role) and reads one book per group that may have a pair."""
@@ -228,7 +301,7 @@ class SeriesDecisions:
             self._journal(org_id, group, row, actor_id, actor_role, before_students, before_payroll, now)
             self.db.flush()
         answer = {"groupId": str(group.id), "lessonId": lesson_id, "students": row.students, "payroll": row.payroll, "changed": changed, "dryRun": dry_run,
-                  "text": _decision_text(row.students, row.payroll)}
+                  "text": _decision_text(row.students, row.payroll), "newLessons": self._actual_block(org_id, group, row, now)}
         if dry_run:
             self.db.rollback()
         else:
@@ -275,6 +348,26 @@ class SeriesDecisions:
         text = f"Новые уроки по расписанию, группа «{group.name}»: {_decision_text(row.students, row.payroll)}"
         self.db.add(OrgMoneyAudit(org_id=_uuid(org_id), actor_id=_uuid(actor_id) if actor_id else None, action=SERIES_DECIDED, occurred_at=now, details={
             "text": text, "groupId": str(group.id), "lessonId": row.lesson_id, "actorRole": role, "students": {"from": before_students, "to": row.students}, "payroll": {"from": before_payroll, "to": row.payroll}, "total": 0}))
+
+
+def calc_text(pieces: List[Tuple[List[date], List[Tuple[int, int]]]], head: str, past: bool = False) -> str:
+    """Д4 / Д15: THE line of the calculation of a series in the words of the server (the money only): one number of lessons and one price for all - «Если платно: 2 урока × 100 000 = 200 000 сум с ученика»; else
+    «Если платно: всего 400 000 сум у 2 учеников».  ``head`` is the state («Если платно» - not decided yet, «Начислено» - decided); ``past``: lessons that have already begun are free, and the line says so."""
+    nb = tx.NBSP
+    shapes = {(len(ds), tuple(sorted({u for u, _ in rows}))) for ds, rows in pieces}
+    total = sum(amount for _, rows in pieces for _, amount in rows)
+    if len(shapes) == 1 and len(next(iter(shapes))[1]) == 1:
+        lessons, (unit,) = next(iter(shapes))
+        text = f"{head}: {lessons}{nb}{tx.plural(lessons, 'урок', 'урока', 'уроков')} × {tx.num(unit)} = {tx.num(lessons * unit)}{nb}сум с ученика"
+    else:
+        text = f"{head}: всего {tx.num(total)}{nb}сум у {len(pieces)}{nb}{tx.genitive_students(len(pieces))}"
+    return text + ("." + " Прошедшие уроки бесплатны." if past else "")
+
+
+def paid_label(unit: Optional[int]) -> str:
+    """Д16: the label of the tile «Платно»: «Платно — 100 000 за урок» (the price of a lesson); when it differs by student - «Платно»."""
+    nb = tx.NBSP
+    return "Платно" if unit is None else f"Платно{nb}— {tx.num(unit)}{nb}за{nb}урок"
 
 
 def _decision_text(students: str, payroll: str) -> str:

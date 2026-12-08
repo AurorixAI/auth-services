@@ -557,6 +557,11 @@ WEEKDAYS = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 SERIES_TITLE = "Новые уроки"
 
 
+def genitive_students(n: int) -> str:
+    """«ученика» after 1 / 21 / 31 …, else «учеников»: the word after «у 6 …» / «у 21 …» (the genitive; ``plural`` gives the nominative)."""
+    return "ученика" if n % 10 == 1 and n % 100 != 11 else "учеников"
+
+
 def series_dates_text(dates: Sequence[date]) -> str:
     """LEDGER-FREEZE В4: the dates of the lessons of «Новые уроки»: ``ср 18.11, ср 25.11``; four and more - the first and the number of the rest: ``ср 18.11 и ещё 3``."""
     names = [f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in dates]

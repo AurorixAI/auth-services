@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, model_serializer
 from sqlalchemy.orm import Session
 
 from src.core.database import get_db
@@ -69,6 +69,18 @@ class OneOffDecisionItem(BaseModel):
     addedAt: Optional[str] = None
     studentsDecision: Optional[str] = None             # series: free | paid | wait
     payrollDecision: Optional[str] = None              # series: include | none | wait
+    canMakePaid: Optional[bool] = None                 # series (Д4): may «платно» still be chosen (the rule of the first lesson is the server's)
+    calcText: Optional[str] = None                     # series (Д4 / Д15): the line of the calculation of the server («Если платно: …» / «Начислено: …»); the money roles only, none for «бесплатно»
+    paidLabel: Optional[str] = None                    # series (Д16): «Платно — 100 000 за урок»; the money roles only
+
+    @model_serializer(mode="wrap")
+    def _no_empty_series_fields(self, handler):
+        """The three fields of a series card are ABSENT when they have no value (an additional lesson, a role without the money): the answer of an additional lesson stays as it was, a role without the money gets no field."""
+        out = handler(self)
+        for name in ("canMakePaid", "calcText", "paidLabel"):
+            if out.get(name) is None:
+                out.pop(name, None)
+        return out
 
 
 class OneOffDecisions(BaseModel):
@@ -144,7 +156,7 @@ def one_off_decisions(user: dict = Depends(_manager), db: Session = Depends(get_
     out = _purposes(db).pending(user["org_id"], owner=user.get("org_role") == "owner")
     from .series_decisions import SeriesDecisions
 
-    series = SeriesDecisions(_svc(db)).pending(user["org_id"])          # LEDGER-FREEZE В4: the new series that wait are in the same list
+    series = SeriesDecisions(_svc(db)).pending(user["org_id"], money=_purposes(db).money_right(user["org_id"], user.get("org_role")))          # LEDGER-FREEZE В4: the new series that wait are in the same list
     return {"total": out["total"] + len(series), "items": [*out["items"], *series]}
 
 
