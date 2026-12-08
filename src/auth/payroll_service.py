@@ -200,6 +200,13 @@ class UnconfirmedCancellations(PayrollError):
     code = "UNCONFIRMED_CANCELLATIONS"
 
 
+class SeriesNotDecided(PayrollError):
+    """LEDGER-FREEZE В3: a sheet is not saved while a new permanent series of the teacher waits for the decision of the payroll - the lessons of it would be left out of the sheet unnoticed."""
+
+    status_code = 409
+    code = "SERIES_NOT_DECIDED"
+
+
 class OpenLessonsConfirmRequired(PayrollError):
     """Money-1 R3 #21: the month is over, a lesson of the teacher is still unresolved (going on, never started): the sheet is saved only after the owner confirmed it."""
 
@@ -345,6 +352,7 @@ class TeacherSeed:
     groups_by_type: Dict[str, Set[str]] = field(default_factory=dict)
     open_lessons: int = 0
     fingerprint: str = ""
+    series_waiting: int = 0        # LEDGER-FREEZE В3: held lessons whose NEW series waits for the decision of the payroll
     undecided_lessons: int = 0     # #154: held lessons whose payment waits for a decision (an additional lesson ``wait``)
 
 
@@ -733,6 +741,7 @@ class PayrollService:
             GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.purpose, GroupScheduleOneOffLesson.money).filter(
             GroupScheduleOneOffLesson.org_id == org_id, GroupScheduleOneOffLesson.group_id.in_(group_ids),
             GroupScheduleOneOffLesson.id.in_({lesson.lesson_id for lessons in by_pair.values() for lesson in lessons})).all()}
+        series = self._series_decisions(org_id, group_ids)       # LEDGER-FREEZE В3: what the centre decided about the weekly series of these groups (the pair «student - lesson» of a new series follows it)
         pay_block: Dict[UUID, str] = {}
         for (_teacher, gid), lessons in by_pair.items():
             for lesson in lessons:
@@ -767,7 +776,8 @@ class PayrollService:
                 continue
             lessons.sort(key=lambda lesson: (lesson.day, lesson.lesson_id))
             teacher = seed.teachers[teacher_id]
-            series_wait = self._series_waiting(lessons, group_id, memberships, coverage, excuse_status)
+            series_wait = self._series_waiting(lessons, group_id, memberships, coverage, excuse_status, series)
+            teacher.series_waiting += len(series_wait)
             teacher.undecided_lessons += sum(1 for lesson in lessons if pay_block.get(lesson.attendance_id) == engine.UNDECIDED or lesson.attendance_id in series_wait)
             month_types = {types.type_at(group.id, lesson.day) for lesson in lessons}
             split = len(month_types) > 1
@@ -806,9 +816,11 @@ class PayrollService:
                         continue
                     cover = coverage.get((membership.id, lesson.day, lesson.lesson_id))
                     if cover is not None and cover.outside and in_roster and ps.lesson_counts(mark=mark, excuse_status=excuse):
-                        marks.append(engine.Mark(lesson.day, lesson.lesson_id, engine.UNDECIDED))      # LEDGER-FREEZE А1.7: a lesson of a slot outside the composition of the student's period (``bl.outside_composition``): free for him, the teacher's money of it waits for a decision
-                        mark_type.append(types.type_at(group.id, lesson.day))
-                        continue
+                        series_state = self._series_pay_state(series, group_id, cover.series)      # LEDGER-FREEZE В3: the lesson of a slot outside the composition of the student's period (``bl.outside_composition``) - the decision of its series decides the money of the teacher for THIS pair
+                        if series_state is not None:
+                            marks.append(engine.Mark(lesson.day, lesson.lesson_id, series_state))      # «ждёт» (UNDECIDED) / «не платим» (NO_PAY); «включить» falls through: an ordinary held lesson
+                            mark_type.append(types.type_at(group.id, lesson.day))
+                            continue
                     if cover is None:  # the payments module does not count this lesson for the student
                         state = (
                             engine.EXCUSED_CONFIRMED
@@ -901,10 +913,28 @@ class PayrollService:
             self._open_into(seed, tid, count)
         return seed
 
+    def _series_decisions(self, org_id: str, group_ids: Iterable[UUID]) -> Dict[Tuple[UUID, str], str]:
+        """LEDGER-FREEZE В3: ``{(group id, slot id): the decision of the payroll}`` (``include`` / ``none`` / ``wait``) of the weekly slots of the groups - ONE query."""
+        from src.models.auth import LessonSeriesDecision
+
+        wanted = list(group_ids)
+        if not wanted:
+            return {}
+        return {(g, lid): payroll for g, lid, payroll in self.db.query(LessonSeriesDecision.group_id, LessonSeriesDecision.lesson_id, LessonSeriesDecision.payroll).filter(
+            LessonSeriesDecision.org_id == org_id, LessonSeriesDecision.group_id.in_(wanted))}
+
     @staticmethod
-    def _series_waiting(lessons: List["_Lesson"], group_id: UUID, memberships: Dict[Tuple[UUID, str], Tuple[Any, Any]], coverage: Dict[Any, Any], excuse_status: Dict[Tuple[UUID, str], str]) -> Set[UUID]:
-        """LEDGER-FREEZE А1.7: the held lessons that have a student for whom the lesson is OUTSIDE the composition of his period (``LessonCover.outside``) and who was counted at it - their teacher's money waits for a decision
-        (the seam: the decision of a series of part В replaces it).  The state itself is put on the student's mark, not on the lesson: the other students of the lesson are paid as usual."""
+    def _series_pay_state(series: Dict[Tuple[UUID, str], str], group_id: UUID, slot: Optional[str]) -> Optional[str]:
+        """LEDGER-FREEZE В3: the state of the teacher's money of a pair «student - lesson» of a NEW series: ``include`` - ``None`` (an ordinary held lesson); ``none`` - ``NO_PAY``; ``wait`` (and a slot that has no decision at all:
+        nobody has decided) - ``UNDECIDED``.  The same states as an additional lesson of the owner's decision (``pay_state_of``)."""
+        decided = series.get((group_id, slot or ""), "wait")
+        return None if decided == "include" else engine.NO_PAY if decided == "none" else engine.UNDECIDED
+
+    @classmethod
+    def _series_waiting(cls, lessons: List["_Lesson"], group_id: UUID, memberships: Dict[Tuple[UUID, str], Tuple[Any, Any]], coverage: Dict[Any, Any], excuse_status: Dict[Tuple[UUID, str], str],
+                        series: Dict[Tuple[UUID, str], str]) -> Set[UUID]:
+        """LEDGER-FREEZE А1.7 / В3: the held lessons that have a student for whom the lesson is OUTSIDE the composition of his period (``LessonCover.outside``), who was counted at it, and whose series is still WAITING for the decision
+        of the payroll - their teacher's money waits.  The state itself is put on the student's mark, not on the lesson: the other students of the lesson are paid as usual."""
         waiting: Set[UUID] = set()
         for lesson in lessons:
             roster = lesson.roster if lesson.roster is not None else set(lesson.records)
@@ -913,7 +943,7 @@ class PayrollService:
                 cover = coverage.get((found[0].id, lesson.day, lesson.lesson_id)) if found is not None else None
                 mark = lesson.records.get(sid)
                 excuse = excuse_status.get((lesson.attendance_id, sid)) if mark == "excused" else None
-                if cover is not None and cover.outside and ps.lesson_counts(mark=mark, excuse_status=excuse):
+                if cover is not None and cover.outside and ps.lesson_counts(mark=mark, excuse_status=excuse) and cls._series_pay_state(series, group_id, cover.series) == engine.UNDECIDED:
                     waiting.add(lesson.attendance_id)
                     break
         return waiting
@@ -1487,6 +1517,12 @@ class PayrollService:
         return sorted(keys)
 
     @staticmethod
+    def _series_gate(teacher: "TeacherSeed") -> None:
+        """В3: ONE refusal for the save and the re-save with a recalculation; the owner decides by one record in «Замены → Ждут решения»."""
+        if teacher.series_waiting:
+            raise SeriesNotDecided(f"Сначала решите по новым урокам: {teacher.series_waiting} ждут решения", count=teacher.series_waiting)
+
+    @staticmethod
     def _conflict(current: int) -> RevisionConflict:
         return RevisionConflict(
             "Зарплату за месяц уже изменили. Обновите страницу и повторите правку.", current_revision=current
@@ -1539,6 +1575,7 @@ class PayrollService:
         given = self._changes_from_body(body.line_overrides, keys)
         self._refuse_unpaid_tick(seed.pay_basis, given)
         self._check_expected(body.expected_fingerprint, teacher.fingerprint)
+        self._series_gate(teacher)
         before = self.db.query(PayrollSheet.confirmed_open_lessons).filter(PayrollSheet.org_id == org_id, PayrollSheet.teacher_id == body.teacher_id, PayrollSheet.period_month == first).scalar()
         confirmed = self._open_lessons_answer(org_id, first, body.teacher_id, body.confirm_open_lessons, before)        # the unresolved lessons the owner said «save anyway» to
         confirmed = None if confirmed is _KEEP else confirmed
@@ -1736,6 +1773,7 @@ class PayrollService:
                 self._changes_from_body(body.line_overrides, keys)           # LINE_NOT_FOUND for a line (or line key) that is not on the fresh sheet
                 self._refuse_unpaid_tick(seed.pay_basis, given)
                 self._check_expected(body.expected_fingerprint, teacher.fingerprint)
+                self._series_gate(teacher)
                 self._apply_overrides(changes, given, keys)
                 lines = self._render(teacher, percents, changes, seed.divisor)
                 fingerprint, divisor_default = teacher.fingerprint, seed.divisor

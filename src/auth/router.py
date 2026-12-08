@@ -1509,8 +1509,14 @@ def create_lesson(
     user: dict = Depends(require_org_member),
     db: Session = Depends(get_db),
 ):
-    """Создать/добавить урок в расписание"""
+    """Создать/добавить урок в расписание.  ``dryRun`` — проба: всё выполняется до последней строки и откатывается, ответ несёт блок ``newLessons`` (LEDGER-FREEZE В4)."""
     try:
+        if request.dryRun:
+            from . import money_effects as me
+
+            with me.writes_rolled_back(db):
+                out = _svc(db).create_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
+            return out.model_copy(update={"dryRun": True})
         return _svc(db).create_lesson(
             user["org_id"],
             request,

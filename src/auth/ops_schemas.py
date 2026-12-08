@@ -88,6 +88,11 @@ class CreateLessonRequestB(CreateLessonRequest):
 
     room: Optional[str] = None
     validFrom: Optional[date] = None
+    # LEDGER-FREEZE В1: what the centre decides about the NEW lessons of this series (those of a student whose period was agreed before the slot was written down): the owner and an administrator with the right of money choose,
+    # the default is ``free`` / ``none``; the others send nothing (403 ``MONEY_RIGHT_REQUIRED`` when they do) and the series waits for the decision.  ``dryRun``: the probe - the block ``newLessons`` of the answer, nothing is written
+    studentsDecision: Optional[str] = None        # free | paid
+    payrollDecision: Optional[str] = None         # include | none
+    dryRun: bool = False
 
 
 class CreateOneOffLessonRequestB(CreateOneOffLessonRequest):
@@ -127,10 +132,25 @@ class ReviseRecurringLessonRequestB(ReviseRecurringLessonRequest):
     releaseAffectedExams: bool = False
 
 
+class NewLessonsBlock(BaseModel):
+    """LEDGER-FREEZE В4: the block «новые уроки» of the probe and of the answer of a new weekly lesson: the lessons of the series that fall into the running periods of the students it touches (no block = nobody is touched)."""
+
+    dates: List[str]                                 # ISO dates
+    datesText: str                                   # the server's words: «ср 18.11, ср 25.11» / «ср 18.11 и ещё 3»
+    students: int                                    # how many students are touched
+    canDecide: bool                                  # the role may choose (the owner, an administrator with the right of money)
+    unitPrice: Optional[int] = None                  # the price of one new lesson when it is the same for all (``null`` for a role without the money, and when it differs)
+    pricePerStudent: bool = False                    # the price differs: «по цене месяца каждого ученика»
+    studentsDefault: str = "free"
+    payrollDefault: str = "none"
+
+
 class ScheduleLessonResponseB(ScheduleLessonResponse):
     room: Optional[str] = None
     validFrom: Optional[str] = None
     warnings: List[OpsWarning] = Field(default_factory=list)
+    newLessons: Optional[NewLessonsBlock] = None      # LEDGER-FREEZE В4
+    dryRun: bool = False
 
 
 class ScheduleLessonRevisedB(ScheduleLessonResponseB):

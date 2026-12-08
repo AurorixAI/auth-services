@@ -15,6 +15,7 @@ from src.core.database import get_db
 from .attendance_access import is_org_manager
 from .dependencies import require_org_member, require_payments_access
 from .ops_router import _manager
+from .recalc_issued import DebtConfirm
 
 router = APIRouter(tags=["#154 one-off purpose"])
 
@@ -61,6 +62,14 @@ class OneOffDecisionItem(BaseModel):
     moneyEstimate: Optional[Dict[str, Any]] = None     # Money-1 A3: the owner only: ``{"amount", "reason"}`` - what «Оплатить» pays the teacher (≈)
     periodClosed: bool = False                         # the month of the teacher is closed: «Оплатить» / «Не оплачивать» are refused (409 PERIOD_CLOSED) - the owner reopens the month first
     payrollSheet: Optional[OneOffPayrollSheet] = None
+    # LEDGER-FREEZE В4: the item of a NEW WEEKLY SERIES that waits for the decision (``kind = "series"``: ``lessonId`` is the id of the slot, ``lessonDate`` its first date with a pair, ``dates`` the dates of the pairs,
+    # ``studentsTotal`` the students touched); an additional lesson is ``one_off``
+    kind: str = "one_off"
+    dates: List[str] = []
+    datesText: Optional[str] = None
+    addedAt: Optional[str] = None
+    studentsDecision: Optional[str] = None             # series: free | paid | wait
+    payrollDecision: Optional[str] = None              # series: include | none | wait
 
 
 class OneOffDecisions(BaseModel):
@@ -133,7 +142,44 @@ def one_off_decided(month: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$")
 @router.get("/org/one-off-decisions", response_model=OneOffDecisions)
 def one_off_decisions(user: dict = Depends(_manager), db: Session = Depends(get_db)):
     """«Ждут решения»: проведённые дополнительные уроки с оплатой «прошу оплатить» (отработка не ждёт решения; очередь читают owner и любой admin, решает owner / admin с правом денег)."""
-    return _purposes(db).pending(user["org_id"], owner=user.get("org_role") == "owner")
+    out = _purposes(db).pending(user["org_id"], owner=user.get("org_role") == "owner")
+    from .series_decisions import SeriesDecisions
+
+    series = SeriesDecisions(_svc(db)).pending(user["org_id"], owner=user.get("org_role") == "owner")          # LEDGER-FREEZE В4: the new series that wait are in the same list
+    return {"total": out["total"] + len(series), "items": [*out["items"], *series]}
+
+
+class SeriesDecisionRequest(BaseModel):
+    """LEDGER-FREEZE В4: «решить» по новой серии — одной записью: ученикам (``free`` / ``paid``) и / или зарплата (``include`` / ``none``)."""
+
+    students: Optional[Literal["free", "paid"]] = None
+    payroll: Optional[Literal["include", "none"]] = None
+    confirmDebts: Optional[List[DebtConfirm]] = None     # the list «membership -> debt» of the block ``issued`` (the first «платно» of a student who has left with money handed out, part Б)
+
+
+@router.post("/org/groups/{group_id}/series/{lesson_id}/decision")
+def decide_series(group_id: str, lesson_id: str, request: SeriesDecisionRequest, dry_run: bool = Query(False, description="только последствия, ничего не записывать"),
+                  user: dict = Depends(_manager), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """Решение по новым урокам постоянного урока группы (ученикам и / или зарплата), одной записью на серию.  Владелец и администратор с доступом к деньгам; первое «платно» у ушедшего ученика с выданными деньгами проходит проверку
+    выданных денег (блок ``issued``, 409 без подтверждения ``confirmDebts``)."""
+    from . import issued_check
+    from .series_decisions import SeriesDecisions
+
+    decisions = SeriesDecisions(_svc(db))
+    confirm = request.confirmDebts or None
+    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=decisions.money_right(user["org_id"], user["org_role"]), groups=[group_id], actor_role=user["org_role"], confirm=confirm,
+                                     what="решение по новым урокам", source={"kind": "series", "groupId": str(group_id), "lessonId": lesson_id})
+
+    def action(dry: bool) -> Dict[str, Any]:
+        return decisions.decide(user["org_id"], user["user_id"], user["org_role"], group_id, lesson_id, students=request.students, payroll=request.payroll, dry_run=dry)
+
+    try:
+        out, block = issued_check.run(db, watch, action, dry_run=dry_run) if request.students == "paid" else (action(dry_run), None)
+    except BaseException:
+        db.rollback()
+        raise
+    out["issued"] = block
+    return out
 
 
 @router.post("/org/one-off-lessons/{lesson_id}/money-decision", response_model=MoneyDecisionOut)

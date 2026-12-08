@@ -276,6 +276,11 @@ class ScheduleRules:
         if fmt not in {"offline", "online"}:
             raise ValueError("Формат урока должен быть offline или online")
         room = normalize_room(req.room)
+        from .series_decisions import SeriesDecisions
+
+        series = SeriesDecisions(self.svc)
+        monthly = actor_id is not None and series.is_monthly(org_id, valid_from)          # LEDGER-FREEZE В1: a weekly slot of a centre that counts by the month has a record of the decisions about its new lessons (a package has none)
+        decides, role = series.check_request(org_id, actor_id, getattr(req, "studentsDecision", None), getattr(req, "payrollDecision", None)) if monthly else (False, "")
 
         # an equal slot (day + start + end) that is still running is a double click, whatever the teacher
         for slot in group.schedule or []:
@@ -318,13 +323,17 @@ class ScheduleRules:
             self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=actor_id, actor_role="admin" if is_org_admin else "teacher", action="lesson_added",
                                    assigned_teacher_id=group.teacher_id, created_at=bc.utc_now(),
                                    snapshot={"lessonId": new_id, "validFrom": valid_from.isoformat(), "dayOfWeek": req.dayOfWeek, "startTime": req.startTime, "endTime": req.endTime}))
+        new_lessons = None
+        if monthly:         # LEDGER-FREEZE В1: the record of the decisions is written in the SAME transaction as the slot and its line of the journal (the commit is after it)
+            self.db.flush()
+            new_lessons = series.on_add(org_id, group, new_id, actor_id, students=getattr(req, "studentsDecision", None), payroll=getattr(req, "payrollDecision", None), decides=decides, role=role)
         self.db.commit()
         warnings += DaysOffService(self.svc).apply_to_lesson(org_id, actor_id, group.id, new_id, valid_from)      # the series does not stay on a day off of the centre that was given before it
         return ScheduleLessonResponseB(
             id=new_id, groupId=str(group.id), groupName=group.name, classLevel=group.class_level or 5,
             subject=new_slot["subject"], dayOfWeek=new_slot["dayOfWeek"], startTime=new_slot["startTime"],
             endTime=new_slot["endTime"], room=room, format=fmt, color=new_slot["color"], topic=new_slot["topic"],
-            validFrom=new_slot["validFrom"], warnings=warnings,
+            validFrom=new_slot["validFrom"], warnings=warnings, newLessons=new_lessons,
         )
 
     # ------------------------------------------------------------------------------------------ one-off

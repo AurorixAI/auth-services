@@ -54,7 +54,7 @@ from .payments_income_schemas import (
     PaymentsJournal,
 )
 from .export_safety import FORMULA_STARTS, csv_safe_row  # noqa: F401  (one rule for every export; re-exported for the callers of this module)
-from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE
+from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, SERIES_DECIDED
 from .payments_reports import MAX_DAY_SERIES_DAYS, PaymentsReports, method_clause, validate_range
 from .payments_service import (
     AUDIT_PAYMENT_REPLACE, AUDIT_PAYMENT_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, DECISION_ACTIONS, InvalidPeriod, PaymentInvalid, PaymentService, earlier_versions)
@@ -75,7 +75,7 @@ EVENT_KINDS = {
 }
 DECISION_LABELS = {**DECISION_LABELS, **{kind: label for kind, (_, _, label) in EVENT_KINDS.items()}}
 # LEDGER-FREEZE Б1: a correction of the past that left a debt over money already handed out (the owner confirmed it / a mark of attendance wrote it) and its opposite line: these lines live in the journal of money (``org_money_audit``)
-MONEY_LINE_LABELS = {DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки", DEBT_CONFIRMED_UNDONE: "Долг после исправления снят"}
+MONEY_LINE_LABELS = {DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки", DEBT_CONFIRMED_UNDONE: "Долг после исправления снят", SERIES_DECIDED: "Решение по новым урокам"}
 DECISION_LABELS = {**DECISION_LABELS, **MONEY_LINE_LABELS}
 
 
