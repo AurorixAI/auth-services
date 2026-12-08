@@ -1,8 +1,8 @@
-"""LEDGER-FREEZE facts (CHAIN_SWEEP.md, section 2, chains 1 and 2): PRINT AND PIN the numbers the code gives TODAY - they are NOT fixed in package A.
+"""LEDGER-FREEZE (CHAIN_SWEEP.md, section 2, chains 1 and 2): FIXED by the part А of the pack (the rule Р2: the composition of a period is the schedule that was written down when the period was agreed).
 
-Stand: «Общий месяц» from the 1st, G1 = Tue + Thu, 800 000, November 2026: 3, 5, 10, 12, 17, 19, 24, 26 = 8 lessons of 100 000.  The new slot is a Wednesday valid from 14.11 (4, 11, 18, 25 = 4 more lessons in the
-pattern of the month).  The denominator of a closed stay (the full pattern of the month) moves when the schedule of the group is edited in the middle of the month: the same class of error as the archive (package A
-fixes only the archive); the decision «freeze the denominator at the moment of the charge or count by the schedule on the date» is the task LEDGER-FREEZE."""
+Stand: «Общий месяц» from the 1st, G1 = Tue + Thu, 800 000, November 2026: 3, 5, 10, 12, 17, 19, 24, 26 = 8 lessons of 100 000.  The new slot is a Wednesday valid from 14.11 (it was 4 more lessons in the
+pattern of the month).  Before the pack the denominator of a closed stay (the full pattern of the month) moved when the schedule of the group was edited in the middle of the month; now the slot written down AFTER the agreement of the
+period (01.11) is not in its price: the charge, the carried sum and the deduction of a closed stay stay what they were."""
 from datetime import date
 
 from tests.money1b_helpers import account, add, fresh_student, set_schedule, slot
@@ -49,10 +49,10 @@ def test_chain_1_a_transfer_after_four_lessons_then_a_slot_is_added_in_the_old_g
     set_schedule(world, [*TT, WED], g1)
     after = led(world, s, g1, D(2026, 11, 14))
     moved_after = led(world, s, g2, D(2026, 11, 14)).transferred_in
-    # FACT (LEDGER-FREEZE, not fixed here): before the slot G1 charges 400 000 and 400 000 moved; after it the denominator is 10 (8 + the Wednesdays 18, 25 inside the pattern from 14.11) -> G1 320 000 and
-    # 480 000 «moved» (the carried sum is derived: 800 000 - 320 000).  The money of the student in G2 grows by 80 000 without any act of his.  Hand expectation: both stay 400 000.
+    # was (before the pack): after the slot the denominator was 10 (8 + the Wednesdays 18, 25) -> G1 320 000 and 480 000 «moved» (800 000 - 320 000): the money of the student in G2 grew by 80 000 without any act of his.
+    # hand: the Wednesday written down 14.11 is not in the price of the period agreed 01.11 - the denominator stays 8, both stay 400 000.
     assert (before.charged, before.transferred_out, moved) == (400_000, 400_000, 400_000)
-    assert (after.charged, after.transferred_out, moved_after) == (320_000, 480_000, 480_000)
+    assert (after.charged, after.transferred_out, moved_after) == (400_000, 400_000, 400_000)
 
 
 def test_chain_2_a_cancelled_lesson_deduction_refunded_then_a_slot_is_added(world, fixed_today):
@@ -71,6 +71,8 @@ def test_chain_2_a_cancelled_lesson_deduction_refunded_then_a_slot_is_added(worl
     fixed_today(D(2026, 11, 14))
     set_schedule(world, [*TT, WED], g1)
     after = led(world, s, g1, D(2026, 11, 14))
-    # FACT (LEDGER-FREEZE, not fixed here): the lesson was 100 000 (800 000 / 8) and became 80 000 (800 000 / 10) after the slot: the deduction 80 000 < the refund 100 000 -> a false debt of 20 000.
-    assert (after.recalculated, after.advance, after.debt, after.charged) == (80_000, 0, 20_000, 800_000)
-    assert [(x.amount, x.lessons_in_period) for x in after.segments] == [(800_000, 10)]
+    # was (before the pack): the lesson was 100 000 (800 000 / 8) and became 80 000 (800 000 / 10) after the slot: the deduction 80 000 < the refund 100 000 -> a false debt of 20 000.
+    # hand: the lesson is 800 000 / 8 = 100 000 still; the deduction 100 000 = the refund 100 000: no advance, no debt.
+    assert (after.recalculated, after.advance, after.debt, after.charged) == (100_000, 0, 0, 800_000)
+    assert [(x.amount, x.lessons_in_period) for x in after.segments] == [(800_000, 8)]                    # eight lessons in the period, not ten
+    assert led(world, s, g1, D(2026, 11, 14)).lesson_cover(D(2026, 11, 18), "s3").outside is True          # the Wednesday of 14.11 is outside the price of the period

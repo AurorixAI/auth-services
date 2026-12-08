@@ -466,7 +466,7 @@ def test_c22_the_save_under_the_lock_builds_no_answer_it_throws_away_the_number_
     pid = r.json()["pause"]["id"]
     n["edit_probe"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(True))
     n["edit_save"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(False))
-    assert n["create_probe"] <= 66 and n["create_save"] <= 87 and n["edit_probe"] <= 87 and n["edit_save"] <= 108, n
+    assert n["create_probe"] <= 72 and n["create_save"] <= 95 and n["edit_probe"] <= 95 and n["edit_save"] <= 118, n      # +6/+8/+8/+10: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
 
 
 def test_c16_the_list_of_a_group_carries_the_id_of_the_participation_of_each_student_in_this_group(world, fixed_today):

@@ -88,7 +88,7 @@ def test_every_list_and_report_has_a_fixed_budget_of_queries(world, monkeypatch)
         _, n = count_statements(world, fn)
         big[name] = n
     print("QUERIES small/big:", small, big)
-    assert all(n <= 21 for n in big.values()), big      # PAY-DUE: +1 (``in_centre``: ONE query for the students of the page / of the centre)
+    assert all(n <= 24 for n in big.values()), big   # 21 -> 24: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader;     # PAY-DUE: +1 (``in_centre``: ONE query for the students of the page / of the centre)
     for name in big:
         assert big[name] <= small[name] + 2, (name, small, big)      # does not depend on the number of memberships
     assert c.get(f"{API}/org/payments/summary").json()["tracked_total"] >= 200

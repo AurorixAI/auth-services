@@ -335,8 +335,7 @@ def _lessons_of(inp: bl.LedgerInput, seg: Optional[bl.Segment]) -> Optional[int]
     """The lessons of a FULL period by the schedule (the denominator of the price of a lesson)."""
     if seg is None:
         return None
-    pattern = inp.pattern_days or inp.lesson_days
-    return len(pattern(seg.period_start, seg.period_end)) or None
+    return len(bl.period_lessons(inp, seg)[1]) or None      # LEDGER-FREEZE А1.8: the denominator is the composition of the period (the one formula), not a pattern of the preview
 
 
 def _advance(ledger: bl.Ledger) -> int:

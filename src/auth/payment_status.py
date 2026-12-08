@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Iterable, Optional, Sequence
 
 from . import business_clock as bc
@@ -176,6 +176,11 @@ def business_date(moment: datetime, tz=None) -> date:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return moment.astimezone(tz).date()
+
+
+def day_start(day: date) -> datetime:
+    """LEDGER-FREEZE А1.1: 00:00 of a business day as a moment of the clock of the stays (naive UTC)."""
+    return bc.business_wall_to_utc(datetime.combine(day, time.min))
 
 
 def business_today() -> date:

@@ -27,6 +27,7 @@ from src.models.auth import (
     GroupAttendance,
     GroupAttendanceAudit,
     GroupAudit,
+    GroupScheduleAudit,
     GroupScheduleOneOffLesson,
     MembershipOpeningBalance,
     MembershipPause,
@@ -47,6 +48,7 @@ from . import membership_periods
 from . import pay_due
 from . import payment_status as ps
 from . import pricing
+from . import schedule_composition as sc
 from .sql_text import contains
 
 AUDIT_PAUSE_VOID = "membership_pause_void"      # the line of the journal that a pause was voided (by a human, or by a leaving: then it has ``via``; ``logica_service`` writes it)
@@ -507,7 +509,7 @@ class _Marked:
         loader = self.loader
         group = loader.group_of_membership(self.mid)
         day = ps.business_date(joined_at)
-        if group is None or not loader.by_moments(group, day):
+        if group is None or not loader.by_moments(group, day, [bl.Stay(day, day, joined_at, left_at)]):       # the stay of ONE day: its agreement is its own joining
             return None
         if left_at is not None and loader.closed_by_cancelling_transfer(self.mid, day, membership_periods.naive_utc(left_at)):
             return None          # the stay was closed by the transfer that CANCELLED the leaving of the other group (there and back in one day): as before the pack, only the mark of the lesson makes it a day (П8 Ф3: only THAT stay - a later stay of the day, closed by another transfer, is judged by the schedule)
@@ -570,6 +572,9 @@ class LedgerLoader:
         self.other_groups: Dict[UUID, Group] = {}          # the groups of the other memberships of the students (Р-10: where they left a day), not loaded as facts
         self._moved_one_offs: Dict[Any, Set[Tuple[str, str]]] = {}   # group id -> keys (loaded per group, the loader's groups grow)
         self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
+        self._audited: Set[UUID] = set()
+        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]]]] = {}
+        self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
         self._loaded: Set[UUID] = set()
         self._links_at: Dict[Tuple[UUID, Any], Dict[UUID, MembershipTransfer]] = {}      # (student, instant) -> the links loaded so far
         self._link_ranks: Dict[Tuple[UUID, Any], Tuple[Tuple[int, int], Dict[UUID, int]]] = {}      # (student, instant of the links) -> (what was known when it was worked out, link id -> place)
@@ -933,8 +938,8 @@ class LedgerLoader:
 
     # ---------------------------------------------------------------- the schedule (incomplete periods)
 
-    def _occurrences(self, group: Group, start: date, end: date, *, pattern: bool = False) -> List[Dict[str, Any]]:
-        """The resolved lessons of ``group`` in ``start .. end`` (cancelled ones included; ``pattern=True``: the FULL schedule pattern, the ``validFrom`` of the slots ignored)."""
+    def _read_schedule(self, group: Group) -> None:
+        """The one-off lessons and the overrides of the loader's groups are read once (and again for the groups of a later portion)."""
         from .service import AuthService  # lazy: service is heavy
 
         todo = [gid for gid in {g.id for _, _, g, _ in self.members.values()} | set(self.other_groups) | {group.id} if gid not in self._scheduled]
@@ -948,6 +953,12 @@ class LedgerLoader:
                 self._schedule.one_offs.update(found.one_offs)
                 self._schedule.overrides.update(found.overrides)
             self._scheduled.update(todo)
+
+    def _occurrences(self, group: Group, start: date, end: date, *, pattern: bool = False) -> List[Dict[str, Any]]:
+        """The resolved lessons of ``group`` in ``start .. end`` (cancelled ones included; ``pattern=True``: the FULL schedule pattern, the ``validFrom`` of the slots ignored)."""
+        from .service import AuthService  # lazy: service is heavy
+
+        self._read_schedule(group)
         if pattern:
             from . import schedule_rules
 
@@ -987,35 +998,46 @@ class LedgerLoader:
         self._lesson_days_cache[key] = found
         return found
 
-    def _template_starts(self, group: Group, as_of: date, start: date, end: date) -> List[Tuple[date, Optional[datetime]]]:
-        """TRANSFER-PRORATION А2: the lessons the WEEKLY slots that acted on ``as_of`` give in ``start .. end`` - the template of the day of a leaving: a slot that began after ``as_of`` is not in it, a slot that was closed after ``as_of``
-        still is, the time of a slot is the one it had on ``as_of``; no one-off lesson, no move, no archive interval.  The denominator of a closed leaving never moves with a later edit of the schedule."""
-        from . import schedule_rules
-        from .service import AuthService  # lazy: service is heavy
+    def _facts_of(self, group: Group) -> sc.GroupFacts:
+        """LEDGER-FREEZE А1: the facts the composition of ``group`` is made from - when each slot was written down (the line ``lesson_added``), the stops of the slots as they were written (the lines ``recurring_end``) and the
+        revisions; the journals of ALL the groups the loader has read are asked at once (two queries), the revisions are the ones ``_occurrences`` has already read."""
+        if group.id not in self._group_facts:
+            self._read_schedule(group)      # the overrides of the group are in ``self._schedule``
+            wanted = [gid for gid in self._scheduled if gid not in self._audited]
+            added: Dict[UUID, Dict[str, datetime]] = {gid: {} for gid in wanted}
+            stops: Dict[UUID, Dict[str, List[Tuple[datetime, str]]]] = {gid: {} for gid in wanted}
+            if wanted:
+                for group_id, snapshot, at in self.db.query(GroupAudit.group_id, GroupAudit.snapshot, GroupAudit.created_at).filter(
+                        GroupAudit.org_id == self.org_id, GroupAudit.action == sc.AUDIT_LESSON_ADDED, GroupAudit.group_id.in_(wanted)):
+                    lesson_id = (snapshot or {}).get("lessonId")
+                    if lesson_id and at is not None:
+                        at = membership_periods.naive_utc(at)
+                        added[group_id][lesson_id] = min(at, added[group_id].get(lesson_id, at))
+                for group_id, lesson_id, effective, at in self.db.query(GroupScheduleAudit.group_id, GroupScheduleAudit.lesson_id, GroupScheduleAudit.effective_date, GroupScheduleAudit.created_at).filter(
+                        GroupScheduleAudit.org_id == self.org_id, GroupScheduleAudit.scope == "recurring_end", GroupScheduleAudit.group_id.in_(wanted)):
+                    stops[group_id].setdefault(lesson_id, []).append((membership_periods.naive_utc(at) if at is not None else datetime.min, effective))
+                self._audited.update(wanted)
+                self._audit_rows.update({gid: (added[gid], stops[gid]) for gid in wanted})
+            added_of, stops_of = self._audit_rows.get(group.id, ({}, {}))
+            overrides = self._schedule.overrides.get(group.id, []) if self._schedule is not None else []
+            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides)
+        return self._group_facts[group.id]
 
-        self._occurrences(group, start, start)               # the schedule of the loader is read (once): the overrides of the group are in ``self._schedule``
-        service = AuthService(self.db)
-        recurring, _, ends = service._schedule_overrides_for_group(group, until=max(end, as_of), preloaded_overrides=self._schedule.overrides.get(group.id, []) if self._schedule is not None else None)
-        slots = [slot for slot in (group.schedule or []) if isinstance(slot, dict)]
-        found: List[Tuple[date, Optional[datetime]]] = []
-        with schedule_rules.ignoring_valid_from():
-            starts = {service._lesson_id_for_slot(group, slot): schedule_rules.slot_valid_from(group, slot) for slot in slots}
-        for slot in slots:
-            lesson_id = service._lesson_id_for_slot(group, slot)
-            if starts[lesson_id] > as_of.isoformat():
-                continue
-            ended = ends.get(lesson_id)
-            if ended is not None and ended.effective_date <= as_of.isoformat():
-                continue
-            payload = schedule_rules.revised_payload(dict(service._slot_payload(slot)), recurring.get(lesson_id, []), as_of.isoformat())
-            if not schedule_rules.slot_has_time(payload):
-                continue
-            day = start
-            while day <= end:
-                if payload["dayOfWeek"] == day.isoweekday():
-                    found.append((day, occurrence_start(day, payload)))
-                day += timedelta(days=1)
-        return sorted(found, key=lambda x: (x[0], x[1] or datetime.min))
+    def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
+        """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
+        and the cancellations of regular lessons are read from.  Memoised by the agreement."""
+        key = ("composition", group.id, moment, closed_at)
+        if key not in self._lesson_days_cache:
+            self._lesson_days_cache[key] = sc.composition_of(
+                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start)
+        return self._lesson_days_cache[key]
+
+    def composition_on(self, group: Group, stays: Sequence[bl.Stay], day: date) -> bl.Composition:
+        """The composition of the period that holds ``day`` of a student with these ``stays`` (the readers of the loader that ask «has the group lessons around this day»: ``by_moments``, ``_holds_day``): the period of a fixed billing
+        day is its cell, a personal one is taken from ``day``."""
+        regime = bl.regime_at(self.settings.regimes, day)
+        start = ps.billing_period_start(day, regime.billing_day) if regime.mode == ps.CALENDAR and regime.anchor == ps.FIXED_DAY else day
+        return self.composition(group, *bl.agreement(stays, start, day))
 
     def _moved_copies(self, group: Group) -> Set[Tuple[str, str]]:
         """``{(group id, lesson id)}`` of the one-off copies that a decision «перенос» of LOGIC-B2 made (loaded for all the loader's groups at once)."""
@@ -1076,13 +1098,14 @@ class LedgerLoader:
         if self._needs_lessons():
             self._load_counted([(m, None, g) for m, g in rows if m.id not in self.counted])
         for membership, group in rows:
-            runs = bl.merge_stays(stays_of_membership(membership, periods.get(membership.id, []), self.marked_of(membership.id), self.today if membership.id in self.closing else None, close_at=self.closing_at))      # PAY-TAILS Б5.2: the stay that is being closed TODAY holds today (the window sees what the record will see: the day is not paid twice)
+            its_stays = stays_of_membership(membership, periods.get(membership.id, []), self.marked_of(membership.id), self.today if membership.id in self.closing else None, close_at=self.closing_at)
+            runs = bl.merge_stays(its_stays)      # PAY-TAILS Б5.2: the stay that is being closed TODAY holds today (the window sees what the record will see: the day is not paid twice)
             for run in runs:
                 # G-8b / Р-6: the day he left belongs to that group only when it really charges the day (a stay of one day without a lesson charges nothing, G-7)
-                if run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run) and self._holds_day(group, run[1], membership.id):
+                if run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run) and self._holds_day(group, run[1], membership.id, its_stays):
                     self.left_days.setdefault(membership.student_id, {}).setdefault(membership.id, set()).add(run[1])
                     self.left_names.setdefault(membership.student_id, {}).setdefault(run[1], set()).add(group.name)
-                elif run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run) and self.by_moments(group, run[1]):
+                elif run[1] is not None and not bl.lessonless_day(lambda a, b, _g=group: self._lesson_days(_g, a, b), run) and self.by_moments(group, run[1], its_stays):
                     self.left_by_moment.setdefault(membership.student_id, {}).setdefault(membership.id, set()).add(run[1])         # А3: the old group meets the next stay at the MOMENT (it keeps no day): the next stay of that day opens at its own moment
 
     def forgiveness_to_cancel(self, mid: UUID, opened: datetime) -> Set[UUID]:
@@ -1143,10 +1166,10 @@ class LedgerLoader:
         """П8 Ф3: was the stay of ``mid`` that ended at ``left_at`` (naive UTC) closed by a transfer that cancelled a leaving?  The stamp of the line ``leave_undone`` IS the moment of that transfer (``try_undo`` writes it with ``at=now``, the ``now_dt`` the stay was closed with): EXACT equality, whatever the speed of the request (TRANSFER-PRORATION В1)."""
         return any(stamp == left_at for stamp in self.came_back_from(day).get(mid, ()))
 
-    def by_moments(self, group: Group, day: date) -> bool:
+    def by_moments(self, group: Group, day: date, stays: Sequence[bl.Stay]) -> bool:
         """TRANSFER-PRORATION А0/А3: is the stay of ``group`` on ``day`` cut by the MOMENTS of its lessons - a calendar mode (the personal or the common month) of a group that has a schedule?  Else (a package: the counted lessons; a group with no
         schedule: days) the old rule of the day stays."""
-        return bl.regime_at(self.settings.regimes, day).mode == ps.CALENDAR and bool(self._lesson_days(group, day - timedelta(days=BY_MOMENTS_WINDOW_DAYS), day + timedelta(days=BY_MOMENTS_WINDOW_DAYS), pattern=True))
+        return bl.regime_at(self.settings.regimes, day).mode == ps.CALENDAR and bool(self.composition_on(group, stays, day).pattern(day - timedelta(days=BY_MOMENTS_WINDOW_DAYS), day + timedelta(days=BY_MOMENTS_WINDOW_DAYS), False))      # А1.8: the lessons of the composition of the student's period
 
     def load_marks(self, pairs: Sequence[Tuple[StudentGroup, Group]], periods: Dict[UUID, list]) -> None:
         """Money-2 У3: the counted marks of the ONE-DAY stays (opened and closed on one business day, or the open one that is being closed today) - ONE query of the lessons of those days for all the
@@ -1174,7 +1197,7 @@ class LedgerLoader:
         for mid, ds in wanted.items():
             self.marks[mid] = {day for day, _lesson, _att in detail.get(mid, ()) if day in ds}
 
-    def _holds_day(self, group: Group, day: date, mid: UUID) -> bool:
+    def _holds_day(self, group: Group, day: date, mid: UUID, stays: Optional[Sequence[bl.Stay]] = None) -> bool:
         """Money-1 Р-6 (R3 В5, Д-1): does the membership ``mid`` in ``group`` itself charge ``day``?  By a per-day share (the calendar mode without a schedule to count by) always; by lessons
         (a fixed billing day with a schedule) only when the group has a lesson that day; a PACKAGE charges only a lesson it COUNTED for the student (he is in its roster, he is marked present / late /
         absent without a confirmed excuse), so a later lesson of the day he was moved out of, a lesson the centre cancelled or an excused one holds nothing.  The ONE rule of «the day he left
@@ -1183,14 +1206,17 @@ class LedgerLoader:
         if regime.mode == ps.LESSONS:
             paused = {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)}
             return any(c.day == day for c in self.counted.get(mid, ()) if c.day not in paused)
-        if self.by_moments(group, day):      # TRANSFER-PRORATION А3 (the rule above is for a package and for a group with no schedule): a calendar mode of a group with a schedule does not hand a DAY over - the stay of the old group ends at the moment of the leaving, the new one begins at its first lesson from that moment (``by_moments``)
+        stays = self.stays.get(mid, []) if stays is None else stays
+        if self.by_moments(group, day, stays):      # TRANSFER-PRORATION А3 (the rule above is for a package and for a group with no schedule): a calendar mode of a group with a schedule does not hand a DAY over - the stay of the old group ends at the moment of the leaving, the new one begins at its first lesson from that moment (``by_moments``)
             return False
         if regime.mode == ps.CALENDAR:
             if regime.anchor == ps.PAYMENT_DATE:
                 return True
             cell = (ps.billing_period_start(day, regime.billing_day), ps.billing_period_end(day, regime.billing_day))
-            if not self._lesson_days(group, *cell, pattern=True):
+            comp = self.composition_on(group, stays, day)       # А1.8: the lessons of the composition of the student's period
+            if not comp.pattern(*cell, False):
                 return True
+            return bool(comp.starts(day, day, False))
         return bool(self._lesson_days(group, day, day))
 
     def _covers(self, mid: UUID, day: date) -> bool:
@@ -1388,7 +1414,7 @@ class LedgerLoader:
             regular_pattern_days=lambda a, b, _g=group: self._lesson_days(_g, a, b, pattern=True, regular=True),
             lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b),
             regular_lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b, regular=True),
-            template_starts=lambda as_of, a, b, _g=group: self._template_starts(_g, as_of, a, b),
+            composition=lambda moment, closed, _g=group: self.composition(_g, moment, closed),
             regular_only_from=bl.REGULAR_SCHEDULE_FROM,
             counted_lessons=tuple(self.counted.get(mid, [])),
             expiring_days=self.settings.expiring_days,

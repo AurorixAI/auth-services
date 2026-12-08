@@ -767,7 +767,8 @@ class PayrollService:
                 continue
             lessons.sort(key=lambda lesson: (lesson.day, lesson.lesson_id))
             teacher = seed.teachers[teacher_id]
-            teacher.undecided_lessons += sum(1 for lesson in lessons if pay_block.get(lesson.attendance_id) == engine.UNDECIDED)
+            series_wait = self._series_waiting(lessons, group_id, memberships, coverage, excuse_status)
+            teacher.undecided_lessons += sum(1 for lesson in lessons if pay_block.get(lesson.attendance_id) == engine.UNDECIDED or lesson.attendance_id in series_wait)
             month_types = {types.type_at(group.id, lesson.day) for lesson in lessons}
             split = len(month_types) > 1
             for month_type in month_types:
@@ -779,7 +780,7 @@ class PayrollService:
             lesson_time = ", ".join(slots[:3]) + (", …" if len(slots) > 3 else "") if slots else None
             teacher.held.extend(
                 HeldLesson(group.id, group.name, lesson.day, lesson.lesson_id, types.type_at(group.id, lesson.day), lesson.records, lesson.roster,
-                           times.get((group.id, lesson.day.isoformat(), lesson.lesson_id)), pay_block.get(lesson.attendance_id))
+                           times.get((group.id, lesson.day.isoformat(), lesson.lesson_id)), pay_block.get(lesson.attendance_id) or (engine.UNDECIDED if lesson.attendance_id in series_wait else None))
                 for lesson in lessons)
 
             students: Set[str] = set()
@@ -804,6 +805,10 @@ class PayrollService:
                         mark_type.append(types.type_at(group.id, lesson.day))
                         continue
                     cover = coverage.get((membership.id, lesson.day, lesson.lesson_id))
+                    if cover is not None and cover.outside and in_roster and ps.lesson_counts(mark=mark, excuse_status=excuse):
+                        marks.append(engine.Mark(lesson.day, lesson.lesson_id, engine.UNDECIDED))      # LEDGER-FREEZE А1.7: a lesson of a slot outside the composition of the student's period (``bl.outside_composition``): free for him, the teacher's money of it waits for a decision
+                        mark_type.append(types.type_at(group.id, lesson.day))
+                        continue
                     if cover is None:  # the payments module does not count this lesson for the student
                         state = (
                             engine.EXCUSED_CONFIRMED
@@ -895,6 +900,23 @@ class PayrollService:
         for tid, count in open_by_teacher.items():
             self._open_into(seed, tid, count)
         return seed
+
+    @staticmethod
+    def _series_waiting(lessons: List["_Lesson"], group_id: UUID, memberships: Dict[Tuple[UUID, str], Tuple[Any, Any]], coverage: Dict[Any, Any], excuse_status: Dict[Tuple[UUID, str], str]) -> Set[UUID]:
+        """LEDGER-FREEZE А1.7: the held lessons that have a student for whom the lesson is OUTSIDE the composition of his period (``LessonCover.outside``) and who was counted at it - their teacher's money waits for a decision
+        (the seam: the decision of a series of part В replaces it).  The state itself is put on the student's mark, not on the lesson: the other students of the lesson are paid as usual."""
+        waiting: Set[UUID] = set()
+        for lesson in lessons:
+            roster = lesson.roster if lesson.roster is not None else set(lesson.records)
+            for sid in roster:
+                found = memberships.get((group_id, sid))
+                cover = coverage.get((found[0].id, lesson.day, lesson.lesson_id)) if found is not None else None
+                mark = lesson.records.get(sid)
+                excuse = excuse_status.get((lesson.attendance_id, sid)) if mark == "excused" else None
+                if cover is not None and cover.outside and ps.lesson_counts(mark=mark, excuse_status=excuse):
+                    waiting.add(lesson.attendance_id)
+                    break
+        return waiting
 
     @staticmethod
     def _open_into(seed: MonthSeed, teacher_id: str, count: int) -> None:

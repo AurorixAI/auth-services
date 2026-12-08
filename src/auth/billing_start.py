@@ -173,7 +173,7 @@ def immediate_charge(db: Session, org_id: Any, membership_id: Any, today: date, 
     if view is not None:      # the same account, read once: ``period_view`` for the text of a return (no second run of the ledger)
         view.update(_safe_period_view(entry))
     due = pay_due.classify(entry.ledger, today, loader.settings.pay_due_days, loader.settings.pay_due_lessons, True)
-    return immediate_from_ledger(entry.ledger, entry.inp.lesson_days, due, before)
+    return immediate_from_ledger(entry.ledger, entry.inp.lesson_days, due, before, inp=entry.inp)
 
 
 def _period_view(entry: Any) -> Dict[str, Any]:
@@ -221,7 +221,7 @@ def returned_text(before: Dict[str, Any], after: Dict[str, Any]) -> Optional[str
     return None
 
 
-def immediate_from_ledger(ledger: Any, lesson_days: Any, due: pay_due.DueResult, before: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def immediate_from_ledger(ledger: Any, lesson_days: Any, due: pay_due.DueResult, before: Optional[Dict[str, Any]] = None, inp: Optional[bl.LedgerInput] = None) -> Optional[Dict[str, Any]]:
     """The pure part of ``immediate_charge`` (no database): the begun periods of an account with the part of their charge that is still unpaid, named by ``due`` (the answer of ``pay_due.classify`` for this account)
     -> ``{amount, debt_amount, due_amount, due_until, term_was, lessons, text, lines, parts}`` or ``None``.  ``amount`` = ``debt_amount + due_amount``.
     ``before`` (stage 6): the same answer of the account before the return -> only the difference is said, by name; a difference of nothing or less = ``None``."""
@@ -229,7 +229,7 @@ def immediate_from_ledger(ledger: Any, lesson_days: Any, due: pay_due.DueResult,
     amount = sum(p.unpaid for s in begun for p in due.parts_of(s.id))
     if amount <= 0:
         return None
-    parts = immediate_parts(begun, lesson_days, due)
+    parts = immediate_parts(begun, lesson_days, due, inp)
     lessons = sum(p["lessons"] for p in parts)
     debt = sum(p["amount"] for p in parts if p["name"] == pay_due.DEBT)
     owed = amount - debt
@@ -284,7 +284,7 @@ def immediate_label(seg: Any) -> str:
     return f"{tx.ddmm(seg.period_start)}\u2013{tx.ddmm(seg.period_end)}"
 
 
-def immediate_parts(begun: Any, lesson_days: Any, due: pay_due.DueResult) -> list:
+def immediate_parts(begun: Any, lesson_days: Any, due: pay_due.DueResult, inp: Optional[bl.LedgerInput] = None) -> list:
     """Money-1 V0 + PAY-DUE 10.4: the sum of ``immediate_charge`` by the periods it is made of - one element per begun period with an unpaid sum, read from the SAME segments of the same ledger and named by ``due`` (no second formula):
     ``{label, period_start, from, amount, lessons, lessons_in_period, whole, name, due_until}`` (``period_start``: ISO first day of the period, the key that matches a part before and after a return).  ``amount`` is the UNPAID
     part of the period's charge, ``name`` is ``due`` / ``debt``, ``due_until`` the last day of «к оплате» (``None`` for a debt).  ``from`` is the first charged day when the period is taken not in full (else ``None``);
@@ -297,7 +297,7 @@ def immediate_parts(begun: Any, lesson_days: Any, due: pay_due.DueResult) -> lis
         whole = seg.basis == "full" or (seg.basis == "lessons" and seg.lessons_in_part is not None and seg.lessons_in_part == seg.lessons_in_period)       # nothing of the period is lost
         parts.append({
             "label": immediate_label(seg), "period_start": seg.period_start.isoformat(), "from": None if whole or not seg.days else min(inside).isoformat(), "amount": int(named.unpaid),
-            "lessons": sum(1 for d in lesson_days(min(inside), max(inside)) if d in inside) if inside and named.unpaid >= seg.amount else 0,
+            "lessons": sum(1 for d in (bl.period_lessons(inp, seg)[0] if inp is not None else lesson_days(min(inside), max(inside))) if d in inside) if inside and named.unpaid >= seg.amount else 0,      # LEDGER-FREEZE А1.8: the lessons of the composition of the period
             "lessons_in_period": seg.lessons_in_period, "whole": whole, "name": named.name, "due_until": named.due_until.isoformat() if named.due_until else None})
     return parts
 

@@ -487,6 +487,8 @@ class LessonCover:
     price: Optional[bl.PriceInfo] = None
     cover_source: str = "unpaid"
     segment_id: Optional[str] = None
+    # LEDGER-FREEZE А1.7: the lesson is of a slot that is NOT in the composition of the student's period (``bl.outside_composition``): the student pays nothing for it, the payroll waits for a decision about it
+    outside: bool = False
 
 
 # ============================================================================
@@ -2588,7 +2590,7 @@ class PaymentService:
                 out[(membership.id, day, lesson_id)] = LessonCover(
                     None, mode, size, paid,
                     info.price if info is not None else None, info.source if info is not None else "unpaid",
-                    info.segment_id if info is not None else None)
+                    info.segment_id if info is not None else None, info.outside if info is not None else False)
             for day, lesson_id, _attendance, origin in neutral.get(membership.id, ()):
                 if first_day <= day <= last_day and entry is not None:      # #154 (АД-5): covered - and priced - by the calendar day of the lesson it makes up for
                     info = entry.ledger.lesson_cover(origin, lesson_id)
