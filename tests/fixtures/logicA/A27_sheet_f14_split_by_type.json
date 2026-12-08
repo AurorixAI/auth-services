@@ -30,6 +30,8 @@
       "source_fee": 600000,
       "fee_overridden": false,
       "price_source": "group",
+      "price_student_text": null,
+      "group_price_missing": false,
       "price_changed": false,
       "price_steps": [],
       "no_price_lessons": null,
@@ -45,7 +47,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-03",
@@ -55,7 +59,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-06",
@@ -65,7 +71,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-08",
@@ -75,7 +83,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-10",
@@ -85,7 +95,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-13",
@@ -95,7 +107,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         }
       ],
       "counted": 6,
@@ -122,6 +136,8 @@
       "source_fee": 600000,
       "fee_overridden": false,
       "price_source": "group",
+      "price_student_text": null,
+      "group_price_missing": false,
       "price_changed": false,
       "price_steps": [],
       "no_price_lessons": null,
@@ -137,7 +153,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-17",
@@ -147,7 +165,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-20",
@@ -157,7 +177,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-22",
@@ -167,7 +189,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-24",
@@ -177,7 +201,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         },
         {
           "date": "2026-10-27",
@@ -187,7 +213,9 @@
           "divisor": 12,
           "price": 600000,
           "price_source": "group",
-          "cover": "money"
+          "cover": "money",
+          "student_price": null,
+          "group_missing": false
         }
       ],
       "counted": 6,
@@ -298,6 +326,10 @@
   "source_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
   "pay_basis": "paid",
   "pay_basis_words": "за оплаченные уроки",
+  "price_base": "student",
+  "price_base_words": "процент от цены ученика",
+  "pay_header_words": "",
+  "price_header_hint": "",
   "stale": false,
   "note": null,
   "created_by_name": null,

@@ -203,6 +203,17 @@
       "Allocation": {
         "description": "A piece of one payment in one segment (\"where the money went\").",
         "properties": {
+          "advanceText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advancetext"
+          },
           "amount": {
             "title": "Amount",
             "type": "integer"
@@ -275,7 +286,8 @@
           "closes",
           "label",
           "price",
-          "segment_remaining_after"
+          "segment_remaining_after",
+          "advanceText"
         ],
         "title": "Allocation",
         "type": "object"
@@ -764,6 +776,21 @@
           },
           "pay_basis_words": {
             "title": "Pay Basis Words",
+            "type": "string"
+          },
+          "pay_header_words": {
+            "default": "",
+            "title": "Pay Header Words",
+            "type": "string"
+          },
+          "price_base": {
+            "default": "student",
+            "title": "Price Base",
+            "type": "string"
+          },
+          "price_base_words": {
+            "default": "процент от цены ученика",
+            "title": "Price Base Words",
             "type": "string"
           },
           "sheets": {
@@ -2040,6 +2067,18 @@
             "title": "As Of",
             "type": "string"
           },
+          "lessonNotMarked": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessonnotmarked"
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/LeaveMembership"
@@ -2050,7 +2089,8 @@
         },
         "required": [
           "as_of",
-          "memberships"
+          "memberships",
+          "lessonNotMarked"
         ],
         "title": "LeavePreview",
         "type": "object"
@@ -2330,6 +2370,11 @@
             "title": "Group Name",
             "type": "string"
           },
+          "group_price_missing": {
+            "default": false,
+            "title": "Group Price Missing",
+            "type": "boolean"
+          },
           "include_unpaid": {
             "default": false,
             "title": "Include Unpaid",
@@ -2431,6 +2476,17 @@
             },
             "title": "Price Steps",
             "type": "array"
+          },
+          "price_student_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Student Text"
           },
           "source_fee": {
             "anyOf": [
@@ -2703,6 +2759,11 @@
             ],
             "title": "Divisor"
           },
+          "group_missing": {
+            "default": false,
+            "title": "Group Missing",
+            "type": "boolean"
+          },
           "lesson_id": {
             "title": "Lesson Id",
             "type": "string"
@@ -2743,6 +2804,17 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "student_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Price"
           }
         },
         "required": [
@@ -3343,12 +3415,27 @@
             "title": "Pay Basis Words",
             "type": "string"
           },
+          "pay_header_words": {
+            "default": "",
+            "title": "Pay Header Words",
+            "type": "string"
+          },
           "period_end": {
             "title": "Period End",
             "type": "string"
           },
           "period_start": {
             "title": "Period Start",
+            "type": "string"
+          },
+          "price_base": {
+            "default": "student",
+            "title": "Price Base",
+            "type": "string"
+          },
+          "price_base_words": {
+            "default": "процент от цены ученика",
+            "title": "Price Base Words",
             "type": "string"
           },
           "teachers": {
@@ -10259,6 +10346,11 @@
             "title": "Pay Basis Words",
             "type": "string"
           },
+          "pay_header_words": {
+            "default": "",
+            "title": "Pay Header Words",
+            "type": "string"
+          },
           "payout": {
             "anyOf": [
               {
@@ -10287,6 +10379,21 @@
           },
           "period_start": {
             "title": "Period Start",
+            "type": "string"
+          },
+          "price_base": {
+            "default": "student",
+            "title": "Price Base",
+            "type": "string"
+          },
+          "price_base_words": {
+            "default": "процент от цены ученика",
+            "title": "Price Base Words",
+            "type": "string"
+          },
+          "price_header_hint": {
+            "default": "",
+            "title": "Price Header Hint",
             "type": "string"
           },
           "revision": {

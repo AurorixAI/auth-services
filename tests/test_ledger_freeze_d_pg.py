@@ -740,3 +740,21 @@ def test_d14_3_a_payment_that_is_created_has_no_debt_to_confirm_and_the_same_key
     assert two.json()["detail"]["payment_id"] == one.json()["payment"]["id"]
     world.db.expire_all()
     assert world.db.query(StudentPayment).filter_by(student_id=s.id, amount=50_000).count() == 1
+
+
+def test_d11_8_the_invariant_a_day_off_changes_no_account_of_a_group_with_a_paid_series_and_a_held_lesson(world, fixed_today):
+    # the invariant of the acceptance of Б (п. 1) with a group that has a PAID series and a held lesson of it: the account of the student (charged, debt, advance, paid, paid until, the sums of the periods) is the same before and
+    # after a day off on the HELD lesson (18.11, written 19.11), and after a day off on the FUTURE lesson (25.11, written 20.11) it differs by exactly the lesson the day off cancels (100 000) - that is the ONE line that moves.
+    from tests.test_ledger_freeze_g2_pg import snapshot
+
+    g, alia = alia_only(world, fixed_today)
+    wed = decided_paid(world, fixed_today, g, "add")
+    hold(world, fixed_today, g, wed, D(2026, 11, 18), owner(world), [alia])
+    fixed_today(D(2026, 11, 19))
+    pairs = [("alia", alia, g)]
+    before = snapshot(world, pairs, D(2026, 11, 19))
+    day_off(world, fixed_today, "2026-11-18", D(2026, 11, 19))
+    assert snapshot(world, pairs, D(2026, 11, 19)) == before
+    day_off(world, fixed_today, "2026-11-25", D(2026, 11, 20))
+    after = snapshot(world, pairs, D(2026, 11, 21))["alia"]
+    assert (before["alia"][0], after[0]) == (before["alia"][0], before["alia"][0] - 100_000)          # charged: the future lesson of the day off is not charged any more
