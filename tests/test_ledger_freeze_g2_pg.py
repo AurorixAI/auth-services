@@ -563,3 +563,22 @@ def test_algo58_no_address_of_the_application_with_a_bad_code_answers_500(world)
             if r.status_code >= 500:
                 broken.append((url, r.status_code))
     assert seen >= 20 and broken == [], broken
+
+
+# ---------------------------------------------------------------------------------------------------------------- п. 13: Excel выписки со строкой «Новые уроки»
+def test_g2_13_the_file_of_the_statement_has_the_new_lessons_row_in_the_words_of_the_site(world, fixed_today):
+    # hand: «платно»: 2 x 100 000 = 200 000.  The statement of the site (JSON) has the row «Новые уроки» with the sub-line «ср 18.11, ср 25.11 · 2 × 100 000»; the file says the same words in its cells (a file has plain spaces for the no-break ones of the site: ``xlsx_style.plain``; the cost 200 000 in the row).
+    import io
+
+    from openpyxl import load_workbook
+
+    g, alia = alia_only(world, fixed_today)
+    decided_paid(world, fixed_today, g, "add")
+    fixed_today(D(2026, 11, 14))
+    base = f"{API}/org/memberships/{membership(world, alia, g).id}/statement"
+    site = owner(world).get(base).json()
+    (row,) = [r for r in site["rows"] if r["type"] == "charge" and r["title"] == "Новые уроки"]
+    r = owner(world).get(f"{base}/export", params={"format": "xlsx"})
+    assert r.status_code == 200, r.text[:200]
+    cells = [(c.value) for sheet_row in load_workbook(io.BytesIO(r.content)).active.iter_rows() for c in sheet_row if c.value is not None]
+    assert any(isinstance(c, str) and row["sub"].replace("\u00a0", " ") in c for c in cells) and any(isinstance(c, str) and c.startswith("Новые уроки") for c in cells) and 200_000 in cells, ([repr(c) for c in cells if isinstance(c, str) and "18.11" in c], repr(row["sub"]))
