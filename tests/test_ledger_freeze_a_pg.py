@@ -9,7 +9,7 @@ import pytest
 
 from src.auth.service import AuthService
 from tests.money1b_helpers import account, add, clock_at, fresh_student, set_schedule, slot
-from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
+from tests.pg_world import ensure_billing, give_group_price, make_client, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_payments_service_pg import pay
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block  # noqa: F401  (fixture)
 
@@ -279,7 +279,11 @@ def test_the_seam_a_held_lesson_outside_the_price_of_the_student_waits_for_a_dec
     g = stand(world, fixed_today)
     alia = student(world, fixed_today, g, "Аля", D(2026, 11, 11), pay_from="2026-11-11")
     paid(world, fixed_today, alia, g, 500_000, D(2026, 11, 11))
-    wed = written_down(world, fixed_today, g, D(2026, 11, 14), "2026-11-18")
+    # LEDGER-FREEZE В3: the seam of the part А is replaced by the DECISION of the series: the owner's own choice is recorded at once (the default: not paid, see В-1), a series added by the TEACHER waits (``wait``) - the state this test is about
+    fixed_today(D(2026, 11, 14))
+    r = make_client(world, user=world.teacher).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": 3, "startTime": "15:00", "endTime": "16:00", "validFrom": "2026-11-18", "format": "offline"})
+    assert r.status_code == 201, r.text
+    wed = r.json()["id"]
     fixed_today(D(2026, 11, 27))
     lesson(world, D(2026, 11, 12), {alia: "present"}, group=g, lesson_id=THU)
     lesson(world, D(2026, 11, 18), {alia: "present"}, group=g, lesson_id=wed)

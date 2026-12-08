@@ -125,6 +125,11 @@ def test_payroll_pays_the_substitute_that_b_resolved_with_the_price_of_a(w, cloc
         assert (mark["date"], mark["state"]) == ("2026-10-21", "undecided")
         assert line["amount"] == 0
     assert sd["total_amount"] == 0
+    # LEDGER-FREEZE В3: the owner decides ONCE for the series - «в зарплату включить» - and the pairs are paid as ordinary held lessons: 600 000 / 12 * 30 % = 15 000 per student, 45 000 in all (the number this test had before the part А)
+    decided = client(w, "owner").post(f"{API}/org/groups/{w.G1.id}/series/lesson-l2/decision", json={"payroll": "include"})
+    assert decided.status_code == 200 and decided.json()["payroll"] == "include", decided.text
+    sd = sheet_of(w, w.D)
+    assert [(line["marks"][0]["state"], line["amount"]) for line in sd["lines"]] == [("counted", 15_000)] * 3 and sd["total_amount"] == 45_000
     sa = sheet_of(w, w.A)
     dates = {m["date"] for line in sa["lines"] for m in line["marks"]}
     assert "2026-10-21" not in dates and dates >= {"2026-10-12", "2026-10-14", "2026-10-19"}
@@ -140,6 +145,7 @@ def test_payroll_hooks_of_a_name_the_sheets_of_both_teachers_and_never_lock(w, c
     w.db.add(PayrollRate(org_id=w.org.id, teacher_id=w.D.id, lesson_type="group", percent=30, valid_from=date(2020, 1, 1)))
     w.db.commit()
     own = client(w, "owner")
+    assert own.post(f"{API}/org/groups/{w.G1.id}/series/lesson-l2/decision", json={"payroll": "include"}).status_code == 200      # LEDGER-FREEZE В3: a sheet is not saved while a new series waits for the decision of the payroll
     fp = sheet_of(w, w.A)["source_fingerprint"]
     saved = own.post(f"{API}/org/payroll/sheets", json={"month": "2026-10", "teacher_id": str(w.A.id), "expected_fingerprint": fp})
     assert saved.status_code == 201, saved.text
@@ -383,8 +389,8 @@ def test_the_linear_chain_composes_the_check_constraints_of_a_and_b(monkeypatch)
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["lf1a2b3c4d5e"]                              # K3 (demo request steps) on top of #159, W1 on top of PAY-F, on top of the console pack, the IA fix pack (student journal) and LOGIC-B2
-    assert [r.revision for r in script.walk_revisions()][:31] == ["lf1a2b3c4d5e", "rm1a2b3c4d5e", "pb1a2b3c4d5e", "lr3a2b3c4d5e", "lr2a2b3c4d5e", "lr1a2b3c4d5e", "mm22a1b2c3d4", "mm21a1b2c3d4", "mg13a1b2c3d4", "mg12a1b2c3d4", "mv5a1b2c3d4", "mv6a1b2c3d4", "mv1a1b2c3d4", "mn1b2b3c4d5e", "mn1a2b3c4d5", "wca1b2c3d4e5", "wb4a1b2c3d4e5", "k4a1b2c3d4e5", "k2b1b2c3d4e5", "k2a1b2c3d4e5", "k3a1b2c3d4e5", "p159a1b2c3d4", "p154a1b2c3d4", "p157a1b2c3d4", "w1a2b3c4d5e", "pf1a2b3c4d5", "cn1a2b3c4d5", "sa1b2c3d4e5", "lb3c4d5e6f7", "lb2b3c4d5e6", "lb1a2b3c4d5"]
+    assert script.get_heads() == ["lf2b3c4d5e6f"]                              # K3 (demo request steps) on top of #159, W1 on top of PAY-F, on top of the console pack, the IA fix pack (student journal) and LOGIC-B2
+    assert [r.revision for r in script.walk_revisions()][:32] == ["lf2b3c4d5e6f", "lf1a2b3c4d5e", "rm1a2b3c4d5e", "pb1a2b3c4d5e", "lr3a2b3c4d5e", "lr2a2b3c4d5e", "lr1a2b3c4d5e", "mm22a1b2c3d4", "mm21a1b2c3d4", "mg13a1b2c3d4", "mg12a1b2c3d4", "mv5a1b2c3d4", "mv6a1b2c3d4", "mv1a1b2c3d4", "mn1b2b3c4d5e", "mn1a2b3c4d5", "wca1b2c3d4e5", "wb4a1b2c3d4e5", "k4a1b2c3d4e5", "k2b1b2c3d4e5", "k2a1b2c3d4e5", "k3a1b2c3d4e5", "p159a1b2c3d4", "p154a1b2c3d4", "p157a1b2c3d4", "w1a2b3c4d5e", "pf1a2b3c4d5", "cn1a2b3c4d5", "sa1b2c3d4e5", "lb3c4d5e6f7", "lb2b3c4d5e6", "lb1a2b3c4d5"]
     name = "a5_auth_chain_migrations"
     url_base = make_url(base)
     admin = create_engine(url_base.set(database="postgres"), isolation_level="AUTOCOMMIT", connect_args=utc_connect_args(base))
@@ -422,7 +428,7 @@ def test_the_linear_chain_composes_the_check_constraints_of_a_and_b(monkeypatch)
             assert not any(f"'{v}'" in d for v in A_VALUES[table] + B_VALUES[table]), (table, d)
         command.upgrade(config, "head")
         with eng.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "lf1a2b3c4d5e"
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "lf2b3c4d5e6f"
     finally:
         eng.dispose()
         with admin.connect() as c:
