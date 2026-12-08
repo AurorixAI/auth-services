@@ -118,7 +118,7 @@ def test_pb1_sits_on_lr3_and_the_revision_of_the_remarks_on_top_of_it():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(config())
-    assert script.get_heads() == ["rm1a2b3c4d5e"] and script.get_revision("rm1a2b3c4d5e").down_revision == HEAD and script.get_revision(HEAD).down_revision == BEFORE
+    assert script.get_heads() == ["lf1a2b3c4d5e"] and script.get_revision("rm1a2b3c4d5e").down_revision == HEAD and script.get_revision(HEAD).down_revision == BEFORE
 
 
 @pytest.mark.parametrize("settings", ['{"policy": null}', '{"policy": null, "payroll": {"divisor": 12}}', 'null'], ids=["policy-json-null", "policy-null-and-other-keys", "settings-json-null"])

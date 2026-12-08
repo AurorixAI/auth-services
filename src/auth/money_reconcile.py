@@ -14,6 +14,10 @@ R3 round: the checks verify the CALCULATION, not only its shape, and a check tha
   compared by date: that date moves with every held lesson) - also with the price of the group, its schedule, a day off, an excuse, a lesson cancelled / returned / held, a pause, a change of
   the settings of the centre.  The first night only takes the snapshot;
   Money-2: the gross sum of the payments moves ONLY by the payments added minus the payments cancelled since the baseline of the rows (by id) - not by «some event happened that night»;
+* I-7 (LEDGER-FREEZE А5) a CLOSED calculation (a membership with no open stay) does not move: its charged / debt / advance of the night equal those of the last night, unless a record of the paths of the money (a payment, a
+  refund, a forgiveness and their cancels, a pause, an excuse, a mark, a day off, a cancellation kind, an opening balance, the start of the accounting, a price, a return to the group, an undo of a leaving, a line of a
+  correction of the past) of the membership or of its family (the transfers) was made after the last night.  The first night after the release only writes the numbers (no finding).  An edit of the SCHEDULE explains
+  nothing here - the schedule written later must not move a closed calculation (that is the point of the rule);
 * I-5 the immutable money rows (payments, refunds, write-offs, openings, transfers, payouts, rates) are compared row by row with the baseline of the last night (``money_reconcile_rows.py``);
 * I-3 a SAVED payroll sheet: its total is the sum of its lines (every saved sheet); and for a CLOSED month (the sheet saved after the month ended) - no line pays without a counted mark, no mark
   pays a lesson that was not held, and the fresh total of the month, recalculated by the payroll itself, equals the saved one (a drift is a teacher who is paid less or more than the data says);
@@ -40,8 +44,8 @@ from sqlalchemy import func, or_, text, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
 
 from src.models.auth import (
-    AttendanceExcuse, Group, GroupAttendance, GroupPrice, GroupScheduleOneOffLesson, GroupScheduleOverride, MembershipOpeningBalance, MembershipPause, MembershipPriceOverride,
-    MembershipTransfer, MoneyReconcileCentre, MoneyReconcileFinding, MoneyReconcileRun, MoneyReconcileSnapshot, Organization, OrgDayOff, PayrollSheet, StudentGroup, StudentPayment,
+    AttendanceExcuse, Group, GroupAttendance, GroupAudit, GroupPrice, GroupScheduleOneOffLesson, GroupScheduleOverride, MembershipOpeningBalance, MembershipPause, MembershipPriceOverride,
+    MembershipTransfer, MoneyReconcileCentre, MoneyReconcileFinding, MoneyReconcileRun, MoneyReconcileSnapshot, Organization, OrgDayOff, OrgMoneyAudit, PayrollSheet, StudentGroup, StudentPayment,
     StudentRefund, StudentWriteoff, User,
 )
 from src.models.platform import PlatformStaff
@@ -64,6 +68,7 @@ INVARIANT_TEXT = {
     "I-4": "в закрытом месяце остался урок без отметки",
     "I-5": "запись денег изменена, удалена или отменена мимо журнала",
     "I-6": "пробная запись меняет счёт не так, как должна",
+    "I-7": "закрытый расчёт изменился без записи",
 }
 ROW_CODE_TEXT = {
     "changed": "запись изменена на месте", "deleted": "запись удалена", "reopened": "недопустимый переход записи (отмена снята или изменена)",
@@ -212,6 +217,24 @@ def check_paid_until(org_id: UUID, membership_id: Any, before: Optional[Coverage
                  {"covered_through": [before[0].isoformat() if before[0] else None, now[0].isoformat() if now[0] else None], "lessons_covered": [before[1], now[1]], "paid": [before[2], now[2]]})
 
 
+Closed = Tuple[int, int, int]            # (charged, debt, advance) of a closed membership
+
+
+def closed_numbers(ledger, stays: Sequence[Any]) -> Optional[Closed]:
+    """The numbers I-7 keeps: only for a membership that has stays and NO open one (a closed calculation); ``None`` for a membership that is still in its group."""
+    if not stays or any(s.last is None for s in stays):
+        return None
+    return (int(ledger.charged), int(ledger.debt), int(ledger.advance))
+
+
+def check_closed(org_id: UUID, membership_id: Any, before: Optional[Closed], now: Optional[Closed], explained: bool) -> Optional[Found]:
+    """I-7: a closed calculation moved since the last night and no record of the paths of the money explains it.  No numbers of the last night (the first night after the release, the membership was open) -> nothing to compare."""
+    if before is None or now is None or before == now or explained:
+        return None
+    return Found(org_id, "I-7", f"membership:{membership_id}", str(membership_id), None, before[0], now[0],
+                 {"charged": [before[0], now[0]], "debt": [before[1], now[1]], "advance": [before[2], now[2]]})
+
+
 # ====================================================================================================== pure checks: I-3
 def check_sheet_total(org_id: UUID, sheet_id: Any, month: str, lines: Sequence[Dict[str, Any]], total: int) -> Optional[Found]:
     """I-3 (a): the total of a saved sheet is the sum of its lines."""
@@ -290,9 +313,12 @@ def _latest(into: Dict[Any, datetime], key: Any, moment: Optional[datetime]) -> 
         into[key] = moment
 
 
-def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime]) -> Tuple[set, set]:
+def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime], record_out: Optional[set] = None) -> Tuple[set, set]:
     """``(money_explained, coverage_explained)``: the memberships with a record created / cancelled after their snapshot.  MONEY records move the gross payments; anything that can lawfully move what
-    the payments COVER (the price of the group, its schedule, a day off, an excuse, a lesson cancelled / returned / held, the settings of the centre) moves the coverage."""
+    the payments COVER moves the coverage - and only a record that changes the money of THIS student (LEDGER-FREEZE А5, I-2): the price of his group, a lesson the centre cancelled, HIS mark, HIS excuse, his pause, payment and
+    the like, an edit of the schedule that acts on or after the day of his snapshot (a lesson written down into the past changes nothing of an agreed period), a day off, the settings of the centre; NOT any record of the attendance of
+    the group, NOT ``Group.updated_at``.  ``record_out`` (when given) receives the memberships for which a record of the paths of the money has been made after their snapshot (the explanation of I-7: the same events WITHOUT
+    the edits of the schedule - a closed calculation never moves with the schedule): the memberships of the family (the transfers) included."""
     if not since_by_membership:
         return set(), set()
     oldest = min(since_by_membership.values())
@@ -312,32 +338,56 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
         for member in (src, dst):
             _latest(money, member, created)
             _latest(money, member, voided)
-    groups = {m: g for m, g in db.query(StudentGroup.id, StudentGroup.group_id).filter(StudentGroup.id.in_(ids)).all()}
+    groups: Dict[UUID, UUID] = {}
+    students: Dict[UUID, UUID] = {}
+    for membership_id, group_id, student_id in db.query(StudentGroup.id, StudentGroup.group_id, StudentGroup.student_id).filter(StudentGroup.id.in_(ids)).all():
+        groups[membership_id], students[membership_id] = group_id, student_id
     for membership_id, joined, left in db.query(StudentGroup.id, StudentGroup.joined_at, StudentGroup.left_at).filter(StudentGroup.id.in_(ids)).all():
         _latest(money, membership_id, joined)
         _latest(money, membership_id, left)
 
-    # ---- what moves the coverage but not the gross payments: per group, and for the whole centre
+    # the journal of decisions names a membership in its lines (a pause moved or taken off, a leaving and its cancel, an opening balance, a price of the membership): a record of the money of THAT membership even when the row itself is edited in place
+    wanted = [str(i) for i in ids]
+    for membership_id, created in db.query(GroupAudit.snapshot["membership_id"].astext, GroupAudit.created_at).filter(
+            GroupAudit.org_id == org_id, GroupAudit.created_at > oldest, GroupAudit.snapshot["membership_id"].astext.in_(wanted)).all():
+        _latest(money, UUID(membership_id), created)
+
+    # ---- what moves the coverage but not the gross payments: per group (the price, a lesson the centre cancelled), per student (his marks, his excuses), the edits of the schedule (a day of effect), and for the whole centre
     group_ids = set(groups.values())
     by_group: Dict[UUID, datetime] = {}
+    his: Dict[UUID, datetime] = {}                                    # membership -> the last record of HIS mark / HIS excuse
+    schedule: List[Tuple[UUID, datetime, str]] = []                   # (group, when written, the first day it acts on)
     if group_ids:
+        by_student = {(groups[m], students[m]): m for m in ids if m in groups}
         for group_id, moment in db.query(GroupPrice.group_id, func.max(GroupPrice.created_at)).filter(GroupPrice.group_id.in_(group_ids), GroupPrice.created_at > oldest).group_by(GroupPrice.group_id).all():
             _latest(by_group, group_id, moment)
-        for group_id, moment in db.query(GroupScheduleOverride.group_id, func.max(func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at))).filter(
-                GroupScheduleOverride.group_id.in_(group_ids), func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at) > oldest).group_by(GroupScheduleOverride.group_id).all():
-            _latest(by_group, group_id, moment)
-        for group_id, moment in db.query(GroupScheduleOneOffLesson.group_id, func.max(func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at))).filter(
-                GroupScheduleOneOffLesson.group_id.in_(group_ids), func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at) > oldest).group_by(GroupScheduleOneOffLesson.group_id).all():
-            _latest(by_group, group_id, moment)
-        for group_id, moment in db.query(GroupAttendance.group_id, func.max(func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at))).filter(
-                GroupAttendance.group_id.in_(group_ids), func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at) > oldest).group_by(GroupAttendance.group_id).all():
-            _latest(by_group, group_id, moment)
-        for group_id, moment in db.query(GroupAttendance.group_id, func.max(func.coalesce(AttendanceExcuse.reviewed_at, AttendanceExcuse.reason_at))).join(
+        for group_id, effective, moment in db.query(GroupScheduleOverride.group_id, GroupScheduleOverride.effective_date, func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at)).filter(
+                GroupScheduleOverride.group_id.in_(group_ids), func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at) > oldest).all():
+            schedule.append((group_id, moment, effective))
+        for group_id, lesson_date, moment in db.query(GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.lesson_date, func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at)).filter(
+                GroupScheduleOneOffLesson.group_id.in_(group_ids), func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at) > oldest).all():
+            schedule.append((group_id, moment, lesson_date))
+        for group_id, snapshot, moment in db.query(GroupAudit.group_id, GroupAudit.snapshot, GroupAudit.created_at).filter(
+                GroupAudit.group_id.in_(group_ids), GroupAudit.action == "lesson_added", GroupAudit.created_at > oldest).all():
+            schedule.append((group_id, moment, str((snapshot or {}).get("validFrom") or "0001-01-01")))
+        for group_id, status, records, roster, moment in db.query(GroupAttendance.group_id, GroupAttendance.status, GroupAttendance.records, GroupAttendance.roster_snapshot, func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at)).filter(
+                GroupAttendance.group_id.in_(group_ids), func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at) > oldest).all():
+            if status == "cancelled":
+                _latest(by_group, group_id, moment)                   # a lesson the centre cancelled / returned moves the deduction of every student of the group
+                continue
+            named = {str(k) for k in (records or {})} | {str(r.get("student_id")) for r in (roster or ()) if isinstance(r, dict)}
+            for student_id in named:
+                try:
+                    member = by_student.get((group_id, UUID(student_id)))
+                except ValueError:
+                    continue
+                if member is not None:
+                    _latest(his, member, moment)
+        for group_id, student_id, moment in db.query(GroupAttendance.group_id, AttendanceExcuse.student_id, func.coalesce(AttendanceExcuse.reviewed_at, AttendanceExcuse.reason_at)).join(
                 AttendanceExcuse, AttendanceExcuse.attendance_id == GroupAttendance.id).filter(
-                GroupAttendance.group_id.in_(group_ids), func.coalesce(AttendanceExcuse.reviewed_at, AttendanceExcuse.reason_at) > oldest).group_by(GroupAttendance.group_id).all():
-            _latest(by_group, group_id, moment)
-        for group_id, moment in db.query(Group.id, Group.updated_at).filter(Group.id.in_(group_ids), Group.updated_at > oldest).all():
-            _latest(by_group, group_id, moment)
+                GroupAttendance.group_id.in_(group_ids), func.coalesce(AttendanceExcuse.reviewed_at, AttendanceExcuse.reason_at) > oldest).all():
+            if (member := by_student.get((group_id, student_id))) is not None:
+                _latest(his, member, moment)
     centre: Optional[datetime] = None
     for created, voided in db.query(OrgDayOff.created_at, OrgDayOff.voided_at).filter(OrgDayOff.org_id == org_id, or_(OrgDayOff.created_at > oldest, OrgDayOff.voided_at > oldest)).all():
         for moment in (created, voided):
@@ -346,6 +396,9 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
     org_moment = db.query(Organization.updated_at).filter(Organization.id == org_id).scalar()
     if org_moment is not None and org_moment > oldest and (centre is None or org_moment > centre):
         centre = org_moment
+    audited = db.query(func.max(OrgMoneyAudit.occurred_at)).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.occurred_at > oldest).scalar()      # a change of the way the centre counts the money (and the lines of a correction of the past)
+    if audited is not None and (centre is None or audited > centre):
+        centre = audited
 
     # Money-1 R3 code №9: the «оплачено до» / the money of a membership that came by a TRANSFER is derived from the facts of the groups it came from (the paid days of their openings, their payments, pauses): a
     # lawful correction there moves the coverage here without a record on this membership - it explains it (the sources of the sources too)
@@ -378,10 +431,17 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
 
     # a transfer names BOTH its ends: the receiving membership born after the last night has no snapshot - nothing to explain there (its event still explains the source through the loop above)
     money_explained = {m for m, moment in money.items() if m in since_by_membership and moment > since_by_membership[m]}
-    coverage_explained = set(money_explained) | {m for m, moment in via_sources.items() if moment > since_by_membership[m]}
+    recorded = set(money_explained) | {m for m, moment in via_sources.items() if moment > since_by_membership[m]}
     for membership_id, since in since_by_membership.items():
-        if (by_group.get(groups.get(membership_id)) or since) > since or (centre is not None and centre > since):
-            coverage_explained.add(membership_id)
+        if (by_group.get(groups.get(membership_id)) or since) > since or (his.get(membership_id) or since) > since or (centre is not None and centre > since):
+            recorded.add(membership_id)
+    coverage_explained = set(recorded)
+    for membership_id, since in since_by_membership.items():
+        first_day = bc.utc_to_business_date(since).isoformat()
+        if any(g == groups.get(membership_id) and moment > since and effective >= first_day for g, moment, effective in schedule):
+            coverage_explained.add(membership_id)       # an edit of the schedule acts on the coming days of HIS group: it moves what he has paid for (a past day is no longer his to move)
+    if record_out is not None:
+        record_out.update(recorded)
     return money_explained, coverage_explained
 
 
@@ -401,9 +461,10 @@ def _row_sums(db, org_id: UUID, ids: List[UUID]) -> Dict[UUID, RowSums]:
 
 
 def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: Optional[List[Tuple[Any, Optional[date], Optional[int], Optional[int]]]] = None,
-                  plan: Optional[List[Tuple[UUID, "mrows.RowVerdict"]]] = None, gaps: Optional[Dict[str, int]] = None, info: Optional[List[Found]] = None) -> List[Found]:
+                  plan: Optional[List[Tuple[UUID, "mrows.RowVerdict"]]] = None, gaps: Optional[Dict[str, int]] = None, info: Optional[List[Found]] = None,
+                  closed: Optional[Dict[UUID, Closed]] = None) -> List[Found]:
     """All five checks over one centre.  ``snapshots`` (when given) is filled with the new ``(membership_id, covered_through, lessons_covered, paid)`` for ``run`` to store; ``plan`` with the
-    comparison of the money rows (what ``run`` writes to the baseline); ``gaps`` with what the night could not check, by reason; ``info`` with the information findings (told, not counted)."""
+    comparison of the money rows (what ``run`` writes to the baseline); ``gaps`` with what the night could not check, by reason; ``info`` with the information findings (told, not counted); ``closed`` (when given) with the new ``{membership: (charged, debt, advance)}`` of the CLOSED memberships (I-7) for ``run`` to store."""
     from .payments_service import PaymentService
 
     today = today or bc.business_today()
@@ -419,7 +480,8 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
     # ---- I-1 and I-2: the ledgers (the way the screens show them: with the deduction for the lessons the centre cancelled)
     memberships = [m for (m,) in db.query(StudentGroup.id).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == org_uuid).all()]
     old = {s.membership_id: s for s in db.query(MoneyReconcileSnapshot).filter(MoneyReconcileSnapshot.org_id == org_uuid).all()}
-    _, coverage_explained = _explaining_events(db, org_uuid, {m: s.taken_at for m, s in old.items()})
+    recorded: set = set()
+    _, coverage_explained = _explaining_events(db, org_uuid, {m: s.taken_at for m, s in old.items()}, recorded)
     loader = PaymentService(db)._loader(str(org_uuid), recalc=True)
     confirmed = ri.confirmed_lines(db, org_uuid) if info is not None else {}
     for start in range(0, len(memberships), LOADER_CHUNK):
@@ -446,6 +508,12 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
                 found.append(item)
             if snapshots is not None:
                 snapshots.append((mid, now[0], now[1], now[2]))
+            shut = closed_numbers(ledger, entry.inp.stays)
+            last = (old[mid].closed_charged, old[mid].closed_debt, old[mid].closed_advance) if mid in old and old[mid].closed_charged is not None else None
+            if (item := check_closed(org_uuid, mid, last, shut, mid in recorded)) is not None:
+                found.append(item)
+            if closed is not None and shut is not None:
+                closed[mid] = shut
 
     periods = ClosedPeriods.of(db, org_uuid)
     # ---- I-3: the saved sheets
@@ -675,6 +743,7 @@ def _run_locked(db, *, apply: bool, mail: bool, today: Optional[date], budget_se
     told: List[Found] = []                                   # the information findings of all the centres (Б6.1): in the answer, not in the table, not in the letter
     snapshots: Dict[UUID, List[Tuple[Any, Optional[date], Optional[int], Optional[int]]]] = {}
     plans: Dict[UUID, "mrows.RowVerdict"] = {}
+    closed_of: Dict[UUID, Dict[UUID, Closed]] = {}           # centre -> the numbers of its closed memberships of the night (I-7)
     read_at: Dict[UUID, datetime] = {}                       # the moment each centre began to be read: the snapshot is «as of» it, not of the end of the run (a record made while the run goes is NEWER than the snapshot)
     per_centre: Dict[UUID, int] = {}
     failed: List[str] = []
@@ -688,13 +757,15 @@ def _run_locked(db, *, apply: bool, mail: bool, today: Optional[date], budget_se
             read_at[org_id] = bc.utc_now()
             _read_only(db)
             snaps: List[Tuple[Any, Optional[date], Optional[int], Optional[int]]] = []
+            shut: Dict[UUID, Closed] = {}
             plan: List[Tuple[UUID, "mrows.RowVerdict"]] = []
             centre_gaps: Dict[str, int] = {}
             centre_told: List[Found] = []
-            mine = reconcile_org(db, org_id, today, snapshots=snaps, plan=plan, gaps=centre_gaps, info=centre_told)
+            mine = reconcile_org(db, org_id, today, snapshots=snaps, plan=plan, gaps=centre_gaps, info=centre_told, closed=shut)
             findings.extend(mine)
             told.extend(centre_told)
             snapshots[org_id] = snaps
+            closed_of[org_id] = shut
             plans[org_id] = plan[0][1]
             for reason, count in centre_gaps.items():          # only a centre that WAS checked adds to the counters (a failed one is named as failed)
                 _gap(not_checked, reason, count)
@@ -733,7 +804,7 @@ def _run_locked(db, *, apply: bool, mail: bool, today: Optional[date], budget_se
                                     rows_checked=org_id in plans))
     for org_id, verdict in plans.items():
         mrows.store(db, org_id, run_row.id, verdict, read_at[org_id])
-    _store_snapshots(db, snapshots, read_at)
+    _store_snapshots(db, snapshots, read_at, closed_of)
     if mail:
         run_row.mail_status = _mail(findings, new_count, failed, run_row.id, why)
         out["mail"] = run_row.mail_status
@@ -763,15 +834,17 @@ def _failed_text(failed: List[str], why: Dict[str, str]) -> str:
     return head
 
 
-def _store_snapshots(db, snapshots: Dict[UUID, List[Tuple[Any, Optional[date], Optional[int], Optional[int]]]], taken: Dict[UUID, datetime]) -> None:
+def _store_snapshots(db, snapshots: Dict[UUID, List[Tuple[Any, Optional[date], Optional[int], Optional[int]]]], taken: Dict[UUID, datetime], closed: Optional[Dict[UUID, Dict[UUID, Closed]]] = None) -> None:
     """One upsert per chunk (no ``get`` per membership); a centre that could not be checked has no snapshot of the night, so its next night is compared with its last good one."""
     for org_id, rows in snapshots.items():
         for start in range(0, len(rows), 1000):
-            values = [{"membership_id": m, "org_id": org_id, "covered_through": through, "lessons_covered": lessons, "paid": paid, "taken_at": taken[org_id]} for m, through, lessons, paid in rows[start:start + 1000]]
+            shut = (closed or {}).get(org_id, {})
+            values = [{"membership_id": m, "org_id": org_id, "covered_through": through, "lessons_covered": lessons, "paid": paid, "taken_at": taken[org_id],
+                       "closed_charged": (shut.get(m) or (None,) * 3)[0], "closed_debt": (shut.get(m) or (None,) * 3)[1], "closed_advance": (shut.get(m) or (None,) * 3)[2]} for m, through, lessons, paid in rows[start:start + 1000]]
             insert = pg_insert(MoneyReconcileSnapshot).values(values)
             db.execute(insert.on_conflict_do_update(index_elements=[MoneyReconcileSnapshot.membership_id], set_={
                 "covered_through": insert.excluded.covered_through, "lessons_covered": insert.excluded.lessons_covered, "paid": insert.excluded.paid, "taken_at": insert.excluded.taken_at,
-                "org_id": insert.excluded.org_id}))
+                "org_id": insert.excluded.org_id, "closed_charged": insert.excluded.closed_charged, "closed_debt": insert.excluded.closed_debt, "closed_advance": insert.excluded.closed_advance}))
 
 
 def _previous_findings(db, org_ids: List[UUID]) -> Dict[Tuple[UUID, str, str], Tuple[Dict[str, Any], Optional[int]]]:

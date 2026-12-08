@@ -172,7 +172,7 @@ def test_the_chain_ends_at_the_remarks():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(config())
-    assert script.get_heads() == [HEAD] and script.get_revision(HEAD).down_revision == BEFORE
+    assert script.get_heads() == ["lf1a2b3c4d5e"] and script.get_revision(HEAD).down_revision == BEFORE
 
 
 def test_the_open_no_lesson_remark_is_one_per_centre_author_and_month(engine):

@@ -118,11 +118,13 @@ def test_payroll_pays_the_substitute_that_b_resolved_with_the_price_of_a(w, cloc
 
     sd = sheet_of(w, w.D)
     assert sorted(line["student_id"] for line in sd["lines"]) == sorted(str(s.id) for s in (w.s1, w.s2, w.s3))
+    # LEDGER-FREEZE А1.7: the Wednesday slot ``lesson-l2`` was written down (validFrom 14.10) AFTER the agreement of the October period of these students (01.10): its lesson is OUTSIDE their price - for the student it costs nothing,
+    # for the teacher it «ждёт решения» until the decision of a series (part В).  Was: ``cover = money``, 600 000 / 12 * 30 % = 15 000 per student, 45 000 in all.
     for line in sd["lines"]:
         (mark,) = line["marks"]
-        assert (mark["date"], mark["cover"], mark["price"], mark["state"]) == ("2026-10-21", "money", 600_000, "counted")
-        assert line["amount"] == 15_000
-    assert sd["total_amount"] == 45_000
+        assert (mark["date"], mark["state"]) == ("2026-10-21", "undecided")
+        assert line["amount"] == 0
+    assert sd["total_amount"] == 0
     sa = sheet_of(w, w.A)
     dates = {m["date"] for line in sa["lines"] for m in line["marks"]}
     assert "2026-10-21" not in dates and dates >= {"2026-10-12", "2026-10-14", "2026-10-19"}
@@ -381,8 +383,8 @@ def test_the_linear_chain_composes_the_check_constraints_of_a_and_b(monkeypatch)
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["rm1a2b3c4d5e"]                              # K3 (demo request steps) on top of #159, W1 on top of PAY-F, on top of the console pack, the IA fix pack (student journal) and LOGIC-B2
-    assert [r.revision for r in script.walk_revisions()][:30] == ["rm1a2b3c4d5e", "pb1a2b3c4d5e", "lr3a2b3c4d5e", "lr2a2b3c4d5e", "lr1a2b3c4d5e", "mm22a1b2c3d4", "mm21a1b2c3d4", "mg13a1b2c3d4", "mg12a1b2c3d4", "mv5a1b2c3d4", "mv6a1b2c3d4", "mv1a1b2c3d4", "mn1b2b3c4d5e", "mn1a2b3c4d5", "wca1b2c3d4e5", "wb4a1b2c3d4e5", "k4a1b2c3d4e5", "k2b1b2c3d4e5", "k2a1b2c3d4e5", "k3a1b2c3d4e5", "p159a1b2c3d4", "p154a1b2c3d4", "p157a1b2c3d4", "w1a2b3c4d5e", "pf1a2b3c4d5", "cn1a2b3c4d5", "sa1b2c3d4e5", "lb3c4d5e6f7", "lb2b3c4d5e6", "lb1a2b3c4d5"]
+    assert script.get_heads() == ["lf1a2b3c4d5e"]                              # K3 (demo request steps) on top of #159, W1 on top of PAY-F, on top of the console pack, the IA fix pack (student journal) and LOGIC-B2
+    assert [r.revision for r in script.walk_revisions()][:31] == ["lf1a2b3c4d5e", "rm1a2b3c4d5e", "pb1a2b3c4d5e", "lr3a2b3c4d5e", "lr2a2b3c4d5e", "lr1a2b3c4d5e", "mm22a1b2c3d4", "mm21a1b2c3d4", "mg13a1b2c3d4", "mg12a1b2c3d4", "mv5a1b2c3d4", "mv6a1b2c3d4", "mv1a1b2c3d4", "mn1b2b3c4d5e", "mn1a2b3c4d5", "wca1b2c3d4e5", "wb4a1b2c3d4e5", "k4a1b2c3d4e5", "k2b1b2c3d4e5", "k2a1b2c3d4e5", "k3a1b2c3d4e5", "p159a1b2c3d4", "p154a1b2c3d4", "p157a1b2c3d4", "w1a2b3c4d5e", "pf1a2b3c4d5", "cn1a2b3c4d5", "sa1b2c3d4e5", "lb3c4d5e6f7", "lb2b3c4d5e6", "lb1a2b3c4d5"]
     name = "a5_auth_chain_migrations"
     url_base = make_url(base)
     admin = create_engine(url_base.set(database="postgres"), isolation_level="AUTOCOMMIT", connect_args=utc_connect_args(base))
@@ -420,7 +422,7 @@ def test_the_linear_chain_composes_the_check_constraints_of_a_and_b(monkeypatch)
             assert not any(f"'{v}'" in d for v in A_VALUES[table] + B_VALUES[table]), (table, d)
         command.upgrade(config, "head")
         with eng.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "rm1a2b3c4d5e"
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "lf1a2b3c4d5e"
     finally:
         eng.dispose()
         with admin.connect() as c:
