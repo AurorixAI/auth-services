@@ -3,7 +3,7 @@ ALGO - OPENING-BULK: the Excel round trip of «Остатки на начало�
 
 ``build_export``: the file as .xlsx in the house style (``xlsx_style``): the sheet «Инструкция» FIRST (ordinary text), then «Остатки» - a title block (centre,
 accounting start), the table (the columns of the import: surname, name, class, group, «Оплачено до», «Долг», «Долг на дату», «Без остатка», in lessons mode «Осталось
-уроков»; grey reference columns: phone, price, comment, status), a blue «Итого» row and, hidden at the very end, the two ids - prefilled with the current openings.  ``import_preview``: the file back -> the SAME preview as ``batch/preview`` (+ what happened to every row, the items
+уроков»; the grey reference column: status; ALGO-59: no phone, price or comment - they looked like required fields), a blue «Итого» row and, hidden at the very end, the two ids - prefilled with the current openings.  ``import_preview``: the file back -> the SAME preview as ``batch/preview`` (+ what happened to every row, the items
 ready for ``POST /org/opening-balances/batch``).  The file is never executed (``data_only``), never stored, never uploaded twice: the apply is the
 atomic batch.  The file is read BY THE HEADER TEXTS (the header row is found among the first rows: after the title block it is row 5; a file of the old layout has it in row 1), never by
 positions, so a column that moved or is hidden changes nothing.  Formats of the cells: ``import_service._parse_date`` / ``_parse_money`` (the same as the import of students).
@@ -47,14 +47,14 @@ YES = {"да", "yes", "y", "x", "1", "+"}
 # the columns of the file by their KEY (the importer reads them by the header text, never by the position); ``HEADERS`` is the full list in the order of the
 # export for a centre that pays by the month and has every optional column
 COLUMN_HEADERS = {
-    "last": "Фамилия*", "first": "Имя*", "class": "Класс (1-11)*", "phone": "Телефон", "group": "Группа*", "price": "Цена в месяц",
+    "last": "Фамилия*", "first": "Имя*", "class": "Класс (1-11)*", "group": "Группа*",
     "paid": "Оплачено до (дата)", "debt": "Долг, сум", "debt_on": "Долг на дату", "none": "Без остатка (да)", "lessons": "Осталось уроков (пакет)",
-    "comment": "Комментарий", "note": "Статус", "student": "ID ученика (не менять)", "membership": "ID членства (не менять)",
+    "note": "Статус", "student": "ID ученика (не менять)", "membership": "ID членства (не менять)",
 }
 INPUT_KEYS = ("paid", "debt", "debt_on", "none", "lessons")           # what the owner types
-REFERENCE_KEYS = ("phone", "price", "comment", "note")                # shown in grey: ALGO does not read them back
+REFERENCE_KEYS = ("note",)                                            # shown in grey: ALGO does not read it back (ALGO-59: the phone, the price and the comment are not in the file any more; a file that still has them is read by the headers all the same)
 HIDDEN_KEYS = ("student", "membership")                               # the technical keys: hidden columns at the very end
-HEADERS = [COLUMN_HEADERS[k] for k in ("last", "first", "class", "phone", "group", "price", "paid", "debt", "debt_on", "none", "lessons", "comment", "note",
+HEADERS = [COLUMN_HEADERS[k] for k in ("last", "first", "class", "group", "paid", "debt", "debt_on", "none", "lessons", "note",
                                        "student", "membership")]
 KEYS = {
     "last": "фамилия", "first": "имя", "class": "класс (1-11)", "group": "группа", "paid": "оплачено до (дата)", "debt": "долг, сум",
@@ -113,8 +113,7 @@ def instruction_paragraphs(start: date, *, lessons: bool) -> List[str]:
         f"«Без остатка (да)» — проверено, на начало учёта долга нет (записывается «оплачено до» {before}). Ученику, пришедшему уже после начала учёта, "
         "остаток не нужен: «да» ничего не меняет.",
         "Пустые поля у ученика, у которого остаток уже внесён, — убирают этот остаток.",
-        "Серые колонки (телефон, цена, комментарий, статус) справочные: ALGO не читает их при загрузке, менять их бесполезно. Колонки с кодами "
-        "«ID ученика» и «ID членства» скрыты в конце таблицы: не удаляйте их и не сортируйте отдельно от строки — по ним ALGO находит ученика.",
+        "Колонки с кодами «ID ученика» и «ID членства» скрыты в конце таблицы: не удаляйте их и не сортируйте отдельно от строки — по ним ALGO находит ученика.",
         "Строку «Итого» внизу не трогайте: при загрузке она пропускается.",
         "После загрузки вы увидите сравнение «было → станет»; ничего не записывается, пока вы не нажмёте «Сохранить».",
     ]
@@ -151,20 +150,17 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
 
     # ---- «Остатки»
     ws = wb.create_sheet(SHEET)
-    keys = ["last", "first", "class", "phone", "group", "price", "paid", "debt", "debt_on", "none"]
+    keys = ["last", "first", "class", "group", "paid", "debt", "debt_on", "none"]
     if lessons_mode:
         keys.append("lessons")
-    comments = any(r.s.comment for r in rows)
     notes = {id(r): ("ушёл: только долг" if r.left else "перевод: остаток нельзя" if r.transfer else "бесплатно" if r.free else "пауза" if r.paused
                      else "есть оплаты" if r.money else "") for r in rows}
-    if comments:
-        keys.append("comment")
     if any(notes.values()):
         keys.append("note")
     keys += list(HIDDEN_KEYS)
     col = {key: i for i, key in enumerate(keys, start=1)}
     last_col = len(keys)
-    headers = {**COLUMN_HEADERS, "price": "Цена пакета" if lessons_mode else "Цена в месяц"}
+    headers = COLUMN_HEADERS
     words = [f"Учёт ведётся с {xs.date_ru(start)}", f"По состоянию на {xs.date_ru(today)}",
              "Режим: по урокам (пакеты)" if lessons_mode else "Режим: по месяцам", *_filter_words(svc, org_id, group_id, missing_only, q, include_left)]
     row3 = [f"Учеников в списке {totals.memberships}", f"Остаток внесён {totals.with_opening}", f"Не заполнено {totals.missing}"]
@@ -182,8 +178,7 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
         o = r.opening
         grey = lambda key: xs.FONT_REFERENCE if key in REFERENCE_KEYS or key in HIDDEN_KEYS else xs.FONT_BODY
         values = {
-            "last": r.s.last_name, "first": r.s.first_name, "class": r.s.class_level, "phone": r.s.student_phone, "group": r.g.name,
-            "price": int(r.price.amount) if r.price.amount is not None else None, "comment": r.s.comment, "note": notes[id(r)] or None,
+            "last": r.s.last_name, "first": r.s.first_name, "class": r.s.class_level, "group": r.g.name, "note": notes[id(r)] or None,
             "student": str(r.s.id), "membership": str(r.m.id),
             "paid": o.paid_until if o is not None and o.paid_until else None,
             "debt": int(o.debt_amount) if o is not None and o.debt_amount else None,
@@ -192,9 +187,9 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
         debt_total += values["debt"] or 0
         for key in keys:
             value = values.get(key)
-            fmt = xs.DATE if key in ("paid", "debt_on") else xs.MONEY if key in ("price", "debt") else None
+            fmt = xs.DATE if key in ("paid", "debt_on") else xs.MONEY if key == "debt" else None
             xs.put(ws, n, col[key], value, number_format=fmt, font=grey(key), border=xs.BORDER,
-                   alignment=xs.ALIGN_CENTER_TOP if key in ("class", "price", "paid", "debt", "debt_on", "none", "lessons") else xs.ALIGN_LEFT_TOP)
+                   alignment=xs.ALIGN_CENTER_TOP if key in ("class", "paid", "debt", "debt_on", "none", "lessons") else xs.ALIGN_LEFT_TOP)
     last = max(n, first_row)
     if rows:
         total_values = {col["first"]: f"Учеников: {len(rows)}", col["debt"]: debt_total}

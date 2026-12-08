@@ -473,3 +473,93 @@ def test_g2_b2_the_debt_after_a_mark_of_a_closed_package_stay_is_overdue_from_th
     assert due_of(world, x, g, D(2026, 11, 12)) == ("debt", 0, 100_000, None, 0)
     assert due_of(world, x, g, D(2026, 11, 16)) == ("debt", 0, 100_000, None, 4)
     assert due_of(world, x, g, D(2026, 12, 14)) == ("debt", 0, 100_000, None, 32)
+
+
+# ---------------------------------------------------------------------------------------------------------------- ALGO-46
+def test_algo46_taking_the_previous_way_back_restores_all_the_fields_of_the_settings(world, fixed_today):
+    # hand: the centre counts «свой месяц» with the day of the shared month 15 and a package of 12 recorded in the settings (they do not act in a personal month).  The owner switches to a package of 8 and the same day takes the
+    # previous way back (a personal month only): today's version is deleted, the settings are as BEFORE the change in all four fields (12, not the 8 of the version that was taken back; the day 15 kept)
+    from tests.test_regime_preview_pg import PERSONAL, centre, put
+
+    centre(world, fixed_today, **PERSONAL, billing_day=15, lessons_per_payment=12)
+    fields = ("period_mode", "billing_anchor", "billing_day", "lessons_per_payment")
+    got = lambda: {k: owner(world).get(f"{API}/org/settings/payments").json()[k] for k in fields}          # noqa: E731
+    before = got()
+    assert before == {"period_mode": "calendar", "billing_anchor": "payment_date", "billing_day": 15, "lessons_per_payment": 12}
+    put(world, {"period_mode": "lessons", "lessons_per_payment": 8}, dry=False)
+    assert got()["period_mode"] == "lessons" and got()["lessons_per_payment"] == 8
+    put(world, {"period_mode": "calendar", "billing_anchor": "payment_date"}, dry=False)
+    assert got() == before
+
+
+# ---------------------------------------------------------------------------------------------------------------- ALGO-50
+def test_algo50_the_file_of_a_student_who_left_says_the_remainder_like_the_site_and_a_student_who_stays_says_the_advance(world, fixed_today):
+    # hand: the student pays 800 000 on 03.11 and leaves on 12.11 (3, 5, 10, 12 = 4 of 8 = 400 000 charged): 400 000 of the payment are left.  The site says «остаток 400 000» (the front reads ``membership.is_active = false``); the file
+    # says the same, never «аванс на следующие уроки».  A student who stays and has paid 1 200 000 ahead: «аванс …» in the file, as before.
+    import io
+
+    from openpyxl import load_workbook
+
+    g = stand(world, fixed_today)
+    gone = student(world, fixed_today, g, "Ушёл", D(2026, 10, 28))
+    stays = student(world, fixed_today, g, "Остаётся", D(2026, 10, 28))
+    paid(world, fixed_today, gone, g, 800_000, D(2026, 11, 3))
+    paid(world, fixed_today, stays, g, 1_200_000, D(2026, 11, 3))
+    leave(world, fixed_today, g, gone, D(2026, 11, 12))
+
+    def words(s):
+        r = owner(world).get(f"{API}/org/memberships/{membership(world, s, g).id}/statement/export", params={"format": "xlsx"})
+        assert r.status_code == 200, r.text
+        sheet = load_workbook(io.BytesIO(r.content)).active
+        return " | ".join(str(c.value) for row in sheet.iter_rows() for c in row if c.value is not None)
+
+    left_file = words(gone)
+    assert "остаток 400 000" in left_file or "остаток 400 000" in left_file, left_file[-600:]
+    assert "аванс на следующие уроки" not in left_file
+    assert "аванс на" in words(stays) and "остаток 4" not in words(stays)
+
+
+# ---------------------------------------------------------------------------------------------------------------- ALGO-58
+KINDS = {
+    "student": "/org/students/{}/profile",
+    "student_attendance": "/org/students/{}/attendance",
+    "group": "/org/groups/{}",
+    "membership_statement": "/org/memberships/{}/statement",
+    "membership_payments": "/org/memberships/{}/payments",
+    "payroll_sheet": "/org/payroll/sheets/{}",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_algo58_a_code_that_is_not_a_code_is_a_404_not_found_never_a_500(world, kind):
+    # hand: the address of every kind (a student, a group, a membership, a sheet) with «undefined» in place of the code: «не найдено» (404), the same for a code that is only malformed
+    for bad in ("undefined", "not-a-uuid", "123"):
+        r = owner(world).get(f"{API}{KINDS[kind].format(bad)}")
+        assert r.status_code in (404, 422), (kind, bad, r.status_code, r.text[:200])
+        if r.status_code == 404 and isinstance(r.json().get("detail"), dict):
+            assert r.json()["detail"]["code"] or r.json()["detail"]["message"]
+
+
+def test_algo58_no_address_of_the_application_with_a_bad_code_answers_500(world):
+    # the sweep: EVERY route with a code in the address that can be asked with GET (the methods that write need a body: the way of the code is the same, one handler for all), one code at a time bad, the others a real code of nobody
+    import re
+
+    ZERO_CODE = "00000000-0000-0000-0000-000000000000"
+    client = owner(world)
+    seen = 0
+    broken = []
+    for path, methods in client.app.openapi()["paths"].items():
+        if "get" not in methods or "/org/" not in path:
+            continue
+        names = [n for n in re.findall(r"\{(\w+)\}", path) if n.endswith("_id") and n != "lesson_id"]
+        for bad in names:
+            url = re.sub(r"\{(\w+)\}", lambda m: "undefined" if m.group(1) == bad else (ZERO_CODE if m.group(1).endswith("_id") else "2026-11"), path)
+            seen += 1
+            try:
+                r = client.get(url)
+            except Exception as exc:          # the client raises what the server did not answer: a 500 in production
+                broken.append((url, type(exc).__name__))
+                continue
+            if r.status_code >= 500:
+                broken.append((url, r.status_code))
+    assert seen >= 20 and broken == [], broken

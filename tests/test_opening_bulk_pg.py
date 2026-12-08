@@ -806,7 +806,8 @@ def test_export_prefilled_columns_types_filters_and_text_cells(world, fixed_toda
     expected = [x["header"] for x in fixture("excel")["columns"] if x.get("when") is None]
     assert head[-2:] == ["ID ученика (не менять)", "ID членства (не менять)"]
     assert head == [h for h in expected if h in head] and "Осталось уроков (пакет)" not in head and "Режим" not in head and "Цена" not in head
-    assert {"Фамилия*", "Имя*", "Класс (1-11)*", "Группа*", "Оплачено до (дата)", "Долг, сум", "Долг на дату", "Без остатка (да)", "Цена в месяц"} <= set(head)
+    assert {"Фамилия*", "Имя*", "Класс (1-11)*", "Группа*", "Оплачено до (дата)", "Долг, сум", "Долг на дату", "Без остатка (да)"} <= set(head)
+    assert not {"Цена в месяц", "Цена пакета", "Телефон", "Комментарий"} & set(head) and not {"price", "phone", "comment"} & set(ws.COL)      # ALGO-59: the grey columns that looked like required fields are not in the file
     for cidx in range(1, ws.max_column + 1):
         cell = ws.cell(5, cidx)
         assert cell.fill.fgColor.rgb.endswith("D9E2F3") and cell.font.bold and cell.font.color is None or not cell.font.color.rgb.endswith("FFFFFF")
@@ -816,11 +817,9 @@ def test_export_prefilled_columns_types_filters_and_text_cells(world, fixed_toda
     ra, rb, rc = row_for(ws, a), row_for(ws, b), row_for(ws, c)
     assert ws.cell(row=ra, column=ws.COL["paid"]).value == datetime(2026, 11, 30) and ws.cell(row=ra, column=ws.COL["paid"]).number_format == "DD.MM.YYYY"
     assert ws.cell(row=rb, column=ws.COL["debt"]).value == 550_000 and ws.cell(row=rb, column=ws.COL["debt_on"]).value == datetime(2026, 10, 31)
-    assert ws.cell(row=rb, column=ws.COL["debt"]).number_format == "#,##0" and ws.cell(row=ra, column=ws.COL["price"]).number_format == "#,##0"
+    assert ws.cell(row=rb, column=ws.COL["debt"]).number_format == "#,##0"
     assert ws.cell(row=rc, column=ws.COL["paid"]).value is None and ws.cell(row=rc, column=ws.COL["debt"]).value is None
-    assert ws.cell(row=ra, column=ws.COL["student"]).value == str(a.student_id) and ws.cell(row=ra, column=ws.COL["price"]).value == 600_000
-    assert ws.cell(row=ra, column=ws.COL["price"]).font.color.rgb.endswith("808080")                    # a reference column is grey
-    assert ws.cell(5, ws.COL["price"]).value == "Цена в месяц"
+    assert ws.cell(row=ra, column=ws.COL["student"]).value == str(a.student_id)
     # a surname that looks like a formula stays text (data_type "s"), in the file and when read back
     cell = ws.cell(row=ra, column=ws.COL["last"])
     assert cell.data_type == "s" and cell.value.startswith("=HYPERLINK")
@@ -833,6 +832,7 @@ def test_export_prefilled_columns_types_filters_and_text_cells(world, fixed_toda
     texts = [info.cell(r_, 1).value for r_ in range(1, info.max_row + 1) if info.cell(r_, 1).value]
     assert texts[0] == "Остатки на начало — как заполнять" and len(texts) >= 8 and not any("\n" in t for t in texts)
     assert any(t.startswith("Учёт оплат в ALGO идёт с 01.11.2026") for t in texts) and not any("Колонки J и K" in t for t in texts)
+    assert not any("Серые колонки" in t or "телефон" in t.lower() for t in texts) and any("«ID членства»" in t for t in texts)        # ALGO-59: the paragraph about the grey columns is gone, the one about the ids stays
     assert all(info.cell(r_, 1).alignment.wrap_text for r_ in range(3, 3 + len(texts) - 1)) and info.column_dimensions["A"].width == 110
     # the filters
     _, ws2 = sheet_of(export_xlsx(world, missing_only=True).content)
@@ -1051,7 +1051,7 @@ def test_excel_lessons_column_left_students_and_the_rights_of_the_batch_after_a_
     gone = membership(world, world.students[1])
     stay(world, gone, D(2026, 3, 1), D(2026, 6, 30))
     wb, ws = sheet_of(export_xlsx(world, include_left=1).content)
-    assert ws.cell(5, ws.COL["price"]).value == "Цена пакета" and "Режим: по урокам" in ws["A2"].value                       # the mode is told once, in the title
+    assert "price" not in ws.COL and "Режим: по урокам" in ws["A2"].value                       # the mode is told once, in the title
     assert ws.cell(row=row_for(ws, gone), column=ws.COL["note"]).value == "ушёл: только долг" and "lessons" in ws.COL        # the lessons column exists in this mode only
     ws.cell(row=row_for(ws, a), column=ws.COL["lessons"]).value = 8
     ws.cell(row=row_for(ws, gone), column=ws.COL["paid"]).value = datetime(2026, 11, 30)

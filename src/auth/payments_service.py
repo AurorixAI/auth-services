@@ -630,7 +630,12 @@ class PaymentService:
                 block["billing_history"] = [{"from": "min", **self._regime_fields(after)}]
             else:
                 # LOGIC-A (F12): the new regime acts for every student from the start of HIS next period - a running period is never cut.  REGIME-PREVIEW А1: the SAME function gives the preview its history
-                block["billing_history"] = ls.regime_history_after(block.get("billing_history"), self._regime_fields(before), self._regime_fields(after), today, bc.utc_now())[0]
+                history, _, cancelled = ls.regime_history_after(block.get("billing_history"), self._regime_fields(before), self._regime_fields(after), today, bc.utc_now())
+                block["billing_history"] = history
+                if cancelled and history:
+                    # ALGO-46: «Вернуть прежний способ» - today's version was DELETED, so the settings are the ones of the version that stands again, ALL FOUR fields (the ones that do not act in the way - the day of the shared
+                    # month in a personal month, the size of a package in a calendar one - too: the saving of the day that was taken back must leave no trace in them)
+                    block.update({k: history[-1][k] for k in REGIME_BODY_FIELDS if k in history[-1]})
         if recalc is not None and recalc != before.centre_cancel_recalc:
             # PAY-F: acts for the lessons dated from today; what was cancelled before is never recalculated
             history = [dict(h) for h in (block.get("recalc_history") or []) if isinstance(h, dict)]

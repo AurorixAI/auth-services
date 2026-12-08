@@ -58,7 +58,7 @@ def build_statement_xlsx(
     m = statement.membership
     month = st_tx.single_month(date_from, date_to)
 
-    entries = [e for e in st_tx.build_entries(statement.rows, statement.upcoming) if st_tx.in_range(e.date, date_from, date_to)]
+    entries = [e for e in st_tx.build_entries(statement.rows, statement.upcoming, closed=not getattr(m, "is_active", True)) if st_tx.in_range(e.date, date_from, date_to)]
     voided = [r for r in statement.voided if st_tx.in_range(r.date, date_from, date_to)] if include_voided else []
     used = {money_column(e.type) for e in entries if e.paid} | {money_column(r.type) for r in voided if (r.credit or r.outflow)}
     cols = columns_of(used)

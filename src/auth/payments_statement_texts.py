@@ -207,7 +207,15 @@ class Quiet:
     text: str
 
 
-def build_entries(rows: Sequence, upcoming: Iterable = ()) -> List[Entry]:
+def advance_line(amount: int, *, closed: bool, period: Optional[str] = None) -> str:
+    """ALGO-50: THE words of the line of a payment that left money beyond the begun periods.  A student who no longer studies in the group (a closed membership: a leaving, a transfer) has no «next lessons»: the money that is
+    left is «остаток N»; a student who stays has «аванс на следующие уроки — N» (``period``: «аванс на <период> — N»).  The site and the file are written by this one function."""
+    if closed:
+        return f"остаток {tx.num(amount)}"
+    return f"аванс на {period} — {tx.num(amount)}" if period else f"аванс на следующие уроки — {tx.num(amount)}"
+
+
+def build_entries(rows: Sequence, upcoming: Iterable = (), closed: bool = False) -> List[Entry]:
     """The rows of the WHOLE statement in the words of the page (``buildStatementItems``, the row part).  The balance after every
     row is the server's; only «осталось» of a period after a payment is recomputed for a statement without the server's remainder."""
     segments: Dict[str, object] = {}
@@ -236,10 +244,7 @@ def build_entries(rows: Sequence, upcoming: Iterable = ()) -> List[Entry]:
                 segment = segments.get(line.segment_id)
                 seg_kind = segment.kind if segment else None
                 if line.bucket == "advance" or line.segment_id == "advance":
-                    if line.segment_id == "advance":
-                        lines.append(f"аванс на следующие уроки — {tx.num(line.amount)}")
-                    else:
-                        lines.append(f"аванс на {period_name(line.period_from, line.period_to, seg_kind)} — {tx.num(line.amount)}")
+                    lines.append(advance_line(line.amount, closed=closed, period=None if line.segment_id == "advance" else period_name(line.period_from, line.period_to, seg_kind)))
                     continue
                 name = period_name(line.period_from, line.period_to, seg_kind)
                 total = allocated.get(line.segment_id, 0)

@@ -108,9 +108,23 @@ async def payment_error_handler(request: Request, exc):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=_cors(request))
 
 
+BAD_CODE_TEXT = "Не найдено"
+
+
+async def bad_code_handler(request: Request, exc):
+    """ALGO-58: a code in an address (a student, a group, a membership, a payment, ...) that is not a code at all (``/owner/students/undefined``) reached the database as ``invalid input syntax for type uuid`` and was a 500 with a
+    trace in the log.  It is a thing that is not there: 404, in ONE place for every address with a code.  Any other ``DataError`` is what it was - a 500 of the common handler."""
+    if "invalid input syntax for type uuid" not in str(getattr(exc, "orig", None) or exc):
+        raise exc
+    return JSONResponse(status_code=404, content={"detail": {"code": "NOT_FOUND", "message": BAD_CODE_TEXT}}, headers=_cors(request))
+
+
 def register(app) -> None:
+    from sqlalchemy.exc import DataError
+
     from .payments_service import PaymentError  # lazy: the money modules are heavy
 
+    app.add_exception_handler(DataError, bad_code_handler)
     app.add_exception_handler(PlatformError, platform_error_handler)
     app.add_exception_handler(PaymentError, payment_error_handler)
     app.add_exception_handler(RequestValidationError, validation_handler)

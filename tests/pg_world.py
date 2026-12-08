@@ -282,6 +282,15 @@ def make_client(w, user=None, org="own", org_role=None, role=None):
     from src.auth.platform_errors import payment_error_handler
 
     app.add_exception_handler(PaymentError, payment_error_handler)  # R3d Д1: a money refusal nobody caught is its own 403 / 4xx, as in the real application
+    from sqlalchemy.exc import DataError
+    from src.auth.platform_errors import bad_code_handler
+
+
+    async def bad_code(request, exc):
+        w.db.rollback()          # the real application has a session of its own per request (closed after the 500); the tests share ONE session: the failed transaction ends here
+        return await bad_code_handler(request, exc)
+
+    app.add_exception_handler(DataError, bad_code)  # ALGO-58: a code in an address that is not a code is a 404 (a 500 before), as in the real application
     return TestClient(app)
 
 
