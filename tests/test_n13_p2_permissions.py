@@ -7,6 +7,7 @@ import pytest
 from src.auth.schemas import GroupResponse, StudentResponse, UserResponse
 from src.models.auth import Organization, StudentGroup, StudentPayment
 
+from tests.test_pay2_api_pg import CLOCK_AT, fixed_today  # noqa: F401  (fixture)
 from tests.pg_world import (  # noqa: F401  (fixtures)
     business_today, give_group_price, make_client, make_member, make_user, needs_pg, pg_session, world,
 )
@@ -151,7 +152,9 @@ def test_response_schemas_have_no_money_fields(model):
     assert leaked == []
 
 
-def test_no_money_in_student_profile_group_roster_lists_or_me(money):
+def test_no_money_in_student_profile_group_roster_lists_or_me(fixed_today, money, monkeypatch):
+    # LESSONS 212/241: the day and the hour of the world are the test's own (12:00 Tashkent, after the 10:00 lesson of ``make_group``): before the lesson the first charge is TODAY and there is no forecast block
+    monkeypatch.setitem(CLOCK_AT, "hhmm", "12:00")
     second = money.students[1]
     urls = [
         f"{API}/org/students",
@@ -208,3 +211,27 @@ def test_no_money_in_student_profile_group_roster_lists_or_me(money):
     up = (r.json().get("billing") or {}).get("upcoming")
     assert up is None or (up["amount"] is None and up["text"] is None and up["sub"] is None and up["due_until"] is None)
     assert make_client(money, user=money.teacher).post(f"{API}/org/groups/{third.id}/students/{money.students[2].id}?mode=add").status_code == 403
+
+
+@pytest.mark.parametrize("hhmm, first_charge, forecast", [
+    # the group learns every day at 10:00 (``make_group``), the world stands on Wed 21.10.2026; the lesson that began before the coming is not the student's (TRANSFER-PRORATION А3): at 09:59 the lesson of today is
+    # still ahead - the first charge is TODAY (21.10), nothing is «coming» and there is no block of the forecast; at 10:00 sharp and at 10:01 today's lesson has begun - the first charge is TOMORROW (22.10) and the forecast says it
+    ("09:59", "2026-10-21", False),
+    ("10:00", "2026-10-22", True),
+    ("10:01", "2026-10-22", True),
+])
+def test_the_border_of_the_first_charge_is_the_start_of_the_lesson_of_the_day(fixed_today, money, monkeypatch, hhmm, first_charge, forecast):
+    """LESSONS 212/241: the answer of the adding depends on the hour of the adding; the border is the start of the lesson (10:00), a fact with its numbers: before it the first charge is today and ``billing.upcoming`` is empty."""
+    from tests.pg_world import make_group
+    monkeypatch.setitem(CLOCK_AT, "hhmm", hhmm)
+    target = make_group(money.db, money.org, money.teacher2, "Граница")
+    give_group_price(money.db, target, SECRET_FEE)
+    money.db.commit()
+    r = make_client(money, user=money.owner).post(f"{API}/org/groups/{target.id}/students/{money.students[1].id}?mode=add")
+    assert r.status_code == 200, r.text
+    billing = r.json()["billing"]
+    assert billing["first_lesson"] == first_charge and billing["pay_from"] == first_charge, billing
+    if forecast:
+        assert billing["upcoming"] is not None and billing["upcoming"]["from"] == first_charge and billing["upcoming"]["amount"] == SECRET_FEE and billing["upcoming"]["text"] == "Начисление с 22.10: 8\u00a0765\u00a0432\u00a0сум"
+    else:
+        assert billing["upcoming"] is None
