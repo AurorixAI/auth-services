@@ -467,6 +467,8 @@ def _analyse(inp: bl.LedgerInput, new_regimes: Sequence[bl.Regime], today: date,
     has_switch = today_entry and (sw.on is not None or sw.running)
     new_pkg = new_reg.mode == bl.LESSONS
     old_reg = _old_regime(windows_old, sw.starts_old, (sw.day or today) - timedelta(days=1))
+    if replaced is not None and inp.regimes[-1].effective_from == today and inp.regimes[-1].defer:
+        old_reg = inp.regimes[-1]          # ALGO-47: a SECOND saving of the day replaces today's version: the left column («Сейчас») is the book WITH today's saving - what stays when the owner presses «Отмена» - not the state before the first change of the day
     books = _books_of(inp, new_regimes, sw, today, new_pkg)
 
     price_ref = sw.day or today

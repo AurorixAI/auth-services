@@ -31,7 +31,9 @@ from . import payment_status as ps
 from . import payments_texts as tx
 from . import payments_journal_xlsx as jx
 from . import payments_views as pv
+from . import business_clock as bc
 from .business_clock import BUSINESS_TIMEZONE
+from .ops_rules import short_name
 from .payments_files import person_name, staff_name
 from .payments_income_schemas import (
     CollectionRow,
@@ -334,6 +336,15 @@ def _iso(moment: Optional[datetime]) -> Optional[str]:
 
 
 NOT_IN_CENTRE = "нет в центре"      # a filter that names somebody who is not of this centre says so, never who he is (G-9)
+
+
+def _debt_line_text(action: str, details: Dict[str, Any], total: int) -> str:
+    """Д17: «долг 100 000 после отметки 12.11» / «долг 300 000 после исправления: пауза снята» - the text of the row after «Ученик · группа — » (the kind is in the badge, not repeated)."""
+    nb = tx.NBSP
+    if action == DEBT_AFTER_MARK:
+        day = (details.get("mark") or {}).get("lessonDate")
+        return f"долг{nb}{tx.num(total)} после отметки" + (f" {tx.ddmm(date.fromisoformat(day))}" if day else "")
+    return f"долг{nb}{tx.num(total)} после исправления" + (f": {details['what']}" if details.get("what") else "")
 
 
 def _staff(user) -> Optional[str]:
@@ -941,15 +952,25 @@ class IncomeReports:
         group_ids = [UUID(a.details["groupId"]) for a in found if (a.details or {}).get("groupId")]
         groups = {g.id: g for g in self.db.query(Group).filter(Group.org_id == org_id, Group.id.in_(group_ids)).all()} if group_ids else {}
         users = self.service._users(a.actor_id for a in found)
+        member_ids = [UUID(a.details["membershipId"]) for a in found if (a.details or {}).get("membershipId") and a.action == DEBT_AFTER_MARK]
+        left = {mid: at for mid, at in self.db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.id.in_(member_ids), StudentGroup.left_at.isnot(None)).all()} if member_ids else {}
         out = []
         for a in found:
             d = a.details or {}
             student = students.get(UUID(d["studentId"])) if d.get("studentId") else None
             group = groups.get(UUID(d["groupId"])) if d.get("groupId") else None
+            debt_line = a.action in (DEBT_CONFIRMED, DEBT_AFTER_MARK)
+            total = int(d.get("total") or d.get("debt") or 0)
+            extra: Dict[str, Any] = {}
+            if debt_line:          # Д17: the line is the DEBT: the column «Долг» «0 → 100 000» as every other line of the journal fills it, the column «Сумма» is empty; ``line`` is what follows «Ученик · группа — » (the name of the kind is the badge)
+                extra.update(debt_before=0, debt_after=total, line=_debt_line_text(a.action, d, total))
+            if a.action == DEBT_AFTER_MARK:          # Д7: «отметка: Рахимова Д. · уход 21.11» - no agreement with the gender; the leaving only when the student has left
+                gone = left.get(UUID(d["membershipId"])) if d.get("membershipId") else None
+                extra["sub"] = f"отметка: {short_name(users.get(a.actor_id)) or '—'}" + (f" · уход {tx.ddmm(bc.utc_to_business_date(gone))}" if gone is not None else "")
             out.append(DecisionRow(
                 id=str(a.id), at=_iso(a.occurred_at), kind=a.action, kind_label=MONEY_LINE_LABELS[a.action], student_id=d.get("studentId"),
                 student_name=person_name(student.last_name, student.first_name) or "" if student else "", group_name=group.name if group else None,
-                amount=int(d.get("total") or d.get("debt") or 0), actor_name=_staff(users.get(a.actor_id)), text=d.get("text")))
+                amount=0 if debt_line else total, actor_name=_staff(users.get(a.actor_id)), text=d.get("text"), **extra))
         return out
 
     def _forgiveness_used(self, org_id: str, found) -> Dict[str, int]:

@@ -278,6 +278,8 @@ class DecisionRow(PayModel):
     debt_before: Optional[int] = None
     debt_after: Optional[int] = None
     consequence: Optional[str] = None  # Money-1 Г-4: «В группе «B» появился долг 900 000 сум» (a payment cancelled after a transfer)
+    sub: Optional[str] = None  # Д7: the quiet line of a debt after a mark of attendance: «отметка: Рахимова Д. · уход 21.11» (no agreement with the gender; the leaving only when the student has left)
+    line: Optional[str] = None  # Д17: a confirmed debt / a debt after a mark: the text after «Ученик · группа — » («долг 100 000 после отметки 12.11»); ``text`` is unchanged
     text: Optional[str] = None  # Money-2 Э7: the line in words (a transfer: from -> to and the sum; a restored payment; a cancelled leaving; a moved pause), from the server
     # R3 П5: the same facts as fields (a screen never parses ``text``).  ``group_name`` of a transfer line is the TARGET group (the line is written on the new membership).
     from_group_name: Optional[str] = None      # a transfer / a moved pause: the group the student (the pause) came from

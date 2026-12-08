@@ -91,7 +91,7 @@ def test_b1_a_pause_taken_off_over_a_refund_asks_the_debt_to_be_confirmed(world,
     fixed_today(D(2026, 12, 5))
     page = owner(world).get(f"{API}/org/payments/decisions", params={"from": "2026-12-01", "to": "2026-12-31"}).json()
     (row,) = [r for r in page["rows"] if r["kind"] == "debt_confirmed_after_correction"]
-    assert (row["kind_label"], row["student_name"], row["group_name"], row["amount"]) == ("Долг после исправления", "Ученик Тимур", "5А", 300_000) and row["text"].startswith("Долг после исправления: пауза снята")
+    assert (row["kind_label"], row["student_name"], row["group_name"], row["amount"], row["debt_before"], row["debt_after"]) == ("Долг после исправления", "Ученик Тимур", "5А", 0, 0, 300_000) and row["text"].startswith("Долг после исправления: пауза снята")
     export("b1_decisions_row", row)
 
 

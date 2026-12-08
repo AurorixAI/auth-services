@@ -352,3 +352,210 @@ def test_d3_2_the_title_of_several_students_and_the_reason_of_a_transfer():
     assert ri.issued_title(1_000_000, 21) == f"Появится долг 1{nb}000{nb}000{nb}сум у 21{nb}ученика"
     assert ri.reason_text("transfer", date(2026, 11, 21), "6Б") == "Перевод 21.11 в «6Б» больше, чем положено после изменения"
     assert ri.reason_text("refund", date(2026, 11, 5), None) == "Возврат 05.11 больше, чем положено после изменения"
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д4, Д5, Д15, Д16: the card of the series and the block «новые уроки» with the words of the server
+QUEUE = f"{API}/org/one-off-decisions"
+NB = " "
+
+
+def waiting_card(w, who=None):
+    r = (who or owner(w)).get(QUEUE)
+    assert r.status_code == 200, r.text
+    (item,) = [i for i in r.json()["items"] if i["kind"] == "series"]
+    return item
+
+
+def test_d4_1_the_card_of_a_waiting_series_carries_the_calculation_if_paid_now(world, fixed_today):
+    # hand: the whole-month student 800 000 / 8 = 100 000 a lesson; Alia (500 000 of 800 000, in since 11.11) the same price of the PERIOD: the lessons 18.11 and 25.11 for both = 2 x 100 000.  Seen 16.11 (before the first lesson):
+    # dates 18.11, 25.11; 2 students; «Если платно: 2 урока × 100 000 = 200 000 сум с ученика»; the tile «Платно — 100 000 за урок»; «платно» may still be chosen.
+    from tests.pg_world import make_client as mk
+    from tests.test_ledger_freeze_v_pg import alia_world
+
+    g, alia, full = alia_world(world, fixed_today)
+    add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", who=mk(world, user=world.teacher))
+    fixed_today(D(2026, 11, 16))
+    card = waiting_card(world)
+    assert (card["dates"], card["datesText"], card["studentsTotal"], card["canMakePaid"]) == (["2026-11-18", "2026-11-25"], "ср 18.11, ср 25.11", 2, True)
+    assert card["calcText"] == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and card["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
+    # the role without the money gets no sum and no field
+    from tests.pg_world import make_client as mk2
+    plain = waiting_card(world, mk2(world, user=world.admin))
+    assert not {"calcText", "paidLabel"} & set(plain) and plain["studentsTotal"] == 2
+
+
+def test_d4_2_after_the_first_lesson_the_card_counts_from_now_says_the_past_is_free_and_the_decision_answers_the_fact(world, fixed_today):
+    # hand: the first lesson 18.11 15:00 has begun; seen 19.11: the book counts the lessons from this moment: 25.11 only -> «1 урок × 100 000 = 100 000 с ученика» + «Прошедшие уроки бесплатны.»  The owner decides «платно» 19.11:
+    # the answer is the FACT: «Начислено: 1 урок × 100 000 = 100 000 сум с ученика» (the card said 2 before the lesson), the account has 100 000.
+    from tests.pg_world import make_client as mk
+    from tests.test_ledger_freeze_v_pg import alia_world, decide
+
+    g, alia, full = alia_world(world, fixed_today)
+    wed = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", who=mk(world, user=world.teacher))["id"]
+    fixed_today(D(2026, 11, 19))
+    card = waiting_card(world)
+    assert card["dates"] == ["2026-11-18", "2026-11-25"] and card["calcText"] == f"Если платно: 1{NB}урок × 100{NB}000 = 100{NB}000{NB}сум с ученика. Прошедшие уроки бесплатны." and card["canMakePaid"] is True
+    done = decide(world, g, wed, students="paid", payroll="include")
+    assert done["newLessons"]["calcText"] == f"Начислено: 1{NB}урок × 100{NB}000 = 100{NB}000{NB}сум с ученика" and done["newLessons"]["dates"] == ["2026-11-25"]          # the fact: only the lesson that has not begun is charged
+    assert series_piece(led(world, alia, g, D(2026, 11, 19))) == [(100_000, ["25.11"], 100_000)]
+    # decided «платно» (the payroll waits no more): the card is gone; decided «бесплатно» has no calculation
+    assert [i for i in owner(world).get(QUEUE).json()["items"] if i["kind"] == "series"] == []
+
+
+def test_d4_3_free_has_no_calculation_and_paid_cannot_be_chosen_again(world, fixed_today):
+    # hand: «бесплатно» chosen 14.11 (the payroll still waits): the card has NO calculation; after the first lesson began (19.11) «платно» is refused for a free series -> canMakePaid false
+    from tests.pg_world import make_client as mk
+    from tests.test_ledger_freeze_v_pg import alia_world, decide
+
+    g, alia, full = alia_world(world, fixed_today)
+    wed = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", who=mk(world, user=world.teacher))["id"]
+    decide(world, g, wed, students="free")
+    fixed_today(D(2026, 11, 16))
+    card = waiting_card(world)
+    assert "calcText" not in card and card["canMakePaid"] is True and card["studentsDecision"] == "free"
+    fixed_today(D(2026, 11, 19))
+    assert waiting_card(world)["canMakePaid"] is False
+
+
+def test_d15_the_line_of_the_calculation_when_the_lessons_or_the_prices_differ():
+    from datetime import date
+
+    from src.auth.series_decisions import calc_text, paid_label
+
+    d18, d25 = date(2026, 11, 18), date(2026, 11, 25)
+    same = [([d18, d25], [(100_000, 200_000)]), ([d18, d25], [(100_000, 200_000)])]
+    assert calc_text(same, "Если платно") == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика"
+    other_count = [([d18, d25], [(100_000, 200_000)]), ([d25], [(100_000, 100_000)])]
+    assert calc_text(other_count, "Если платно") == f"Если платно: всего 300{NB}000{NB}сум у 2{NB}учеников"
+    other_price = [([d18], [(100_000, 100_000)]), ([d18], [(120_000, 120_000)])]
+    assert calc_text(other_price, "Начислено") == f"Начислено: всего 220{NB}000{NB}сум у 2{NB}учеников"
+    assert paid_label(100_000) == f"Платно{NB}— 100{NB}000{NB}за{NB}урок" and paid_label(None) == "Платно"
+
+
+def test_d5_the_headline_of_the_block_follows_the_way_of_the_centre_and_the_same_dates_flag(world, fixed_today):
+    # hand: the common month (fixed_day): «Попадают в идущий месяц учеников: ср 18.11, ср 25.11», the dates are the same for both students -> sameDates true; the money role: calcText, paidLabel; a teacher: neither.
+    from tests.pg_world import make_client as mk
+    from tests.test_ledger_freeze_v_pg import alia_world
+
+    g, alia, full = alia_world(world, fixed_today)
+    probe = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", students="paid", payroll="include", dry=True)["newLessons"]
+    assert probe["headline"] == "Попадают в идущий месяц учеников: ср 18.11, ср 25.11" and probe["sameDates"] is True
+    assert probe["calcText"] == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and probe["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
+    taught = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", dry=True, who=mk(world, user=world.teacher))["newLessons"]
+    assert taught["headline"] == probe["headline"] and "calcText" not in taught and "paidLabel" not in taught and taught["unitPrice"] is None
+
+
+def test_d5_the_own_month_says_the_number_of_students_without_dates(world, fixed_today):
+    # hand: the way of the centre is «свой месяц» (payment_date): «У 2 учеников месяц уже идёт» - the headline of the own month names the students, not the dates
+    from tests.test_ledger_freeze_a_pg import stand, student
+
+    from tests.test_pay2_api_pg import settings_block
+
+    g = stand(world, fixed_today)
+    settings_block(world, accounting_start_date="2026-11-01", billing_anchor="payment_date")
+    a = student(world, fixed_today, g, "Первый", D(2026, 11, 2))
+    b = student(world, fixed_today, g, "Второй", D(2026, 11, 3))
+    paid_ = __import__("tests.test_ledger_freeze_a_pg", fromlist=["paid"]).paid
+    for s in (a, b):
+        paid_(world, fixed_today, s, g, 800_000, D(2026, 11, 4))
+    probe = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", dry=True)["newLessons"]
+    assert probe["headline"] == f"У 2{NB}учеников месяц уже идёт"
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д7, Д17: the journal «Решения» - the quiet line and the text of the row of a debt
+def test_d7_d17_the_row_of_a_debt_after_a_mark_has_sub_line_and_the_debt_column(world, fixed_today):
+    # hand (Б-1 «отметка»): X left Thu 12.11 17:30 with 500 000 refunded; 18:00 the owner corrects the mark of 10.11 «excused» -> «absent»: the debt 100 000.  The row of the journal: sub «отметка: <the owner, Фамилия И.> · уход 12.11»,
+    # line «долг 100 000 после отметки 10.11» (no name of the kind), the column «Долг» 0 -> 100 000, the column «Сумма» empty (0), ``text`` as it was («Долг после отметки: отметка урока 10.11, 100 000 сум»).
+    from src.auth.ops_rules import short_name
+    from tests.test_ledger_freeze_b_pg import excused_world, save_marks
+
+    g, x, y, excuse = excused_world(world, fixed_today)
+    save_marks(world, g, D(2026, 11, 10), "lesson-tue" if False else __import__("tests.test_ledger_freeze_a_pg", fromlist=["TUE"]).TUE, {x: "absent", y: "present"}, who=owner(world), hhmm="18:00", reason="Справка не подтвердилась")
+    fixed_today(D(2026, 11, 12))
+    page = owner(world).get(f"{API}/org/payments/decisions", params={"from": "2026-11-01", "to": "2026-11-30"}).json()
+    (row,) = [r for r in page["rows"] if r["kind"] == "debt_after_attendance_mark"]
+    nb = " "
+    assert row["sub"] == f"отметка: {short_name(world.owner)} · уход 12.11" and row["line"] == f"долг{nb}100{nb}000 после отметки 10.11"
+    assert (row["amount"], row["debt_before"], row["debt_after"], row["kind_label"]) == (0, 0, 100_000, "Долг после отметки")
+    assert row["text"] == f"Долг после отметки: отметка урока 10.11, 100{nb}000{nb}сум"
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д8: a change of the way of counting does not touch «Новые уроки» (tests only: no line in the window)
+def regime_put(w, body, dry=False):
+    r = owner(w).put(f"{API}/org/settings/payments", params={"dry_run": "true"} if dry else None, json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def v2_world(world, fixed_today):
+    """World В-2: Alia (500 000, in since 11.11), «платно» 14.11 -> 18 and 25.11 x 100 000 = 200 000, the debt of the piece 200 000 with the term from 14.11."""
+    from tests.test_ledger_freeze_b_pg import due_of
+
+    g, alia = alia_only(world, fixed_today)
+    decided_paid(world, fixed_today, g, "add")
+    fixed_today(D(2026, 11, 14))
+    before = (series_piece(led(world, alia, g, D(2026, 11, 14))), led(world, alia, g, D(2026, 11, 14)).debt, due_of(world, alia, g, D(2026, 11, 14)))
+    assert before[0] == [(200_000, ["18.11", "25.11"], 200_000)] and before[1] == 200_000
+    return g, alia, before
+
+
+@pytest.mark.parametrize("body", [
+    {"period_mode": "lessons", "lessons_per_payment": 8},                                         # «месяц -> пакеты»
+    {"period_mode": "calendar", "billing_anchor": "payment_date"},                                # «общий -> свой месяц»
+])
+def test_d8_a_change_of_the_way_the_next_day_keeps_the_piece_the_debt_and_the_term(world, fixed_today, body):
+    # hand: the piece «Новые уроки» is 2 x 100 000 = 200 000, the debt 200 000, the term from 14.11 (the 5th day: Wed 18.11).  15.11 the way of the centre is changed: the account of the piece is the same (the series lessons that
+    # fall in the running period stay a charge of their own: 200 000, the same dates), the debt is 200 000, the term is 18.11.
+    from tests.test_ledger_freeze_b_pg import due_of
+
+    g, alia, before = v2_world(world, fixed_today)
+    fixed_today(D(2026, 11, 15))
+    regime_put(world, body)
+    after = led(world, alia, g, D(2026, 11, 15))
+    piece = series_piece(after)
+    assert piece == before[0] and after.debt == before[1] == 200_000, (piece, after.debt)
+    assert due_of(world, alia, g, D(2026, 11, 15))[:4] == before[2][:4]          # the name, the sum to pay, the debt, the term: the same
+
+
+def test_d8_the_window_of_the_change_and_the_cancel_of_todays_change_do_not_lose_the_piece(world, fixed_today):
+    # hand: the same world; 15.11 a change «пакеты» is saved; the window (dry_run) of ANOTHER change the same day and the return to the old way (the change of today is taken back) compare the account with the piece:
+    # the piece 200 000 stays in the account after the window and after the return; nothing is written by the window.
+    g, alia, before = v2_world(world, fixed_today)
+    fixed_today(D(2026, 11, 15))
+    regime_put(world, {"period_mode": "lessons", "lessons_per_payment": 8})
+    win = regime_put(world, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1}, dry=True)
+    assert series_piece(led(world, alia, g, D(2026, 11, 15)))[0][0] == 200_000, win.get("regime_impact")
+    regime_put(world, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1})              # back to the old way the same day: today's change is taken back
+    back = led(world, alia, g, D(2026, 11, 15))
+    assert series_piece(back) == before[0] and back.debt == before[1]
+
+
+# ---------------------------------------------------------------------------------------------------------------- Д9 (ALGO-47): the left column of the window that replaces today's change is the book WITH today's saving
+def jira47_world(world, fixed_today):
+    """The card ALGO-47: «пакет 10» -> 12.11 the owner saves «общий месяц с 1-го» (the student has 313 000 charged for 12-30.11); the same day he opens the window of ANOTHER change."""
+    from tests.test_ledger_freeze_a_pg import paid, stand, student
+
+    g = stand(world, fixed_today, price=500_000, period_mode="lessons", lessons_per_payment=10)
+    s = student(world, fixed_today, g, "Ученик", D(2026, 11, 2))
+    paid(world, fixed_today, s, g, 500_000, D(2026, 11, 3))
+    fixed_today(D(2026, 11, 12))
+    regime_put(world, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 1})
+    assert led(world, s, g, D(2026, 11, 12)).charged == 313_000
+    return g, s
+
+
+def test_d9_the_second_change_of_the_day_to_package_12_compares_with_the_common_month_not_with_package_10(world, fixed_today):
+    # hand: 500 000 a month; November of «5А» (Tue / Thu) has 8 lessons: «Сейчас» (common month) = 500 000 / 8 = 62 500 a lesson; after = a package of 12 = 500 000 / 12 = 41 667: -33 %.  The word was «пакет, 10 уроков»: 50 000 -> 41 667, -17 %.
+    g, s = jira47_world(world, fixed_today)
+    win = regime_put(world, {"period_mode": "lessons", "lessons_per_payment": 12}, dry=True)["regime_impact"]
+    (row,) = [r for r in win["special"] if r["student_name"] == "Ученик Ученик"]
+    assert (row["per_lesson_before"], row["per_lesson_after"], row["per_lesson_percent"], row["unit_before"], row["unit_after"]) == (62_500, 41_667, -33, "месяц, 8 уроков", "пакет, 12 уроков")
+    assert win["replaces_today"] == "общий месяц"
+
+
+def test_d9_the_second_change_of_the_day_to_another_day_of_the_common_month_says_what_stays_now(world, fixed_today):
+    # hand: «Сейчас» = the common month of today's saving: 12-30.11, 313 000, the next charge 01.12 (it was «пакет из 10 уроков — 500 000, начнётся с первого урока»)
+    g, s = jira47_world(world, fixed_today)
+    win = regime_put(world, {"period_mode": "calendar", "billing_anchor": "fixed_day", "billing_day": 15}, dry=True)["regime_impact"]
+    (row,) = [r for r in win["special"] if r["student_name"] == "Ученик Ученик"]
+    assert row["without"] == {"from": "2026-11-12", "to": "2026-11-30", "amount": 313_000, "next_charge_on": "2026-12-01"}
