@@ -9637,7 +9637,8 @@
               "lessons",
               "days",
               "zero",
-              "opening"
+              "opening",
+              "series"
             ],
             "title": "Basis",
             "type": "string"
@@ -9697,7 +9698,8 @@
             "enum": [
               "period",
               "package",
-              "opening"
+              "opening",
+              "series"
             ],
             "title": "Kind",
             "type": "string"

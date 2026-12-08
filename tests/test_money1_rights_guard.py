@@ -16,6 +16,7 @@ from src.api import main_v2
 from src.auth import dependencies
 from src.auth.one_off_purpose import OneOffPurpose
 from src.auth.ops_rules import assert_cancellation_kind_allowed
+from src.auth.series_decisions import SeriesDecisions
 
 P = "/api/v1/auth"
 
@@ -63,6 +64,7 @@ INLINE = {
 # the money right is checked INSIDE the service (the route itself is open to a manager: he sees the queue), like ``INLINE`` - and the test below reads the service source for the refusal;
 # the SUMS of the pay of the teacher are the owner's (an administrator reads the number of students, not the amount)
 SERVICE_CHECKED = {
+    ("POST", f"{P}/org/groups/{{group_id}}/series/{{lesson_id}}/decision"): ("LEDGER-FREEZE В: the decision about the new lessons of a series (the students pay / do not, the pay of the teacher): ``SeriesDecisions.decide`` answers 403 MONEY_RIGHT_REQUIRED to an administrator without the right", SeriesDecisions.decide),
     # Money-1 Г-16: a decision «cancel» with the kind «Праздник» (no recalculation for the students) is money: ``assert_cancellation_kind_allowed`` answers 403 MONEY_RIGHT_REQUIRED to whoever has no right
     ("POST", f"{P}/org/substitutions/{{request_id}}/decide"): ("the decision of a request: the kind of a cancellation is money, chosen only with the right (Г-16)", assert_cancellation_kind_allowed),
     ("POST", f"{P}/org/substitutions/decide-bulk"): ("the same for many: one refusal of the whole call (Г-16)", assert_cancellation_kind_allowed),

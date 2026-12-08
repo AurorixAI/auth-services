@@ -698,6 +698,11 @@
             "title": "Dayofweek",
             "type": "integer"
           },
+          "dryRun": {
+            "default": false,
+            "title": "Dryrun",
+            "type": "boolean"
+          },
           "endTime": {
             "title": "Endtime",
             "type": "string"
@@ -718,6 +723,17 @@
             "title": "Groupid",
             "type": "string"
           },
+          "payrollDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payrolldecision"
+          },
           "room": {
             "anyOf": [
               {
@@ -732,6 +748,17 @@
           "startTime": {
             "title": "Starttime",
             "type": "string"
+          },
+          "studentsDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studentsdecision"
           },
           "subject": {
             "anyOf": [
@@ -3066,6 +3093,64 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "NewLessonsBlock": {
+        "description": "LEDGER-FREEZE В4: the block «новые уроки» of the probe and of the answer of a new weekly lesson: the lessons of the series that fall into the running periods of the students it touches (no block = nobody is touched).",
+        "properties": {
+          "canDecide": {
+            "title": "Candecide",
+            "type": "boolean"
+          },
+          "dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "datesText": {
+            "title": "Datestext",
+            "type": "string"
+          },
+          "payrollDefault": {
+            "default": "none",
+            "title": "Payrolldefault",
+            "type": "string"
+          },
+          "pricePerStudent": {
+            "default": false,
+            "title": "Priceperstudent",
+            "type": "boolean"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "studentsDefault": {
+            "default": "free",
+            "title": "Studentsdefault",
+            "type": "string"
+          },
+          "unitPrice": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unitprice"
+          }
+        },
+        "required": [
+          "dates",
+          "datesText",
+          "students",
+          "canDecide"
+        ],
+        "title": "NewLessonsBlock",
+        "type": "object"
+      },
       "OpenAttendanceActionResponseB": {
         "properties": {
           "actionType": {
@@ -4031,6 +4116,11 @@
             "title": "Dayofweek",
             "type": "integer"
           },
+          "dryRun": {
+            "default": false,
+            "title": "Dryrun",
+            "type": "boolean"
+          },
           "endTime": {
             "title": "Endtime",
             "type": "string"
@@ -4051,6 +4141,16 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "newLessons": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewLessonsBlock"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "room": {
             "anyOf": [
@@ -6834,7 +6934,7 @@
     },
     "/org/schedule/lessons": {
       "post": {
-        "description": "Создать/добавить урок в расписание",
+        "description": "Создать/добавить урок в расписание.  ``dryRun`` — проба: всё выполняется до последней строки и откатывается, ответ несёт блок ``newLessons`` (LEDGER-FREEZE В4).",
         "requestBody": {
           "content": {
             "application/json": {

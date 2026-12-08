@@ -315,7 +315,7 @@ FILES["c3_commit_repeat.json"]["counts"]["students_skipped"] = 5
 put("c4_schedule_lesson_created.json", "ScheduleLessonResponseB", {
     "id": "lesson-ab12cd34ef", "groupId": IDS["G5"], "groupName": "10-А", "classLevel": 10, "subject": "Математика",
     "dayOfWeek": 1, "startTime": "10:00", "endTime": "11:30", "room": None, "format": "offline", "color": "blue",
-    "topic": None, "validFrom": "2026-10-21", "warnings": [],
+    "topic": None, "validFrom": "2026-10-21", "warnings": [], "newLessons": None, "dryRun": False,      # LEDGER-FREEZE В4: nobody is touched by this lesson - no block
 })
 put("c4_reconcile_not_in_schedule.json", "-", {"status": 400, "body": {"detail": "Урок не принадлежит расписанию этой группы"}})
 put("c4_not_lesson_teacher.json", "-", error(403, "NOT_LESSON_TEACHER", f"Этот урок ведёт {short('A')}"))

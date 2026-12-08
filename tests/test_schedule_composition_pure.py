@@ -181,8 +181,13 @@ def test_the_payroll_seam_waits_only_for_the_lessons_that_have_a_counted_student
         L(attendance_id=3, day=D(2026, 11, 25), lesson_id=WED, records={"b": "excused"}, roster={"b"}),                           # outside, but his excuse is confirmed: not counted
         L(attendance_id=4, day=D(2026, 11, 25), lesson_id=WED, records={}, roster={"a"}),                                         # no mark: not counted
     ]
-    cover = {("ma", D(2026, 11, 18), WED): L(outside=True), ("ma", D(2026, 11, 12), THU): L(outside=False), ("mb", D(2026, 11, 25), WED): L(outside=True), ("ma", D(2026, 11, 25), WED): L(outside=True)}
-    assert PayrollService._series_waiting(lessons, "g", members, cover, {(3, "b"): "confirmed"}) == {1}
+    # LEDGER-FREEZE В3: the lesson waits only while the SERIES it belongs to waits (the decision of the payroll: ``wait``); «включить» / «не включать» end the wait (was: every lesson outside the price waited, no decision existed)
+    cover = {("ma", D(2026, 11, 18), WED): L(outside=True, series=WED), ("ma", D(2026, 11, 12), THU): L(outside=False, series=None), ("mb", D(2026, 11, 25), WED): L(outside=True, series=WED), ("ma", D(2026, 11, 25), WED): L(outside=True, series=WED)}
+    excuses = {(3, "b"): "confirmed"}
+    assert PayrollService._series_waiting(lessons, "g", members, cover, excuses, {}) == {1}                        # no record = nobody has decided
+    assert PayrollService._series_waiting(lessons, "g", members, cover, excuses, {("g", WED): "wait"}) == {1}
+    assert PayrollService._series_waiting(lessons, "g", members, cover, excuses, {("g", WED): "include"}) == set()
+    assert PayrollService._series_waiting(lessons, "g", members, cover, excuses, {("g", WED): "none"}) == set()
 
 
 def test_the_windows_of_a_preview_read_the_lessons_of_a_period_from_its_composition():

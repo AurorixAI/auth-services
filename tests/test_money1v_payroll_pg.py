@@ -183,4 +183,4 @@ def test_r3_k10_k14_the_list_of_a_month_and_the_window_of_a_payment_cost_the_sam
         pay(w, w.db.query(StudentGroup).filter_by(group_id=g.id, student_id=extra.id).one(), 600_000, _d(2026, 10, 6))
     big = measure()
     assert big == small, (small, big)                                                  # bounded: not one more query for six more students
-    assert small[0] <= 77 and small[1] <= 25, small                                    # the budget (the numbers of the run + a margin; 70 -> 71: the aggregate of the open remarks of the month, TEACHER-PAYROLL step 2)
+    assert small[0] <= 82 and small[1] <= 25, small                                    # 77 -> 82: LEDGER-FREEZE В: +5 fixed (the decisions of the series, the copies of moves and make-ups, per run);  the budget (the numbers of the run + a margin; 70 -> 71: the aggregate of the open remarks of the month, TEACHER-PAYROLL step 2)

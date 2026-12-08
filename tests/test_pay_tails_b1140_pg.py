@@ -466,7 +466,7 @@ def test_c22_the_save_under_the_lock_builds_no_answer_it_throws_away_the_number_
     pid = r.json()["pause"]["id"]
     n["edit_probe"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(True))
     n["edit_save"], r = count_queries(world, lambda: edit(world, pid, "2026-11-24", "2026-11-25")(False))
-    assert n["create_probe"] <= 82 and n["create_save"] <= 110 and n["edit_probe"] <= 108 and n["edit_save"] <= 135, n      # LEDGER-FREEZE Б1: +10/+15/+13/+17 (the check of the money handed out: the lock of the group and its memberships, who holds money handed out, the journal of confirmed debts, the term of a debt) - the pause of a student who holds none costs the cheap part only; +6/+8/+8/+10: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
+    assert n["create_probe"] <= 84 and n["create_save"] <= 112 and n["edit_probe"] <= 112 and n["edit_save"] <= 139, n      # 82/110/108/135 -> 84/112/112/139: LEDGER-FREEZE В: +2/+2/+4/+4 (the records of the decisions of the series per run of the loader, fixed).  LEDGER-FREEZE Б1: +10/+15/+13/+17 (the check of the money handed out: the lock of the group and its memberships, who holds money handed out, the journal of confirmed debts, the term of a debt) - the pause of a student who holds none costs the cheap part only; +6/+8/+8/+10: LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader
 
 
 def test_c16_the_list_of_a_group_carries_the_id_of_the_participation_of_each_student_in_this_group(world, fixed_today):

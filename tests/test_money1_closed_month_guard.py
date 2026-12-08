@@ -41,6 +41,7 @@ REFUSES = {
     R("PUT", "/org/groups/{group_id}/lesson-teacher"): "who taught a held lesson",
     R("POST", "/org/groups/{group_id}/lessons/restore"): "the return of a cancelled lesson gives the deductions back",
     R("POST", "/org/one-off-lessons/{lesson_id}/money-decision"): "«Оплатить» / «Не оплачивать» / «Отменить решение» (stage walk D-4)",
+    R("POST", "/org/groups/{group_id}/series/{lesson_id}/decision"): "LEDGER-FREEZE В: «в зарплату включить / не включать» for the pairs of a new series sets the pay of its held lessons (409 PERIOD_CLOSED)",
     R("POST", "/org/substitutions/{request_id}/decide"): "a decision on a request for a lesson that has begun (a substitute becomes the one who taught / the lesson is cancelled)",
     R("POST", "/org/substitutions/decide-bulk"): "the same for many: a failed item with the code PERIOD_CLOSED",
 }
@@ -264,6 +265,9 @@ for _d in ("pay", "skip", "undo"):
     SCENARIOS[f"money-decision-{_d}"] = Scenario(R("POST", "/org/one-off-lessons/{lesson_id}/money-decision"), "owner", _decision(_d))
     SCENARIOS[f"money-decision-{_d}-admin-preview"] = Scenario(R("POST", "/org/one-off-lessons/{lesson_id}/money-decision"), "admin", lambda c, d=_d: _rest(
         c.w, "admin", "POST", f"/org/one-off-lessons/{c.undecided_extra if d != 'undo' else c.decided_extra}/money-decision", params={"dry_run": "true"}, json={"decision": d}))
+
+
+SCENARIOS["series-decision-payroll"] = Scenario(R("POST", "/org/groups/{group_id}/series/{lesson_id}/decision"), "owner", lambda c: _rest(c.w, "owner", "POST", f"/org/groups/{c.g.id}/series/lesson-wed/decision", json={"payroll": "include"}))
 
 
 def _substitution(decision_body):
