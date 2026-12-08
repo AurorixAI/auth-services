@@ -340,3 +340,136 @@ def test_g2_11_a_sheet_of_a_reopened_month_is_not_recalculated_while_a_series_wa
     assert r["detail"]["code"] == "SERIES_NOT_DECIDED" and r["detail"]["count"] == 1, r
     decide(world, g, wed, students="free", payroll="include")
     patch(world, sheet, recalculate=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------- приёмка Б, п. 1: выходной не меняет счёт
+def snapshot(w, pairs, day):
+    """The whole account of every membership as numbers: what a day off must not move."""
+    out = {}
+    for name, s, g in pairs:
+        ledger = led(w, s, g, day)
+        out[name] = (ledger.charged, ledger.debt, ledger.advance, ledger.written_off, ledger.recalculated, ledger.paid, ledger.refundable, ledger.covered_through, tuple(x.amount for x in ledger.segments))
+    return out
+
+
+def mark_group(w, g, day, lesson, students, hhmm="17:00"):
+    """The lesson of ``day`` is held with all ``students`` «был» (the package spends a lesson for each of them)."""
+    from src.models.auth import GroupAttendance
+
+    fixed = {}
+    with clock_at(hhmm):
+        r = owner(w).post(f"{API}/org/groups/{g.id}/attendance/reconcile", json={"lessonDate": day.isoformat(), "lessonId": lesson})
+        assert r.status_code == 200, r.text
+        w.db.expire_all()
+        row = w.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date=day.isoformat(), lesson_id=lesson).first()
+        r = owner(w).post(f"{API}/org/groups/{g.id}/attendance", json={"lessonDate": day.isoformat(), "lessonId": lesson, "status": "completed", "records": {str(s.id): "present" for s in students}, "expectedVersion": int(row.version or 1)})
+        assert r.status_code == 200, r.text
+    return fixed
+
+
+def leave_with_refund(w, fixed_today, g, s, day, hhmm="16:30"):
+    """The student leaves ``g`` and takes back the whole refundable sum (what the window shows)."""
+    fixed_today(day)
+    base = f"{API}/org/groups/{g.id}/students/{s.id}"
+    with clock_at(hhmm):
+        mem = owner(w).get(f"{base}/leave-preview").json()["memberships"][0]
+        assert mem["money"]["refundable"] > 0, mem["money"]
+        action = {"membership_id": str(membership(w, s, g).id), "action": "refund", "expected_refundable": mem["money"]["refundable"], "method": "cash"}
+        r = owner(w).post(f"{base}/leave", json={"settle": [action]})
+    assert r.status_code == 200, r.text
+    return mem["money"]["refundable"]
+
+
+def transfer_to(w, fixed_today, s, a, b, day, hhmm="16:30"):
+    fixed_today(day)
+    with clock_at(hhmm):
+        r = owner(w).post(f"{API}/org/groups/{b.id}/students/{s.id}", params={"mode": "transfer"}, json={"from_group_id": str(a.id)})
+    assert r.status_code == 200, r.text
+
+
+def day_off_at(w, first, last=None):
+    r = owner(w).post(f"{API}/org/days-off", json={"dateFrom": first.isoformat(), "dateTo": (last or first).isoformat(), "reason": "Хайит"})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("mode", ["common_month", "personal_month", "package"])
+def test_g2_b1_a_day_off_on_past_and_future_dates_changes_no_account_of_a_group_with_a_leaver_a_transfer_and_a_package(world, fixed_today, mode):
+    # hand: the group has a student who left with a refund (12.11), one who was transferred with what he carried (12.11) and one who stays; the day off is written on a PAST Tuesday 17.11 (the lesson began, nobody marked it), on a held
+    # Tuesday 10.11 (package) and on a FUTURE Tuesday 24.11 and Thursday 26.11: the account (charged, debt, advance, forgiven, deductions, paid, refundable, paid until, the sums of the periods) of EVERY membership - of the old and of the
+    # new group of the transferred - is the same before and after.
+    from src.auth.ledger_service import LedgerLoader  # noqa: F401
+    from tests.pg_world import ensure_billing, give_group_price, make_group
+    from tests.money1b_helpers import set_schedule as put_schedule
+    from tests.test_ledger_freeze_a_pg import TT
+
+    block = {"period_mode": "lessons", "lessons_per_payment": 8} if mode == "package" else {}
+    g = stand(world, fixed_today, **block)
+    if mode == "personal_month":
+        settings_block(world, billing_anchor="payment_date")
+    g2 = make_group(world.db, world.org, world.teacher, "6Б")
+    give_group_price(world.db, g2, 800_000)
+    put_schedule(world, [dict(x, id=f"b{x['id']}", startTime="17:00", endTime="18:00") for x in TT], g2)
+    ensure_billing(world, g2, price=None)
+    stays = student(world, fixed_today, g, "Остаётся", D(2026, 11, 2))
+    left = student(world, fixed_today, g, "Ушёл", D(2026, 11, 2))
+    moved = student(world, fixed_today, g, "Перенесён", D(2026, 11, 2))
+    people = (stays, left, moved)
+    for s in people:
+        paid(world, fixed_today, s, g, 800_000, D(2026, 11, 3))
+    if mode == "package":
+        for day, lesson in ((D(2026, 11, 3), TUE), (D(2026, 11, 5), THU), (D(2026, 11, 10), TUE), (D(2026, 11, 12), THU)):
+            fixed_today(day)
+            mark_group(world, g, day, lesson, people)
+    back = leave_with_refund(world, fixed_today, g, left, D(2026, 11, 12))
+    assert back > 0
+    transfer_to(world, fixed_today, moved, g, g2, D(2026, 11, 12))
+    today = D(2026, 11, 20)
+    fixed_today(today)
+    pairs = [("stays", stays, g), ("left", left, g), ("moved_from", moved, g), ("moved_to", moved, g2)]
+    before = snapshot(world, pairs, today)
+    for first, last in ((D(2026, 11, 17), None), (D(2026, 11, 10), None), (D(2026, 11, 24), D(2026, 11, 26))):
+        day_off_at(world, first, last)
+        assert snapshot(world, pairs, today) == before, (mode, first, {k: (v, before[k]) for k, v in snapshot(world, pairs, today).items() if v != before[k]})
+
+
+# ---------------------------------------------------------------------------------------------------------------- приёмка Б, п. 2: Б3 и закрытый месяц зарплаты
+def test_g2_b3_a_lesson_of_a_closed_payroll_month_does_not_stop_a_leaving_a_reopened_month_does_again(world, fixed_today):
+    # hand: a package of 8 lessons (800 000); two students, the lessons 3, 5, 10.11 are marked, 12, 17, 19, 24, 26.11 are not.  The sheet of November of the teacher is saved on 02.12 (the owner confirms the open lessons): the month is
+    # CLOSED, the unmarked lessons of it are nobody's to mark -> the first student leaves (200).  The month is reopened: the lessons are open again -> the second student is refused (409 LESSON_NOT_MARKED, the lesson 12.11 is named);
+    # the lesson Tue 01.12 is marked in both worlds (December is open all along).
+    from types import SimpleNamespace
+
+    from tests.money1_helpers import reopen_now
+    from tests.test_ledger_freeze_b_pg import try_leave
+    from tests.test_payroll_pg import save
+
+    g = stand(world, fixed_today, period_mode="lessons", lessons_per_payment=8)
+    first = student(world, fixed_today, g, "Первый", D(2026, 11, 2))
+    second = student(world, fixed_today, g, "Второй", D(2026, 11, 2))
+    for s in (first, second):
+        paid(world, fixed_today, s, g, 800_000, D(2026, 11, 3))
+    for day, lesson in ((D(2026, 11, 3), TUE), (D(2026, 11, 5), THU), (D(2026, 11, 10), TUE), (D(2026, 12, 1), TUE)):
+        fixed_today(day)
+        mark_group(world, g, day, lesson, (first, second))
+    fixed_today(D(2026, 12, 2))
+    save(world, SimpleNamespace(label="2026-11"), confirm_open_lessons=True)
+    try_leave(world, g, first, D(2026, 12, 2), "17:00")
+    assert membership(world, first, g).is_active is False
+    reopen_now(world.db, world.org.id, world.teacher.id, "2026-11", world.owner.id, "Урок не отмечен")
+    detail = try_leave(world, g, second, D(2026, 12, 2), "17:00", expect=409).json()["detail"]
+    assert detail["code"] == "LESSON_NOT_MARKED" and detail["lesson"]["lessonDate"] == "2026-11-12" and membership(world, second, g).is_active is True
+
+
+# ---------------------------------------------------------------------------------------------------------------- приёмка Б, п. 3: срок подтверждённого долга у пакетной части
+def test_g2_b2_the_debt_after_a_mark_of_a_closed_package_stay_is_overdue_from_the_day_of_the_line(world, fixed_today):
+    # hand: the world of ``excused_world`` (X left on 12.11 with 3 lessons spent, 500 000 refunded); Thu 12.11 18:00 the mark of the lesson 10.11 «excused» -> «absent»: 4 lessons = 400 000, the debt 100 000 is written AS A FACT.
+    # The term counts from the DAY OF THE LINE (12.11, not from the lesson 10.11 + 15 = 25.11): 12.11 - overdue 0; 16.11 - 4 days; 14.12 - 32 days (12.11 -> 14.12).
+    from tests.test_ledger_freeze_b_pg import excused_world, save_marks
+
+    g, x, y, excuse = excused_world(world, fixed_today)
+    save_marks(world, g, D(2026, 11, 10), TUE, {x: "absent", y: "present"}, who=owner(world), hhmm="18:00", reason="Справка не подтвердилась")
+    assert led(world, x, g, D(2026, 11, 12)).debt == 100_000
+    assert due_of(world, x, g, D(2026, 11, 12)) == ("debt", 0, 100_000, None, 0)
+    assert due_of(world, x, g, D(2026, 11, 16)) == ("debt", 0, 100_000, None, 4)
+    assert due_of(world, x, g, D(2026, 12, 14)) == ("debt", 0, 100_000, None, 32)

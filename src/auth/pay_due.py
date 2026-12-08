@@ -179,7 +179,7 @@ def _period_part(segment_id: str, unpaid: int, first: date, today: date, pay_due
 def _renew(parts: List[DuePart], confirmed: Sequence[Tuple[date, int]], today: date, pay_due_days: int, pauses: Sequence[Tuple[date, date]]) -> List[DuePart]:
     """LEDGER-FREEZE Б2: the confirmed sums are the NEWEST part of the debt (a debt is paid from the oldest: what is left unpaid is what came last).  Newest confirmation first, each takes ``min(its sum, what is left of the
     debt of the periods)`` from the newest period parts back; the piece it takes is a new charge of the day of the confirmation: the same term and the same words as any period part (``_period_part``), for a student
-    in the centre and for one who left alike (the confirmation was about a debt that stands).  The parts of an opening balance and of a package keep their own terms; the rest of the debt is as it was."""
+    in the centre and for one who left alike (the confirmation was about a debt that stands).  The parts of an opening balance and of a package that is still going keep their own terms; the DEBT part of a package (a closed stay) takes the confirmed sum as a debt from the day of the line; the rest of the debt is as it was."""
     out = list(parts)
     for day, amount in sorted(confirmed, key=lambda c: c[0], reverse=True):
         left = amount
@@ -187,10 +187,17 @@ def _renew(parts: List[DuePart], confirmed: Sequence[Tuple[date, int]], today: d
             p = out[i]
             if left <= 0:
                 break
-            if p.kind != "period" or p.unpaid <= 0 or p.confirmed_on is not None:
+            if p.unpaid <= 0 or p.confirmed_on is not None or not (p.kind == "period" or (p.kind == "package" and p.name == DEBT)):
                 continue
             take = min(left, p.unpaid)
             left -= take
+            if p.kind == "package":
+                # Б2 for a package part (decision Р4, acceptance Б п. 3): the confirmed sum of a stay that is closed is a debt FROM THE DAY OF THE LINE - «просрочено» counts from that day (0 on the day), not from the lesson + 15 days
+                lessons_taken = None if p.lessons is None else (p.lessons if take == p.unpaid else min(p.lessons, max(0, round(p.lessons * take / p.unpaid))))
+                piece = DuePart(p.segment_id, "package", take, DEBT, None, bl.overdue_days(day, today, pauses) if today > day else 0, lessons_taken, None, None, day)
+                rest = replace(p, unpaid=p.unpaid - take, lessons=None if p.lessons is None else p.lessons - (lessons_taken or 0))
+                out[i:i + 1] = ([rest] if rest.unpaid > 0 else []) + [piece]
+                continue
             piece = replace(_period_part(p.segment_id, take, day, today, pay_due_days, pauses, True), confirmed_on=day)
             out[i:i + 1] = ([replace(p, unpaid=p.unpaid - take)] if p.unpaid - take > 0 else []) + [piece]
     return out
