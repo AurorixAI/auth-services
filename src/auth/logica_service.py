@@ -9,6 +9,7 @@ write inside the transaction, measures the impact and rolls back.
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -113,6 +114,20 @@ class PauseLessonInProgress(PaymentConflict):
 
 class PauseOverlapsAttended(PaymentConflict):
     code = "PAUSE_OVERLAPS_ATTENDED"
+
+
+@contextmanager
+def pause_overlap_guard(db: Session):
+    """LEDGER-FREEZE Г1: the catch of ``PauseService.create`` on its own commit, for the commit the check of the money handed out makes after it: an overlap of two pauses that slipped through is a 409, not a 500."""
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        yield
+    except IntegrityError as exc:
+        if "ex_membership_pauses_no_overlap" not in str(exc):
+            raise
+        db.rollback()
+        raise PauseOverlap("Пауза пересекается с другой паузой этого ученика") from exc
 
 
 class PauseClosedByLeave(PaymentConflict):

@@ -3,6 +3,7 @@ ALGO V1 - Auth Router
 REST API: org application, login, invitations, students, diagnostics, groups
 """
 
+from contextlib import contextmanager
 import hashlib
 import json
 
@@ -1215,6 +1216,15 @@ def update_group(
         raise HTTPException(400, str(e))
 
 
+@contextmanager
+def _deadlock_as_before(db: Session):
+    """``IssuedWatch(guard=...)`` of the adding with an opening balance: a deadlock inside the check is answered as ``_concurrent_edit_or_raise`` answers it (409 with the plain text), not as the coded error of the check."""
+    try:
+        yield
+    except OperationalError as e:
+        raise _concurrent_edit_or_raise(e, db)
+
+
 def _concurrent_edit_or_raise(exc: OperationalError, db: Session) -> HTTPException:
     """A PostgreSQL deadlock with another edit of the same student is a 409 to repeat, never a 500."""
     if not is_deadlock(exc):
@@ -1308,7 +1318,8 @@ def add_student_to_group(
         from . import issued_check          # LEDGER-FREEZE Б1: an opening balance of the past is written inside the check of the money handed out (the window of the adding has no block: its dry run writes nothing)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), groups=[group_id], actor_role=user.get("org_role"),
-                                         confirm=request.confirmDebts if request else None, what="ученик добавлен с остатком на начало", source={"kind": "add_student", "groupId": str(group_id)})
+                                         confirm=request.confirmDebts if request else None, what="ученик добавлен с остатком на начало", source={"kind": "add_student", "groupId": str(group_id)},
+                                         guard=_deadlock_as_before)          # the answer of a deadlock is the one this road gave before the check (the plain text, 409)
         out = watch.around(add)()
         if isinstance(out, dict) and watch.block is not None:
             out = {**out, "issued": watch.block}

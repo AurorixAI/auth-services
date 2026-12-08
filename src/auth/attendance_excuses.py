@@ -666,7 +666,8 @@ class AttendanceExcuseService:
         ids = {i for i in ids if i}
         if not ids:
             return {}
-        return {u.id: u for u in self.db.query(User).filter(User.id.in_(ids)).all()}
+        found = self.db.query(User).filter(User.id.in_(ids)).all()
+        return {**{u.id: u for u in found}, **{str(u.id): u for u in found}}          # the id of a row written in this transaction (inside the check of the money handed out nothing is refreshed) is still the string the writer put there
 
     # ---- admin: list / summary ----------------------------------------
 
@@ -1269,6 +1270,13 @@ class AttendanceExcuseService:
         item.money_effects = effects
         return item
 
+    def _take_back(self, part) -> None:
+        """A refused item of a bulk decision: its own writes go (a savepoint inside the check of the money handed out, the whole transaction otherwise)."""
+        if part is not None:
+            part.rollback()
+        else:
+            self.db.rollback()
+
     def review_bulk(
         self, org_id: str, ids: List[UUID], actor_id: str, decision: str, note: Optional[str],
         expected_status: Optional[str] = None, *, dry_run: bool = False, owner: bool = False,
@@ -1279,11 +1287,12 @@ class AttendanceExcuseService:
         skipped: List[BulkSkipped] = []
         blocks: List[Dict[str, Any]] = []
         for excuse_id in dict.fromkeys(ids):
+            part = self.db.begin_nested() if me.is_held(self.db) else None          # inside the check of the money handed out ``commit`` only flushes: an item that is refused takes back ITS writes (a savepoint), not the items decided before it
             try:
                 excuse = self._lock_excuse(org_id, excuse_id)
                 if expected_status is not None and excuse.status != expected_status:
                     # Another administrator changed it since the client's list: reported per item, nothing is written.
-                    self.db.rollback()
+                    self._take_back(part)
                     skipped.append(BulkSkipped(id=str(excuse_id), reason=CHANGED_MESSAGE, code=ExcuseChanged.code))
                     continue
                 if excuse.status != "pending":
@@ -1293,16 +1302,18 @@ class AttendanceExcuseService:
                 self._assert_period_open(att)
                 if dry_run:                           # G-14: the same decision as the single one, worked out and taken back item by item (each from the saved state)
                     blocks.append(self._decide(excuse, att, actor_id, decision, note, owner=owner, done=False))
-                    self.db.rollback()
+                    self._take_back(part)
                 else:
                     self._apply_review(excuse, att, actor_id, decision, note)
                     self.db.commit()
+                    if part is not None:
+                        part.commit()
                 updated += 1
             except ExcuseError as exc:
-                self.db.rollback()
+                self._take_back(part)
                 skipped.append(BulkSkipped(id=str(excuse_id), reason=exc.message, code=exc.code or BULK_SKIP_CODES.get(type(exc))))      # G3M С5: the code of the exception as the single decision gives it; the two reasons only a bulk has get their own
             except OpsError as exc:          # Money-1 A1: the month of the lesson is closed - reported per item like every other refusal of a bulk decision
-                self.db.rollback()
+                self._take_back(part)
                 skipped.append(BulkSkipped(id=str(excuse_id), reason=exc.message, code=exc.code))
         logger.info("Attendance excuses bulk %s by %s: updated=%d skipped=%d dry_run=%s", decision, actor_id, updated, len(skipped), dry_run)
         return BulkReviewResponse(updated=updated, skipped=skipped, dry_run=dry_run, money_effects=me.merge_blocks(blocks) if dry_run else None)

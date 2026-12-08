@@ -110,10 +110,10 @@ def preview(w, items, reason=None, client=None, expect=200):
     return r.json()
 
 
-def apply(w, items, reason=None, key=None, digest=None, client=None, expect=200):
+def apply(w, items, reason=None, key=None, digest=None, client=None, expect=200, confirm=None):
     if digest is None:
         digest = preview(w, items, reason)["digest"]
-    body = {"items": items, "reason": reason, "idempotency_key": key or str(uuid.uuid4()), "digest": digest}
+    body = {"items": items, "reason": reason, "idempotency_key": key or str(uuid.uuid4()), "digest": digest, **({"confirmDebts": confirm} if confirm is not None else {})}
     r = (client or owner(w)).post(f"{BASE}/batch", json=body)
     assert r.status_code == expect, r.text
     return r.json()

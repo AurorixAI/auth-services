@@ -173,7 +173,11 @@ class SeriesDecisions:
             raise unprocessable("STUDENTS_DECISION_INVALID", "Новые уроки для учеников: «бесплатно» или «платно»")
         if payroll is not None and payroll not in PAYROLL_VALUES:
             raise unprocessable("PAYROLL_DECISION_INVALID", "Новые уроки в зарплате: «включить» или «не включать»")
-        group = self.db.query(Group).filter(Group.id == _uuid(group_id), Group.org_id == org_id).with_for_update().populate_existing().first()
+        try:
+            wanted = _uuid(group_id)
+        except ValueError:          # a code that is not a code is a group that is not there (404), not a server error
+            wanted = None
+        group = self.db.query(Group).filter(Group.id == wanted, Group.org_id == org_id).with_for_update(key_share=True).populate_existing().first() if wanted is not None else None
         if group is None:
             raise not_found("GROUP_NOT_FOUND", "Группа не найдена")
         if not self.money_right(org_id, actor_role):

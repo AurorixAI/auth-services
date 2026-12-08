@@ -82,15 +82,26 @@ def _refunded_world(world, fixed_today):
 
 
 def test_an_opening_holds_no_money_so_removing_it_never_takes_a_refund_away(world, fixed_today):
-    """The refund is limited by the MONEY (payments), never by an opening: the ledger flag ``outflow_exceeds_money`` does not read the opening at all.
-    Removing the opening that «paid» November leaves the refund as it was; November becomes a debt, the books reconcile."""
+    """The refund is limited by the MONEY (payments), never by an opening: the ledger flag ``outflow_exceeds_money`` does not read the opening at all, so the refund is not taken away and the books reconcile.
+    LEDGER-FREEZE Б1 (the old test said «долг без вопросов»): removing the opening that «paid» November turns November into a DEBT of 600 000 over a refund that has already been handed out - the window shows
+    the block ``issued``, the write without the confirmation is a 409 and writes nothing, with it the debt stands, confirmed, with its line in the journal of money."""
+    from src.auth.money_journal_actions import DEBT_CONFIRMED
+    from src.models.auth import OrgMoneyAudit
+
     m, c = _refunded_world(world, fixed_today)
     pv = preview(world, [it(world, m, clear=True)])
     assert pv["ok"] and pv["items"][0]["status"] == "ok" and pv["impact"]["debt_delta"] == 600_000
-    out = apply(world, [it(world, m, clear=True)], reason="ошибка ввода")
+    assert pv["issued"] is not None and sum(d["debt"] for d in pv["issued"]["debts"]) == 600_000          # the probe: «появится долг 600 000» over the refund
+    refused = c.post(f"{BASE}/batch", json={"items": [it(world, m, clear=True)], "reason": "ошибка ввода", "idempotency_key": str(uuid.uuid4()), "digest": pv["digest"]})
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", refused.text
+    assert len(live_openings(world)) == 1 and not world.db.query(OrgMoneyAudit).filter_by(org_id=world.org.id, action=DEBT_CONFIRMED).count()      # nothing was written
+    confirm = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in pv["issued"]["debts"]]
+    out = apply(world, [it(world, m, clear=True)], reason="ошибка ввода", confirm=confirm)
     assert out["summary"]["cleared"] == 1 and not live_openings(world)
     led = ledger_of(world, m)
     assert led.reconciles and "outflow_exceeds_money" not in led.flags and (led.debt, led.advance, led.refundable) == (600_000, 0, 0)
+    lines = world.db.query(OrgMoneyAudit).filter_by(org_id=world.org.id, action=DEBT_CONFIRMED).all()
+    assert [(ln.details["membershipId"], ln.details["total"]) for ln in lines] == [(str(m.id), 600_000)]
 
 
 @pytest.mark.parametrize("where", ["plan", "after_the_writes"])
@@ -130,13 +141,16 @@ def test_a_removal_that_would_leave_a_refund_without_money_is_refused_and_nothin
     else:
         state["inject"] = False
         pv = preview(world, items)
-        assert pv["ok"]
+        assert pv["ok"] and pv["issued"] is None and pv["items"][0]["status"] == "ok"      # the probe runs the write in a rollback: the refusal of the check after the writes is the answer of the WRITE, the probe still gives the plan
+        state["inject"] = False                                                         # (the shim above switches itself on after the first write of the probe's pass too)
         r = c.post(f"{BASE}/batch", json={"items": items, "reason": "ошибка ввода", "idempotency_key": str(uuid.uuid4()), "digest": pv["digest"]})
         assert r.status_code == 409 and r.json()["detail"]["code"] == "VOID_BREAKS_REFUND", r.text
     assert [o.id for o in live_openings(world)] == [opening.id] and len(audits(world)) == audit_before and settings_of(world).get("openings_batches") == ring_before
     monkeypatch.setattr(logica_service.OpeningService, "apply", real_apply)
     monkeypatch.setattr(bl, "run_ledger", real_run)
-    assert apply(world, items, reason="ошибка ввода")["summary"]["cleared"] == 1                         # the same batch goes through once the flag is gone
+    pv = preview(world, items)
+    confirm = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in pv["issued"]["debts"]]
+    assert apply(world, items, reason="ошибка ввода", confirm=confirm)["summary"]["cleared"] == 1       # the same batch goes through once the flag is gone (it leaves a debt over the refund: confirmed)
 
 
 # ---- R3 matrix: between the preview and the apply ----------------------------------------------------------------------------------------------

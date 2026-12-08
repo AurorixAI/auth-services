@@ -89,10 +89,14 @@ def preview_batch(request: OpeningBatchPreviewRequest, user: dict = Depends(requ
         out = OpeningsService(db).preview(user["org_id"], request, _role(user))
         if out.ok:          # LEDGER-FREEZE Б1: the REAL batch runs once more inside a transaction that is rolled back: what it leaves above «можно вернуть» is the block of the window
             watch = _watch(db, user, request, "остатки на начало заполнены")
-            with money_effects.writes_rolled_back(db):
-                watch.around(lambda: OpeningsService(db).apply(user["org_id"], user["user_id"], _role(user), OpeningBatchRequest(items=request.items, reason=request.reason or "проба расчёта", digest=out.digest, idempotency_key=uuid4())))()
-            watch.refuse_without_right()
-            out.issued = watch.block
+            try:
+                with money_effects.writes_rolled_back(db):
+                    watch.around(lambda: OpeningsService(db).apply(user["org_id"], user["user_id"], _role(user), OpeningBatchRequest(items=request.items, reason=request.reason or "проба расчёта", digest=out.digest, idempotency_key=uuid4())))()
+            except PaymentError:          # the pass that measures is not the write: a refusal of the write (the check after the writes, a stale row) is the answer of the write; the probe gives the plan as it did before the check
+                out.issued = None
+            else:
+                watch.refuse_without_right()
+                out.issued = watch.block
         return out
     except PaymentError as exc:
         raise _http(exc)
@@ -112,9 +116,9 @@ def apply_batch(request: OpeningBatchRequest, user: dict = Depends(require_payme
 
 def _watch(db: Session, user: dict, request, what: str) -> issued_check.IssuedWatch:
     """LEDGER-FREEZE Б1: the check of the money handed out for a batch of openings: the memberships of its rows (the road is the money right's)."""
-    ids = [UUID(i.membership_id) for i in request.items]
+    ids = [i.membership_id for i in request.items]          # ``IssuedWatch`` reads the codes softly: a bad code is answered by the batch itself (422 / 404), as before the check
     return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=ids, actor_role=_role(user), what=what, confirm=getattr(request, "confirmDebts", None),
-                                    source={"kind": "openings_batch", "memberships": len(ids)})
+                                    source={"kind": "openings_batch", "memberships": len(ids)}, centre_first=True)
 
 
 @router.post("/org/opening-balances/state", response_model=OpeningsSummary, responses=_ERRORS)

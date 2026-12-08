@@ -17,7 +17,7 @@ from src.core.database import get_db
 from . import issued_check
 from .leave_service import LeaveService
 from .lesson_types import LessonTypeService
-from .logica_service import OpeningService, PauseService
+from .logica_service import OpeningService, PauseService, pause_overlap_guard
 from .payments_service import PaymentError
 from .dependencies import has_payments_access, require_org_admin, require_payments_access
 from .payments_schemas import (
@@ -131,7 +131,7 @@ def create_pause(
     try:
         money = has_payments_access(user, db)
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=[membership_id], actor_role=_role(user), confirm=request.confirmDebts,
-                                         what=f"пауза {request.first_day.strftime('%d.%m')}–{request.last_day.strftime('%d.%m')} поставлена", source={"kind": "pause", "membershipId": str(membership_id)})
+                                         what=f"пауза {request.first_day.strftime('%d.%m')}–{request.last_day.strftime('%d.%m')} поставлена", source={"kind": "pause", "membershipId": str(membership_id)}, guard=pause_overlap_guard)
         out, block = issued_check.run(db, watch, lambda dry: PauseService(db).create(
             user["org_id"], membership_id, user["user_id"], request, dry_run=dry, money=money, owner=user.get("org_role") == "owner", actor_role=_role(user)), dry_run=dry_run)
         out.issued = block

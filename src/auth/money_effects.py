@@ -64,7 +64,7 @@ def package_only(db, org_id: Any, group_id: Any, deltas: List[Dict[str, Any]]) -
         StudentGroup.group_id == group_id, StudentGroup.student_id.in_([UUID(d["studentId"]) for d in deltas])).all()}
     if not members:
         return []
-    modes = {e.membership.id: e.ledger.mode for e in PaymentService(db)._loader(str(org_id), recalc=False).run(list(members.values()))}
+    modes = {e.membership.id: e.ledger.mode for e in PaymentService(db)._loader(str(org_id), recalc=False, terms=False).run(list(members.values()))}
     return [d for d in deltas if modes.get(members.get(d["studentId"])) == "lessons"]
 
 
@@ -127,6 +127,7 @@ def writes_rolled_back(db):
     previous = db.__dict__.get("commit")                  # something (a test, a wrapper) may have put its own ``commit`` on the session: it comes back, not the class method
     db.commit = db.flush
     db.info["money_preview"] = True
+    db.info["money_held"] = True
     try:
         yield
     finally:
@@ -134,6 +135,7 @@ def writes_rolled_back(db):
         if had:
             db.__dict__["commit"] = previous
         db.info.pop("money_preview", None)
+        db.info.pop("money_held", None)
         db.rollback()
 
 
@@ -144,12 +146,20 @@ def commits_held(db):
     had = "commit" in db.__dict__
     previous = db.__dict__.get("commit")
     db.commit = db.flush
+    db.info["money_held"] = True
     try:
         yield
     finally:
         db.__dict__.pop("commit", None)
         if had:
             db.__dict__["commit"] = previous
+        db.info.pop("money_held", None)
+
+
+def is_held(db) -> bool:
+    """True inside ``commits_held`` / ``writes_rolled_back``: the ``commit`` of the action only flushes and the caller decides the transaction - an action that must refuse ONE part of its work (a bulk decision skips an item)
+    must not ``rollback`` the whole session then, it takes the part back with a savepoint (``begin_nested``)."""
+    return bool(db.info.get("money_held"))
 
 
 def is_preview(db) -> bool:
@@ -314,7 +324,7 @@ def calendar_mode_students(db, org_id: Any, group_id: Any, student_ids: List[str
         StudentGroup.group_id == group_id, StudentGroup.student_id.in_([UUID(x) for x in student_ids])).all()}
     if not members:
         return {}
-    modes = {e.membership.id: e.ledger.mode for e in PaymentService(db)._loader(str(org_id), recalc=False).run(list(members.values()))}
+    modes = {e.membership.id: e.ledger.mode for e in PaymentService(db)._loader(str(org_id), recalc=False, terms=False).run(list(members.values()))}
     wanted = [{"studentId": sid, "delta": 0} for sid, mid in members.items() if modes.get(mid) == "calendar"]
     return {d["studentId"]: d["name"] for d in with_names(db, wanted)}
 

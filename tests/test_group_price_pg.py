@@ -128,7 +128,8 @@ def test_a_group_without_a_price_and_the_first_price(world):
     (row,) = out["history"]
     assert row["amount"] == 450_000 and row["is_current"] is True and row["is_future"] is False
     assert row["created_by"] == str(world.owner.id) and row["created_by_name"] == "Иван Owner" and row["created_at"]
-    assert get_prices(world) == {k: v for k, v in out.items() if k not in ("dry_run", "impact", "money_effects", "teacher_share")}
+    assert out["issued"] is None                                                  # LEDGER-FREEZE Б1: the block of the money handed out is in every answer of a write; null - nothing is handed out in this group
+    assert get_prices(world) == {k: v for k, v in out.items() if k not in ("dry_run", "impact", "money_effects", "teacher_share", "issued")}
     set_settings(world, period_mode="lessons")
     assert get_prices(world)["price_label"] == "Цена пакета"                   # the meaning follows the billing mode
 
@@ -588,7 +589,7 @@ def test_a_month_of_30_students_with_price_history_costs_the_same_queries_as_one
     q_overview_big, ov = count_queries(world, lambda: client2.get(f"{API}/org/payroll/months/{m.label}"))
     assert ov.status_code == 200
     assert q_big == q_small and q_overview_big == q_overview_small, (q_small, q_big, q_overview_small, q_overview_big)
-    assert q_big <= 55 and q_overview_big <= 55
+    assert q_big <= 55 and q_overview_big <= 58          # the overview: 51 -> 58 (LEDGER-FREEZE Г1, +7 and the same for 3 and 30 students): the composition of a period 4 (А1), the decisions of the new series 2 (В3), the one read of the origins of the copies of moves 1
     # the price pages of the whole group list: a fixed number of queries as well
     q_pages_small, _ = count_queries(world, lambda: client.get(f"{API}/org/payments/status"))
     q_pages_big, listed = count_queries(world, lambda: client2.get(f"{API}/org/payments/status", params={"limit": 100}))
@@ -1400,7 +1401,8 @@ def test_cancelling_a_scheduled_individual_price_and_a_scheduled_way_back(world)
     assert price_on(world, day(), s0).amount == 300_000 and price_on(world, day(20), s0).amount == 300_000   # the previous step
     assert [h["valid_from"] for h in out["history"]] == [day(60).isoformat(), day(-3).isoformat()]
     assert out["row"]["membership_id"] == str(mid(world, s0)) and out["row"]["price"]["amount"] == 300_000
-    assert {k: v for k, v in out.items() if k not in ("row", "dry_run", "impact")} == get_override(world, s0)
+    assert out["issued"] is None                                                  # LEDGER-FREEZE Б1: the new field of a price answer; null outside the case of money handed out
+    assert {k: v for k, v in out.items() if k not in ("row", "dry_run", "impact", "issued")} == get_override(world, s0)
     assert out["cancelled"][0]["amount"] == 250_000 and out["cancelled"][0]["reason"] == "с нового сезона"
     assert out["cancelled"][0]["actor_name"] == "Иван Owner" and set(out["cancelled"][0]) == {"at", "actor_name", "amount", "valid_from", "reason"}
     out = cancel_override(world, row_id_of(get_override(world, s0), day(60)), s0)

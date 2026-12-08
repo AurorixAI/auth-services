@@ -98,6 +98,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from contextlib import contextmanager
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -205,6 +206,24 @@ def _guard(method):
             raise PriceConflict(PRICE_CONFLICT_MESSAGE, code="PRICE_CONFLICT") from exc
 
     return wrapper
+
+
+@contextmanager
+def write_guard(db: Session):
+    """LEDGER-FREEZE Г1: the catches a price write had on its own commit, for the commit that the check of the money handed out makes AFTER the action (``IssuedWatch(guard=...)``): a unique key of the price that slipped
+    through and a deadlock are a 409 ``PRICE_CONFLICT`` to repeat, never a 500."""
+    try:
+        yield
+    except IntegrityError as exc:
+        db.rollback()
+        logger.info("price write lost a race at the final commit")
+        raise PriceConflict(PRICE_CONFLICT_MESSAGE, code="PRICE_CONFLICT") from exc
+    except OperationalError as exc:
+        if getattr(getattr(exc, "orig", None), "pgcode", None) != "40P01":
+            raise
+        db.rollback()
+        logger.warning("deadlock at the final commit of a price write; the request was rolled back")
+        raise PriceConflict(PRICE_CONFLICT_MESSAGE, code="PRICE_CONFLICT") from exc
 
 
 # ============================================================================

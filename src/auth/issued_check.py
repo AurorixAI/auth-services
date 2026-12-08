@@ -17,14 +17,15 @@ action and keeps the books after it - the generalisation of ``recalc_issued`` (D
 Nothing here changes the account: the debt is what the ledger shows after the action."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ContextManager, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, StudentGroup, StudentRefund
+from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, Organization, StudentGroup, StudentRefund
 
 from . import billing_ledger as bl
 from . import business_clock as bc
@@ -39,6 +40,17 @@ NEEDS_RIGHT_TEXT = "Изменение создаёт долг у ученика
 REQUIRED_TEXT = "Изменение создаёт долг у ученика. Проверьте список и подтвердите его"
 CHANGED_TEXT = "Список долгов изменился: проверьте новый список и подтвердите его"
 WORDS = ri.DebtWords(("ISSUED_NEEDS_MONEY_RIGHT", NEEDS_RIGHT_TEXT), ("ISSUED_DEBTS_REQUIRED", REQUIRED_TEXT), ("ISSUED_DEBTS_CHANGED", CHANGED_TEXT))
+
+
+def codes(values: Iterable[Any]) -> List[UUID]:
+    """The codes that ARE codes (soft: a bad one is dropped, not an error)."""
+    out: List[UUID] = []
+    for value in values:
+        try:
+            out.append(value if isinstance(value, UUID) else UUID(str(value)))
+        except ValueError:
+            continue
+    return out
 
 
 def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld]) -> List[ri.IssuedLine]:
@@ -72,11 +84,15 @@ class IssuedWatch:
     student's own, the memberships of a payment) when the action touches one student only.  ``record_only`` (a mark of attendance) never refuses: ``mark`` says which lesson and how the mark changed."""
 
     def __init__(self, db: Session, org_id: Any, *, actor_id: Any, money_right: bool, what: str, confirm: Optional[Sequence[ri.DebtConfirm]] = None, groups: Iterable[Any] = (),
-                 memberships: Iterable[Any] = (), source: Optional[Dict[str, Any]] = None, record_only: bool = False, mark: Optional[Dict[str, Any]] = None, actor_role: Optional[str] = None) -> None:
+                 memberships: Iterable[Any] = (), source: Optional[Dict[str, Any]] = None, record_only: bool = False, mark: Optional[Dict[str, Any]] = None, actor_role: Optional[str] = None,
+                 guard: Optional[Callable[[Session], ContextManager[Any]]] = None, centre_first: bool = False) -> None:
+        self.centre_first = centre_first          # the action locks the CENTRE first (a batch of openings): the check takes the same lock before the groups and the memberships, never after them
+        self.guard = guard          # the catches of the write errors the action had on its own commit (a unique key of the price, an overlap of pauses): the final commit made HERE is inside them too
         self.db, self.org_id, self.actor_id, self.money_right = db, org_id, actor_id, money_right
         self.what, self.confirm, self.source, self.record_only, self.mark, self.actor_role = what, confirm, source or {}, record_only, mark or {}, actor_role
-        self._memberships = [UUID(str(m)) for m in memberships]
-        self._groups = {UUID(str(g)) for g in groups}
+        self._memberships = codes(memberships)          # a code that is not a code is not looked for: the action itself answers it (404 / 422), as before the check existed
+        self._groups = set(codes(groups))
+        self._scope: Optional[Tuple[List[UUID], List[UUID]]] = None
         self.was: Dict[str, ri.MoneyWorld] = {}
         self.now: Dict[str, ri.MoneyWorld] = {}
         self.lines: List[ri.IssuedLine] = []
@@ -88,25 +104,40 @@ class IssuedWatch:
     # ---------------------------------------------------------------------------------------------- the two measurements
     def start(self, *, lock: bool = True) -> "IssuedWatch":
         """BEFORE the action: the locks (the groups in ascending id, then the memberships of each in ascending id; a preview takes none), then the world of the memberships the action covers."""
-        if self._memberships:
-            self._groups |= {g for (g,) in self.db.query(StudentGroup.group_id).filter(StudentGroup.id.in_(self._memberships)).all()}
-        ordered = sorted(self._groups, key=str)
+        ordered, ids = self._resolve()
+        if lock and self.centre_first:
+            self.db.query(Organization.id).filter(Organization.id == self.org_id).with_for_update().first()
         if ordered and lock:
-            self.db.query(Group.id).filter(Group.id.in_(ordered)).order_by(Group.id).with_for_update().all()
+            self.db.query(Group.id).filter(Group.id.in_(ordered)).order_by(Group.id).with_for_update(key_share=True).all()
             for group_id in ordered:
                 ri.lock_memberships(self.db, group_id)
-        ids = self._memberships or ([m for (m,) in self.db.query(StudentGroup.id).filter(StudentGroup.group_id.in_(ordered)).all()] if ordered else [])
         self.was = ri.worlds_of(self.db, self.org_id, self._holders(ids), transfers=True)
         self._lines = ri.confirmed_lines(self.db, self.org_id) if self.was else {}          # the confirmed debts stand on money handed out: a scope with none of it has nothing to read
         self._standing_before = self._standing(self.was)
         return self
 
+    def _resolve(self) -> Tuple[List[UUID], List[UUID]]:
+        """``(the groups in ascending id, the memberships to read)`` of THIS centre only: a code of another centre is not locked and not read (a stranger's row is never made to wait); the memberships given by the caller come
+        first-hand, those of a group are all of it.  Read once."""
+        if self._scope is None:
+            groups = set(self._groups)
+            kept: List[UUID] = []
+            if self._memberships:
+                rows = (self.db.query(StudentGroup.id, StudentGroup.group_id).join(Group, Group.id == StudentGroup.group_id)
+                        .filter(StudentGroup.id.in_(self._memberships), Group.org_id == self.org_id).all())
+                mine = {m for m, _ in rows}
+                kept = [m for m in self._memberships if m in mine]
+                groups |= {g for _, g in rows}
+            if groups:
+                groups = {g for (g,) in self.db.query(Group.id).filter(Group.id.in_(groups), Group.org_id == self.org_id).all()}
+            ordered = sorted(groups, key=str)
+            ids = kept or ([m for (m,) in self.db.query(StudentGroup.id).filter(StudentGroup.group_id.in_(ordered)).all()] if ordered and not self._memberships else [])
+            self._scope = (ordered, ids)
+        return self._scope
+
     def holds_money(self) -> bool:
         """Cheap, no lock: does any membership of the scope hold money handed out (a live refund / transfer out)?  A window of an action that touches none of them has no block to measure - it does not run the action twice."""
-        groups = {UUID(str(g)) for g in self._groups}
-        if self._memberships:
-            groups |= {g for (g,) in self.db.query(StudentGroup.group_id).filter(StudentGroup.id.in_(self._memberships)).all()}
-        ids = self._memberships or ([m for (m,) in self.db.query(StudentGroup.id).filter(StudentGroup.group_id.in_(sorted(groups, key=str))).all()] if groups else [])
+        _, ids = self._resolve()
         return bool(self._holders(ids))
 
     def _holders(self, ids: Sequence[Any]) -> List[Any]:
@@ -153,7 +184,7 @@ class IssuedWatch:
                 self.measure()
                 return result
             try:
-                with ri.deadlock_as_409(self.db):
+                with ri.deadlock_as_409(self.db), (self.guard(self.db) if self.guard else nullcontext()):
                     with me.commits_held(self.db):
                         self.start()
                         result = action(*args, **kwargs)

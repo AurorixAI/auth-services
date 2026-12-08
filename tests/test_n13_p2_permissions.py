@@ -185,12 +185,26 @@ def test_no_money_in_student_profile_group_roster_lists_or_me(money):
             text = json.dumps(body, ensure_ascii=False)
             assert str(SECRET_AMOUNT) not in text and str(SECRET_FEE) not in text, (user.role, url)
             assert "monthly_fee" not in text and '"amount"' not in text, (user.role, url)
-    # enrolment responses carry no amounts either, even for the owner who set one
+    # enrolment answers (PAY-TAILS Б1.4 «Начисление с …» + LEDGER-FREEZE, LESSONS 151): the sum of the forecast of a charge that has not begun is money - only the role with the right to money gets it,
+    # and only inside ``billing.upcoming``; an administrator without the right and a teacher get the date of the charge or nothing at all, never the number.
     from tests.pg_world import make_group
     target = make_group(money.db, money.org, money.teacher2, "Вторая")
+    give_group_price(money.db, target, SECRET_FEE)
+    third = make_group(money.db, money.org, money.teacher2, "Третья")
+    give_group_price(money.db, third, SECRET_FEE)
     money.db.commit()
     r = make_client(money, user=money.owner).post(
         f"{API}/org/groups/{target.id}/students/{second.id}?mode=add",
         json={"price_override": {"amount": SECRET_FEE, "reason": "договорённость"}},
     )
-    assert r.status_code == 200 and str(SECRET_FEE) not in r.text and "monthly_fee" not in r.text
+    assert r.status_code == 200 and "monthly_fee" not in r.text
+    owner_block = (r.json().get("billing") or {}).get("upcoming")
+    assert owner_block is not None and owner_block["amount"] == SECRET_FEE and "8\u00a0765\u00a0432" in owner_block["text"]      # the owner sees the sum - in the block of the forecast and nowhere else
+    assert str(SECRET_FEE) not in json.dumps({**r.json(), "billing": {**r.json()["billing"], "upcoming": None}})
+    admin = make_client(money, user=money.admin)         # the switch «admin_can_manage» is off in this world: no right to money
+    r = admin.post(f"{API}/org/groups/{third.id}/students/{second.id}?mode=add")
+    assert r.status_code == 200, r.text
+    assert str(SECRET_FEE) not in r.text and "8\u00a0765\u00a0432" not in r.text and "8765432" not in r.text and "monthly_fee" not in r.text and '"amount":' not in json.dumps(r.json()["billing"], ensure_ascii=False).replace('"amount": null', '')
+    up = (r.json().get("billing") or {}).get("upcoming")
+    assert up is None or (up["amount"] is None and up["text"] is None and up["sub"] is None and up["due_until"] is None)
+    assert make_client(money, user=money.teacher).post(f"{API}/org/groups/{third.id}/students/{money.students[2].id}?mode=add").status_code == 403

@@ -287,7 +287,7 @@ def set_group_price(
                 confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts,
-                                         what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)})
+                                         what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)}, guard=pricing.write_guard)
         out, effects, out["issued"] = _price_with_effects(db, user, ids, write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
         out["teacher_share"] = {"text": "Зарплата преподавателей этой группы тоже изменится: процент считается от фактической цены"}      # Money-1 V9 (ЗПД-7)
@@ -347,7 +347,7 @@ def set_price_override(
                 confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts,
-                                         what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)})
+                                         what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)}, guard=pricing.write_guard)
         out, effects, out["issued"] = _price_with_effects(db, user, [membership_id], write, request.confirm_unusual, dry_run, watch)
         out["money_effects"] = effects
         out["teacher_share"] = {"text": money_effects.teacher_share_text(request.amount)}               # Money-1 V9 (ДП-03)
