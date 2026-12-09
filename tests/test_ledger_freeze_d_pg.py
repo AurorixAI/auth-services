@@ -388,6 +388,19 @@ def test_d4_1_the_card_of_a_waiting_series_carries_the_calculation_if_paid_now(w
     assert not {"calcText", "paidLabel"} & set(plain) and plain["studentsTotal"] == 2 and plain["cardLine"] == card["cardLine"]
 
 
+@pytest.mark.parametrize("hhmm", ["00:19", "23:30"])
+def test_d4_1b_the_date_of_the_author_in_the_card_is_the_day_of_tashkent(world, fixed_today, hhmm):
+    # hand: a series written on 14.11 at 00:19 Tashkent is 13.11 19:19 UTC: the card says «14.11» (the day of the centre), not «13.11»; at 23:30 Tashkent (18:30 UTC) - «14.11» too
+    from tests.pg_world import make_client as mk
+    from tests.test_ledger_freeze_v_pg import alia_world
+
+    g, alia, full = alia_world(world, fixed_today)
+    with clock_at(hhmm):
+        add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", who=mk(world, user=world.teacher))
+    fixed_today(D(2026, 11, 16))
+    assert waiting_card(world)["cardLine"].startswith("Автор: ") and ", 14.11 · " in waiting_card(world)["cardLine"]
+
+
 def test_d4_2_after_the_first_lesson_the_card_counts_from_now_says_the_past_is_free_and_the_decision_answers_the_fact(world, fixed_today):
     # hand: the first lesson 18.11 15:00 has begun; seen 19.11: the book counts the lessons from this moment: 25.11 only -> «1 урок × 100 000 = 100 000 с ученика» + «Прошедшие уроки бесплатны.»  The owner decides «платно» 19.11:
     # the answer is the FACT: «Начислено: 1 урок × 100 000 = 100 000 сум с ученика» (the card said 2 before the lesson), the account has 100 000.

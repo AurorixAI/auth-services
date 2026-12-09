@@ -377,10 +377,10 @@ def day_line(dates: List[date], students: int, same_dates: bool) -> str:
 
 
 def card_line(author: Optional[str], added_at: Optional[datetime], students: int) -> Optional[str]:
-    """T2: the line of the card of a series: «Автор: Рахимова Д., 14.11 · 6 ученикам месяц уже начислен» (no student - only the author; no author - only the second part; neither - ``None``)."""
+    """T2: the line of the card of a series: «Автор: Рахимова Д., 14.11 · 6 ученикам месяц уже начислен» (the day is the day of Tashkent, not UTC; no student - only the author; no author - only the second part; neither - ``None``)."""
     who = None
     if author:
-        who = f"Автор: {author}" + (f", {tx.ddmm(added_at.date())}" if added_at else "")
+        who = f"Автор: {author}" + (f", {tx.ddmm(bc.utc_to_business_date(added_at))}" if added_at else "")
     touched = f"{students_dative(students)} месяц уже начислен" if students > 0 else None
     return " · ".join(x for x in (who, touched) if x) or None
 
