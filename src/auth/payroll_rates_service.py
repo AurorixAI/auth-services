@@ -205,11 +205,11 @@ class RatesService:
         valid_from = _month_start(body.valid_from, what="«Действует с»")
         percents = body.percents
         if not isinstance(percents, dict) or not percents:
-            raise PayrollInvalid("Укажите ставку хотя бы для одного вида занятий")
+            raise PayrollInvalid("Укажите ставку хотя бы для одного типа занятий")
         parsed = {}
         for lesson_type, value in percents.items():
             if lesson_type not in engine.LESSON_TYPES:
-                raise PayrollInvalid(f"Неизвестный вид занятий: {str(lesson_type)[:40]}")
+                raise PayrollInvalid(f"Неизвестный тип занятий: {str(lesson_type)[:40]}")
             try:
                 parsed[lesson_type] = engine.parse_percent(value)
             except engine.PercentError as exc:

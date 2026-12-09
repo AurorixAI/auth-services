@@ -164,7 +164,7 @@ def test_put_is_validated_in_russian(world):
         ({"valid_from": "2026-09", "percents": {"group": "abc"}}, "Процент должен быть числом"),
         ({"valid_from": "2026-09", "percents": {"group": None}}, "Процент должен быть числом"),
         ({"valid_from": "2026-09", "percents": {"group": True}}, "Процент должен быть числом"),
-        ({"valid_from": "2026-09", "percents": {"nope": "50"}}, "Неизвестный вид занятий"),
+        ({"valid_from": "2026-09", "percents": {"nope": "50"}}, "Неизвестный тип занятий"),
         ({"valid_from": "2026-09", "percents": {}}, "хотя бы для одного"),
         ({"valid_from": "2026-09", "percents": "50"}, "хотя бы для одного"),
         ({"valid_from": "2026-09"}, "хотя бы для одного"),

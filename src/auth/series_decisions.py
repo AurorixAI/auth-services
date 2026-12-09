@@ -25,7 +25,7 @@ from . import ledger_service as ls
 from . import membership_periods
 from . import payment_status as ps
 from . import payments_texts as tx
-from .closed_period import assert_lesson_open, month_title
+from .closed_period import ClosedPeriods, assert_lesson_open
 from .money_journal_actions import SERIES_DECIDED
 from .ops_rules import conflict, forbidden, not_found, short_name, unprocessable
 from .sheet_freeze import SheetFreeze
@@ -295,7 +295,7 @@ class SeriesDecisions:
             if row.students == FREE and students == PAID and self._first_lesson_began(org_id, group, lesson_id, now):
                 raise conflict("SERIES_ONLY_BEFORE_FIRST_LESSON", ONLY_BEFORE_FIRST_TEXT)
         if payroll is not None and payroll != row.payroll:
-            self._assert_months_open(group, lesson_id)
+            self._assert_months_open(group, lesson_id, actor_id)
         changed = (students is not None and students != row.students) or (payroll is not None and payroll != row.payroll)
         if changed:
             freeze = SheetFreeze(self.db, org_id, self._first_day(group, lesson_id)).start() if students is not None and students != row.students else None      # review П3: the decision for the students moves the money of the periods (a piece «Новые уроки» appears or goes, the money goes to other lessons) -> the saved sheets are measured from the month of the first lesson of the series
@@ -306,7 +306,7 @@ class SeriesDecisions:
                 freeze.measure()
                 closed = freeze.closed()
                 if closed is not None:          # a saved sheet of a CLOSED month moved: the same refusal as the price (the order: before any check of the money handed out)
-                    raise conflict("PERIOD_CLOSED", f"Зарплата за {month_title(closed.month)} уже сохранена, месяц закрыт. Чтобы изменить решение, переоткройте месяц", month=closed.label, can_reopen=True)
+                    raise ClosedPeriods.of(self.db, org_id).month_conflict(closed, actor_id)
         answer = {"groupId": str(group.id), "lessonId": lesson_id, "students": row.students, "payroll": row.payroll, "changed": changed, "dryRun": dry_run,
                   "text": _decision_text(row.students, row.payroll), "newLessons": self._actual_block(org_id, group, row, now)}
         if dry_run:
@@ -346,19 +346,19 @@ class SeriesDecisions:
                 return start is not None and start <= now
         return False
 
-    def _assert_months_open(self, group: Group, lesson_id: str) -> None:
-        """The decision of the payroll touches the pay of the teachers of the held lessons of the series: a month that a saved sheet has closed is refused (409 ``PERIOD_CLOSED``, the same as the decision on an additional lesson)."""
+    def _assert_months_open(self, group: Group, lesson_id: str, actor_id: Any = None) -> None:
+        """The decision of the payroll touches the pay of the teachers of the held lessons of the series: a month that a saved sheet has closed is refused (409 ``PERIOD_CLOSED``, review П5: the refusal of a change of the money rules, like the price)."""
         rows = self.db.query(GroupAttendance).filter(GroupAttendance.org_id == group.org_id, GroupAttendance.group_id == group.id, GroupAttendance.status == "completed", GroupAttendance.lesson_id == lesson_id).all()
         loader = ls.LedgerLoader(self.db, str(group.org_id), bc.business_today())
         copies = loader._copies_of_slots(group, {lesson_id})
         if copies:
             rows += self.db.query(GroupAttendance).filter(GroupAttendance.org_id == group.org_id, GroupAttendance.group_id == group.id, GroupAttendance.status == "completed", GroupAttendance.lesson_id.in_(list(copies))).all()
         for att in rows:
-            assert_lesson_open(self.db, group, att)
+            assert_lesson_open(self.db, group, att, change_by=actor_id or False)
 
     def _journal(self, org_id: Any, group: Group, row: LessonSeriesDecision, actor_id: Any, role: str, before_students: str, before_payroll: str, now: datetime) -> None:
         """The line of the journal of money for EVERY decision (who, when, what from what): «Оплаты → Решения» reads it."""
-        text = f"Новые уроки по расписанию, группа «{group.name}»: {_decision_text(row.students, row.payroll)}"
+        text = f"Новые уроки по расписанию: {_decision_text(row.students, row.payroll)}"          # review П6: the group is the column of the row, not the words of the line
         self.db.add(OrgMoneyAudit(org_id=_uuid(org_id), actor_id=_uuid(actor_id) if actor_id else None, action=SERIES_DECIDED, occurred_at=now, details={
             "text": text, "groupId": str(group.id), "lessonId": row.lesson_id, "actorRole": role, "students": {"from": before_students, "to": row.students}, "payroll": {"from": before_payroll, "to": row.payroll}, "total": 0}))
 

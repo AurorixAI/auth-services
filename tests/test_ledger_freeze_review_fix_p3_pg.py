@@ -1,5 +1,5 @@
 """LEDGER-FREEZE, правки после проверки кода, П3 (LESSONS 241): the decision about a new series FOR THE STUDENTS moves the money of their periods (a piece «Новые уроки» appears or goes, the money lies on other lessons) - so it is measured like a price:
-a saved sheet of a CLOSED month that it moves refuses it (409 ``PERIOD_CLOSED``: month, can_reopen; «Зарплата за <месяц> уже сохранена, месяц закрыт. Чтобы изменить решение, переоткройте месяц»), nothing is written; after the reopening the same
+a saved sheet of a CLOSED month that it moves refuses it (409 ``PERIOD_CLOSED``: month, can_reopen; «Это изменение меняет зарплату за <месяц> (<преподаватель>), а она уже сохранена <дата>. Сначала переоткройте месяц…», review П5), nothing is written; after the reopening the same
 decision goes through.
 
 World of ``test_ledger_freeze_v_pg`` (November 2026: Tue 3, 10, 17, 24 · Thu 5, 12, 19, 26 · Wed 4, 11, 18, 25; the group «5А» Tue + Thu 15:00, 800 000, the common month; the pay of the teacher 50 %, the divisor 12).  Alia is written down
@@ -88,8 +88,9 @@ def test_p3_1_paid_to_free_moves_the_paid_lessons_of_a_closed_december_and_is_re
     assert was[3] == [(200_000, ["18.11", "25.11"], 0)]
     for dry in (True, False):
         r = decide(world, g, wed, students="free", dry=dry, expect=409).json()["detail"]
-        assert (r["code"], r["month"], r["can_reopen"]) == ("PERIOD_CLOSED", "2026-12", True)
-        assert r["message"] == "Зарплата за декабрь 2026 уже сохранена, месяц закрыт. Чтобы изменить решение, переоткройте месяц", r
+        assert (r["code"], r["month"], r["can_reopen"]) == ("PERIOD_CLOSED", "2026-12", True) and {"teacherId", "teacherName", "closedOn", "sheetId"} <= set(r), r
+        assert r["message"] == (f"Это изменение меняет зарплату за декабрь 2026 ({r['teacherName']}), а она уже сохранена {r['closedOn'][8:]}.{r['closedOn'][5:7]}.{r['closedOn'][:4]}. "
+                                "Сначала переоткройте месяц — это делает владелец или администратор с доступом к деньгам."), r
         assert row_of(world, g, wed).students == "paid" and account() == was and len(journal(world)) == lines
     assert total_of(world, "2026-12") == 0 and sheet_of(world, "2026-12")["stale"] is False
     reopen_december(world, fixed_today)

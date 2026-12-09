@@ -360,7 +360,7 @@ def test_v17_every_decision_is_a_line_of_the_journal_with_who_and_from_what_to_w
     assert [(x.details["students"]["to"], x.details["payroll"]["to"]) for x in lines] == [("paid", "include"), ("free", "include"), ("free", "none")]
     assert all(x.actor_id == world.owner.id and x.details["actorRole"] == "owner" for x in lines)
     assert lines[1].details["students"] == {"from": "paid", "to": "free"} and MONEY_LINE_LABELS["series_decided"] == "Решение по новым урокам"
-    assert "Новые уроки по расписанию, группа «5А»" in lines[0].details["text"]
+    assert lines[0].details["text"].startswith("Новые уроки по расписанию: ") and "5А" not in lines[0].details["text"]          # review П6: the group is the column of the row, the line does not name it a second time
 
 
 def test_v18_the_roles_owner_admin_with_the_right_admin_without_it_teacher(world, fixed_today):

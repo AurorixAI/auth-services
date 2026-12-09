@@ -173,6 +173,33 @@ class ClosedPeriods:
                 f"Чтобы изменить {what}, переоткройте месяц (это делает владелец или администратор с доступом к деньгам).")
         return conflict(PERIOD_CLOSED, text, month=closed.label, teacherId=str(closed.teacher_id), teacherName=name, teacherFirstName=name_parts(user)["first_name"], teacherLastName=name_parts(user)["last_name"], closedOn=closed.closed_on.isoformat())
 
+    def can_reopen(self, actor_id: Any) -> bool:
+        """Does THIS actor hold the right of the route that reopens a month (``require_payments_access``: the owner always, an admin when the owner allowed it)?  A role of no right (or nobody) - ``False``."""
+        from src.models.auth import OrganizationMember
+
+        from .dependencies import has_payments_access
+
+        actor = _uuid(actor_id)
+        member = self.db.query(OrganizationMember.org_role).filter(OrganizationMember.org_id == self.org_id, OrganizationMember.user_id == actor, OrganizationMember.is_active.is_(True)).first() if actor is not None else None
+        return member is not None and has_payments_access({"org_id": str(self.org_id), "org_role": member[0]}, self.db)
+
+    def month_refusal(self, closed: ClosedMonth, actor_id: Any = None) -> Tuple[str, Dict[str, Any]]:
+        """П5 (review 09.12): THE refusal of a CHANGE that moves a saved sheet of a closed month - the price of a group, the price of a student, the type of lessons, the decision on a series: ``(message, fields)``.
+        One text for every role; the fields: ``month`` («2026-11»), ``can_reopen`` (the right of THIS actor), ``teacherId``, ``teacherName``, ``closedOn`` («2026-12-03»), ``sheetId`` (+ the parts of the name).
+        The refusal of a lesson / a mark (``refusal``) is another text and stays."""
+        user = self.db.query(User).filter(User.id == closed.teacher_id).first()
+        name = short_name(user)
+        who = f" ({name})" if name else ""
+        text = (f"Это изменение меняет зарплату за {month_title(closed.month)}{who}, а она уже сохранена {closed.closed_on.strftime('%d.%m.%Y')}. "
+                f"Сначала переоткройте месяц — это делает владелец или администратор с доступом к деньгам.")
+        parts = name_parts(user)
+        return text, {"month": closed.label, "can_reopen": self.can_reopen(actor_id), "teacherId": str(closed.teacher_id), "teacherName": name, "teacherFirstName": parts["first_name"],
+                      "teacherLastName": parts["last_name"], "closedOn": closed.closed_on.isoformat(), "sheetId": str(closed.sheet_id)}
+
+    def month_conflict(self, closed: ClosedMonth, actor_id: Any = None) -> OpsError:
+        text, fields = self.month_refusal(closed, actor_id)
+        return conflict(PERIOD_CLOSED, text, **fields)
+
     def _hold_open(self, teacher_ids: Iterable[Any], months: Iterable[date]) -> None:
         """Money-1 R3 m9: a check that said «open» keeps the SAVED sheets of these teacher-months from being saved until this transaction ends (``FOR SHARE``): a correction that passed the check and
         a save of the sheet after the month ended are one after another, never at the same moment.  Readers do not wait for each other; only the save of the sheet waits."""
@@ -182,18 +209,19 @@ class ClosedPeriods:
             return
         self.db.query(PayrollSheet.id).filter(PayrollSheet.org_id == self.org_id, PayrollSheet.teacher_id.in_(ids), PayrollSheet.period_month.in_(wanted)).with_for_update(read=True).all()
 
-    def assert_open(self, teacher_ids: Iterable[Any], day: Any, what: str = "урок") -> None:
+    def assert_open(self, teacher_ids: Iterable[Any], day: Any, what: str = "урок", change_by: Any = None) -> None:
         teacher_ids = list(teacher_ids)
         closed = self.closed_for(teacher_ids, day)
         if closed is not None:
-            raise self.refusal(closed, what)
+            raise self.refusal(closed, what) if change_by is None else self.month_conflict(closed, change_by or None)
         self._hold_open(teacher_ids, [month_first(day)])
 
-    def assert_range_open(self, teacher_ids: Iterable[Any], first: date, last: date, what: str = "урок") -> None:
+    def assert_range_open(self, teacher_ids: Iterable[Any], first: date, last: date, what: str = "урок", change_by: Any = None) -> None:
+        """``change_by`` (an actor id, or ``False`` for «nobody»): the check is of a CHANGE of the money rules - the one refusal of ``month_conflict`` instead of the refusal of a lesson."""
         teacher_ids = list(teacher_ids)
         closed = self.closed_in_range(teacher_ids, first, last)
         if closed is not None:
-            raise self.refusal(closed, what)
+            raise self.refusal(closed, what) if change_by is None else self.month_conflict(closed, change_by or None)
         months, cursor = [], month_first(first)
         while cursor <= last:
             months.append(cursor)
@@ -251,10 +279,10 @@ def unconfirmed_cancellations(db, org_id: Any, first: date, last: date, teacher_
     return out
 
 
-def assert_lesson_open(db, group, row, what: str = "урок") -> None:
+def assert_lesson_open(db, group, row, what: str = "урок", change_by: Any = None) -> None:
     """THE refusal for an action on the pay of a HELD lesson (``row`` = its journal row): 409 ``PERIOD_CLOSED`` with the same code, text and way out («Переоткрыть месяц») everywhere.  One call for the
     decision on an excuse and for the decision on an additional lesson and its undo (stage walk D-4: «Оплатить» in a closed month had no check of its own and the saved sheet drifted by +62 501)."""
-    ClosedPeriods.of(db, row.org_id).assert_open(lesson_teacher_ids(db, group, row.lesson_id, row.lesson_date, row), row.lesson_date, what)
+    ClosedPeriods.of(db, row.org_id).assert_open(lesson_teacher_ids(db, group, row.lesson_id, row.lesson_date, row), row.lesson_date, what, change_by)
 
 
 # ---------------------------------------------------------------------------------------------- reopening (the journal of the closed period)

@@ -1251,7 +1251,7 @@ class PricingService:
                 self.db.flush()
                 if freeze is not None:
                     changed = freeze.measure()
-                    self._refuse_closed(freeze.closed())          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind (the caller rolls back)
+                    self._refuse_closed(freeze.closed(), org_id, actor_id)          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind (the caller rolls back)
                     self.measured(impact, changed, owner_view)
                 _add_audit(
                     self.db,
@@ -1299,15 +1299,15 @@ class PricingService:
         out.update({"dry_run": False, "impact": impact})
         return out
 
-    @staticmethod
-    def _refuse_closed(closed: Optional[Any]) -> None:
-        """Money-1 R3 Д6 (б), LEDGER-FREEZE Д: a write of a price does not move a saved sheet of a CLOSED month of a teacher - 409 ``PERIOD_CLOSED`` that says to reopen it (the rule of the closed month is one: ``closed_period``).
+    def _refuse_closed(self, closed: Optional[Any], org_id: Any, actor_id: Any) -> None:
+        """Money-1 R3 Д6 (б), LEDGER-FREEZE Д, review П5: a write of a price does not move a saved sheet of a CLOSED month of a teacher - 409 ``PERIOD_CLOSED``, the ONE refusal of a change of the money rules
+        (``ClosedPeriods.month_refusal``: ``month``, ``can_reopen`` of THIS actor, ``teacherId``, ``teacherName``, ``closedOn``, ``sheetId``).
         ``closed``: ``SheetFreeze.closed()`` - the closed month of the first moved sheet, ``None`` when there is none."""
-        from .closed_period import month_title
+        from .closed_period import ClosedPeriods
 
         if closed is not None:
-            raise PriceConflict(f"Зарплата за {month_title(closed.month)} уже сохранена, месяц закрыт. Чтобы исправить цену, переоткройте месяц",
-                                code="PERIOD_CLOSED", month=closed.month.strftime("%Y-%m"), can_reopen=True)
+            text, fields = ClosedPeriods.of(self.db, org_id).month_refusal(closed, actor_id)
+            raise PriceConflict(text, code="PERIOD_CLOSED", **fields)
 
     def _lock_membership(self, org_id: str, membership_id: UUID, *, lock: bool = True) -> Tuple[Student, StudentGroup]:
         """The lock order of an individual price (module docstring): student -> group -> membership, every one FOR NO
@@ -1371,7 +1371,7 @@ class PricingService:
             self.db.flush()
             if freeze is not None:
                 freeze.measure()
-                self._refuse_closed(freeze.closed())
+                self._refuse_closed(freeze.closed(), org_id, actor_id)
             _add_audit(
                 self.db, org_id=group.org_id, group_id=group.id, teacher_id=group.teacher_id, actor=actor,
                 action=ACTION_GROUP_PRICE_CANCELLED, snapshot=snapshot, at=_utcnow(),
@@ -1425,7 +1425,7 @@ class PricingService:
             self.db.flush()
             if freeze is not None:
                 freeze.measure()
-                self._refuse_closed(freeze.closed())
+                self._refuse_closed(freeze.closed(), org_id, actor_id)
             _add_audit(
                 self.db, org_id=group.org_id, group_id=group.id, teacher_id=group.teacher_id, actor=actor,
                 action=ACTION_MEMBERSHIP_PRICE_CANCELLED, snapshot=snapshot, at=_utcnow(),
@@ -1513,7 +1513,7 @@ class PricingService:
             )
             self.db.flush()
             self.measured(impact, freeze.measure(), owner_view)
-            self._refuse_closed(freeze.closed())          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind
+            self._refuse_closed(freeze.closed(), org_id, actor_id)          # a write that moves a saved sheet of a CLOSED month is refused whatever its kind
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()

@@ -205,6 +205,9 @@ def _(c):
     return _rest(c.w, "owner", "POST", f"/org/pauses/{c.pause.id}/void", json={"reason": "Ошибка"})
 
 
+CHANGE_OF_RULES = {"lesson-type", "series-decision-payroll"}
+
+
 @scenario("lesson-type", R("PUT", "/org/groups/{group_id}/lesson-type"))
 def _(c):
     return _rest(c.w, "owner", "PUT", f"/org/groups/{c.g.id}/lesson-type", json={"lesson_type": "pair", "valid_from": "2026-10-10"})
@@ -359,7 +362,12 @@ def test_a_closed_month_refuses_and_nothing_is_written(name, pg_session, clock):
         assert detail["code"] == s.code, (name, detail)
         assert "2026-10" in str(detail) or "октябр" in str(detail).lower(), (name, detail)
         if s.code == "PERIOD_CLOSED":
-            assert detail["month"] == "2026-10" and detail["closedOn"] and "переоткройте месяц" in detail["message"] and "закрыт (зарплата сохранена" in detail["message"] and "ведомост" not in detail["message"], (name, detail)
+            assert detail["month"] == "2026-10" and detail["closedOn"] and "переоткройте месяц" in detail["message"] and "ведомост" not in detail["message"], (name, detail)
+            if name in CHANGE_OF_RULES:          # review П5: the one refusal of a CHANGE of the money rules (the type of lessons, the decision on a series) - its own words and fields; the refusal of a lesson keeps its words
+                assert detail["message"].startswith("Это изменение меняет зарплату за октябрь 2026 (") and "а она уже сохранена 02.11.2026. Сначала переоткройте месяц" in detail["message"], (name, detail)
+                assert detail["can_reopen"] is True and {"teacherId", "teacherName", "sheetId"} <= set(detail), (name, detail)
+            else:
+                assert "закрыт (зарплата сохранена" in detail["message"], (name, detail)
     assert changed_tables(before, db_fingerprint(c.w.db)) == [], (name, changed_tables(before, db_fingerprint(c.w.db)))
 
 

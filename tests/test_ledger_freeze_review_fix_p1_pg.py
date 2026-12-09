@@ -29,6 +29,7 @@ def refused(r, month, name):
     d = detail(r)
     assert name in d["message"] and "переоткройте месяц" in d["message"], d
     assert (d.get("code"), d.get("month"), d.get("can_reopen")) == ("PERIOD_CLOSED", month, True), d
+    assert {"teacherId", "teacherName", "closedOn", "sheetId"} <= set(d) and d["message"].endswith("Сначала переоткройте месяц — это делает владелец или администратор с доступом к деньгам."), d          # review П5: the one form
 
 
 def reopen(w, clock, month, now):

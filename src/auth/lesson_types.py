@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from bisect import bisect_right
 from datetime import date, timedelta
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -102,11 +102,11 @@ class LessonTypeService:
         if valid_from > today or valid_from < accounting_start(self.db, org_id):
             raise LessonTypeRange("Тип занятий можно менять с начала учёта центра по сегодня")
 
-    def _assert_months_open(self, org_id: str, group: Group, valid_from: date, today: date) -> None:
+    def _assert_months_open(self, org_id: str, group: Group, valid_from: date, today: date, actor_id: Any = None) -> None:
         """A new type moves the pay of the teachers of the group backwards to ``valid_from``: not into a month whose sheet is saved (the owner reopens it first)."""
         from .closed_period import ClosedPeriods, group_teacher_ids
 
-        ClosedPeriods.of(self.db, org_id).assert_range_open(group_teacher_ids(self.db, group, valid_from, today), valid_from, today, "вид занятий")
+        ClosedPeriods.of(self.db, org_id).assert_range_open(group_teacher_ids(self.db, group, valid_from, today), valid_from, today, "тип занятий", change_by=actor_id or False)
 
     def _write(self, org_id, group: Group, rows, valid_from: date, lesson_type: str, was: str, actor_id: str, actor_role: str, today: date) -> None:
         """One history row (valid_from, type), the mirror ``groups.lesson_type`` and the audit row - in the caller's transaction (no commit)."""
@@ -151,7 +151,7 @@ class LessonTypeService:
             valid_from = body.valid_from or today
             self._check_range(org_id, valid_from, today)
             group = self._group(org_id, group_id, lock=True)
-            self._assert_months_open(org_id, group, valid_from, today)
+            self._assert_months_open(org_id, group, valid_from, today, actor_id)
             rows = history_of(self.db, group.id)
             if not rows:  # a group made after the migration: its history starts with its own type
                 self.db.add(GroupLessonTypeHistory(group_id=group.id, valid_from=SEED_DAY, lesson_type=group.lesson_type or "group"))
@@ -169,7 +169,7 @@ class LessonTypeService:
             if closed is not None:          # the new kind moves a saved sheet of a CLOSED month (a teacher of another group, a transfer, a substitute): the one refusal of the closed month
                 from .closed_period import ClosedPeriods
 
-                raise ClosedPeriods.of(self.db, org_id).refusal(closed, "вид занятий")
+                raise ClosedPeriods.of(self.db, org_id).month_conflict(closed, actor_id)
             if owner:
                 impact = LessonTypeImpact(stale_payroll_sheets=len(changed), stale_sheets=[
                     LessonTypeSheet(sheet_id=c["sheet_id"], month=c["month"], teacher_name=c["teacher_name"]) for c in changed])

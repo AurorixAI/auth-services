@@ -243,7 +243,7 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
 @router.get("/org/group-prices", response_model=GroupPriceList)
 def group_price_list(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Страница «Оплаты → Цены групп»: все НЕ архивные группы центра (архивные не показываются) — название, учитель,
-    вид занятий (``kind``), цена на сегодня (``current``, null — не задана), ближайшая запланированная
+    тип занятий (``kind``), цена на сегодня (``current``, null — не задана), ближайшая запланированная
     (``scheduled`` с ``row_id`` для отмены; ``scheduled_count`` — сколько их всего) и сколько активных учеников с
     индивидуальной ценой на сегодня. Четыре запроса на любое число групп. Только денежные роли."""
     return payments_group_prices.list_group_prices(db, user["org_id"])

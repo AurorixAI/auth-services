@@ -192,7 +192,7 @@ def list_rates(
     user: dict = Depends(require_payroll_owner),
     db: Session = Depends(get_db),
 ):
-    """Ставки преподавателей на месяц (по умолчанию текущий): по каждому виду занятий — действующая и ближайшая будущая."""
+    """Ставки преподавателей на месяц (по умолчанию текущий): по каждому типу занятий — действующая и ближайшая будущая."""
     try:
         return RatesService(db).list_rates(user["org_id"], month)
     except PayrollError as exc:

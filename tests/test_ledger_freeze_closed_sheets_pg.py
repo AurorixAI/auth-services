@@ -79,12 +79,18 @@ def detail(r):
     return d if isinstance(d, dict) else {"message": d}
 
 
-def refused_as_closed(r):
-    """409 ``PERIOD_CLOSED`` of November with the way back (``can_reopen``)."""
+CLOSED_FIELDS = {"code", "message", "month", "can_reopen", "teacherId", "teacherName", "closedOn", "sheetId"}
+CLOSED_TAIL = "Сначала переоткройте месяц — это делает владелец или администратор с доступом к деньгам."
+
+
+def refused_as_closed(r, month="2026-11", title="ноябрь 2026"):
+    """409 ``PERIOD_CLOSED`` of the month, ONE form for a price, a kind of lessons and a decision on a series (review П5): the fields and the text; the owner may reopen (``can_reopen``)."""
     assert r.status_code == 409, r.text
     d = detail(r)
-    assert "переоткройте месяц" in d["message"] and "ноябрь" in d["message"], d
-    assert (d.get("code"), d.get("month"), d.get("can_reopen", True)) == ("PERIOD_CLOSED", "2026-11", True), d          # the refusal of the kind of lessons is the one of ``closed_period`` (no ``can_reopen`` field there)
+    assert CLOSED_FIELDS <= set(d), d
+    assert (d["code"], d["month"], d["can_reopen"]) == ("PERIOD_CLOSED", month, True), d
+    assert d["message"] == f"Это изменение меняет зарплату за {title} ({d['teacherName']}), а она уже сохранена {d['closedOn'][8:]}.{d['closedOn'][5:7]}.{d['closedOn'][:4]}. {CLOSED_TAIL}", d
+    return d
 
 
 def save_of(w, teacher, month="2026-11"):
@@ -286,8 +292,7 @@ def test_s12_the_kind_of_lessons_changed_back_in_a_closed_month_is_refused_in_an
     was = c.get(f"{API}/org/groups/{g.id}/lesson-types").json()
     for dry in (True, False):
         r = lesson_type_put(w, g, "individual", dry=dry)          # the words and the fields of the closed month of the route (``closed_period``): the month and the teacher
-        assert r.status_code == 409 and (detail(r)["code"], detail(r)["month"], detail(r)["teacherId"]) == ("PERIOD_CLOSED", "2026-11", str(w.A.id)), r.text
-        assert "Чтобы изменить вид занятий, переоткройте месяц" in detail(r)["message"]
+        assert refused_as_closed(r)["teacherId"] == str(w.A.id)          # the one refusal of the closed month (the same fields and text as the price); the old words «Чтобы изменить вид занятий» are gone
         assert c.get(f"{API}/org/groups/{g.id}/lesson-types").json() == was
     w2, g2, people2, members2 = make(pg_session, clock, override_amount=360_000, paid=360_000, close=False)
     clock.set("2026-12-04 10:00")

@@ -2153,7 +2153,7 @@ class AuthService:
             raise ops_rules.group_archived()  # O4: an archived group is read-only
         if not money_right and "lesson_type" in changes and changes["lesson_type"] != group.lesson_type:
             self.db.rollback()          # nothing of this request is written: the lock is let go before the refusal
-            raise ops_rules.forbidden("MONEY_RIGHT_REQUIRED", "Вид занятий группы задаёт ставку преподавателя: его меняет владелец или администратор с доступом к деньгам")
+            raise ops_rules.forbidden("MONEY_RIGHT_REQUIRED", "Тип занятий группы задаёт ставку преподавателя: его меняет владелец или администратор с доступом к деньгам")
         teacher_changed = False
         if "teacher_id" in changes:
             try:
