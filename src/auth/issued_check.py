@@ -240,7 +240,7 @@ class IssuedWatch:
                 if gone <= 0:
                     continue
                 self.db.add(OrgMoneyAudit(org_id=UUID(str(self.org_id)), actor_id=UUID(str(self.actor_id)) if self.actor_id else None, action=DEBT_CONFIRMED_UNDONE, occurred_at=bc.utc_now(), details={
-                    "text": f"Долг после исправления снят: {self.what}, {num(gone)}{NBSP}сум", "what": self.what, "of": line.entry_id, "membershipId": mid, "outflowId": line.outflow_id, "debt": gone,
+                    "text": f"Долг после исправления снят: {self.what}, {num(gone)}{NBSP}сум", "what": self.what, "of": line.entry_id, "membershipId": mid, "outflowId": line.outflow_id, "debt": gone, "before": parts.get(key, 0), "after": after.get(mid, {}).get(key, 0),
                     "studentId": (self.was.get(mid).student_id if self.was.get(mid) else None), "groupId": line.group_id or (self.was[mid].group_id if mid in self.was else None), "source": self.source}))
 
 

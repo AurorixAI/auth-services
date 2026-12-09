@@ -966,7 +966,7 @@ class IncomeReports:
             if debt_line:          # Д17: the line is the DEBT: the column «Долг» «0 → 100 000» as every other line of the journal fills it, the column «Сумма» is empty; ``line`` is what follows «Ученик · группа — » (the name of the kind is the badge)
                 extra.update(debt_before=0, debt_after=total, line=said)
             elif a.action == DEBT_CONFIRMED_UNDONE:          # П6 + С3: the taking back is the mirror of the direct line: «Долг» «100 000 → 0», what was taken back in ``line``, the column «Сумма» is empty
-                extra.update(debt_before=total, debt_after=0, line=said)
+                extra.update(debt_before=int(d["before"]) if d.get("before") is not None else total, debt_after=int(d.get("after") or 0) if d.get("before") is not None else 0, line=said)
             if a.action == DEBT_AFTER_MARK:          # Д7: «отметка: Рахимова Д. · уход 21.11» - no agreement with the gender; the leaving only when the student has left
                 gone = left.get(UUID(d["membershipId"])) if d.get("membershipId") else None
                 who = short_name(users.get(a.actor_id)) or "—"
