@@ -965,8 +965,8 @@ class IncomeReports:
             extra: Dict[str, Any] = {}
             if debt_line:          # Д17: the line is the DEBT: the column «Долг» «0 → 100 000» as every other line of the journal fills it, the column «Сумма» is empty; ``line`` is what follows «Ученик · группа — » (the name of the kind is the badge)
                 extra.update(debt_before=0, debt_after=total, line=said)
-            elif a.action == DEBT_CONFIRMED_UNDONE:          # П6: the taking back says what was taken back; the sum is the column «Сумма»
-                extra["line"] = said
+            elif a.action == DEBT_CONFIRMED_UNDONE:          # П6 + С3: the taking back is the mirror of the direct line: «Долг» «100 000 → 0», what was taken back in ``line``, the column «Сумма» is empty
+                extra.update(debt_before=total, debt_after=0, line=said)
             if a.action == DEBT_AFTER_MARK:          # Д7: «отметка: Рахимова Д. · уход 21.11» - no agreement with the gender; the leaving only when the student has left
                 gone = left.get(UUID(d["membershipId"])) if d.get("membershipId") else None
                 who = short_name(users.get(a.actor_id)) or "—"
@@ -974,7 +974,7 @@ class IncomeReports:
             out.append(DecisionRow(
                 id=str(a.id), at=_iso(a.occurred_at), kind=a.action, kind_label=MONEY_LINE_LABELS[a.action], student_id=d.get("studentId"),
                 student_name=person_name(student.last_name, student.first_name) or "" if student else "", group_name=group.name if group else None,
-                amount=0 if debt_line else total, actor_name=_staff(users.get(a.actor_id)), text=d.get("text"), **extra))
+                amount=0 if debt_line or a.action == DEBT_CONFIRMED_UNDONE else total, actor_name=_staff(users.get(a.actor_id)), text=d.get("text"), **extra))
         return out
 
     def _forgiveness_used(self, org_id: str, found) -> Dict[str, int]:

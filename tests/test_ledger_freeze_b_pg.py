@@ -235,6 +235,12 @@ def test_b5_a_correction_taken_back_writes_the_opposite_line_and_a_later_debt_is
     assert (first.action, undone.action) == ("debt_confirmed_after_correction", "debt_confirmed_undone")
     assert (undone.details["of"], undone.details["debt"], undone.details["membershipId"]) == (str(first.id), 100_000, str(m.id)) and undone.details["text"].startswith("Долг после исправления снят")
     export("b5_undone_line", undone.details)
+    # С3: the journal of the decisions through HTTP: the two lines mirror each other - «0 → 100 000» and «100 000 → 0», the column «Сумма» is empty in both (expected by hand: the debt of 100 000 = 1 000 000 - 900 000... as in the line above)
+    page = owner(world).get(f"{API}/org/payments/decisions", params={"from": "2026-11-01", "to": "2026-11-30"}).json()
+    got = {r["kind"]: r for r in page["rows"] if r["kind"] in ("debt_confirmed_after_correction", "debt_confirmed_undone")}
+    assert set(got) == {"debt_confirmed_after_correction", "debt_confirmed_undone"}
+    assert [(got[k]["debt_before"], got[k]["debt_after"], got[k]["amount"]) for k in ("debt_confirmed_after_correction", "debt_confirmed_undone")] == [(0, 100_000, 0), (100_000, 0, 0)]
+    assert got["debt_confirmed_undone"]["kind_label"] == "Долг после исправления снят" and got["debt_confirmed_undone"]["line"] == undone.details["what"]
     fixed_today(D(2026, 12, 1))
     set_price(world, g, 1_000_000, confirm=debts_of(set_price(world, g, 1_000_000, dry=True).json()["issued"]))
     assert due_of(world, s, g, D(2026, 12, 1)) == ("due", 100_000, 0, D(2026, 12, 5), 0)
