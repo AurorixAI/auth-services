@@ -151,7 +151,7 @@ def patch_pause(
     try:
         money = has_payments_access(user, db)
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=_pause_memberships(db, user["org_id"], pause_id), actor_role=_role(user),
-                                         confirm=request.confirmDebts, what="пауза изменена", source={"kind": "pause", "id": str(pause_id)})
+                                         confirm=request.confirmDebts, what=f"пауза{_pause_span(db, user['org_id'], pause_id)} изменена", source={"kind": "pause", "id": str(pause_id)})
         measuring = request.model_copy(update={"reason": request.reason or "проба расчёта"}) if dry_run else request      # the window asks no reason yet: the real pass that measures the block gets a placeholder
         out, block = issued_check.run(db, watch, lambda dry: PauseService(db).patch(
             user["org_id"], pause_id, user["user_id"], request if dry or not dry_run else measuring, dry_run=dry, money=money, owner=user.get("org_role") == "owner", actor_role=_role(user)), dry_run=dry_run)
@@ -166,13 +166,21 @@ def void_pause(pause_id: UUID, request: PauseVoid, dry_run: bool = Query(False),
     try:
         money = has_payments_access(user, db)
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money, memberships=_pause_memberships(db, user["org_id"], pause_id), actor_role=_role(user),
-                                         confirm=request.confirmDebts, what="пауза снята", source={"kind": "pause", "id": str(pause_id)})
+                                         confirm=request.confirmDebts, what=f"пауза{_pause_span(db, user['org_id'], pause_id)} снята", source={"kind": "pause", "id": str(pause_id)})
         out, block = issued_check.run(db, watch, lambda dry: PauseService(db).void(
             user["org_id"], pause_id, user["user_id"], request.reason, money=money, actor_role=_role(user), dry_run=dry), dry_run=dry_run)
         out.issued = block
         return out
     except PaymentError as exc:
         raise _http(exc)
+
+
+def _pause_span(db: Session, org_id, pause_id: UUID) -> str:
+    """«12.11–19.11» of a pause (the words of the line of the journal of money: «пауза 12.11–19.11 снята»); empty when the pause is not there (the service answers 404)."""
+    from src.models.auth import MembershipPause
+
+    row = db.query(MembershipPause.first_day, MembershipPause.last_day).filter(MembershipPause.id == pause_id, MembershipPause.org_id == org_id).first()
+    return f" {row[0].strftime('%d.%m')}–{row[1].strftime('%d.%m')}" if row else ""
 
 
 def _pause_memberships(db: Session, org_id, pause_id: UUID) -> list:

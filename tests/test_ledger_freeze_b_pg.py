@@ -85,13 +85,13 @@ def test_b1_a_pause_taken_off_over_a_refund_asks_the_debt_to_be_confirmed(world,
     after = led(world, s, g, D(2026, 12, 5))
     assert (after.charged, after.debt, after.advance) == (600_000, 300_000, 0)
     (entry,) = journal(world)
-    assert entry.action == "debt_confirmed_after_correction" and entry.details["total"] == 300_000 and entry.details["membershipId"] == str(m.id) and entry.details["what"] == "пауза снята"
+    assert entry.action == "debt_confirmed_after_correction" and entry.details["total"] == 300_000 and entry.details["membershipId"] == str(m.id) and entry.details["what"] == "пауза 12.11–19.11 снята"
     assert [(x["kind"], x["amount"], x["debt"]) for x in entry.details["students"]] == [("refund", 500_000, 300_000)]
     # the line is in the journal of the decisions («Оплаты → Решения»): one row, the words of the server
     fixed_today(D(2026, 12, 5))
     page = owner(world).get(f"{API}/org/payments/decisions", params={"from": "2026-12-01", "to": "2026-12-31"}).json()
     (row,) = [r for r in page["rows"] if r["kind"] == "debt_confirmed_after_correction"]
-    assert (row["kind_label"], row["student_name"], row["group_name"], row["amount"], row["debt_before"], row["debt_after"]) == ("Долг после исправления", "Ученик Тимур", "5А", 0, 0, 300_000) and row["text"].startswith("Долг после исправления: пауза снята")
+    assert (row["kind_label"], row["student_name"], row["group_name"], row["amount"], row["debt_before"], row["debt_after"]) == ("Долг после исправления", "Ученик Тимур", "5А", 0, 0, 300_000) and row["text"].startswith("Долг после исправления: пауза 12.11–19.11 снята") and row["line"] == "пауза 12.11–19.11 снята"          # review П6: the row says what was corrected, no sum, no name of the kind
     export("b1_decisions_row", row)
 
 

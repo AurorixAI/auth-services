@@ -464,8 +464,8 @@ def test_d5_the_own_month_says_the_number_of_students_without_dates(world, fixed
 
 # ---------------------------------------------------------------------------------------------------------------- Д7, Д17: the journal «Решения» - the quiet line and the text of the row of a debt
 def test_d7_d17_the_row_of_a_debt_after_a_mark_has_sub_line_and_the_debt_column(world, fixed_today):
-    # hand (Б-1 «отметка»): X left Thu 12.11 17:30 with 500 000 refunded; 18:00 the owner corrects the mark of 10.11 «excused» -> «absent»: the debt 100 000.  The row of the journal: sub «отметка: <the owner, Фамилия И.> · уход 12.11»,
-    # line «долг 100 000 после отметки 10.11» (no name of the kind), the column «Долг» 0 -> 100 000, the column «Сумма» empty (0), ``text`` as it was («Долг после отметки: отметка урока 10.11, 100 000 сум»).
+    # hand (Б-1 «отметка»): X left Thu 12.11 17:30 with 500 000 refunded; 18:00 the owner corrects the mark of 10.11 «excused» -> «absent»: the debt 100 000.  The row of the journal: sub «Отмечено после ухода ученика 12.11 — <the owner, Фамилия И.>» (review П6: no gender, no pieces through «·»),
+    # line «урок 10.11» (no sum - it is the column «Долг», and no name of the kind - it is the badge), the column «Долг» 0 -> 100 000, the column «Сумма» empty (0), ``text`` as it was («Долг после отметки: отметка урока 10.11, 100 000 сум»).
     from src.auth.ops_rules import short_name
     from tests.test_ledger_freeze_b_pg import excused_world, save_marks
 
@@ -475,7 +475,7 @@ def test_d7_d17_the_row_of_a_debt_after_a_mark_has_sub_line_and_the_debt_column(
     page = owner(world).get(f"{API}/org/payments/decisions", params={"from": "2026-11-01", "to": "2026-11-30"}).json()
     (row,) = [r for r in page["rows"] if r["kind"] == "debt_after_attendance_mark"]
     nb = " "
-    assert row["sub"] == f"отметка: {short_name(world.owner)} · уход 12.11" and row["line"] == f"долг{nb}100{nb}000 после отметки 10.11"
+    assert row["sub"] == f"Отмечено после ухода ученика 12.11 — {short_name(world.owner)}" and row["line"] == "урок 10.11"
     assert (row["amount"], row["debt_before"], row["debt_after"], row["kind_label"]) == (0, 0, 100_000, "Долг после отметки")
     assert row["text"] == f"Долг после отметки: отметка урока 10.11, 100{nb}000{nb}сум"
 

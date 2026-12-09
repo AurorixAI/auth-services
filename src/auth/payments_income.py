@@ -338,13 +338,13 @@ def _iso(moment: Optional[datetime]) -> Optional[str]:
 NOT_IN_CENTRE = "нет в центре"      # a filter that names somebody who is not of this centre says so, never who he is (G-9)
 
 
-def _debt_line_text(action: str, details: Dict[str, Any], total: int) -> str:
-    """Д17: «долг 100 000 после отметки 12.11» / «долг 300 000 после исправления: пауза снята» - the text of the row after «Ученик · группа — » (the kind is in the badge, not repeated)."""
-    nb = tx.NBSP
+def _debt_line_text(action: str, details: Dict[str, Any]) -> Optional[str]:
+    """Д17, review П6: the text of the row after «Ученик · группа — » says WHAT was corrected, never the sum (it is the columns «Сумма» / «Долг») and never the name of the kind (it is the badge):
+    «пауза 12.11–19.11 снята» / «урок 12.11»; a line that says nothing more is ``None`` (the row is «Ученик · группа»)."""
     if action == DEBT_AFTER_MARK:
         day = (details.get("mark") or {}).get("lessonDate")
-        return f"долг{nb}{tx.num(total)} после отметки" + (f" {tx.ddmm(date.fromisoformat(day))}" if day else "")
-    return f"долг{nb}{tx.num(total)} после исправления" + (f": {details['what']}" if details.get("what") else "")
+        return f"урок {tx.ddmm(date.fromisoformat(day))}" if day else None
+    return details.get("what") or None
 
 
 def _staff(user) -> Optional[str]:
@@ -960,13 +960,17 @@ class IncomeReports:
             student = students.get(UUID(d["studentId"])) if d.get("studentId") else None
             group = groups.get(UUID(d["groupId"])) if d.get("groupId") else None
             debt_line = a.action in (DEBT_CONFIRMED, DEBT_AFTER_MARK)
+            said = _debt_line_text(a.action, d) if a.action in (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_CONFIRMED_UNDONE) else None
             total = int(d.get("total") or d.get("debt") or 0)
             extra: Dict[str, Any] = {}
             if debt_line:          # Д17: the line is the DEBT: the column «Долг» «0 → 100 000» as every other line of the journal fills it, the column «Сумма» is empty; ``line`` is what follows «Ученик · группа — » (the name of the kind is the badge)
-                extra.update(debt_before=0, debt_after=total, line=_debt_line_text(a.action, d, total))
+                extra.update(debt_before=0, debt_after=total, line=said)
+            elif a.action == DEBT_CONFIRMED_UNDONE:          # П6: the taking back says what was taken back; the sum is the column «Сумма»
+                extra["line"] = said
             if a.action == DEBT_AFTER_MARK:          # Д7: «отметка: Рахимова Д. · уход 21.11» - no agreement with the gender; the leaving only when the student has left
                 gone = left.get(UUID(d["membershipId"])) if d.get("membershipId") else None
-                extra["sub"] = f"отметка: {short_name(users.get(a.actor_id)) or '—'}" + (f" · уход {tx.ddmm(bc.utc_to_business_date(gone))}" if gone is not None else "")
+                who = short_name(users.get(a.actor_id)) or "—"
+                extra["sub"] = f"Отмечено после ухода ученика {tx.ddmm(bc.utc_to_business_date(gone))} — {who}" if gone is not None else f"Отмечено — {who}"
             out.append(DecisionRow(
                 id=str(a.id), at=_iso(a.occurred_at), kind=a.action, kind_label=MONEY_LINE_LABELS[a.action], student_id=d.get("studentId"),
                 student_name=person_name(student.last_name, student.first_name) or "" if student else "", group_name=group.name if group else None,
