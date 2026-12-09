@@ -342,6 +342,10 @@ class OverrideBook:
         i = bisect_right(self._days, day) - 1
         return None if i < 0 else self._rows[i]
 
+    def priced_before(self, day: date) -> bool:
+        """``True`` when a row of the history that begins BEFORE ``day`` carries a price (a row «back to the group price» and the markers of a leaving do not)."""
+        return any(amount is not None for begins, amount, _ in self._rows if begins < day)
+
 
 _EMPTY_GROUP = GroupBook()
 _EMPTY_OVERRIDES = OverrideBook()
@@ -394,6 +398,15 @@ class PriceBooks:
                 return None
             return book.at(day)[1]
         return None
+
+    def earliest_group_row(self, group_id: Any, day: date) -> bool:
+        """LEDGER-FREEZE review П1: a row of the group that begins on ``day`` is the EARLIEST of its book (no row begins before it).  The first price of a book acts from the start of the period that carries it, and
+        for a package on every lesson without a price (the rule Г-2): writing or taking back such a row moves the past, not only the days from ``day`` on."""
+        return self.group_book(group_id).at(day - timedelta(days=1)) is None
+
+    def earliest_priced_row(self, membership_id: Any, group_id: Any, day: date) -> bool:
+        """The same for an individual price that begins on ``day``: the student has no price before it - neither of his own nor of his group (a group row of the very day does not count as «before»: the safe side - the whole past is measured)."""
+        return not self.override_book(membership_id).priced_before(day) and self.group_book(group_id).at(day - timedelta(days=1)) is None
 
     def with_override_books(self, books: Dict[UUID, "OverrideBook"]) -> "PriceBooks":
         """The same books with the exception history of some memberships replaced ("what if this exception were written")."""
@@ -1198,7 +1211,8 @@ class PricingService:
             if dry_run:
                 self.db.rollback()
                 return {"dry_run": True, "impact": impact, "current": None, "history": None}
-            freeze = None if first_price_of_new_group else SheetFreeze(self.db, org_id, valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write (a group that is being created has no past)
+            earliest = self.db.query(GroupPrice.id).filter(GroupPrice.group_id == group.id, GroupPrice.valid_from < valid_from).first() is None          # review П1: the earliest row of the book moves the PAST (the first price acts from the start of the period / on every lesson without a price)
+            freeze = None if first_price_of_new_group else SheetFreeze(self.db, org_id, None if earliest else valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write (a group that is being created has no past)
             changed: List[Dict[str, Any]] = []
             now, actor = _utcnow(), _uuid(actor_id)
             row = (
@@ -1344,6 +1358,7 @@ class PricingService:
             if row.valid_from <= today:
                 raise PriceConflict(CANCEL_IN_FORCE_MESSAGE)
             self._refuse_if_lessons_held(group.id, row.valid_from)
+            freeze = SheetFreeze(self.db, org_id, None).start() if load_books(self.db, [group.id], []).earliest_group_row(group.id, row.valid_from) else None          # review П1: taking back the EARLIEST row of the book moves the past too
             snapshot = {
                 "actor_id": str(actor),
                 "group_id": str(group.id),
@@ -1354,6 +1369,9 @@ class PricingService:
             }
             self.db.delete(row)
             self.db.flush()
+            if freeze is not None:
+                freeze.measure()
+                self._refuse_closed(freeze.closed())
             _add_audit(
                 self.db, org_id=group.org_id, group_id=group.id, teacher_id=group.teacher_id, actor=actor,
                 action=ACTION_GROUP_PRICE_CANCELLED, snapshot=snapshot, at=_utcnow(),
@@ -1391,6 +1409,8 @@ class PricingService:
                 raise PriceConflict(CANCEL_IN_FORCE_MESSAGE)
             self._refuse_if_lessons_held(membership.group_id, row.valid_from)
             group = self._group(org_id, membership.group_id)
+            freeze = (SheetFreeze(self.db, org_id, None).start()          # review П1: taking back the EARLIEST price of the student moves the past too
+                      if row.amount is not None and load_books(self.db, [membership.group_id], [membership.id]).earliest_priced_row(membership.id, membership.group_id, row.valid_from) else None)
             snapshot = {
                 "actor_id": str(actor),
                 "group_id": str(group.id),
@@ -1403,6 +1423,9 @@ class PricingService:
             }
             self.db.delete(row)
             self.db.flush()
+            if freeze is not None:
+                freeze.measure()
+                self._refuse_closed(freeze.closed())
             _add_audit(
                 self.db, org_id=group.org_id, group_id=group.id, teacher_id=group.teacher_id, actor=actor,
                 action=ACTION_MEMBERSHIP_PRICE_CANCELLED, snapshot=snapshot, at=_utcnow(),
@@ -1481,7 +1504,8 @@ class PricingService:
                 out = self.override_history(org_id, membership_id)
                 out.update({"dry_run": False, "impact": impact})
                 return out
-            freeze = SheetFreeze(self.db, org_id, valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write
+            earliest = amount is not None and old_books.earliest_priced_row(membership.id, membership.group_id, valid_from)          # review П1: the first price of a student moves the past as the first price of a group does
+            freeze = SheetFreeze(self.db, org_id, None if earliest else valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write
             write_override(
                 self.db, membership.id, actor_id, amount=amount, valid_from=valid_from, reason=reason,
                 seen_before=requested_at,

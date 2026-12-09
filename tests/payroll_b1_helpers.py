@@ -29,7 +29,8 @@ def build(db, clock, *, students: int = 9, price: int = 450_000, payers=None, bl
     clock.set("2026-11-01 09:00")
     slots = slots or [new_slot(MON, 1, "10:00", "11:30", "2026-01-01"), new_slot(WED, 3, "10:00", "11:30", "2026-01-01"), new_slot(FRI, 5, "10:00", "11:30", "2026-01-01")]
     group = new_group(db, w.org, w.ids, "GL", group_name, w.A, slots)
-    give_group_price(db, group, price, valid_from=D(2026, 1, 1))
+    if price is not None:                                  # review П1: ``price=None`` - a group WITHOUT a price (its first price is a write of the test)
+        give_group_price(db, group, price, valid_from=D(2026, 1, 1))
     people = [new_student(db, w.org, w.ids, f"n{i}", f"Ученик{i + 1}", "Тест", group, joined=datetime(2026, 10, 20, 6, 0)) for i in range(students)]
     db.commit()
     members = [db.query(StudentGroup).filter_by(group_id=group.id, student_id=s.id).one() for s in people]
