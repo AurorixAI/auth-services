@@ -113,19 +113,13 @@ class SeriesDecisions:
         unit = next(iter(prices)) if len(prices) == 1 else None
         out = {"dates": [d.isoformat() for d in dates], "datesText": tx.series_dates_text(dates), "students": len(pieces), "canDecide": money,
                "unitPrice": unit if money else None, "pricePerStudent": len(prices) > 1 if money else False, "studentsDefault": FREE, "payrollDefault": NONE,
-               "headline": self.headline(org_id, dates, len(pieces)), "sameDates": len({tuple(ds) for ds, _ in pieces}) == 1}
+               "headline": HEADLINE, "sameDates": len({tuple(ds) for ds, _ in pieces}) == 1}
+        out["dayLine"] = day_line(dates, len(pieces), out["sameDates"])
         if money:
-            out["calcText"] = calc_text(pieces, "Если платно")
+            out["calcText"] = calc_text(pieces, None)
+            out["calcTextDay"] = f"{tx.WEEKDAYS[dates[0].weekday()]}: {out['calcText']}"
             out["paidLabel"] = paid_label(unit)
         return out
-
-    def headline(self, org_id: Any, dates: List[date], students: int) -> str:
-        """Д5: the title of the block by the WAY of the centre, not by whether the dates coincide (in the common month the dates differ with a student on a pause): the common month (``fixed_day``) names the dates, the own month
-        (``payment_date``) the number of the students."""
-        regime = bl.regime_at(ls.load_settings(self.db, str(org_id)).regimes, bc.business_today())
-        if regime.anchor == ps.FIXED_DAY:
-            return f"Попадают в идущий месяц учеников: {tx.series_dates_text(dates)}"
-        return f"У {students}{tx.NBSP}{tx.genitive_students(students)} месяц уже идёт"
 
     @staticmethod
     def _pieces(loader: Any, group: Group, lesson_id: str) -> List[Tuple[List[date], List[Tuple[int, int]]]]:
@@ -205,7 +199,7 @@ class SeriesDecisions:
             items.append({
                 "kind": "series", "lessonId": row.lesson_id, "groupId": str(group.id), "groupName": group.name, "lessonDate": dates[0].isoformat(), "startTime": slot.get("startTime"), "endTime": slot.get("endTime"),
                 "purpose": "series", "title": TITLE, "teacher": None, "dates": [d.isoformat() for d in dates], "datesText": tx.series_dates_text(dates), "studentsPresent": 0, "studentsTotal": count,
-                "createdBy": {"id": str(row.added_by), "name": short_name(author), "role": roles.get(row.added_by)} if row.added_by else None, "addedAt": row.added_at.isoformat() if row.added_at else None,
+                "createdBy": {"id": str(row.added_by), "name": short_name(author), "role": roles.get(row.added_by)} if row.added_by else None, "cardLine": card_line(short_name(author), row.added_at, count), "addedAt": row.added_at.isoformat() if row.added_at else None,
                 "studentsDecision": row.students, "payrollDecision": row.payroll, **card})
         return items
 
@@ -363,17 +357,46 @@ class SeriesDecisions:
             "text": text, "groupId": str(group.id), "lessonId": row.lesson_id, "actorRole": role, "students": {"from": before_students, "to": row.students}, "payroll": {"from": before_payroll, "to": row.payroll}, "total": 0}))
 
 
-def calc_text(pieces: List[Tuple[List[date], List[Tuple[int, int]]]], head: str, past: bool = False) -> str:
+HEADLINE = "Этим ученикам месяц уже начислен — новые уроки в него не вошли"
+
+
+def students_word(count: int) -> str:
+    """«1 ученик», «2 ученика», «5 учеников» (nominative, a no-break space inside)."""
+    return f"{count}{tx.NBSP}{tx.plural(count, 'ученик', 'ученика', 'учеников')}"
+
+
+def students_dative(count: int) -> str:
+    """«1 ученику», «21 ученику», else «6 ученикам» (the dative: «… месяц уже начислен»)."""
+    return f"{count}{tx.NBSP}{'ученику' if count % 10 == 1 and count % 100 != 11 else 'ученикам'}"
+
+
+def day_line(dates: List[date], students: int, same_dates: bool) -> str:
+    """T1: the line under the title of the block: «ср 18.11, ср 25.11 — 6 учеников» (the dates are the same) / «6 учеников — даты у них разные»."""
+    nb = tx.NBSP
+    return f"{tx.series_dates_text(dates)}{nb}— {students_word(students)}" if same_dates else f"{students_word(students)}{nb}— даты у них разные"
+
+
+def card_line(author: Optional[str], added_at: Optional[datetime], students: int) -> Optional[str]:
+    """T2: the line of the card of a series: «Автор: Рахимова Д., 14.11 · 6 ученикам месяц уже начислен» (no student - only the author; no author - only the second part; neither - ``None``)."""
+    who = None
+    if author:
+        who = f"Автор: {author}" + (f", {tx.ddmm(added_at.date())}" if added_at else "")
+    touched = f"{students_dative(students)} месяц уже начислен" if students > 0 else None
+    return " · ".join(x for x in (who, touched) if x) or None
+
+
+def calc_text(pieces: List[Tuple[List[date], List[Tuple[int, int]]]], head: Optional[str], past: bool = False) -> str:
     """Д4 / Д15: THE line of the calculation of a series in the words of the server (the money only): one number of lessons and one price for all - «Если платно: 2 урока × 100 000 = 200 000 сум с ученика»; else
     «Если платно: всего 400 000 сум у 2 учеников».  ``head`` is the state («Если платно» - not decided yet, «Начислено» - decided); ``past``: lessons that have already begun are free, and the line says so."""
     nb = tx.NBSP
+    lead = f"{head}: " if head else ""
     shapes = {(len(ds), tuple(sorted({u for u, _ in rows}))) for ds, rows in pieces}
     total = sum(amount for _, rows in pieces for _, amount in rows)
     if len(shapes) == 1 and len(next(iter(shapes))[1]) == 1:
         lessons, (unit,) = next(iter(shapes))
-        text = f"{head}: {lessons}{nb}{tx.plural(lessons, 'урок', 'урока', 'уроков')} × {tx.num(unit)} = {tx.num(lessons * unit)}{nb}сум с ученика"
+        text = f"{lead}{lessons}{nb}{tx.plural(lessons, 'урок', 'урока', 'уроков')} × {tx.num(unit)} = {tx.num(lessons * unit)}{nb}сум с ученика"
     else:
-        text = f"{head}: всего {tx.num(total)}{nb}сум у {len(pieces)}{nb}{tx.genitive_students(len(pieces))}"
+        text = f"{lead}всего {tx.num(total)}{nb}сум у {len(pieces)}{nb}{tx.genitive_students(len(pieces))}"
     return text + ("." + " Прошедшие уроки бесплатны." if past else "")
 
 

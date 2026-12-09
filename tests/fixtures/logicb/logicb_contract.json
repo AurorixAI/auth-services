@@ -3107,6 +3107,17 @@
             ],
             "title": "Calctext"
           },
+          "calcTextDay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calctextday"
+          },
           "canDecide": {
             "title": "Candecide",
             "type": "boolean"
@@ -3120,6 +3131,11 @@
           },
           "datesText": {
             "title": "Datestext",
+            "type": "string"
+          },
+          "dayLine": {
+            "default": "",
+            "title": "Dayline",
             "type": "string"
           },
           "headline": {

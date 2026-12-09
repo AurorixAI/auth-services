@@ -4,6 +4,7 @@ World = that of the part В (``test_ledger_freeze_v_pg`` / ``test_ledger_freeze_
 on 11.11; the Wednesday written down 14.11 «with 18.11» (18 and 25.11) is the series, «платно» = 2 x 100 000 for her."""
 import pytest
 
+from src.auth.series_decisions import HEADLINE
 from tests.test_ledger_freeze_a_pg import D, led  # noqa: F401
 from tests.test_ledger_freeze_g2_pg import alia_only, decided_paid  # noqa: F401
 from tests.test_ledger_freeze_v_pg import add_series, hold, series_piece  # noqa: F401
@@ -377,11 +378,14 @@ def test_d4_1_the_card_of_a_waiting_series_carries_the_calculation_if_paid_now(w
     fixed_today(D(2026, 11, 16))
     card = waiting_card(world)
     assert (card["dates"], card["datesText"], card["studentsTotal"], card["canMakePaid"]) == (["2026-11-18", "2026-11-25"], "ср 18.11, ср 25.11", 2, True)
-    assert card["calcText"] == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and card["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
-    # the role without the money gets no sum and no field
+    assert card["calcText"] == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and card["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"          # the card keeps its own words (T1 does not touch them)
+    # T2 (09.12): the line of the author in the server's words: added 14.11 by the teacher, 2 students touched
+    from src.auth.ops_rules import short_name
+    assert card["cardLine"] == f"Автор: {short_name(world.teacher)}, 14.11 · 2{NB}ученикам месяц уже начислен"
+    # the role without the money gets no sum and no field (the line of the card has a number of students, no sum: it stays)
     from tests.pg_world import make_client as mk2
     plain = waiting_card(world, mk2(world, user=world.admin))
-    assert not {"calcText", "paidLabel"} & set(plain) and plain["studentsTotal"] == 2
+    assert not {"calcText", "paidLabel"} & set(plain) and plain["studentsTotal"] == 2 and plain["cardLine"] == card["cardLine"]
 
 
 def test_d4_2_after_the_first_lesson_the_card_counts_from_now_says_the_past_is_free_and_the_decision_answers_the_fact(world, fixed_today):
@@ -425,41 +429,48 @@ def test_d15_the_line_of_the_calculation_when_the_lessons_or_the_prices_differ()
     d18, d25 = date(2026, 11, 18), date(2026, 11, 25)
     same = [([d18, d25], [(100_000, 200_000)]), ([d18, d25], [(100_000, 200_000)])]
     assert calc_text(same, "Если платно") == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика"
+    assert calc_text(same, None) == f"2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика"          # T1: the block of the window of adding has no introduction
     other_count = [([d18, d25], [(100_000, 200_000)]), ([d25], [(100_000, 100_000)])]
     assert calc_text(other_count, "Если платно") == f"Если платно: всего 300{NB}000{NB}сум у 2{NB}учеников"
+    assert calc_text(other_count, None) == f"всего 300{NB}000{NB}сум у 2{NB}учеников"          # the prices differ: no single figure, the words are the old ones without the introduction
     other_price = [([d18], [(100_000, 100_000)]), ([d18], [(120_000, 120_000)])]
     assert calc_text(other_price, "Начислено") == f"Начислено: всего 220{NB}000{NB}сум у 2{NB}учеников"
     assert paid_label(100_000) == f"Платно{NB}— 100{NB}000{NB}за{NB}урок" and paid_label(None) == "Платно"
 
 
 def test_d5_the_headline_of_the_block_follows_the_way_of_the_centre_and_the_same_dates_flag(world, fixed_today):
-    # hand: the common month (fixed_day): «Попадают в идущий месяц учеников: ср 18.11, ср 25.11», the dates are the same for both students -> sameDates true; the money role: calcText, paidLabel; a teacher: neither.
+    # hand (T1, 09.12): ONE title at any way of the centre «Этим ученикам месяц уже начислен — новые уроки в него не вошли»; the dates are the same for both students -> sameDates true, dayLine «ср 18.11, ср 25.11 — 2 ученика»;
+    # the money role: calcText (no introduction), calcTextDay (the weekday in front), paidLabel; a teacher: no calcText / calcTextDay / paidLabel, but the words of the title and of the day line.
     from tests.pg_world import make_client as mk
     from tests.test_ledger_freeze_v_pg import alia_world
 
     g, alia, full = alia_world(world, fixed_today)
     probe = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", students="paid", payroll="include", dry=True)["newLessons"]
-    assert probe["headline"] == "Попадают в идущий месяц учеников: ср 18.11, ср 25.11" and probe["sameDates"] is True
-    assert probe["calcText"] == f"Если платно: 2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and probe["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
+    assert probe["headline"] == HEADLINE and probe["sameDates"] is True and probe["dayLine"] == f"ср 18.11, ср 25.11{NB}— 2{NB}ученика"
+    assert probe["calcText"] == f"2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and probe["calcTextDay"] == f"ср: {probe['calcText']}" and probe["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
     taught = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", dry=True, who=mk(world, user=world.teacher))["newLessons"]
-    assert taught["headline"] == probe["headline"] and "calcText" not in taught and "paidLabel" not in taught and taught["unitPrice"] is None
+    assert taught["headline"] == probe["headline"] and taught["dayLine"] == probe["dayLine"] and taught["unitPrice"] is None
+    assert not {"calcText", "calcTextDay", "paidLabel"} & set(taught) and "100" not in str(taught).replace("2026", "")          # no sum and no field for a role without the money
 
 
-def test_d5_the_own_month_says_the_number_of_students_without_dates(world, fixed_today):
-    # hand: the way of the centre is «свой месяц» (payment_date): «У 2 учеников месяц уже идёт» - the headline of the own month names the students, not the dates
+@pytest.mark.parametrize("count", [1, 4, 6])
+def test_d5_the_own_month_has_the_same_title_and_the_day_line_counts_the_students(world, fixed_today, count):
+    # hand (T1): the way of the centre is «свой месяц» (payment_date): the title is the SAME one as in the common month; the day line says the number of students (1 ученик / 4 ученика / 6 учеников): joined 2.11 + i, each paid 800 000
+    # all join 02.11 and pay 08.11: the personal period 08.11-07.12 holds the Wednesdays 18.11, 25.11 and 02.12, the same for all -> «ср 18.11, ср 25.11, ср 02.12 — N ...»; the sums of the line are those of the other tests (here only the words)
     from tests.test_ledger_freeze_a_pg import stand, student
 
     from tests.test_pay2_api_pg import settings_block
 
     g = stand(world, fixed_today)
     settings_block(world, accounting_start_date="2026-11-01", billing_anchor="payment_date")
-    a = student(world, fixed_today, g, "Первый", D(2026, 11, 2))
-    b = student(world, fixed_today, g, "Второй", D(2026, 11, 3))
+    people = [student(world, fixed_today, g, f"Ученик{i}", D(2026, 11, 2)) for i in range(count)]
     paid_ = __import__("tests.test_ledger_freeze_a_pg", fromlist=["paid"]).paid
-    for s in (a, b):
-        paid_(world, fixed_today, s, g, 800_000, D(2026, 11, 4))
+    for s in people:
+        paid_(world, fixed_today, s, g, 800_000, D(2026, 11, 8))
     probe = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", dry=True)["newLessons"]
-    assert probe["headline"] == f"У 2{NB}учеников месяц уже идёт"
+    word = {1: "ученик", 4: "ученика", 6: "учеников"}[count]
+    assert probe["headline"] == HEADLINE and probe["students"] == count and probe["sameDates"] is True
+    assert probe["dayLine"] == f"ср 18.11, ср 25.11, ср 02.12{NB}— {count}{NB}{word}"
 
 
 # ---------------------------------------------------------------------------------------------------------------- Д7, Д17: the journal «Решения» - the quiet line and the text of the row of a debt

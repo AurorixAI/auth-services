@@ -143,16 +143,18 @@ class NewLessonsBlock(BaseModel):
     pricePerStudent: bool = False                    # the price differs: «по цене месяца каждого ученика»
     studentsDefault: str = "free"
     payrollDefault: str = "none"
-    headline: str = ""                               # Д5: the title of the block by the way of the centre: «Попадают в идущий месяц учеников: ср 18.11, ср 25.11» (the common month) / «У 6 учеников месяц уже идёт» (the own month)
+    headline: str = ""                               # Д5: T1: ONE title at any way of the centre: «Этим ученикам месяц уже начислен — новые уроки в него не вошли»
     sameDates: bool = True                           # Д5: the dates are the same for every student (when false the screen shows no list of dates)
-    calcText: Optional[str] = None                   # Д15: the line of the calculation in the server's words («Если платно: 2 урока × 100 000 = 200 000 сум с ученика»); null for a role without the money
+    dayLine: str = ""                                # T1: «ср 18.11, ср 25.11 — 6 учеников» (the dates are the same) / «6 учеников — даты у них разные»
+    calcText: Optional[str] = None                   # T1: the line of the calculation in the server's words, no introduction («2 урока × 100 000 = 200 000 сум с ученика»); null for a role without the money
+    calcTextDay: Optional[str] = None                # T1: the same line with the weekday in front («ср: 2 урока × 100 000 = 200 000 сум с ученика»: the screen prints it when the window has several weekdays); the money roles only
     paidLabel: Optional[str] = None                  # Д16: the label of the tile «Платно — 100 000 за урок» («Платно» when the price differs); absent for a role without the money
 
     @model_serializer(mode="wrap")
     def _no_empty_money_lines(self, handler):
-        """``calcText`` and ``paidLabel`` are ABSENT for a role without the money (no sum, no field)."""
+        """``calcText``, ``calcTextDay`` and ``paidLabel`` are ABSENT for a role without the money (no sum, no field)."""
         out = handler(self)
-        for name in ("calcText", "paidLabel"):
+        for name in ("calcText", "calcTextDay", "paidLabel"):
             if out.get(name) is None:
                 out.pop(name, None)
         return out

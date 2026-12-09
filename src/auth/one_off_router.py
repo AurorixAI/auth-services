@@ -67,6 +67,7 @@ class OneOffDecisionItem(BaseModel):
     dates: List[str] = []
     datesText: Optional[str] = None
     addedAt: Optional[str] = None
+    cardLine: Optional[str] = None                     # series (T2): «Автор: Рахимова Д., 14.11 · 6 ученикам месяц уже начислен» (the server's words; null for an additional lesson or when there is neither author nor student)
     studentsDecision: Optional[str] = None             # series: free | paid | wait
     payrollDecision: Optional[str] = None              # series: include | none | wait
     canMakePaid: Optional[bool] = None                 # series (Д4): may «платно» still be chosen (the rule of the first lesson is the server's)
@@ -80,6 +81,8 @@ class OneOffDecisionItem(BaseModel):
         for name in ("canMakePaid", "calcText", "paidLabel"):
             if out.get(name) is None:
                 out.pop(name, None)
+        if out.get("kind") != "series":
+            out.pop("cardLine", None)                  # an additional lesson has no such line; a series keeps it (null when there is neither author nor student)
         return out
 
 

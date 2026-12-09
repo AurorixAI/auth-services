@@ -76,7 +76,8 @@ def test_v1_the_default_choice_free_and_not_included_the_block_names_the_dates_a
     export("v1_probe", probe)
     assert probe["dryRun"] is True and probe["newLessons"] == {"dates": ["2026-11-18", "2026-11-25"], "datesText": "ср 18.11, ср 25.11", "students": 2, "canDecide": True, "unitPrice": 100_000, "pricePerStudent": False,
                                                                  "studentsDefault": "free", "payrollDefault": "none",
-                                                                 "headline": "Попадают в идущий месяц учеников: ср 18.11, ср 25.11", "sameDates": True, "calcText": "Если платно: 2\u00a0урока × 100\u00a0000 = 200\u00a0000\u00a0сум с ученика",
+                                                                 "headline": "Этим ученикам месяц уже начислен — новые уроки в него не вошли", "sameDates": True, "dayLine": "ср 18.11, ср 25.11\u00a0— 2\u00a0ученика",
+                                                                 "calcText": "2\u00a0урока × 100\u00a0000 = 200\u00a0000\u00a0сум с ученика", "calcTextDay": "ср: 2\u00a0урока × 100\u00a0000 = 200\u00a0000\u00a0сум с ученика",
                                                                  "paidLabel": "Платно\u00a0— 100\u00a0000\u00a0за\u00a0урок"}          # LEDGER-FREEZE Д5 / Д15 / Д16: the new fields of the block
     assert world.db.query(LessonSeriesDecision).filter(LessonSeriesDecision.org_id == world.org.id).count() == 0           # the probe wrote nothing
     made = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18")
