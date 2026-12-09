@@ -404,9 +404,11 @@ class PriceBooks:
         for a package on every lesson without a price (the rule Г-2): writing or taking back such a row moves the past, not only the days from ``day`` on."""
         return self.group_book(group_id).at(day - timedelta(days=1)) is None
 
-    def earliest_priced_row(self, membership_id: Any, group_id: Any, day: date) -> bool:
-        """The same for an individual price that begins on ``day``: the student has no price before it - neither of his own nor of his group (a group row of the very day does not count as «before»: the safe side - the whole past is measured)."""
-        return not self.override_book(membership_id).priced_before(day) and self.group_book(group_id).at(day - timedelta(days=1)) is None
+    def no_price_before(self, membership_id: Any, group_id: Any, day: date) -> bool:
+        """T4 (09.12): the student has NO price on the day before ``day`` - the very question of the calculation («no price on the first day of the period / on the day of a lesson», ``billing_ledger``).  It covers the earliest row of the book
+        (review П1) AND a GAP in the prices of the student (a leaving and a return into a group without a price of its own: the new period has none): a price that begins after the gap gives the lessons of the past a price, so the
+        past is measured whole, not from the month of the row."""
+        return self.price(membership_id, group_id, day - timedelta(days=1)).amount is None
 
     def with_override_books(self, books: Dict[UUID, "OverrideBook"]) -> "PriceBooks":
         """The same books with the exception history of some memberships replaced ("what if this exception were written")."""
@@ -578,6 +580,19 @@ def enrolment_override_start(pay_from: Optional[date], today: date) -> date:
     """Money-1 С2: the day an individual price given WITH the enrolment begins - the day he is charged from when that is earlier than today (else the period from «Оплата с» would be charged by the
     group price).  Р3-1: a returning student's «Оплата с» is never before the day after his earlier stay (``billing_start.check_pay_from_after_stay``), so his older rows can not lie after it."""
     return min(pay_from, today) if pay_from is not None else today
+
+
+def write_override_measured(db: Session, org_id: Any, membership: Any, actor_id: Optional[str], *, amount: Optional[int], valid_from: date, reason: Optional[str]) -> MembershipPriceOverride:
+    """T4 (09.12): ``write_override`` of an individual price in the road of a transfer to the SAME group (and the like): a price that has no price before it moves the past - the saved sheets are measured whole and a closed month
+    refuses with the ONE refusal ``PERIOD_CLOSED`` (the caller rolls back); a price with a price before it is written as before.  Inside the caller's transaction."""
+    books = load_books(db, [membership.group_id], [membership.id])
+    freeze = SheetFreeze(db, org_id, None).start() if amount is not None and books.no_price_before(membership.id, membership.group_id, valid_from) else None
+    row = write_override(db, membership.id, actor_id, amount=amount, valid_from=valid_from, reason=reason)
+    if freeze is not None:
+        db.flush()
+        freeze.measure()
+        PricingService(db)._refuse_closed(freeze.closed(), org_id, actor_id)
+    return row
 
 
 def write_override(
@@ -1409,8 +1424,7 @@ class PricingService:
                 raise PriceConflict(CANCEL_IN_FORCE_MESSAGE)
             self._refuse_if_lessons_held(membership.group_id, row.valid_from)
             group = self._group(org_id, membership.group_id)
-            freeze = (SheetFreeze(self.db, org_id, None).start()          # review П1: taking back the EARLIEST price of the student moves the past too
-                      if row.amount is not None and load_books(self.db, [membership.group_id], [membership.id]).earliest_priced_row(membership.id, membership.group_id, row.valid_from) else None)
+            freeze = SheetFreeze(self.db, org_id, None).start() if load_books(self.db, [membership.group_id], [membership.id]).no_price_before(membership.id, membership.group_id, row.valid_from) else None          # T4: taking back a price that has no price before it (the first one, or after a GAP) moves the past (the whole book is measured); a price with a price before it - as before (not measured)
             snapshot = {
                 "actor_id": str(actor),
                 "group_id": str(group.id),
@@ -1504,7 +1518,7 @@ class PricingService:
                 out = self.override_history(org_id, membership_id)
                 out.update({"dry_run": False, "impact": impact})
                 return out
-            earliest = amount is not None and old_books.earliest_priced_row(membership.id, membership.group_id, valid_from)          # review П1: the first price of a student moves the past as the first price of a group does
+            earliest = amount is not None and old_books.no_price_before(membership.id, membership.group_id, valid_from)          # review П1 + T4: the first price of a student, or the first after a GAP, moves the past as the first price of a group does
             freeze = SheetFreeze(self.db, org_id, None if earliest else valid_from).start()          # LEDGER-FREEZE Д: the saved sheets BEFORE the write
             write_override(
                 self.db, membership.id, actor_id, amount=amount, valid_from=valid_from, reason=reason,

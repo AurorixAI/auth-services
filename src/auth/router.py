@@ -1304,6 +1304,7 @@ def add_student_to_group(
     opening_balance = request.opening_balance if request else None
     pay_from = request.pay_from if request else None
     _check_fee_right(price_override or opening_balance or pay_from, user, db)       # Money-1 B1 (LESSONS 99): the field that changes the charge is money
+    from . import pricing  # lazy: money modules (the refusal of a price that moves a closed month)
     try:
         add = lambda: _svc(db).add_student_to_group(
             user["org_id"], group_id, student_id,
@@ -1327,6 +1328,9 @@ def add_student_to_group(
     except MembershipConflict as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e))
     except PaymentError as e:  # LOGIC-A: the opening balance refused (OPENING_RANGE, OPENING_NOT_ALLOWED)
+        db.rollback()
+        raise HTTPException(e.status_code, e.detail)
+    except pricing.PriceError as e:  # T4: an individual price that would move a saved sheet of a closed month (409 PERIOD_CLOSED)
         db.rollback()
         raise HTTPException(e.status_code, e.detail)
     except OperationalError as e:
