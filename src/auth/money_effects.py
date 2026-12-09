@@ -205,6 +205,31 @@ def is_held(db) -> bool:
     return bool(db.info.get("money_held"))
 
 
+def after_commit(db, call) -> None:
+    """LEDGER-FREEZE review П4: ``call`` is something done OUTSIDE the database (exam-service, a letter) for a write that is being made.  It is done only when the write is REALLY committed and the locks are free: inside ``commits_held`` it waits
+    for ``run_after_commit`` (``IssuedWatch.around`` calls it after its own commit; a refusal or a rollback drops it), inside a preview it is never done, outside any check it is done at once (the commit of the action was a real one)."""
+    if is_preview(db):
+        return
+    if is_held(db):
+        db.info.setdefault("after_commit_calls", []).append(call)
+        return
+    call()
+
+
+def drop_after_commit(db) -> None:
+    """The calls that waited for a commit that did not happen."""
+    db.info.pop("after_commit_calls", None)
+
+
+def run_after_commit(db) -> None:
+    """After the REAL commit: the waiting calls, in order.  A call is best effort (the write is committed and cannot be taken back): its failure is logged, not raised."""
+    for call in db.info.pop("after_commit_calls", []):
+        try:
+            call()
+        except Exception:                                                  # noqa: BLE001 - the money is written; the notice may be lost, the answer must not be
+            logger.exception("a call after the commit failed")
+
+
 def is_preview(db) -> bool:
     """True inside ``writes_rolled_back``: the code that runs is a PREVIEW of an action - whatever it does outside the database (a call of exam-service, a letter) must not happen."""
     return bool(db.info.get("money_preview"))

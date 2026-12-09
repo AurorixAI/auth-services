@@ -6011,12 +6011,14 @@ class AuthService:
         )
         self.db.flush()
         self.db.commit()
-        exam_sync = (
-            rules.after_completion(org_id, group_id, target_lesson_id, lesson_date.isoformat(), marked_by, exam_warning, live_exams)
-            if completing
-            else None
-        )
-        out = {"version": att.version, "examSync": exam_sync, "warnings": []}
+        out = {"version": att.version, "examSync": None, "warnings": []}
+        if completing:          # review П4: exam-service is told AFTER the real commit, outside the check of the money handed out and its locks (inside it ``commit`` only flushes: a deadlock after the call would take the mark back and leave the lobby freed)
+            def tell_exam() -> None:
+                out["examSync"] = rules.after_completion(org_id, group_id, target_lesson_id, lesson_date.isoformat(), marked_by, exam_warning, live_exams)
+
+            from . import money_effects
+
+            money_effects.after_commit(self.db, tell_exam)
         if is_completed_correction:          # Money-1 A3: what the correction did to money (the packs of the students, the saved sheets of the teacher)
             out["moneyEffects"] = lesson_return.finish_correction(self.db, group, att, correction_probe, before_records, records, excuses_before, owner=owner)
         return out

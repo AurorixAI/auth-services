@@ -182,6 +182,7 @@ class IssuedWatch:
                 result = action(*args, **kwargs)
                 self.measure()
                 return result
+            me.drop_after_commit(self.db)
             try:
                 with ri.deadlock_as_409(self.db), (self.guard(self.db) if self.guard else nullcontext()):
                     with me.commits_held(self.db):
@@ -190,10 +191,12 @@ class IssuedWatch:
                         self.measure()
                         self.settle()
                     self.db.commit()
-                return result
             except BaseException:
+                me.drop_after_commit(self.db)          # review П4: what waited for this commit is never done
                 self.db.rollback()
                 raise
+            me.run_after_commit(self.db)          # review П4: the notices to other services go out AFTER the real commit, outside the guards and without the locks
+            return result
         return run
 
     # ---------------------------------------------------------------------------------------------- the journal
