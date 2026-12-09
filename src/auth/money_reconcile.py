@@ -52,6 +52,8 @@ from src.models.platform import PlatformStaff
 
 from . import business_clock as bc
 from . import money_reconcile_probes as mprobes
+from .money_journal_actions import (ACCEPTED, DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, RECALC_REMOVED, REBASELINED,
+                                    SERIES_DECIDED)
 from . import money_reconcile_rows as mrows
 from . import payroll_engine as engine
 from . import recalc_issued as ri
@@ -321,6 +323,48 @@ def _latest(into: Dict[Any, datetime], key: Any, moment: Optional[datetime]) -> 
         into[key] = moment
 
 
+# LEDGER-FREEZE review П2: WHOM a line of the journal of money (``org_money_audit.action``) explains when a saved calculation of a student moved without a record of its own (I-2, I-7).  ONE table; a line the code writes
+# that is in none of the four lists is a red test (``test_money_reconcile_journal_table``): a new action must say whom it explains.
+EXPLAINS_CENTRE = ("billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed")      # the way the centre counts the money of the students (the mode, the day of the shared month, the size of a package, the due, the recalculation of the lessons it cancelled, the start of the accounting): every student
+EXPLAINS_NAMED_MEMBERSHIPS = (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_CONFIRMED_UNDONE, RECALC_REMOVED)                             # a debt confirmed over money handed out and its taking back: the memberships NAMED in the line (``membershipId``, ``debts``, ``students``)
+EXPLAINS_GROUP = (SERIES_DECIDED,)                                                                                              # the decision about a series: the memberships of the group of the line (``groupId``)
+EXPLAINS_NOBODY = (PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, ACCEPTED, REBASELINED, "openings_state_changed")               # the pay of the teachers, the rules of the payroll / of the lessons, the lines of the check itself, a flag of the launch of the accounting: nothing of the account of a student (the opening balances of a membership are its own rows: ``money``)
+
+
+def _named_memberships(details: Any) -> set:
+    """The ids of the memberships a line of the journal names: ``membershipId`` / ``sourceMembershipId`` of the line, of its ``debts`` and of its ``students``."""
+    found: set = set()
+    if not isinstance(details, dict):
+        return found
+    rows = [details] + [r for key in ("debts", "students") for r in (details.get(key) or []) if isinstance(r, dict)]
+    for row in rows:
+        for key in ("membershipId", "sourceMembershipId"):
+            if row.get(key):
+                found.add(str(row[key]))
+    return found
+
+
+def _journal_explains(db, org_id: Any, oldest: datetime, by_group: Dict[Any, datetime], his: Dict[Any, datetime], ids: Sequence[UUID]) -> Optional[datetime]:
+    """The lines of the journal of money after ``oldest`` by the table above: the memberships named by a line of a debt go to ``his``, the group of a series decision to ``by_group``; returns the moment of the last line
+    that explains the whole centre (``None``: there is none)."""
+    centre: Optional[datetime] = None
+    wanted = {str(i): i for i in ids}
+    for action, moment, details in db.query(OrgMoneyAudit.action, OrgMoneyAudit.occurred_at, OrgMoneyAudit.details).filter(
+            OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.occurred_at > oldest, OrgMoneyAudit.action.in_(EXPLAINS_CENTRE + EXPLAINS_NAMED_MEMBERSHIPS + EXPLAINS_GROUP)).all():
+        if action in EXPLAINS_CENTRE:
+            if centre is None or moment > centre:
+                centre = moment
+        elif action in EXPLAINS_NAMED_MEMBERSHIPS:
+            for named in _named_memberships(details) & set(wanted):
+                _latest(his, wanted[named], moment)
+        elif isinstance(details, dict) and details.get("groupId"):
+            try:
+                _latest(by_group, UUID(str(details["groupId"])), moment)
+            except ValueError:
+                continue
+    return centre
+
+
 def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime], record_out: Optional[set] = None) -> Tuple[set, set]:
     """``(money_explained, coverage_explained)``: the memberships with a record created / cancelled after their snapshot.  MONEY records move the gross payments; anything that can lawfully move what
     the payments COVER moves the coverage - and only a record that changes the money of THIS student (LEDGER-FREEZE А5, I-2): the price of his group, a lesson the centre cancelled, HIS mark, HIS excuse, his pause, payment and
@@ -404,7 +448,7 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
     org_moment = db.query(Organization.updated_at).filter(Organization.id == org_id).scalar()
     if org_moment is not None and org_moment > oldest and (centre is None or org_moment > centre):
         centre = org_moment
-    audited = db.query(func.max(OrgMoneyAudit.occurred_at)).filter(OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.occurred_at > oldest).scalar()      # a change of the way the centre counts the money (and the lines of a correction of the past)
+    audited = _journal_explains(db, org_id, oldest, by_group, his, ids)      # LEDGER-FREEZE review П2: the journal of money explains by its ADDRESS (the table above), not every line every student
     if audited is not None and (centre is None or audited > centre):
         centre = audited
 
