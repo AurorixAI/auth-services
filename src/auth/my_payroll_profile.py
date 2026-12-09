@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 RULE_TEXT = "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром."
 RULE_TEXT_PAID = RULE_TEXT[:-1] + ", и кроме уроков, которые ученик ещё не оплатил."
 UNIT_LABEL_STUDENT, UNIT_LABEL_LESSON = "За ученика на уроке", "За урок"
-UNIT_HINT_GROUP = "Ваш процент от цены группы, делённый на {divisor}. Индивидуальные цены учеников на эту сумму не влияют."      # ALGO-64 С7: the «?» of the unit in a month paid from the price of the group (no price, no name of a student)
+UNIT_HINTS = {"group": "Цена группы за месяц ÷ {divisor} × ваш процент", "student": "Цена ученика за месяц ÷ {divisor} × ваш процент"}      # ALGO-64 С7, review П7: the «?» of the unit - the rule of the month as a formula (no price, no name of a student); the divisor is the real one
 UNIT_HINT_GROUP_MIXED = "число уроков в периоде оплаты"
 NOTE_HEAD = "Сумма может измениться: "
 NOTE_PAID_TAIL = "зависит от оплат учеников"                     # the basis «по оплаченным»: the sum moves with the payments of the students
@@ -426,14 +426,16 @@ class MyPayrollProfile:
 
     @staticmethod
     def _unit_hint(block_lines: List[Dict[str, Any]], divisor: int, price_base: str) -> Optional[str]:
-        """ALGO-64 С7: the text of the «?» of the unit - the server's: a month paid from the price of the GROUP says so («делённый на 12 уроков»); the other: ``None`` - the screen shows the old rule text (``rule_text``)."""
-        if price_base != "group":
+        """ALGO-64 С7, review П7: the text of the «?» of the unit - the server's, for both rules of the month: «Цена группы за месяц ÷ 12 уроков × ваш процент» (the price of the group) /
+        «Цена ученика за месяц ÷ 12 уроков × ваш процент» (the price of the student); the divisor is the real one (the lessons of the period of pay), «число уроков в периоде оплаты» when the periods differ."""
+        template = UNIT_HINTS.get(price_base)
+        if template is None:
             return None
         sizes = {m.get("divisor") or divisor for line in block_lines for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING)}
         if len(sizes) == 1:
             n = next(iter(sizes))
-            return UNIT_HINT_GROUP.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
-        return UNIT_HINT_GROUP.format(divisor=UNIT_HINT_GROUP_MIXED)
+            return template.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
+        return template.format(divisor=UNIT_HINT_GROUP_MIXED)
 
     # ---------------------------------------------------------------------------------------------- «Не вошли в зарплату»
     def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: Dict[Tuple[str, str, str], Dict[str, Any]], lines: List[Dict[str, Any]], now: datetime, no_rate: bool = False) -> List[Dict[str, Any]]:

@@ -700,7 +700,7 @@ def test_the_first_price_of_a_group_for_a_period_reads_only_the_rows_of_the_grou
 
 
 def test_the_hint_of_the_unit_of_the_teacher_is_the_servers_by_the_base_of_the_month(pg_session, clock):
-    """С7: group: «Ваш процент от цены группы, делённый на 12 уроков. Индивидуальные цены учеников на эту сумму не влияют.», student: no hint (the old rule text stays); no price and no name of a student in either."""
+    """С7, review П7: group: «Цена группы за месяц ÷ 12 уроков × ваш процент», student: «Цена ученика за месяц ÷ 12 уроков × ваш процент» (the divisor is the real one, a no-break space before «уроков»); no price and no name of a student in either."""
     out = {}
     for base in ("student", "group"):
         w, g, people, members = world(pg_session, clock, base=base)
@@ -710,8 +710,8 @@ def test_the_hint_of_the_unit_of_the_teacher_is_the_servers_by_the_base_of_the_m
         body = r.json()
         out[base] = (base, body["groups"][0]["unit"].get("hint"), body["groups"][0]["unit"]["label"], body["rule_text"])
         assert "360" not in r.text and "Ученик" not in r.text          # no price and no name of a student reaches the teacher
-    assert out["student"][:3] == ("student", None, "За ученика на уроке")
-    assert out["group"][:3] == ("group", "Ваш процент от цены группы, делённый на 12 уроков. Индивидуальные цены учеников на эту сумму не влияют.", "За ученика на уроке")
+    assert out["student"][:3] == ("student", "Цена ученика за месяц ÷ 12\u00a0уроков × ваш процент", "За ученика на уроке")
+    assert out["group"][:3] == ("group", "Цена группы за месяц ÷ 12\u00a0уроков × ваш процент", "За ученика на уроке")
     assert out["group"][3] == out["student"][3]
 
 
