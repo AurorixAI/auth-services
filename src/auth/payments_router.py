@@ -277,14 +277,14 @@ def set_group_price(
     В ответе — новая история и ``impact``: сколько учеников возьмут цену (``students_following``), у скольких
     индивидуальная (``students_with_override``) и сколько сохранённых ведомостей зарплаты станут «данные изменились»
     (``stale_payroll_sheets``; их список ``stale_sheets`` — только владельцу). ``?dry_run=1`` — только ``impact``.
-    LEDGER-FREEZE Д: ведомости меряет сама запись (до и после, в одной транзакции; окно ``dry_run`` — та же запись с откатом): запись, после которой
-    у сохранённой ведомости ЗАКРЫТОГО месяца меняется отпечаток, — 409 ``PERIOD_CLOSED`` (``month``, ``can_reopen``) с исправлением опечатки и без.
     LOGIC-A: ``impact.money`` - что изменится у денег (долг / аванс / «оплачено до»); цена задним числом, которая меняет начисление
     уже начавшегося периода у ученика с оплатами, - 409 ``PRICE_BACKDATE_WITH_PAYMENTS``.
 
     Каждая запись (новая, исправление той же даты) оставляет строку аудита (``group_audit``, ``group_price_set``) в той
     же транзакции — она видна в ``history[].changes``. Тот же запрос ещё раз (двойной клик: сумма, примечание и
     ``valid_from`` те же) ничего не меняет и вторую строку аудита не пишет."""
+    # LEDGER-FREEZE Д: the sheets are MEASURED by the write itself (before / after, one transaction; the window ``dry_run`` is the same write rolled back): a write that changes the fingerprint of a saved sheet of a CLOSED
+    # month is a 409 ``PERIOD_CLOSED`` (``month``, ``can_reopen``) with or without a correction (``pricing.set_group_price``, ``sheet_freeze``).  A comment, not the docstring: the docstring is the frozen contract.
     try:
         service = pricing.PricingService(db)
         ids = service._money_ids(user["org_id"], group_id=group_id)
