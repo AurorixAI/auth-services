@@ -144,7 +144,7 @@ def test_the_profile_costs_one_query_more_and_not_one_more_with_remarks(pg_sessi
         send(w, "A", body_of(k))
     ask()                                                                                                     # a write ends the transaction of the shared session: the first read after it re-reads one cached row of the sheets (not the remarks), so the measure is of the second
     six = count_statements(w, ask)[1]
-    assert len(none) == len(six) == QUERIES_WITH_A_MOVE == 74, (len(none), len(six))          # the world has a moved lesson (the numbers are named in ``test_my_payroll_profile_pg``): 73 + 1
+    assert len(none) == len(six) == QUERIES_WITH_A_MOVE == 75, (len(none), len(six))          # the world has a moved lesson (the numbers are named in ``test_my_payroll_profile_pg``): 74 + 1 (T5, 09.12: + the way of the centre for the words of the unit)
 
 
 def test_the_month_of_the_owner_costs_one_aggregate_more_and_not_one_more_with_remarks(pg_session, clock):
