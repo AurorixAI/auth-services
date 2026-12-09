@@ -7,6 +7,11 @@
     "keep",
     "refund"
    ],
+   "debtLine": null,
+   "details": [
+    "Ноябрь: 600 000 → 200 000 сум",
+    "Декабрь не начнётся: 300 000 сум останутся авансом"
+   ],
    "effects": {
     "ends": [],
     "kind": "leave",
@@ -26,9 +31,12 @@
      "Останется аванс 700 000 сум"
     ]
    },
+   "forgiveLabel": null,
    "group_id": "id-2",
    "group_name": "Общий",
    "has_open_balance": true,
+   "keepHint": null,
+   "keepLabel": null,
    "membership_id": "id-1",
    "money": {
     "advance": 700000,

@@ -24,7 +24,12 @@
       ],
       "effects": null,
       "recalc": null,
-      "others": []
+      "others": [],
+      "debtLine": null,
+      "keepLabel": null,
+      "keepHint": null,
+      "forgiveLabel": null,
+      "details": []
     }
   ],
   "lessonNotMarked": null

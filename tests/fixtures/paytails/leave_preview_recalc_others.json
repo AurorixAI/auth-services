@@ -7,6 +7,10 @@
     "keep",
     "writeoff"
    ],
+   "debtLine": "Останется долг 450 000 сум",
+   "details": [
+    "Ноябрь: 600 000 → 450 000 сум"
+   ],
    "effects": {
     "ends": [],
     "kind": "leave",
@@ -27,9 +31,12 @@
      "Останется долг 450 000 сум"
     ]
    },
+   "forgiveLabel": "Простить 450 000 сум",
    "group_id": "id-2",
    "group_name": "Математика 7",
    "has_open_balance": true,
+   "keepHint": "оплатить можно и после ухода",
+   "keepLabel": "Оставить долг",
    "membership_id": "id-1",
    "money": {
     "advance": 0,

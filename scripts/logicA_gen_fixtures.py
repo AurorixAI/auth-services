@@ -442,7 +442,8 @@ def chain4_6(store):
     write("A11_archive_preview_debt_347000.json", LeavePreview(as_of=D(2026, 10, 25), memberships=[LeaveMembership(
         membership_id=uid(101), group_id=uid(301), group_name="A-1", has_open_balance=True, allowed=["keep", "writeoff"],
         money=LeaveMoney(unpaid=347_000, debt_amount=347_000, advance=0, refundable=0, paid_until=None, charged_after_leave=347_000,
-                         individual_price_ends=False))]), store)
+                         individual_price_ends=False),
+        debtLine="Останется долг 347\u00a0000\u00a0сум", keepLabel="Оставить долг", keepHint="оплатить можно и после ухода", forgiveLabel="Простить 347\u00a0000\u00a0сум")]), store)
     # chain 6: individual 400 000 since 01.09, left 10.10 -> debt 129 000 for 01-10.10, Sep paid
     p6 = price_flat(400_000)
     left = Hand(today=D(2026, 10, 10), accounting_start=D(2026, 9, 1), stays=[(D(2026, 9, 1), D(2026, 10, 10))], price=p6,
@@ -451,7 +452,9 @@ def chain4_6(store):
     write("A12_leave_preview_individual_price_ends.json", LeavePreview(as_of=D(2026, 10, 10), memberships=[LeaveMembership(
         membership_id=uid(103), group_id=uid(303), group_name="C-1", has_open_balance=True, allowed=["keep", "writeoff"],
         money=LeaveMoney(unpaid=129_000, debt_amount=129_000, advance=0, refundable=0, paid_until=D(2026, 9, 30), charged_after_leave=529_000,
-                         individual_price_ends=True))]), store)
+                         individual_price_ends=True),
+        debtLine="Останется долг 129\u00a0000\u00a0сум", keepLabel="Оставить долг", keepHint="оплатить можно и после ухода", forgiveLabel="Простить 129\u00a0000\u00a0сум",
+        details=["Индивидуальная цена 400\u00a0000\u00a0сум"])]), store)
     back = Hand(today=D(2026, 11, 30), accounting_start=D(2026, 9, 1), stays=[(D(2026, 11, 20), None)], price=price_flat(600_000)).run()
     assert back["segs"][0].amount == 220_000  # 11 of 30 days at the group price 600 000
 

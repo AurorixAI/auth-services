@@ -24,7 +24,14 @@
       ],
       "effects": null,
       "recalc": null,
-      "others": []
+      "others": [],
+      "debtLine": "Останется долг 129 000 сум",
+      "keepLabel": "Оставить долг",
+      "keepHint": "оплатить можно и после ухода",
+      "forgiveLabel": "Простить 129 000 сум",
+      "details": [
+        "Индивидуальная цена 400 000 сум"
+      ]
     }
   ],
   "lessonNotMarked": null

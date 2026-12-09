@@ -1905,6 +1905,24 @@
             "title": "Allowed",
             "type": "array"
           },
+          "debtLine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debtline"
+          },
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "array"
+          },
           "effects": {
             "anyOf": [
               {
@@ -1916,6 +1934,17 @@
               }
             ],
             "title": "Effects"
+          },
+          "forgiveLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forgivelabel"
           },
           "group_id": {
             "title": "Group Id",
@@ -1929,6 +1958,28 @@
             "default": false,
             "title": "Has Open Balance",
             "type": "boolean"
+          },
+          "keepHint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keephint"
+          },
+          "keepLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keeplabel"
           },
           "membership_id": {
             "title": "Membership Id",
@@ -1971,7 +2022,12 @@
           "allowed",
           "effects",
           "recalc",
-          "others"
+          "others",
+          "debtLine",
+          "keepLabel",
+          "keepHint",
+          "forgiveLabel",
+          "details"
         ],
         "title": "LeaveMembership",
         "type": "object"

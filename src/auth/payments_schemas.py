@@ -1770,6 +1770,12 @@ class LeaveMembership(PayModel):
     # and to the OTHER groups of the student (the day that was paid in this group is not paid twice there): sentences of the server with the money in them
     recalc: Optional[RecalcCutOut] = None
     others: List[str] = Field(default_factory=list)
+    # T3 (09.12), the words of the window «Убрать ученика из группы?» in the server's voice (the screen prints them, builds no phrase): the money roles only (``null`` without the right and when nothing is unpaid)
+    debtLine: Optional[str] = None             # «Останется долг 120 000 сум»
+    keepLabel: Optional[str] = None            # «Оставить долг» («Оставить как есть» when part of the sum stays «к оплате»)
+    keepHint: Optional[str] = None             # «оплатить можно и после ухода»
+    forgiveLabel: Optional[str] = None         # «Простить 120 000 сум»
+    details: List[str] = Field(default_factory=list)   # the reference lines under «Подробнее»: «Индивидуальная цена 300 000 сум», «Цена с 01.12 — 250 000 сум», «Пауза 12.11–19.11»; empty - nothing to show (without the right: the same facts without a sum)
 
 
 class LeavePreview(PayModel):

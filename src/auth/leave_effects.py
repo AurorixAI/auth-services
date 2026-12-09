@@ -362,6 +362,36 @@ def advance_text(snap: Snap, money: bool, done: bool = False) -> str:
     return f"В группе «{snap.group_name}» останется оплата вперёд: вернуть её может владелец или администратор с доступом к деньгам"
 
 
+KEEP_DEBT_LABEL = "Оставить долг"
+KEEP_UNPAID_LABEL = "Оставить как есть"
+KEEP_HINT = "оплатить можно и после ухода"
+
+
+def unpaid_words(snap: Snap, money: bool, kind: str) -> Dict[str, Optional[str]]:
+    """T3 (09.12): the ready words of the window of leaving for the unpaid sum - the money roles only (a role without the right gets ``None`` everywhere, as before: no sum, no word about it).
+    ``debtLine``: the sentence of the debt (and of the sum «к оплате» when both stay) - the very words of ``stays``; ``keepLabel`` / ``keepHint``: the choice «keep» («Оставить долг» when the whole unpaid sum is a debt after the action,
+    else «Оставить как есть»); ``forgiveLabel``: «Простить 120 000 сум» (everything unpaid)."""
+    empty: Dict[str, Optional[str]] = {"debtLine": None, "keepLabel": None, "keepHint": None, "forgiveLabel": None}
+    if not money or snap.debt <= 0:
+        return empty
+    lines = [i["text"] for i in unpaid_stays({}, snap, True, kind) if i["code"] in ("debt", "due")]
+    only_debt = snap.named_debt > 0 and snap.named_due == 0          # the very rule of the screen so far (``keepUnpaidLabel``)
+    return {"debtLine": ". ".join(lines) or None, "keepLabel": KEEP_DEBT_LABEL if only_debt else KEEP_UNPAID_LABEL, "keepHint": KEEP_HINT, "forgiveLabel": f"Простить {tx.money(snap.debt)}"}
+
+
+def detail_lines(snap: Snap, money: bool, recalc: Optional[Any] = None) -> List[str]:
+    """T3 (09.12): the reference lines of the window of leaving, under «Подробнее», from the same facts the ``ends`` and ``others`` carry (no new count): the individual price («Индивидуальная цена 300 000 сум»), the prices dated after
+    the last day («Цена с 01.12 — 250 000 сум» / «Цена с 01.12 — как у группы»), the live pauses («Пауза 12.11–19.11»), the sentences about the other groups of the student.  Without the right to money the same facts come without a sum."""
+    out: List[str] = [str(line["text"]) for line in (recalc or {}).get("lines", [])] if money else []          # the recalculation of the month («Ноябрь: 600 000 → 415 000 сум») goes FIRST - the very text of ``recalc.lines`` (money roles only: ``recalc`` is null without the right)
+    if snap.price is not None:
+        out.append(f"Индивидуальная цена {tx.money(snap.price[0])}" if money else "Индивидуальная цена")
+    for valid_from, amount, _reason in snap.scheduled:
+        out.append(f"Цена с {_ddmm(valid_from)} — " + ("как у группы" if amount is None else (tx.money(amount) if money else "новая индивидуальная цена")))
+    out.extend(f"Пауза {_range(first, last)}" for first, last in snap.pauses)
+    out.extend(snap.others if money else snap.others_free)
+    return out
+
+
 def build(
     snaps: Sequence[Snap], *, kind: str, money: bool, target_name: Optional[str] = None, carried: Optional[int] = None, package: Optional[Tuple[int, Optional[int]]] = None,
     carried_pauses: Sequence[Tuple[date, date]] = (), carry_text: Optional[str] = None, paid_until: Optional[date] = None, done: bool = False,
