@@ -28,7 +28,11 @@ CARDS = {
     centre_policy.PRICE_BASE_STUDENT: ("От цены ученика", "Процент считается от того, что платит ученик. Индивидуальная цена меняет и зарплату преподавателя.", f"За урок 15{NBSP}000{NBSP}сум"),
     centre_policy.PRICE_BASE_GROUP: ("От цены группы", "Процент считается от цены группы. Индивидуальная цена ученика зарплату преподавателя не меняет.", f"За урок 18{NBSP}750{NBSP}сум"),
 }
-MONTHS_PREPOSITIONAL = ("январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре")
+
+
+def example_lead(first: date) -> str:
+    """«Пример за ноябрь по текущим данным»: the month in the accusative (for an inanimate masculine noun it is the nominative: «за ноябрь», «за март»)."""
+    return f"Пример за {tx.MONTHS_NOMINATIVE[first.month - 1]} по текущим данным"
 
 
 def _day_words(first: date) -> str:
@@ -151,7 +155,7 @@ class PriceBaseService(PayrollService):
         return sum(engine.sheet_total(self._render(teacher, book.percents_at(tid, first), {}, seed.divisor)) for tid, teacher in seed.teachers.items())
 
     def _example(self, org_id: str, today: date, now: str, value: str) -> Optional[str]:
-        """«Пример на ноябре по текущим данным: зарплата 4 440 000 вместо 4 125 000 сум, на 315 000 больше.»: the last whole month, by TWO calculations (a free student with a debt has other states of lessons in the two bases, not only
+        """«Пример за ноябрь по текущим данным: зарплата 4 440 000 вместо 4 125 000 сум, на 315 000 больше.»: the last whole month, by TWO calculations (a free student with a debt has other states of lessons in the two bases, not only
         another price).  ``None``: the centre has not chosen what it pays for, the month is before the accounting, the sums are equal."""
         from .billing_start import accounting_start_of
 
@@ -167,4 +171,4 @@ class PriceBaseService(PayrollService):
             return None
         sum_ = f"{NBSP}сум"
         more = "больше" if after > before else "меньше"
-        return (f"Пример на {MONTHS_PREPOSITIONAL[first.month - 1]} по текущим данным: зарплата {tx.num(after)} вместо {tx.num(before)}{sum_}, на {tx.num(abs(after - before))} {more}.")
+        return (f"{example_lead(first)}: зарплата {tx.num(after)} вместо {tx.num(before)}{sum_}, на {tx.num(abs(after - before))} {more}.")

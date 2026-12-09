@@ -500,7 +500,7 @@ def test_c8_the_preview_says_what_changes_in_the_words_of_the_server_and_writes_
     d = r.json()
     assert d["change_text"] == f"Начнёт действовать с 1{nb}января. Декабрь и прошлые месяцы не меняются."
     assert d["students_text"] == f"У 7{nb}учеников сейчас индивидуальная цена."
-    assert d["example_text"] == f"Пример на ноябре по текущим данным: зарплата 1{nb}575{nb}000 вместо 1{nb}260{nb}000{nb}сум, на 315{nb}000 больше."
+    assert d["example_text"] == f"Пример за ноябрь по текущим данным: зарплата 1{nb}575{nb}000 вместо 1{nb}260{nb}000{nb}сум, на 315{nb}000 больше."
     assert d["lines"] == [d["change_text"], d["students_text"], d["example_text"]] and (d["same"], d["cancels"], d["button"]) == (False, False, f"Изменить с 1{nb}января")
     assert {t: pg_session.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in tables} == marks
     assert pg_session.execute(text("SELECT settings::text FROM organizations")).scalars().all() == settings_before
@@ -518,7 +518,7 @@ def test_c8_the_preview_for_the_way_back_says_less_and_no_individual_prices_mean
     owner = client(w, "owner")
     nb = " "
     d = owner.get(f"{ORG}/payroll/price-base/preview", params={"value": "student"}).json()
-    assert d["example_text"] == f"Пример на ноябре по текущим данным: зарплата 180{nb}000 вместо 225{nb}000{nb}сум, на 45{nb}000 меньше.", d
+    assert d["example_text"] == f"Пример за ноябрь по текущим данным: зарплата 180{nb}000 вместо 225{nb}000{nb}сум, на 45{nb}000 меньше.", d
     w2, g2, p2, _ = build(pg_session, clock, students=1)
     choose(w2, "held")
     clock.set("2026-12-02 10:00")
@@ -796,3 +796,13 @@ def test_a_foreign_centre_and_an_administrator_without_the_money_get_no_sum_from
     w2, g2, p2, _ = build(pg_session, clock, students=1)
     other = client(w2, "owner").get(f"{ORG}/payroll/price-base/preview", params={"value": "group"})
     assert other.status_code == 200 and other.json()["students"] == 0 and "сум" not in " ".join(other.json()["lines"]) .replace("сейчас", "")
+
+
+@pytest.mark.parametrize("month, word", list(enumerate(("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"), 1)))
+def test_the_example_names_the_month_in_the_accusative_after_za(month, word):
+    # hand: «Пример за ноябрь…», «Пример за март…» — all 12 months (for an inanimate masculine noun the accusative is the nominative); not «на ноябре»
+    from datetime import date
+
+    from src.auth.payroll_price_base import example_lead
+
+    assert example_lead(date(2026, month, 1)) == f"Пример за {word} по текущим данным"
