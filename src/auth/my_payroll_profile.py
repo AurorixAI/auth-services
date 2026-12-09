@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from src.models.auth import Group, GroupAttendance, LessonSubstitutionRequest
 
+from . import billing_ledger as bl
 from . import business_clock as bc
 from . import payments_texts as tx
 from . import lesson_remarks
@@ -47,6 +48,8 @@ RULE_TEXT_PAID = RULE_TEXT[:-1] + ", и кроме уроков, которые 
 UNIT_LABEL_STUDENT, UNIT_LABEL_LESSON = "За ученика на уроке", "За урок"
 UNIT_HINTS = {"group": "Цена группы за месяц ÷ {divisor} × ваш процент", "student": "Цена ученика за месяц ÷ {divisor} × ваш процент"}      # ALGO-64 С7, review П7: the «?» of the unit - the rule of the month as a formula (no price, no name of a student); the divisor is the real one
 UNIT_HINT_GROUP_MIXED = "число уроков в периоде оплаты"
+UNIT_HINTS_PACKAGE = {"group": "Цена пакета ÷ {divisor} × ваш процент", "student": "Цена пакета ученика ÷ {divisor} × ваш процент"}      # T5 (09.12): the «?» of the unit of a centre that counts by PACKAGES (N = the size of the package)
+UNIT_HINT_PACKAGE_MIXED = "число уроков в пакете"
 NOTE_HEAD = "Сумма может измениться: "
 NOTE_PAID_TAIL = "зависит от оплат учеников"                     # the basis «по оплаченным»: the sum moves with the payments of the students
 NOT_COUNTED_MONTHS_BACK = 1                      # the block «Не вошли» is built for the current and the previous month (С4)
@@ -313,7 +316,7 @@ class MyPayrollProfile:
         teacher = seed.teachers.get(teacher_id) or TeacherSeed(teacher_id)
         universe = self._universe(org_id, teacher_id, first, teacher)
         price_base = (ctx.sheet.price_base if ctx.sheet is not None else seed.price_base) or "student"        # ALGO-64: a saved sheet by its own base, the others by the rule of the month
-        groups, in_pay = self._groups(lines, teacher, universe, seed.divisor, price_base)
+        groups, in_pay = self._groups(lines, teacher, universe, seed.divisor, price_base, self._regimes(ctx.org_id))
         items = self._not_counted(ctx, teacher, universe, in_pay, lines, now, no_rate) if first >= previous_month(ctx.today) else None
         return Facts(groups, in_pay, items, self._waiting_owner(teacher))
 
@@ -380,7 +383,13 @@ class MyPayrollProfile:
             GroupAttendance.org_id == org_id, GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= last.isoformat(), which).all()}
 
     # ---------------------------------------------------------------------------------------------- «По группам»
-    def _groups(self, lines: List[Dict[str, Any]], teacher: TeacherSeed, universe: Universe, divisor: int, price_base: str = "student") -> Tuple[List[Dict[str, Any]], Dict[Tuple[str, str, str], Dict[str, Any]]]:
+    def _regimes(self, org_id: Any) -> List[Any]:
+        """The regimes of the centre (the way it counts a month: by the calendar or by packages of lessons) - for the words of the «?» of the unit."""
+        from . import ledger_service as ls  # lazy: the ledger pulls in the payments modules
+
+        return list(ls.load_settings(self.db, str(org_id)).regimes)
+
+    def _groups(self, lines: List[Dict[str, Any]], teacher: TeacherSeed, universe: Universe, divisor: int, price_base: str = "student", regimes: Optional[List[Any]] = None) -> Tuple[List[Dict[str, Any]], Dict[Tuple[str, str, str], Dict[str, Any]]]:
         numbers = engine.lesson_numbers(lines, divisor)                  # ONE pass: the sum and the number of marks of every lesson
         amounts = {key: amount for key, (amount, _n) in numbers.items()}
         counted = {key: n for key, (_amount, n) in numbers.items()}
@@ -416,7 +425,8 @@ class MyPayrollProfile:
                 continue
             unit = engine.unit_range(block_lines, divisor)
             if unit is not None:
-                unit["hint"] = self._unit_hint(block_lines, divisor, price_base)
+                package = bool(regimes) and any(bl.regime_at(regimes, date.fromisoformat(str(x["date"])[:10])).mode == bl.LESSONS for x in lessons)
+                unit["hint"] = self._unit_hint(block_lines, divisor, price_base, package)
             name = block_lines[0]["group_name"] + (f" · {engine.LESSON_TYPE_LABELS.get(ltype, ltype).lower()}" if kinds_of_group[gid] > 1 else "")
             out.append({"group_id": str(gid), "name": name, "kind": ltype, "kind_label": engine.LESSON_TYPE_LABELS.get(ltype, ltype), "substitution": substitution, "lessons_count": len(lessons),
                         "attended": sum(x["present"] for x in lessons), "roster": sum(x["roster"] for x in lessons), "total": sum(int(l["amount"]) for l in block_lines),
@@ -425,17 +435,17 @@ class MyPayrollProfile:
         return out, in_pay
 
     @staticmethod
-    def _unit_hint(block_lines: List[Dict[str, Any]], divisor: int, price_base: str) -> Optional[str]:
+    def _unit_hint(block_lines: List[Dict[str, Any]], divisor: int, price_base: str, package: bool = False) -> Optional[str]:
         """ALGO-64 С7, review П7: the text of the «?» of the unit - the server's, for both rules of the month: «Цена группы за месяц ÷ 12 уроков × ваш процент» (the price of the group) /
         «Цена ученика за месяц ÷ 12 уроков × ваш процент» (the price of the student); the divisor is the real one (the lessons of the period of pay), «число уроков в периоде оплаты» when the periods differ."""
-        template = UNIT_HINTS.get(price_base)
+        template = (UNIT_HINTS_PACKAGE if package else UNIT_HINTS).get(price_base)          # T5: a centre that counts by packages - «Цена пакета ÷ N уроков × ваш процент»
         if template is None:
             return None
         sizes = {m.get("divisor") or divisor for line in block_lines for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING)}
         if len(sizes) == 1:
             n = next(iter(sizes))
             return template.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
-        return template.format(divisor=UNIT_HINT_GROUP_MIXED)
+        return template.format(divisor=UNIT_HINT_PACKAGE_MIXED if package else UNIT_HINT_GROUP_MIXED)
 
     # ---------------------------------------------------------------------------------------------- «Не вошли в зарплату»
     def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: Dict[Tuple[str, str, str], Dict[str, Any]], lines: List[Dict[str, Any]], now: datetime, no_rate: bool = False) -> List[Dict[str, Any]]:

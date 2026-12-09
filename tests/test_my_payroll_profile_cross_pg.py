@@ -183,7 +183,8 @@ def test_p6_a_price_raised_in_the_month_does_not_touch_the_period_that_is_paid_a
     p = profile(w)
     b = block(p, "Г")
     assert [l["amount"] for l in b["lessons"]] == [162_500, 162_500] and p["total"] == 325_000
-    assert b["unit"] == {"label": "За ученика на уроке", "min": 12_500, "max": 18_750}
+    assert {k: v for k, v in b["unit"].items() if k != "hint"} == {"label": "За ученика на уроке", "min": 12_500, "max": 18_750}
+    assert b["unit"]["hint"].startswith("Цена ученика за месяц ÷")          # П7: the «?» of the unit (the price of the student)
     assert p["total"] == calc(w)["total_amount"]
     check_invariants(p)
 

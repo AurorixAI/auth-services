@@ -318,11 +318,11 @@ class SeriesDecisions:
         if payroll is not None and payroll != row.payroll:
             row.payroll, row.payroll_by, row.payroll_at = payroll, _uuid(actor_id), now
 
-    def _first_day(self, group: Group, lesson_id: str) -> date:
-        """The day the series begins (the ``validFrom`` of its slot; today when the slot has none): the first month whose saved sheets a decision for the students can move."""
+    def _first_day(self, group: Group, lesson_id: str) -> Optional[date]:
+        """The day the series begins (the ``validFrom`` of its slot): the first month whose saved sheets a decision for the students can move.  T5: the slot is no more in the schedule (or has no day) - ``None``: the whole book is measured
+        («today» would leave the past months unmeasured)."""
         slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == lesson_id), None)
-        today = bc.business_today()
-        return date.fromisoformat(slot["validFrom"]) if slot is not None and isinstance(slot.get("validFrom"), str) and len(slot["validFrom"]) == 10 else today
+        return date.fromisoformat(slot["validFrom"]) if slot is not None and isinstance(slot.get("validFrom"), str) and len(slot["validFrom"]) == 10 else None
 
     def _first_lesson_began(self, org_id: Any, group: Group, lesson_id: str, now: datetime) -> bool:
         """Has the FIRST lesson of the series begun (by the schedule, as of ``now``)?  The first lesson is the first regular lesson of the slot (its ``validFrom``, the day of the week of the slot); a lesson the centre cancelled is no lesson."""

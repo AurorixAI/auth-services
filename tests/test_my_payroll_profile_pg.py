@@ -11,6 +11,7 @@ from tests.ops_helpers import clock, needs_pg, pg_session  # noqa: F401  (fixtur
 from tests.payf_helpers import API, client
 from tests.payroll_profile_world import NAMES, PHYSICS, build_world
 
+NBSP = "\u00a0"
 pytestmark = [needs_pg, pytest.mark.time_limit(600)]
 PROFILE = f"{API}/org/me/payroll/profile"
 LIST = f"{API}/org/me/payroll"
@@ -66,8 +67,10 @@ def test_the_world_of_the_mock_gives_the_numbers_of_the_mock(pg_session, clock):
     assert (p["paid"], p["balance"], p["advance_taken"], p["payouts"]) == (None, None, None, [])               # Р4: no sheet, no payout numbers
     assert [(g["name"], g["total"], g["lessons_count"], g["attended"], g["roster"], g["kind"], g["substitution"]) for g in p["groups"]] == [
         ("Математика 7", 975_000, 6, 50, 54, "group", False), ("Азизов", 100_000, 4, 3, 4, "individual", False), ("Физика 9", 100_000, 1, 5, 5, "group", True)]
-    assert [g["unit"] for g in p["groups"]] == [{"label": "За ученика на уроке", "min": 18_750, "max": 18_750}, {"label": "За урок", "min": 25_000, "max": 25_000},
-                                                {"label": "За ученика на уроке", "min": 20_000, "max": 20_000}]
+    assert [{k: v for k, v in g["unit"].items() if k != "hint"} for g in p["groups"]] == [{"label": "За ученика на уроке", "min": 18_750, "max": 18_750}, {"label": "За урок", "min": 25_000, "max": 25_000},
+                                                                                        {"label": "За ученика на уроке", "min": 20_000, "max": 20_000}]
+    # ALGO-64 С7 / П7: the «?» of the unit (the calendar centre, the price of the student by default: «Цена ученика за месяц ÷ N уроков × ваш процент», N - the lessons of the period of pay, 12 here, or the mixed words)
+    assert {g["unit"]["hint"] for g in p["groups"]} <= {f"Цена ученика за месяц ÷ 12{NBSP}уроков × ваш процент", "Цена ученика за месяц ÷ число уроков в периоде оплаты × ваш процент"}
     math = {l["date"]: l for l in p["groups"][0]["lessons"]}
     assert list(math) == ["2026-11-04", "2026-11-06", "2026-11-09", "2026-11-11", "2026-11-13", "2026-11-18"]
     assert math["2026-11-06"] == {"date": "2026-11-06", "start": "17:00", "end": "18:00", "lesson_id": "lesson-fri", "one_off": False, "present": 8, "roster": 9, "counted": 9,
@@ -301,8 +304,9 @@ def count_statements(w, fn):
         event.remove(engine, "before_cursor_execute", before)
 
 
-QUERIES = 73                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»; +1: the own remarks of the month and the count of the day, ONE query, step 2): the same for 5 and 10 groups, with and without the groups of the others;
+QUERIES = 74                         # the measurement of the profile of a teacher (the number is in the report; +1: the history of the kinds of the groups for «Не вошли»; +1: the own remarks of the month and the count of the day, ONE query, step 2): the same for 5 and 10 groups, with and without the groups of the others;
                                      # FIX3: and for the world that grows every object (``growth_world``).  The ledger of the money (lessons regime, transfers between groups) adds its own reads per hop of a transfer - real data only, see the report
+# T5 (09.12): 73 -> 74 (+1: the regimes of the centre - the way it counts a month, by the calendar or by packages - for the words of the «?» of the unit; ONE read of the organisation, the same for any size of the centre).
 # LEDGER-FREEZE Г1: 67 -> 73 (+6, the part А-В of the ledger; the number does not depend on the size of the centre: the same for 5 and 10 groups).  The six reads of the page, named:
 #   composition of a period (А1: which slots the price of a period stands on): the journal of the group (``lesson_added``) and the journal of the stops of the slots (2 reads, the ledger loader) +
 #   the one-off lessons and the overrides of the groups (2 reads: the loader reads its own schedule, the page of the payroll and the list of «Не вошли» read theirs - the facts are not shared between them);
