@@ -25,9 +25,10 @@ from . import ledger_service as ls
 from . import membership_periods
 from . import payment_status as ps
 from . import payments_texts as tx
-from .closed_period import assert_lesson_open
+from .closed_period import assert_lesson_open, month_title
 from .money_journal_actions import SERIES_DECIDED
 from .ops_rules import conflict, forbidden, not_found, short_name, unprocessable
+from .sheet_freeze import SheetFreeze
 
 FREE, PAID, WAIT = "free", "paid", "wait"
 INCLUDE, NONE = "include", "none"
@@ -297,9 +298,15 @@ class SeriesDecisions:
             self._assert_months_open(group, lesson_id)
         changed = (students is not None and students != row.students) or (payroll is not None and payroll != row.payroll)
         if changed:
+            freeze = SheetFreeze(self.db, org_id, self._first_day(group, lesson_id)).start() if students is not None and students != row.students else None      # review П3: the decision for the students moves the money of the periods (a piece «Новые уроки» appears or goes, the money goes to other lessons) -> the saved sheets are measured from the month of the first lesson of the series
             self._apply(row, students if students is not None else None, payroll if payroll is not None else None, actor_id, now)
             self._journal(org_id, group, row, actor_id, actor_role, before_students, before_payroll, now)
             self.db.flush()
+            if freeze is not None:
+                freeze.measure()
+                closed = freeze.closed()
+                if closed is not None:          # a saved sheet of a CLOSED month moved: the same refusal as the price (the order: before any check of the money handed out)
+                    raise conflict("PERIOD_CLOSED", f"Зарплата за {month_title(closed.month)} уже сохранена, месяц закрыт. Чтобы изменить решение, переоткройте месяц", month=closed.label, can_reopen=True)
         answer = {"groupId": str(group.id), "lessonId": lesson_id, "students": row.students, "payroll": row.payroll, "changed": changed, "dryRun": dry_run,
                   "text": _decision_text(row.students, row.payroll), "newLessons": self._actual_block(org_id, group, row, now)}
         if dry_run:
@@ -316,6 +323,12 @@ class SeriesDecisions:
             row.students_by, row.students_at = _uuid(actor_id), now
         if payroll is not None and payroll != row.payroll:
             row.payroll, row.payroll_by, row.payroll_at = payroll, _uuid(actor_id), now
+
+    def _first_day(self, group: Group, lesson_id: str) -> date:
+        """The day the series begins (the ``validFrom`` of its slot; today when the slot has none): the first month whose saved sheets a decision for the students can move."""
+        slot = next((s for s in (group.schedule or []) if isinstance(s, dict) and self.svc._lesson_id_for_slot(group, s) == lesson_id), None)
+        today = bc.business_today()
+        return date.fromisoformat(slot["validFrom"]) if slot is not None and isinstance(slot.get("validFrom"), str) and len(slot["validFrom"]) == 10 else today
 
     def _first_lesson_began(self, org_id: Any, group: Group, lesson_id: str, now: datetime) -> bool:
         """Has the FIRST lesson of the series begun (by the schedule, as of ``now``)?  The first lesson is the first regular lesson of the slot (its ``validFrom``, the day of the week of the slot); a lesson the centre cancelled is no lesson."""
