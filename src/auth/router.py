@@ -389,6 +389,9 @@ def _diagnostic_invite_exists(db: Session, code: str) -> bool:
     return db.query(DiagnosticInvite.id).filter(DiagnosticInvite.code == code).first() is not None
 
 
+_DIAGNOSTIC_INTERNAL_FIELDS = frozenset({"id", "org_id"})   # not in the open answer of the code lookup (a valid X-Internal-Service-Token gets the whole answer)
+
+
 @router.get("/diagnostic/{code}")
 def get_diagnostic_info(code: str, request: Request, db: Session = Depends(get_db)):
     """
@@ -398,12 +401,14 @@ def get_diagnostic_info(code: str, request: Request, db: Session = Depends(get_d
     """
     bucket = _guard_diagnostic_code_lookup(request)
     # Why an invite was cancelled (the student was archived) is for diagnostic-service only: a valid internal token.
-    info = _svc(db).get_diagnostic_by_code(
-        code, include_cancel_details=has_valid_internal_token(request.headers.get("x-internal-service-token"))
-    )
+    internal = has_valid_internal_token(request.headers.get("x-internal-service-token"))
+    info = _svc(db).get_diagnostic_by_code(code, include_cancel_details=internal)
     if not info:
         _count_diagnostic_code_miss(bucket)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Диагностика не найдена")
+    if not internal:
+        # READY-1 (A1): the internal ids of the invite and of the centre are for diagnostic-service only; the screen needs ``student_id`` (createSession), the name, the class and the status
+        info = {k: v for k, v in info.items() if k not in _DIAGNOSTIC_INTERNAL_FIELDS}
     return info
 
 
