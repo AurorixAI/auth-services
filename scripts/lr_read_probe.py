@@ -26,7 +26,8 @@ def main() -> int:
     from src.auth.lesson_substitutions import Substitutions
     from src.auth.models import OrganizationMember
     from src.auth.service import AuthService
-    from src.core.database import engine
+    from src.core.database import make_engine
+    engine = make_engine(limits=False)  # READY-1 A-5: a one-off script has no limits of a request
 
     failures, rows_seen, centres = [], 0, 0
 

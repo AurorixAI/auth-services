@@ -35,7 +35,8 @@ def main(argv=None) -> int:
     from src.auth import payment_status as ps
     from src.auth import payments_service
     from src.auth.payroll_service import PayrollBasisRequired, PayrollService
-    from src.core.database import engine
+    from src.core.database import make_engine
+    engine = make_engine(limits=False)  # READY-1 A-5: a one-off script has no limits of a request
     from src.models.auth import Organization, PayrollSheet, User
 
     today = ps.business_today()

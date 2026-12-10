@@ -179,7 +179,8 @@ def main(argv=None) -> int:
         return 0
     from sqlalchemy.orm import Session
 
-    from src.core.database import engine
+    from src.core.database import make_engine
+    engine = make_engine(limits=False)  # READY-1 A-5: a one-off script has no limits of a request
 
     with Session(engine) as db:
         data = dump(db, args.org)

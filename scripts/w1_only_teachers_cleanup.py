@@ -72,7 +72,8 @@ def main(argv: List[str] | None = None) -> int:
 
     from sqlalchemy.orm import Session
 
-    from src.core.database import engine  # the application engine (DATABASE_URL)
+    from src.core.database import make_engine
+    engine = make_engine(limits=False)  # the application engine (DATABASE_URL)  - READY-1 A-5: without the limits of a request
 
     with Session(engine) as db:
         try:
