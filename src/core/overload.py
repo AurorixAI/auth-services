@@ -15,6 +15,7 @@ still until the wait for a connection (30 s) runs out. Three parts keep this fro
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import time
@@ -22,6 +23,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Deque, List, Optional, Tuple
 
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -175,9 +178,11 @@ class ConcurrencyFuse:
         limit, wait = self._settings()
         if limit <= 0:
             entry = request_watch.begin(scope, 0.0, asyncio.get_running_loop())
+            marker = _COMMITS.set([])
             try:
                 await self.app(scope, receive, send)
             finally:
+                _COMMITS.reset(marker)
                 request_watch.end(entry)
             return
         gate = self._gate_for(limit)
@@ -189,9 +194,11 @@ class ConcurrencyFuse:
                 await self._refuse(send, hung_up=outcome == "hung_up")
                 return
         entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
+        marker = _COMMITS.set([])
         try:
             await self.app(scope, _replaying(buffered, receive), send)
         finally:
+            _COMMITS.reset(marker)
             request_watch.end(entry)
             gate.release()
 
@@ -310,7 +317,24 @@ DB_LIMIT_SQLSTATES = frozenset({"57014", "55P03"})        # query_canceled (stat
 DB_LIMIT_CODE = "db_timeout"
 DB_LIMIT_WRITE_TEXT = "Не сохранено, повторите"
 DB_LIMIT_READ_TEXT = "Сервер не успел ответить, повторите"
+DB_LIMIT_SAVED_TEXT = "Действие сохранено, но сервер не успел показать результат — обновите страницу"
 DB_LIMIT_RETRY_AFTER = "5"
+
+
+# READY-1 A-2: did THIS request already commit?  The list is made by the fuse for the request; the threads of the route copy the context, so they append to the same list
+_COMMITS: contextvars.ContextVar[Optional[List[bool]]] = contextvars.ContextVar("request_commits", default=None)
+
+
+@event.listens_for(Session, "after_commit")
+def _note_commit(session: Session) -> None:
+    """A real commit of a session (not the release of a savepoint: the transaction is still open then)."""
+    holder = _COMMITS.get()
+    if holder is not None and session.get_nested_transaction() is None:
+        holder.append(True)
+
+
+def committed_in_request() -> bool:
+    return bool(_COMMITS.get())
 
 
 def is_db_limit(exc: BaseException) -> bool:
@@ -319,14 +343,15 @@ def is_db_limit(exc: BaseException) -> bool:
 
 
 async def db_limit_handler(request: Request, exc: Exception) -> JSONResponse:
-    """The transaction of the request was rolled back as a whole (the session of the route rolls back on any exception): nothing was saved, so the text says so and the screen may repeat it."""
+    """The transaction of the request was rolled back as a whole (the session of the route rolls back on any exception): nothing was saved, so the text says so and the screen may repeat it - unless the request had already committed (A-2): then the action IS saved and the text says that."""
     reading = request.method in ("GET", "HEAD", "OPTIONS")
+    saved = not reading and committed_in_request()        # the cancel came after the commit of this request: the action IS saved (A-2)
     logger.warning(
         "database limit: %s %s request_id=%s sqlstate=%s - rolled back, answered 503",
         request.method, request.url.path, getattr(request.state, "request_id", "-"), getattr(getattr(exc, "orig", None), "pgcode", None),
     )
     return JSONResponse(
         status_code=503,
-        content={"detail": DB_LIMIT_READ_TEXT if reading else DB_LIMIT_WRITE_TEXT, "code": DB_LIMIT_CODE},
+        content={"detail": DB_LIMIT_READ_TEXT if reading else DB_LIMIT_SAVED_TEXT if saved else DB_LIMIT_WRITE_TEXT, "code": DB_LIMIT_CODE},
         headers={"Retry-After": DB_LIMIT_RETRY_AFTER},
     )

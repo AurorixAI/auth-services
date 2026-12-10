@@ -68,6 +68,7 @@ from . import payments_texts
 from . import payroll_engine as engine
 from . import payroll_rates
 from . import pricing
+from src.core.overload import is_db_limit
 from .payments_files import person_name, staff_name
 from .payments_service import PaymentService
 from .payroll_payouts import PayrollPayoutService, lock_advance_chain
@@ -618,7 +619,7 @@ class PayrollService:
 
     # ------------------------------------------------------------- reading
 
-    def _open_lessons(self, org_id: str, first: date, last: date) -> Optional[Dict[str, List[Dict[str, Any]]]]:
+    def _open_lessons(self, org_id: str, first: date, last: date, *, under_locks: bool = False) -> Optional[Dict[str, List[Dict[str, Any]]]]:
         """Unfinished lessons of the month per teacher - the very list of "Незакрытые уроки".  ``None`` when the check failed (Money-1 A6: a silent 0 let the owner save a sheet that had open lessons)."""
         from .service import AuthService  # lazy: service is heavy
 
@@ -626,7 +627,9 @@ class PayrollService:
             actions = AuthService(self.db).get_open_attendance_actions(
                 org_id, actor_id=None, is_org_admin=True, since=first, until=last, include_closed=True      # R3 #2: one month, a closed one too (its sheet names what is left)
             )
-        except Exception:
+        except Exception as exc:
+            if under_locks and is_db_limit(exc):
+                raise                                  # READY-1 A-1: a save holds the locks of the teacher and of the basis - the rollback below would drop them and the save would go on without them; the whole request is cancelled (503)
             logger.exception("Could not count open lessons for org %s", org_id)
             self.db.rollback()  # nothing else has been read yet
             return None
@@ -1586,7 +1589,7 @@ class PayrollService:
             raise UnconfirmedCancellations(
                 f"Отмен уроков, которые ждут подтверждения владельца: {len(waiting)}. Решите их в «Замены → Ждут решения», затем сохраните зарплату",
                 count=len(waiting), items=waiting[:50], teacherId=str(teacher_id), month=first.strftime("%Y-%m"))
-        found = self._open_lessons(org_id, first, last)
+        found = self._open_lessons(org_id, first, last, under_locks=True)
         if found is None:
             return _KEEP
         left = found.get(str(teacher_id), [])

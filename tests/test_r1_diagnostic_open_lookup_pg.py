@@ -90,6 +90,10 @@ def test_confirm_stays_as_it_is_a_repeat_right_after_is_a_success_and_after_the_
     again = client.post(f"{API}/diagnostic/{w.row.code}/confirm")
     assert first.status_code == 200 and again.status_code == 200
     assert first.json()["status"] == "confirmed" and again.json() == first.json()
+    assert set(first.json()) == {"status", "class_level", "student_id"}                  # A-3: the open answer has no ``id`` and no ``org_id`` (as the lookup of the code)
+    assert str(w.org.id) not in first.text and str(w.row.id) not in first.text
+    internal = client.post(f"{API}/diagnostic/{w.row.code}/confirm", headers=_token())   # a valid internal token: the whole answer as before
+    assert internal.status_code == 200 and internal.json()["id"] == str(w.row.id) and internal.json()["org_id"] == str(w.org.id) and internal.json()["student_id"] == str(w.students[0].id)
     assert client.get(f"{API}/diagnostic/{w.row.code}").json()["status"] == "confirmed"
 
     session = str(uuid4())

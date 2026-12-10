@@ -418,7 +418,10 @@ def confirm_diagnostic(code: str, request: Request, db: Session = Depends(get_db
     уникально определяет ученика, ввод имени не требуется."""
     bucket = _guard_diagnostic_code_lookup(request)
     try:
-        return _svc(db).confirm_diagnostic(code)
+        done = _svc(db).confirm_diagnostic(code)
+        if not has_valid_internal_token(request.headers.get("x-internal-service-token")):
+            done = {k: v for k, v in done.items() if k not in _DIAGNOSTIC_INTERNAL_FIELDS}    # READY-1 (A-3): the open answer has no internal ids, as the lookup above
+        return done
     except ValueError as e:
         # Only a code that exists nowhere is a guess. The service answers «не найдена или уже начата» for a code that is
         # started / completed / expired too (a cancelled one has a text of its own) - those are states a legitimate student can meet, and are not counted.

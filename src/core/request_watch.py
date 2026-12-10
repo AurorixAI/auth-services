@@ -212,23 +212,30 @@ class Watchdog:
     def __init__(self, snapshot: Optional[Callable[[], List[str]]] = None) -> None:
         self._snapshot = snapshot or pg_snapshot
         self._last_dump: Optional[float] = None
+        self._reported: set = set()                    # registry keys of the stuck requests whose line is already written (A-4)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     def scan(self) -> bool:
         """One round (the thread calls it every ``SCAN_SECONDS``; a test calls it with its own clock). ``True`` when the evidence was written."""
         now = clock()
-        stuck = sorted((e for e in _ACTIVE.copy().values() if now - e.started > STUCK_SECONDS), key=lambda e: e.started)
+        active = _ACTIVE.copy()
+        self._reported &= set(active)                  # a request that has ended is forgotten (its key may be taken by a new one)
+        stuck = sorted((e for e in active.values() if now - e.started > STUCK_SECONDS), key=lambda e: e.started)
         if not stuck:
             return False
-        if self._last_dump is not None and now - self._last_dump < DUMP_EVERY_SECONDS:
-            return False
-        self._last_dump = now
-        for entry in stuck[:MAX_REQUESTS_IN_RECORD]:
+        heavy = self._last_dump is None or now - self._last_dump >= DUMP_EVERY_SECONDS
+        # A-4: the line about a stuck request is written at once, for a NEW one even inside the minute; only the evidence below (stacks, tasks, the database) waits for its minute
+        shown = stuck[:MAX_REQUESTS_IN_RECORD] if heavy else [e for e in stuck if id(e) not in self._reported][:MAX_REQUESTS_IN_RECORD]
+        for entry in shown:
+            self._reported.add(id(entry))
             logger.error(
                 "request in work too long: %s %s request_id=%s in_work=%.1fs waited_for_place=%.1fs; in work now %d, stuck %d",
                 entry.method, entry.path, entry.request_id, now - entry.started, entry.waited, in_work(), len(stuck),
             )
+        if not heavy:
+            return False
+        self._last_dump = now
         me = threading.get_ident()
         logger.error("request watchdog: stacks of all threads\n%s", format_thread_stacks(skip_ident=me))
         tasks = collect_tasks(stuck[0].loop)

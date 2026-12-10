@@ -73,13 +73,12 @@ def limited(monkeypatch, pg_session):
             db.close()
 
     main_v2.app.dependency_overrides[get_db] = own_db
+    routes_before = list(main_v2.app.router.routes)             # the routes of the application come back whole (a test that adds a route of its own does not leave it for the next file)
     main_v2.app.include_router(router, prefix=PROBE)
-    added = main_v2.app.router.routes[-3:]
     try:
         yield TestClient(main_v2.app, raise_server_exceptions=False)
     finally:
-        for route in added:
-            main_v2.app.router.routes.remove(route)
+        main_v2.app.router.routes[:] = routes_before
         main_v2.app.dependency_overrides.pop(get_db, None)
         engine.dispose()
         event.listen(Engine, "connect", hang_guard.set_lock_timeout)
@@ -131,17 +130,17 @@ def test_another_operational_error_stays_a_500_with_the_request_id(limited, monk
     class Orig(Exception):
         pgcode = "08006"
 
-    @router.get("/broken")
+    from src.api import main_v2
+
+    own = APIRouter()
+
+    @own.get("/broken")
     def broken():
         raise OperationalError("SELECT 1", {}, Orig("connection lost"))
 
-    from src.api import main_v2
-
-    main_v2.app.include_router(router, prefix=PROBE)
+    main_v2.app.include_router(own, prefix=PROBE)               # removed with the rest by the fixture
     r = limited.get(f"{PROBE}/broken")
     assert r.status_code == 500 and r.json()["detail"] == "Внутренняя ошибка сервера" and r.json()["request_id"]
-    for route in [x for x in main_v2.app.router.routes if getattr(x, "path", "") == f"{PROBE}/broken"]:
-        main_v2.app.router.routes.remove(route)
 
 
 def _show(engine, name):

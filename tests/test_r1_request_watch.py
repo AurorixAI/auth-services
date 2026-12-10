@@ -204,3 +204,26 @@ def test_the_registry_costs_fractions_of_a_millisecond_and_a_slow_watchdog_does_
     t.join(5)
     request_watch.end(old)
     assert request_watch.in_work() == 0
+
+
+def test_a_new_stuck_request_is_written_at_once_inside_the_minute_only_the_heavy_evidence_waits(clock, caplog):
+    """A-4: the throttle of a minute belongs to the stacks / tasks / snapshot; the line about a NEW stuck request is never held back."""
+    caplog.set_level(logging.INFO)
+    snapshots = []
+    dog = request_watch.Watchdog(snapshot=lambda: snapshots.append(1) or ["pg: -"])
+    request_watch.begin({"method": "PUT", "path": "/x", "state": {"request_id": "req-first"}}, 0.0, None)
+    clock.now += 25.0
+    assert dog.scan() is True and snapshots == [1]
+    caplog.clear()
+    request_watch.begin({"method": "POST", "path": "/y", "state": {"request_id": "req-second"}}, 0.0, None)    # a second one starts and gets stuck inside the same minute
+    clock.now += 21.0                                                                                             # the first: 46 s, the second: 21 s - a quarter of a minute since the evidence
+    assert dog.scan() is False                                                                                    # no new evidence (stacks, snapshot) ...
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(lines) == 1 and "request_id=req-second" in lines[0] and "request in work too long" in lines[0]    # ... but the new request has its line, the old one is not repeated
+    assert snapshots == [1] and not any("stacks of all threads" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    clock.now += 5.0
+    assert dog.scan() is False and caplog.records == []                                                           # nothing new: silence
+    clock.now += 40.0
+    assert dog.scan() is True and snapshots == [1, 1]                                                            # the minute is over: the evidence again, with the lines of both
+    assert {"req-first", "req-second"} <= {t.split("request_id=")[1].split()[0] for t in (r.getMessage() for r in caplog.records) if "request in work too long" in t}
