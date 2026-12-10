@@ -8,6 +8,7 @@ The earlier fuse tests use a home-made ``receive`` on bare asyncio, so the hole 
 ``RequestIDMiddleware`` -> ``ConcurrencyFuse``; (ii) end to end, the real application (the middleware of ``main_v2``) on a real uvicorn socket (asyncio and uvloop).
 """
 import asyncio
+import logging
 import os
 import socket
 import time
@@ -173,6 +174,7 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
     from src.api import main_v2
     from src.core.config import get_settings
 
+    loggers = {name: logging.getLogger(name).level for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi")}   # uvicorn sets levels of the shared loggers; no other test may feel it
     saved = {name: os.environ.get(name) for name in ("HTTP_CONCURRENCY_LIMIT", "HTTP_QUEUE_WAIT_SECONDS")}
     os.environ["HTTP_CONCURRENCY_LIMIT"], os.environ["HTTP_QUEUE_WAIT_SECONDS"] = str(limit), "3"
     get_settings.cache_clear()
@@ -194,7 +196,7 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
     async def scenario():
         sock = _free_socket()
         port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="warning", access_log=False))
+        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_config=None, log_level=None, access_log=False))
         serving = asyncio.ensure_future(server.serve(sockets=[sock]))
         while not server.started:
             await asyncio.sleep(0.01)
@@ -228,6 +230,8 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
         del app.router.routes[before:]
         for name, value in saved.items():
             os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
+        for name, level in loggers.items():
+            logging.getLogger(name).setLevel(level)
         get_settings.cache_clear()
     return answered, silent, slowest, len(executions)
 
