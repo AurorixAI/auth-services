@@ -189,7 +189,7 @@ class ConcurrencyFuse:
         buffered: List[Message] = []
         asked = request_watch.clock()
         if not gate.try_take():
-            outcome = await self._wait_for_place(gate, receive, wait, buffered)
+            outcome = await self._wait_for_place(gate, receive, wait, buffered, _request_id_of(scope))
             if outcome != "taken":
                 await self._refuse(send, hung_up=outcome == "hung_up")
                 return
@@ -202,7 +202,7 @@ class ConcurrencyFuse:
             request_watch.end(entry)
             gate.release()
 
-    async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message]) -> str:
+    async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message], request_id: str = "-") -> str:
         """``"taken"`` (the place is ours), ``"timeout"`` or ``"hung_up"``. A cancel of the task goes through (it is never swallowed here)."""
         STATS.waited += 1
         waiter = gate.enqueue()
@@ -214,7 +214,7 @@ class ConcurrencyFuse:
             outcome = await self._until_decided(gate, waiter, watcher, wait)
         finally:
             try:
-                await _stop(watcher)
+                await _stop(watcher, request_id)
             except BaseException:                         # a cancel that came while the watcher was stopped: a place already handed over goes back
                 if outcome == "taken":
                     gate.release()
@@ -262,22 +262,39 @@ class ConcurrencyFuse:
             pass
 
 
-async def _stop(watcher: asyncio.Task) -> None:
-    """Stop the watcher of the queue and take its outcome (an error of ``receive`` is read, so nobody gets «Task exception was never retrieved»).
-    The cancel of the watcher itself is expected; a cancel of OUR task (``cancelling()``, Python 3.11+) goes on."""
+STOP_BUDGET_SECONDS = 1.0                                # the watcher of the queue is cancelled again and again for at most this long, then it is left alone
+STOP_STEP_SECONDS = 0.05
+
+
+def _request_id_of(scope: Scope) -> str:
+    state = scope.get("state")
+    request_id = state.get("request_id") if isinstance(state, dict) else None
+    return str(request_id) if request_id else "-"
+
+
+def _take_outcome(watcher: asyncio.Task) -> None:
+    """Read the outcome of the watcher, so nobody gets «Task exception was never retrieved»."""
+    if not watcher.cancelled():
+        watcher.exception()
+
+
+async def _stop(watcher: asyncio.Task, request_id: str = "-") -> None:
+    """Stop the watcher of the queue and take its outcome. It never waits without a limit (READY-1 A-6): a cancel can be swallowed by a ``receive`` that has a cancel scope of its own
+    (anyio), then the watcher goes on to wait for the hang-up of the client - so the cancel is repeated every ``STOP_STEP_SECONDS``, for ``STOP_BUDGET_SECONDS`` at most. A watcher that still
+    lives after that is left (its outcome is read when it ends), ONE line of the log says so and the request goes on: the quiet fallback must shout.
+    A cancel of OUR task is not swallowed: ``asyncio.wait`` raises it at once."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + STOP_BUDGET_SECONDS
+    while not watcher.done():
+        watcher.cancel()
+        await asyncio.wait({watcher}, timeout=STOP_STEP_SECONDS)
+        if loop.time() >= deadline:
+            break
     if watcher.done():
-        if not watcher.cancelled():
-            watcher.exception()
+        _take_outcome(watcher)
         return
-    watcher.cancel()
-    try:
-        await watcher
-    except asyncio.CancelledError:
-        task = asyncio.current_task()
-        if task is not None and task.cancelling() > 0:
-            raise
-    except BaseException:                                 # noqa: BLE001 - the error of the watcher is taken and forgotten
-        pass
+    watcher.add_done_callback(_take_outcome)
+    logger.warning("fuse watcher did not stop in %.1f s, left running: request_id=%s", STOP_BUDGET_SECONDS, request_id)
 
 
 def _replaying(buffered: List[Message], receive: Receive) -> Receive:

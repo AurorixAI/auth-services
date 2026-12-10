@@ -49,8 +49,13 @@ def waiting_receive(slow_cancel=0.0):
         try:
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
-            if slow_cancel:
-                await asyncio.sleep(slow_cancel)
+            if slow_cancel:                                # dies slowly AND ignores a repeated cancel meanwhile (the fuse repeats it, READY-1 A-6)
+                until = asyncio.get_running_loop().time() + slow_cancel
+                while asyncio.get_running_loop().time() < until:
+                    try:
+                        await asyncio.sleep(until - asyncio.get_running_loop().time())
+                    except asyncio.CancelledError:
+                        pass
             raise
 
     return receive

@@ -15,9 +15,7 @@ from urllib.parse import unquote_plus
 import httpx
 
 import structlog
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 # ---------------------------------------------------------------------------
@@ -119,17 +117,36 @@ def safe_request_id(candidate: str | None) -> str:
     return str(uuid.uuid4())
 
 
-class RequestIDMiddleware(BaseHTTPMiddleware):
-    """Propagate (a well-formed one) or generate X-Request-ID and bind it to structlog context."""
+class RequestIDMiddleware:
+    """Propagate (a well-formed one) or generate X-Request-ID and bind it to structlog context.
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        request_id = safe_request_id(request.headers.get("X-Request-ID"))
-        request.state.request_id = request_id  # the 500 handler (outside this middleware) reports it to the client
+    A pure ASGI middleware, NOT a ``BaseHTTPMiddleware`` (READY-1 A-6): that one hands the application a ``receive`` that opens and cancels an anyio task group at every call, and
+    the fuse of concurrent requests (inside) lost the cancel of its queue watcher in that ``receive`` - a request that had waited for a place stayed without an answer.
+    Here the application gets the ``receive`` of the server as it is.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":                       # lifespan, websocket: as they are
+            await self.app(scope, receive, send)
+            return
+        candidate = next((value.decode("latin-1") for name, value in scope.get("headers", ()) if name.lower() == b"x-request-id"), None)
+        request_id = safe_request_id(candidate)
+        scope.setdefault("state", {})["request_id"] = request_id  # the 500 handler (outside this middleware) reports it to the client: ``request.state.request_id``
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        return response
+        header = (b"x-request-id", request_id.encode("ascii"))
+
+        async def send_with_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [(name, value) for name, value in message.get("headers", ()) if name.lower() != b"x-request-id"]   # the route's own header of that name is replaced, not doubled
+                headers.append(header)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_id)
 
 
 # ---------------------------------------------------------------------------
