@@ -14,7 +14,7 @@ Usage:
 
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.core.config import get_settings
@@ -59,6 +59,32 @@ SessionLocal = sessionmaker(
     autoflush=False,
     bind=engine,
 )
+
+
+class CommitInFailedTransaction(RuntimeError):
+    """READY-1 (guard of the commit): ``commit()`` was called on a PostgreSQL transaction that is in the state "aborted by an error".  The server answers such a COMMIT with ``ROLLBACK``
+    and no error, and the driver raises nothing: the request would say "saved" over an empty database.  The message has no data of people or money - only the place is in the log (the traceback)."""
+
+
+@event.listens_for(Session, "before_commit")
+def _refuse_commit_of_aborted_transaction(session: Session) -> None:
+    """A statement failed, the error was swallowed without ``rollback()``, and the code went on to ``commit()``: refuse loudly (the general handler makes it a 500 with ``request_id``).
+    Not PostgreSQL (SQLite in tests) - nothing to check.  A savepoint is not checked (the outer commit is), a held commit of a money action is a ``flush`` and never gets here.
+    Covers every ``Session`` of the process (the request, the background task, the scripts); Alembic works on a bare connection, not on a Session, and is not touched."""
+    if session.get_nested_transaction() is not None:
+        return
+    transaction = session.get_transaction()
+    for entry in list(getattr(transaction, "_connections", {}).values()):
+        raw = getattr(getattr(entry[0], "connection", None), "dbapi_connection", None)
+        status = getattr(raw, "get_transaction_status", None)
+        if status is not None and status() == _TRANSACTION_STATUS_INERROR:
+            raise CommitInFailedTransaction("commit() of a transaction that was aborted by an error that was swallowed (no rollback before the commit)")
+
+
+try:
+    from psycopg2.extensions import TRANSACTION_STATUS_INERROR as _TRANSACTION_STATUS_INERROR
+except ImportError:                                   # no driver of PostgreSQL: the guard never fires
+    _TRANSACTION_STATUS_INERROR = -1
 
 
 def get_db():

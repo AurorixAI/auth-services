@@ -227,3 +227,22 @@ def test_a_new_stuck_request_is_written_at_once_inside_the_minute_only_the_heavy
     clock.now += 40.0
     assert dog.scan() is True and snapshots == [1, 1]                                                            # the minute is over: the evidence again, with the lines of both
     assert {"req-first", "req-second"} <= {t.split("request_id=")[1].split()[0] for t in (r.getMessage() for r in caplog.records) if "request in work too long" in t}
+
+
+def test_a_new_stuck_request_with_the_reused_id_of_an_ended_one_is_not_held_back_for_the_minute(clock, caplog):
+    """A-4: CPython reuses the id of a freed object; the key of the reported set is (id, start time), so a NEW request on an address of an ended one still has its line at once."""
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pg: -"])
+    first = request_watch.begin({"method": "PUT", "path": "/x", "state": {"request_id": "req-old"}}, 0.0, None)
+    clock.now += 25.0
+    assert dog.scan() is True                                                      # the first one is written (with the evidence)
+    key = id(first)
+    request_watch._ACTIVE.clear()                                                  # it ended ...
+    second = request_watch.begin({"method": "POST", "path": "/y", "state": {"request_id": "req-new"}}, 0.0, None)
+    request_watch._ACTIVE.clear()
+    request_watch._ACTIVE[key] = second                                            # ... and the new one got the very same id
+    clock.now += 21.0
+    caplog.clear()
+    assert dog.scan() is False                                                     # inside the minute: no heavy evidence
+    lines = [r.getMessage() for r in caplog.records if "request in work too long" in r.getMessage()]
+    assert len(lines) == 1 and "request_id=req-new" in lines[0]                  # but the line of the new request is there
