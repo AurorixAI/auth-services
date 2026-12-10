@@ -1,0 +1,206 @@
+"""READY-1 (A2): the journal of long requests and the watchdog (src/core/request_watch.py). No database: the clock is the test's own, the evidence goes to the log."""
+import asyncio
+import logging
+import threading
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.core import overload, request_watch
+from src.core.middleware import RequestIDMiddleware
+
+pytestmark = pytest.mark.time_limit(60)
+
+WATCH = "src.core.request_watch"
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(request_watch, "clock", c)
+    request_watch._ACTIVE.clear()
+    yield c
+    request_watch._ACTIVE.clear()
+
+
+def _app(clock, advance, limit=2):
+    app = FastAPI()
+
+    @app.get("/org/students/{student_id}/card")
+    async def card(student_id: str):
+        clock.now += advance
+        return {"ok": True}
+
+    app.add_middleware(overload.ConcurrencyFuse, settings=lambda: (limit, 3.0))
+    app.add_middleware(RequestIDMiddleware)
+    return app
+
+
+def test_a_request_longer_than_five_seconds_is_one_warning_with_the_route_and_without_the_values(clock, caplog):
+    caplog.set_level(logging.INFO)
+    r = TestClient(_app(clock, advance=6.0)).get("/org/students/4f1c9d2e-aaaa-bbbb-cccc-123456789012/card?q=secret-name", headers={"X-Request-ID": "req-slow-1"})
+    assert r.status_code == 200
+    lines = [rec.getMessage() for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING]
+    assert len(lines) == 1, lines
+    line = lines[0]
+    assert "GET /org/students/{student_id}/card" in line and "request_id=req-slow-1" in line
+    assert "waited_for_place=0.0s" in line and "in_work=6.0s" in line
+    assert "4f1c9d2e" not in line and "secret-name" not in line
+
+
+def test_a_quick_request_writes_nothing(clock, caplog):
+    caplog.set_level(logging.INFO)
+    assert TestClient(_app(clock, advance=4.9)).get("/org/students/1/card").status_code == 200
+    assert [rec for rec in caplog.records if rec.name == WATCH] == []
+    assert request_watch.in_work() == 0
+
+
+def test_the_wait_for_a_place_counts_into_the_time_of_a_long_request(clock, caplog):
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "POST", "path": "/org/payments/9", "state": {"request_id": "req-w"}}, waited=3.0)
+    clock.now += 2.5
+    request_watch.end(entry)
+    (rec,) = [r for r in caplog.records if r.name == WATCH]
+    assert "waited_for_place=3.0s in_work=2.5s" in rec.getMessage() and "POST /org/payments/{}" in rec.getMessage()
+
+
+def test_without_a_route_the_segments_with_values_are_masked():
+    assert request_watch.route_path({"path": "/api/v1/auth/diagnostic/ABCD1234/confirm"}) == "/api/v1/auth/diagnostic/{}/confirm"
+    assert request_watch.route_path({"path": "/api/v1/auth/org/groups"}) == "/api/v1/auth/org/groups"
+
+
+def test_the_line_of_the_fuse_tells_how_many_are_in_work(clock, caplog):
+    caplog.set_level(logging.INFO)
+    held = [request_watch.begin({"method": "GET", "path": "/x"}, 0.0) for _ in range(3)]
+    overload.STATS.waited = 1
+    overload.STATS.flush()
+    assert any("in work now 3" in rec.getMessage() for rec in caplog.records)
+    for e in held:
+        request_watch.end(e)
+
+
+# ---- the watchdog ---------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def loop_thread():
+    loop = asyncio.new_event_loop()
+    started = threading.Event()
+
+    async def parked():
+        await asyncio.sleep(3600)
+
+    def run():
+        asyncio.set_event_loop(loop)
+        loop.create_task(parked(), name="parked-task")
+        loop.call_soon(started.set)
+        loop.run_forever()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    assert started.wait(5)
+    yield loop
+    loop.call_soon_threadsafe(loop.stop)
+    t.join(5)
+
+
+def test_a_request_in_work_25_seconds_is_an_error_with_stacks_tasks_and_the_snapshot_then_silence_for_a_minute(clock, caplog, loop_thread):
+    caplog.set_level(logging.INFO)
+    snapshots = []
+    dog = request_watch.Watchdog(snapshot=lambda: snapshots.append(1) or ["pid=1 state=active wait=Lock/transactionid query_age_s=24.0 xact_age_s=24.0 blocked_by=[2] operator='UPDATE t SET x = ?'"])
+    request_watch.begin({"method": "PUT", "path": "/x", "state": {"request_id": "req-stuck"}, "route": type("R", (), {"path": "/org/students/{student_id}"})()}, 1.5, loop_thread)
+    clock.now += 19.0
+    assert dog.scan() is False and caplog.records == []                 # not yet 20 s
+    clock.now += 6.0                                                      # 25 s in work
+    assert dog.scan() is True
+    errors = [r for r in caplog.records if r.name == WATCH and r.levelno == logging.ERROR]
+    texts = [r.getMessage() for r in errors]
+    assert "request_id=req-stuck" in texts[0] and "PUT /org/students/{student_id}" in texts[0] and "in_work=25.0s" in texts[0] and "waited_for_place=1.5s" in texts[0]
+    joined = "\n".join(texts)
+    assert "stacks of all threads" in joined and "run_forever" in joined       # the stack of another thread (the loop's); the thread of the watchdog itself is not shown
+    assert "parked-task" in joined or "parked" in joined                                             # the task of the loop, asked from the loop
+    assert "pg_stat_activity" in joined and "blocked_by=[2]" in joined and snapshots == [1]
+    caplog.clear()
+    clock.now += 30.0
+    assert dog.scan() is False and caplog.records == []                 # not more than once a minute
+    clock.now += 30.0
+    assert dog.scan() is True and snapshots == [1, 1]                   # a minute has passed and the request is still there
+
+
+def test_a_blocked_event_loop_is_an_error_of_its_own(clock, caplog, monkeypatch):
+    monkeypatch.setattr(request_watch, "LOOP_WAIT_SECONDS", 0.2)
+    caplog.set_level(logging.INFO)
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def run():
+        asyncio.set_event_loop(loop)
+        loop.call_soon(lambda: (ready.set(), time.sleep(1.2)))           # the loop stands inside a call and answers nothing
+        loop.run_forever()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    assert ready.wait(5)
+    request_watch.begin({"method": "GET", "path": "/x", "state": {"request_id": "req-blocked"}}, 0.0, loop)
+    clock.now += 30.0
+    assert request_watch.Watchdog(snapshot=lambda: ["pg: -"]).scan() is True
+    assert any("event loop is blocked" in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
+    loop.call_soon_threadsafe(loop.stop)
+    t.join(5)
+
+
+def test_a_snapshot_that_cannot_be_taken_is_a_line_with_the_class_of_the_error_only(monkeypatch):
+    from src.core import config
+
+    monkeypatch.setattr(config.get_settings(), "database_url", "postgresql+psycopg2://someone:hunter2@127.0.0.1:1/nowhere")
+    lines = request_watch.pg_snapshot()
+    assert len(lines) == 1 and lines[0].startswith("pg_stat_activity: not taken (") and "hunter2" not in lines[0] and "127.0.0.1" not in lines[0]
+
+
+def test_the_operator_in_the_snapshot_has_no_literals_and_no_numbers_and_is_cut_to_60():
+    sql = "UPDATE students SET phone = '+998 90 123 45 67', note = 'it''s private' WHERE id = 12345 AND email = 'a@b.uz'"
+    masked = request_watch.mask_operator(sql)
+    assert "998" not in masked and "private" not in masked and "a@b.uz" not in masked and "12345" not in masked
+    assert masked.startswith("UPDATE students SET phone = '?', note = '?' WHERE id = ?")
+    assert len(request_watch.mask_operator("SELECT " + "x, " * 100)) == 60
+    assert "secret" not in request_watch.mask_operator("SELECT 1 FROM t WHERE name = 'secret person that is cut here and not closed")
+
+
+# ---- the watchdog costs nothing --------------------------------------------------------------------------
+
+
+def test_the_registry_costs_fractions_of_a_millisecond_and_a_slow_watchdog_does_not_hold_it(monkeypatch):
+    scope = {"method": "GET", "path": "/x", "state": {"request_id": "r"}}
+    request_watch._ACTIVE.clear()
+    started = time.perf_counter()
+    for _ in range(20000):
+        request_watch.end(request_watch.begin(scope, 0.0))
+    per_request_ms = (time.perf_counter() - started) * 1000 / 20000
+    assert per_request_ms < 0.1, per_request_ms
+
+    # a round of the watchdog that stands 1.5 s inside the snapshot: requests go on at the same speed (nothing is locked)
+    slow = threading.Event()
+    dog = request_watch.Watchdog(snapshot=lambda: (slow.set(), time.sleep(1.5), ["pg"])[2])
+    monkeypatch.setattr(request_watch, "collect_tasks", lambda loop: [])
+    old = request_watch.begin(scope, 0.0)
+    old.started -= 100.0
+    t = threading.Thread(target=dog.scan, daemon=True)
+    t.start()
+    assert slow.wait(5)
+    started = time.perf_counter()
+    for _ in range(5000):
+        request_watch.end(request_watch.begin(scope, 0.0))
+    assert (time.perf_counter() - started) * 1000 / 5000 < 0.1
+    t.join(5)
+    request_watch.end(old)
+    assert request_watch.in_work() == 0

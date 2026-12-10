@@ -43,7 +43,9 @@ def main(argv=None) -> int:
     from sqlalchemy.orm import Session
 
     from src.auth import money_reconcile
-    from src.core.database import engine
+    from src.core.database import make_engine
+
+    engine = make_engine(limits=False)  # READY-1: the nightly run does not get the limits of a request (it sets its own statement_timeout with SET LOCAL)
 
     if args.accept or args.rebaseline:
         if not args.reason:

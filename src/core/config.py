@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     db_pool_size: int = 20
     db_max_overflow: int = 40
     db_pool_timeout: float = 5.0                  # seconds to wait for a connection (nginx waits 30)
+    db_statement_timeout_ms: int = 120_000        # READY-1: ONE statement of a request runs at most this long (the engine of the application only; Alembic and the nightly reconcile do not get it); 0 = off
+    db_lock_timeout_ms: int = 60_000              # READY-1: a request waits for a lock of a row / an advisory lock at most this long; 0 = off. Both are above the 30 s of nginx: whoever reaches them is lost for the human already
     thread_pool_size: int = 40                    # places of the thread pool every sync step of a request runs in (anyio's default)
     http_concurrency_limit: int = 24              # requests in work at the same time; 0 = the fuse is off (the quick rollback)
     http_queue_wait_seconds: float = 3.0          # how long a request waits for a place before the fast 503 (the exam and diagnostic services wait 5)

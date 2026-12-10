@@ -18,10 +18,28 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.core.config import get_settings
-from src.core.db_timezone import utc_connect_args
+from src.core.db_timezone import _is_postgres, utc_connect_args
 
 
-def _make_engine():
+def app_connect_args(url, *, limits: bool = True) -> dict:
+    """``connect_args`` of the engine of the APPLICATION: the UTC session plus the safety limits of READY-1 (``statement_timeout``, ``lock_timeout``).
+    Not in ``utc_connect_args``: that one is shared with Alembic, whose migrations may run long. ``idle_in_transaction_session_timeout`` is not set on purpose:
+    the import holds a transaction between its steps. ``limits=False`` is the engine of the nightly reconcile (it sets its own ``SET LOCAL statement_timeout``)."""
+    args = utc_connect_args(url)
+    if not limits or not _is_postgres(url):
+        return args
+    s = get_settings()
+    extra = []
+    if int(s.db_statement_timeout_ms) > 0:
+        extra.append(f"-c statement_timeout={int(s.db_statement_timeout_ms)}")
+    if int(s.db_lock_timeout_ms) > 0:
+        extra.append(f"-c lock_timeout={int(s.db_lock_timeout_ms)}")
+    if extra:
+        args["options"] = " ".join([str(args.get("options") or "").strip(), *extra]).strip()
+    return args
+
+
+def make_engine(*, limits: bool = True):
     s = get_settings()
     return create_engine(
         s.database_url,
@@ -30,11 +48,11 @@ def _make_engine():
         pool_size=s.db_pool_size,
         max_overflow=s.db_max_overflow,
         pool_timeout=s.db_pool_timeout,  # AUTH-GATE: shorter than the 30 s of nginx; a connection that is not there is an honest 503 (src/core/overload.py)
-        connect_args=utc_connect_args(s.database_url),  # session TimeZone=UTC (ROADMAP #49)
+        connect_args=app_connect_args(s.database_url, limits=limits),  # session TimeZone=UTC (ROADMAP #49) + the limits of a statement and of a lock wait (READY-1)
     )
 
 
-engine = _make_engine()
+engine = make_engine()
 
 SessionLocal = sessionmaker(
     autocommit=False,

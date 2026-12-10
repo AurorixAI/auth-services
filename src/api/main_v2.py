@@ -83,6 +83,8 @@ async def lifespan(app: FastAPI):
     anyio.to_thread.current_default_thread_limiter().total_tokens = _get_settings().thread_pool_size
     from src.core import overload
     overload.warn_if_rule_broken()
+    from src.core import request_watch
+    request_watch.WATCHDOG.start()                   # READY-1: the watchdog of requests that do not come back (a thread of its own, holds no lock)
 
     # Сессия БД обязана быть в UTC (ROADMAP #49): иначе now()/aware-значения в naive-колонках сдвинутся.
     # Проверяем до миграций; при другом поясе сервис не стартует.
@@ -133,6 +135,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down ALGO Auth Service...")
+    request_watch.WATCHDOG.stop()
     if sweep_task is not None:
         sweep_stop.set()
         try:
@@ -233,6 +236,19 @@ import sqlalchemy.exc as _sa_exc
 from src.core.overload import pool_timeout_handler
 
 app.add_exception_handler(_sa_exc.TimeoutError, pool_timeout_handler)
+
+
+# READY-1: a statement or a lock wait that ran out its limit (120 s / 60 s, engine of the application) is a 503 «Не сохранено, повторите» with Retry-After, not a 500; any other OperationalError goes to the global handler below
+from src.core.overload import db_limit_handler, is_db_limit
+
+
+async def _operational_error_handler(request, exc):
+    if is_db_limit(exc):
+        return await db_limit_handler(request, exc)
+    return await global_exception_handler(request, exc)
+
+
+app.add_exception_handler(_sa_exc.OperationalError, _operational_error_handler)
 
 
 # Global exception handler. The client gets a fixed text and the request id; everything else (the exception text, which can carry

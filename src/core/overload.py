@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from src.core import request_watch
 from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -91,8 +92,8 @@ class Stats:
         if not (self.waited or self.refused or self.dropped):
             return
         logger.warning(
-            "request fuse in the last %ds: waited for a place %d, refused with 503 %d, hung up while waiting %d, longest queue %d",
-            int(REPORT_SECONDS), self.waited, self.refused, self.dropped, self.max_queue,
+            "request fuse in the last %ds: waited for a place %d, refused with 503 %d, hung up while waiting %d, longest queue %d, in work now %d",
+            int(REPORT_SECONDS), self.waited, self.refused, self.dropped, self.max_queue, request_watch.in_work(),
         )
         self.waited = self.refused = self.dropped = self.max_queue = 0
 
@@ -173,18 +174,25 @@ class ConcurrencyFuse:
             return
         limit, wait = self._settings()
         if limit <= 0:
-            await self.app(scope, receive, send)
+            entry = request_watch.begin(scope, 0.0, asyncio.get_running_loop())
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                request_watch.end(entry)
             return
         gate = self._gate_for(limit)
         buffered: List[Message] = []
+        asked = request_watch.clock()
         if not gate.try_take():
             outcome = await self._wait_for_place(gate, receive, wait, buffered)
             if outcome != "taken":
                 await self._refuse(send, hung_up=outcome == "hung_up")
                 return
+        entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
         try:
             await self.app(scope, _replaying(buffered, receive), send)
         finally:
+            request_watch.end(entry)
             gate.release()
 
     async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message]) -> str:
@@ -294,4 +302,31 @@ async def pool_timeout_handler(request: Request, exc: Exception) -> JSONResponse
         status_code=503,
         content={"detail": BUSY_TEXT if reading else BUSY_WRITE_TEXT, "code": BUSY_CODE},
         headers={"Retry-After": RETRY_AFTER_SECONDS},
+    )
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- a statement or a lock wait that ran out its limit
+DB_LIMIT_SQLSTATES = frozenset({"57014", "55P03"})        # query_canceled (statement_timeout), lock_not_available (lock_timeout)
+DB_LIMIT_CODE = "db_timeout"
+DB_LIMIT_WRITE_TEXT = "Не сохранено, повторите"
+DB_LIMIT_READ_TEXT = "Сервер не успел ответить, повторите"
+DB_LIMIT_RETRY_AFTER = "5"
+
+
+def is_db_limit(exc: BaseException) -> bool:
+    """``OperationalError`` of a cancelled statement / of a lock wait that ran out (READY-1: ``statement_timeout`` 120 s, ``lock_timeout`` 60 s in the engine of the application)."""
+    return getattr(getattr(exc, "orig", None), "pgcode", None) in DB_LIMIT_SQLSTATES
+
+
+async def db_limit_handler(request: Request, exc: Exception) -> JSONResponse:
+    """The transaction of the request was rolled back as a whole (the session of the route rolls back on any exception): nothing was saved, so the text says so and the screen may repeat it."""
+    reading = request.method in ("GET", "HEAD", "OPTIONS")
+    logger.warning(
+        "database limit: %s %s request_id=%s sqlstate=%s - rolled back, answered 503",
+        request.method, request.url.path, getattr(request.state, "request_id", "-"), getattr(getattr(exc, "orig", None), "pgcode", None),
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": DB_LIMIT_READ_TEXT if reading else DB_LIMIT_WRITE_TEXT, "code": DB_LIMIT_CODE},
+        headers={"Retry-After": DB_LIMIT_RETRY_AFTER},
     )

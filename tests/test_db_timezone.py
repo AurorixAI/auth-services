@@ -121,9 +121,9 @@ def test_sqlite_never_gets_postgres_options():
 def test_the_service_engine_is_built_with_the_pin(monkeypatch):
     recorded = {}
     monkeypatch.setattr(database, "create_engine", lambda url, **kw: recorded.update(url=url, **kw))
-    monkeypatch.setattr(database, "get_settings", lambda: SimpleNamespace(database_url=PG, debug=False, db_pool_size=20, db_max_overflow=40, db_pool_timeout=5.0))
-    database._make_engine()
-    assert recorded["connect_args"] == {"options": "-c timezone=UTC"}
+    monkeypatch.setattr(database, "get_settings", lambda: SimpleNamespace(database_url=PG, debug=False, db_pool_size=20, db_max_overflow=40, db_pool_timeout=5.0, db_statement_timeout_ms=120_000, db_lock_timeout_ms=60_000))
+    database.make_engine()
+    assert recorded["connect_args"] == {"options": "-c timezone=UTC -c statement_timeout=120000 -c lock_timeout=60000"}  # READY-1: the UTC pin stays, the limits are added for the application engine only
     assert (recorded["pool_size"], recorded["max_overflow"], recorded["pool_timeout"]) == (20, 40, 5.0)  # AUTH-GATE: the pools come from the settings (60 connections, 5 s wait)
 
 
