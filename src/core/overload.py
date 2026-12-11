@@ -188,7 +188,8 @@ class ConcurrencyFuse:
         gate = self._gate_for(limit)
         buffered: List[Message] = []
         asked = request_watch.clock()
-        if not gate.try_take():
+        waited = not gate.try_take()
+        if waited:
             outcome = await self._wait_for_place(gate, receive, wait, buffered, _request_id_of(scope))
             if outcome != "taken":
                 await self._refuse(send, hung_up=outcome == "hung_up")
@@ -196,7 +197,7 @@ class ConcurrencyFuse:
         entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
         marker = _COMMITS.set([])
         try:
-            await self.app(scope, _replaying(buffered, receive), send)
+            await self.app(scope, _replaying(buffered, receive, waited), send)
         finally:
             _COMMITS.reset(marker)
             request_watch.end(entry)
@@ -218,6 +219,10 @@ class ConcurrencyFuse:
             except BaseException:                         # a cancel that came while the watcher was stopped: a place already handed over goes back
                 if outcome == "taken":
                     gate.release()
+                if watcher.done():                        # the watcher is left to end by itself: its outcome is read by someone in any case
+                    _take_outcome(watcher)
+                else:
+                    watcher.add_done_callback(_take_outcome)
                 raise
         return outcome
 
@@ -297,9 +302,10 @@ async def _stop(watcher: asyncio.Task, request_id: str = "-") -> None:
     logger.warning("fuse watcher did not stop in %.1f s, left running: request_id=%s", STOP_BUDGET_SECONDS, request_id)
 
 
-def _replaying(buffered: List[Message], receive: Receive) -> Receive:
-    """What was read while the request waited goes to the route first, then the rest of the body from the client."""
-    if not buffered:
+def _replaying(buffered: List[Message], receive: Receive, waited: bool = False) -> Receive:
+    """What was read while the request waited goes to the route first, then the rest of the body from the client. A request that waited always gets the wrapper: a watcher that was
+    left alive (``_stop``) may still append a message to ``buffered`` later, and every call looks into the buffer first. A request that did not wait gets its own ``receive``."""
+    if not buffered and not waited:
         return receive
 
     async def replay() -> Message:

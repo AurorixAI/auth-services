@@ -172,3 +172,68 @@ def test_an_error_of_the_watcher_is_taken_not_left_for_the_garbage_collector():
     assert asyncio.run(go()) == 0
     gc.collect()
     assert not [c for c in complaints if c and "never retrieved" in c], complaints
+
+
+def test_a_watcher_that_fails_after_our_cancel_in_the_stop_is_taken_not_left_for_the_garbage_collector():
+    """READY-1 A-6 (mini-check): OUR task is cancelled while the watcher is being stopped, the watcher then dies with an error: its outcome is read, the place is back."""
+    inner = Inner(0.3)
+    fuse = ConcurrencyFuse(inner, settings=lambda: (1, 5))
+    complaints = []
+    state = {"calls": 0}
+
+    async def failing_receive():
+        state["calls"] += 1
+        if state["calls"] > 1:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            until = asyncio.get_running_loop().time() + 0.3          # slow to stop, then fails with an error instead of the cancel
+            while asyncio.get_running_loop().time() < until:
+                try:
+                    await asyncio.sleep(until - asyncio.get_running_loop().time())
+                except asyncio.CancelledError:
+                    pass
+            raise ValueError("receive failed while stopping")
+
+    async def go():
+        asyncio.get_running_loop().set_exception_handler(lambda loop, context: complaints.append(context.get("message")))
+        holder = asyncio.create_task(fuse(SCOPE, request_receive(), quiet_send))
+        await asyncio.sleep(0.05)
+        waiter = asyncio.create_task(fuse(SCOPE, failing_receive, quiet_send))
+        await asyncio.sleep(0.45)                                    # the place is handed over at 0.35, the watcher is dying until ~0.65
+        waiter.cancel()
+        result = await outcome(waiter)
+        await holder
+        await asyncio.sleep(0.6)                                     # the watcher ends with its error
+        gc.collect()
+        await asyncio.sleep(0.05)
+        return result, fuse._gate.active, inner.entered
+
+    result, active, entered = asyncio.run(go())
+    gc.collect()
+    assert (result, active, entered) == ("cancelled", 0, 1)
+    assert not [c for c in complaints if c and "never retrieved" in c], complaints
+
+
+def test_a_message_the_left_watcher_writes_later_is_seen_by_the_route_first():
+    """READY-1 A-6 (mini-check): the buffer is empty when the wrapper is made (the watcher was left alive), the message comes later: the route gets it before the client's receive."""
+    from src.core.overload import _replaying
+
+    buffered = []
+    calls = []
+
+    async def own_receive():
+        calls.append(1)
+        return {"type": "http.request", "body": b"from-client", "more_body": False}
+
+    async def go():
+        wrapper = _replaying(buffered, own_receive, True)
+        buffered.append({"type": "http.request", "body": b"late", "more_body": True})
+        first = await wrapper()
+        second = await wrapper()
+        return first, second
+
+    first, second = asyncio.run(go())
+    assert first["body"] == b"late" and second["body"] == b"from-client" and len(calls) == 1
+    assert _replaying([], own_receive, False) is own_receive          # a request that did not wait keeps its own receive
