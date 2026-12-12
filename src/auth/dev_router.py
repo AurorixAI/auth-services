@@ -218,23 +218,50 @@ def dev_login(
     return resp
 
 
-# The newest plain invitation code per e-mail, kept in THIS process only (the database holds a hash, K2-1). Filled by ``invites.Invites.create`` when
-# APP_ENV=development, which is also the only case in which this router is mounted.
+# The newest plain invitation code per e-mail (the database holds a hash, K2-1). Filled by ``invites.Invites.create`` when APP_ENV=development, which is
+# also the only case in which this router is mounted. R1-B 4.3 (two workers): the code is written to Redis (one hour) so that the other process finds it;
+# the process memory stays as the fallback while Redis is down.
 _DEV_CODES: dict = {}
+_DEV_CODE_KEY = "algo:dev:invite-code:"
+_DEV_CODE_TTL_SECONDS = 3600
 
 
 def remember_code(email: str, code: str) -> None:
-    _DEV_CODES[(email or "").strip().lower()] = code
+    key = (email or "").strip().lower()
+    _DEV_CODES[key] = code
+    from src.core.redis_client import get_redis, mark_down
+
+    client = get_redis()
+    if client is not None:
+        try:
+            client.set(_DEV_CODE_KEY + key, code, ex=_DEV_CODE_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 - dev helper: the memory copy stays
+            mark_down(exc)
+
+
+def _recall_code(email: str):
+    key = email.strip().lower()
+    from src.core.redis_client import get_redis, mark_down
+
+    client = get_redis()
+    if client is not None:
+        try:
+            found = client.get(_DEV_CODE_KEY + key)
+            if found:
+                return found
+        except Exception as exc:  # noqa: BLE001
+            mark_down(exc)
+    return _DEV_CODES.get(key)
 
 
 @router.get("/dev-invite-code")
 def dev_invite_code(email: str = Query(..., min_length=5, max_length=255)):
-    """DEV ONLY (this router is mounted only when ``APP_ENV=development``): the code of the newest staff invitation made for *email* by this process.
+    """DEV ONLY (this router is mounted only when ``APP_ENV=development``): the code of the newest staff invitation made for *email* (by any worker process).
 
     K2-1 (A1): the product never hands the code to anybody - it travels in the letter - and a development stack has no mailbox, so the
     end-to-end harness (``e2e/support/api.ts``) reads the code here to play the invited person.
     """
-    code = _DEV_CODES.get(email.strip().lower())
+    code = _recall_code(email)
     if code is None:
         raise HTTPException(status_code=404, detail="No invitation made for this e-mail")
     return {"code": code}

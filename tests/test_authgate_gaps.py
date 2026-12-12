@@ -142,8 +142,7 @@ def test_a_timeout_inside_a_route_is_a_500_not_a_busy_server(routes, route):
 
 
 def test_the_thread_pool_has_the_configured_number_of_places_after_the_start(monkeypatch):
-    """The lifespan of the application sets the places of the pool of THIS loop to ``THREAD_POOL_SIZE`` (the migrations and the database check are not the subject here)."""
-    import alembic.command
+    """The lifespan of the application sets the places of the pool of THIS loop to ``THREAD_POOL_SIZE`` (the check of the schema head and the database check are not the subject here)."""
     import anyio.to_thread
 
     from src.auth import exam_release_worker
@@ -151,7 +150,7 @@ def test_the_thread_pool_has_the_configured_number_of_places_after_the_start(mon
 
     monkeypatch.setenv("THREAD_POOL_SIZE", "17")
     get_settings.cache_clear()
-    monkeypatch.setattr(alembic.command, "upgrade", lambda *a, **k: None)
+    monkeypatch.setattr("src.core.schema_head.check_schema_at_head", lambda *a, **k: None)
     monkeypatch.setattr(db_timezone, "verify_database_timezone", lambda engine: None)
     monkeypatch.setattr(exam_release_worker, "enabled", lambda: False)
 

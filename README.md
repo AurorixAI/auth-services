@@ -28,8 +28,8 @@
 cp .env.example .env   # заполнить SECRET_KEY, JWT_SECRET_KEY
 docker compose up -d --build
 
-# Миграции (если новая БД)
-docker exec algo-auth alembic upgrade head
+# Миграции: контейнер сам применяет их один раз перед запуском (docker-entrypoint.sh).
+# Запуск без контейнера (uvicorn/gunicorn вручную): СНАЧАЛА `alembic upgrade head` - сервис при старте только проверяет, что база на голове, и иначе отказывается стартовать.
 
 # Prod
 docker compose -f docker-compose.prod.yml up -d

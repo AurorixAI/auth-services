@@ -108,16 +108,14 @@ async def lifespan(app: FastAPI):
     check_public_urls()
     check_origin_settings()  # AD-2: no ``*`` in CORS_ORIGINS on a deployed stack; a path in FRONTEND_URL is reported
 
-    # Применяем миграции Alembic (только новые, идемпотентно)
-    from alembic.config import Config
-    from alembic import command
+    # R1-B 4.3: the migrations are applied ONCE before gunicorn (docker-entrypoint.sh); the worker only checks that the database is at the head
+    from src.core.schema_head import check_schema_at_head
 
-    alembic_cfg = Config("alembic.ini")
     try:
-        command.upgrade(alembic_cfg, "head")
-        logger.info("Alembic migrations applied (up to head).")
+        check_schema_at_head(_engine)
+        logger.info("Schema is at the head of the migrations.")
     except Exception as e:
-        logger.error("Alembic migration failed: %s", e)
+        logger.error("Start refused: %s", e)
         raise
 
     # The schema comes from the migrations only (LD-27): no Base.metadata.create_all here - it swallowed its own errors and

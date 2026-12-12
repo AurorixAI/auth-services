@@ -38,7 +38,7 @@ check_test_clock_allowed()  # ALGO_TEST_CLOCK outside APP_ENV=development: the s
 TEST_CLOCK_MODE: bool = is_dev_env() and (os.environ.get(TEST_CLOCK_VARIABLE) or "").strip() == "1"  # decided once; the only gate of the offset code
 
 OFFSET_KEY = "algo:test:clock_offset_seconds"
-OFFSET_CACHE_SECONDS = 0.2
+OFFSET_CACHE_SECONDS = 0.02  # R1-B 4.3: two workers - the other process sees a moved clock within this time (was 0.2); the test mode only
 MAX_OFFSET_SECONDS = 10 * 366 * 86400  # a sanity bound for a typed value
 
 _clock: Optional[Callable[[], datetime]] = None

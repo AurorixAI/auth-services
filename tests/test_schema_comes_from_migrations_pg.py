@@ -59,6 +59,13 @@ def test_head_on_an_empty_database_has_every_table_and_column_of_the_models(monk
         missing = {(t, c.name) for t, table in Base.metadata.tables.items() for c in table.columns
                    if c.name not in {col["name"] for col in inspector.get_columns(t)}}
         assert missing == KNOWN_MODEL_ONLY_COLUMNS
+        # R1-B 4.3: the start-up check sees the head after `alembic upgrade head` and refuses on any other revision
+        from src.core.schema_head import SchemaNotAtHeadError, check_schema_at_head
+
+        check_schema_at_head(engine)
+        command.downgrade(config, "-1")
+        with pytest.raises(SchemaNotAtHeadError):
+            check_schema_at_head(engine)
     finally:
         engine.dispose()
         with admin.connect() as c:

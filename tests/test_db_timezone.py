@@ -76,13 +76,11 @@ def test_guard_skips_sqlite_without_touching_the_database():
 def test_startup_fails_before_any_migration_when_the_session_is_not_utc(monkeypatch):
     import asyncio
 
-    from alembic import command
-
     from src.api import main_v2
-    from src.core import db_timezone
+    from src.core import db_timezone, schema_head
 
     migrated = []
-    monkeypatch.setattr(command, "upgrade", lambda *a, **k: migrated.append(a))
+    monkeypatch.setattr(schema_head, "check_schema_at_head", lambda *a, **k: migrated.append(a))
 
     def refuse(engine):
         raise DatabaseTimezoneError("session is Asia/Tashkent")

@@ -210,7 +210,7 @@ def test_r3_4_the_application_starts_and_stops_the_task_with_its_lifespan(monkey
     monkeypatch.setattr(exam_release_worker, "run_forever", fake_loop)
     monkeypatch.setattr("src.core.db_timezone.verify_database_timezone", lambda engine: None)
     monkeypatch.setattr("src.core.startup_guard.check_public_urls", lambda: None)
-    monkeypatch.setattr("alembic.command.upgrade", lambda cfg, rev: None)
+    monkeypatch.setattr("src.core.schema_head.check_schema_at_head", lambda engine: None)
 
     async def go():
         async with main_v2.lifespan(main_v2.app):

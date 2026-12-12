@@ -265,8 +265,8 @@ def test_the_defaults_keep_the_rule():
     from src.core.config import Settings
 
     s = Settings()
-    assert (s.http_concurrency_limit, s.http_queue_wait_seconds) == (24, 3.0)
-    assert (s.db_pool_size, s.db_max_overflow, s.db_pool_timeout, s.thread_pool_size) == (20, 40, 5.0, 40)
+    assert (s.http_concurrency_limit, s.http_queue_wait_seconds) == (16, 3.0)
+    assert (s.db_pool_size, s.db_max_overflow, s.db_pool_timeout, s.thread_pool_size) == (10, 28, 5.0, 40)
     assert overload.rule_violation(s.http_concurrency_limit, s.thread_pool_size, s.db_pool_size + s.db_max_overflow) is None
 
 

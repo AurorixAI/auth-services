@@ -62,18 +62,16 @@ def test_a_missing_turnstile_key_is_a_warning_on_a_deployed_stack(caplog):
 
 
 def run_lifespan(monkeypatch, **env):
-    """The real start-up of the application, without a database: the time zone check and the migrations are replaced."""
-    from alembic import command
-
+    """The real start-up of the application, without a database: the time zone check and the check "schema at head" are replaced."""
     from src.api import main_v2
-    from src.core import db_timezone
+    from src.core import db_timezone, schema_head
 
     for key in ("APP_ENV", "FRONTEND_URL", "SITE_URL", "REQUIRE_DISTINCT_SITE_HOSTS", "TURNSTILE_SECRET_KEY"):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(db_timezone, "verify_database_timezone", lambda engine: None)
-    monkeypatch.setattr(command, "upgrade", lambda cfg, rev: None)
+    monkeypatch.setattr(schema_head, "check_schema_at_head", lambda engine: None)
 
     async def go():
         async with main_v2.lifespan(main_v2.app):

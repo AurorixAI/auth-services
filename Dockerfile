@@ -66,13 +66,12 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 # Switch to non-root user
 USER algo
 
-# Run with gunicorn for production
-# NOTE: workers=1 because CAT sessions use pickle+Redis;
-# with multiple workers, pickle serialization failures cause
-# sessions to fall back to per-worker in-memory store → 404 on /answer.
+# R1-B 4.3: the entrypoint applies the migrations once (alembic upgrade head), then `exec`s the command below. No --preload: the database
+# connection is created at import time (src/core/database.py), so every worker must import the application itself.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "src.api.main_v2:app", \
      "--worker-class", "uvicorn.workers.UvicornWorker", \
-     "--workers", "1", \
+     "--workers", "2", \
      "--bind", "0.0.0.0:8000", \
      "--timeout", "120", \
      "--keep-alive", "5", \
