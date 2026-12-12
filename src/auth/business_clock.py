@@ -25,7 +25,6 @@ from __future__ import annotations
 import math
 import os
 import threading
-import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
@@ -38,13 +37,11 @@ check_test_clock_allowed()  # ALGO_TEST_CLOCK outside APP_ENV=development: the s
 TEST_CLOCK_MODE: bool = is_dev_env() and (os.environ.get(TEST_CLOCK_VARIABLE) or "").strip() == "1"  # decided once; the only gate of the offset code
 
 OFFSET_KEY = "algo:test:clock_offset_seconds"
-OFFSET_CACHE_SECONDS = 0.02  # R1-B 4.3: two workers - the other process sees a moved clock within this time (was 0.2); the test mode only
 MAX_OFFSET_SECONDS = 10 * 366 * 86400  # a sanity bound for a typed value
 
 _clock: Optional[Callable[[], datetime]] = None
 
 _offset_lock = threading.Lock()
-_offset_cache: tuple[int, float] = (0, 0.0)  # (seconds, valid until a ``time.monotonic()`` value)
 _redis_client = None
 
 
@@ -88,28 +85,20 @@ def _read_offset() -> int:
 
 def current_offset_seconds() -> int:
     """The shift of the stand clock in seconds.  Outside the test mode: 0, at once, with no Redis call and no lock."""
-    global _offset_cache
     if not TEST_CLOCK_MODE:
         return 0
     with _offset_lock:
-        value, valid_until = _offset_cache
-        now = time.monotonic()
-        if now < valid_until:
-            return value
-        value = _read_offset()
-        _offset_cache = (value, now + OFFSET_CACHE_SECONDS)
-        return value
+        return _read_offset()  # READY1-FIX-B 13.2: no cache at all in the test mode - two processes must see a moved clock at once; the production (mode off) never gets here
 
 
 def set_offset(seconds: int) -> int:
-    """Test mode only: move the stand clock to ``seconds`` of shift (never back); the local cache is updated at once.  Returns the new offset."""
-    global _offset_cache
+    """Test mode only: move the stand clock to ``seconds`` of shift (never back).  Returns the new offset."""
     if not TEST_CLOCK_MODE:
         raise TestClockError("управляемые часы выключены (нужны APP_ENV=development и ALGO_TEST_CLOCK=1)")
     if not isinstance(seconds, int) or isinstance(seconds, bool) or abs(seconds) > MAX_OFFSET_SECONDS:
         raise ValueError("смещение должно быть целым числом секунд в разумных пределах")
     with _offset_lock:
-        current = _read_offset()  # fresh, not the cache: the other service (exam) may share the key
+        current = _read_offset()  # the other service (exam) may share the key
         if seconds < current:
             raise ClockMovedBackError("часы стенда идут только вперёд от настоящего времени; нужное время в прошлом - свежий стенд и дата впереди")
         try:
@@ -118,7 +107,6 @@ def set_offset(seconds: int) -> int:
             raise
         except Exception as exc:  # noqa: BLE001
             raise TestClockError(f"управляемые часы: Redis недоступен ({type(exc).__name__}: {exc})") from exc
-        _offset_cache = (seconds, time.monotonic() + OFFSET_CACHE_SECONDS)
         from src.core import ledger_generation
 
         ledger_generation.bump((), True)      # READY-1 Б 4.1: the stand day moves, the summaries of every centre are old (the test clock only)
