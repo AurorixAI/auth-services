@@ -588,6 +588,7 @@ class LedgerLoader:
         self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
         self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
         self._loaded: Set[UUID] = set()
+        self.chain_cut = False      # READY1-FIX-B 4.2: ``load_facts`` stopped at MAX_TRANSFER_HOPS with a linked participation still unread (a page loaded alone cannot be trusted then)
         self._series_facts: Dict[UUID, Set[Tuple[str, str]]] = {}      # READY1-FIX-B 3.4: group id -> {(day, lesson id)} the centre cancelled (``_series_cancelled``)
         self._series_copies: Dict[UUID, Tuple[Set[str], List[Tuple[str, str]], List[Tuple[str, str]]]] = {}      # group id -> (the slots read, the make-ups, the copies of a move) of the slots read so far (``_copies_of_slots``)
         self._days_off_all: Optional[List[Tuple[date, date, datetime]]] = None      # the live days off of the centre (``_days_off``)
@@ -607,7 +608,8 @@ class LedgerLoader:
         teacher_id: Optional[UUID] = None,
         search: Optional[str] = None,
         scope: str = "tracked",
-    ) -> List[UUID]:
+        light: bool = False,
+    ) -> List[Any]:
         """The ids of the memberships a list needs, in a deterministic order.
 
         ``tracked``: active memberships of active groups of students who are not archived (the status lists);
@@ -662,6 +664,8 @@ class LedgerLoader:
                     Student.display_id.ilike(pattern, escape="\\"),
                 )
             )
+        if light:      # READY1-FIX-B 4.2: the same filters, with what the sort key of a list needs (membership, student, last / first name, group name)
+            return query.add_columns(Student.id, Student.last_name, Student.first_name, Group.name).all()
         return [row[0] for row in query.all()]
 
     # ---------------------------------------------------------------- loading the facts
@@ -678,6 +682,7 @@ class LedgerLoader:
                 for t in self.t_in.get(mid, []) + self.t_out.get(mid, []):
                     linked.update((t.from_membership_id, t.to_membership_id))
             wanted = [i for i in linked if i not in self._loaded]
+        self.chain_cut = self.chain_cut or bool(wanted)
         if any(v.on for v in self.recalc_versions):       # after the last hop: the schedule is preloaded for ALL the groups at once
             self._load_cancels({g.id for _, _, g, _ in self.members.values()})
         self._prices()

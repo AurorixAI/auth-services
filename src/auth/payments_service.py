@@ -164,6 +164,7 @@ AUDIT_TRANSFER = "student_transferred"      # Money-2: a transfer carries money 
 DECISION_ACTIONS = (AUDIT_PAYMENT_VOID, AUDIT_PAYMENT_REPLACE, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER)
 
 # /org/payments/summary is asked by the banner and the menu of every administrator: a few seconds of cache.
+LIGHT_STATUS_PAGE = True      # READY1-FIX-B 4.2: the tab «Все» (no debt sort, no age, no left_only) works out the ledger only for the participations of the page; False = the old full path (the tests' reference)
 SUMMARY_TTL_SECONDS = float(os.getenv("PAYMENTS_SUMMARY_TTL", "15"))
 _SUMMARY_CACHE: Dict[str, Tuple[float, PaymentsSummary]] = {}
 # wave C DM-011: the counters of «остатки» (the checklist banner; NOT money: how many openings are still to enter) - the same life as the summary above: the same hook drops it
@@ -1188,6 +1189,22 @@ class PaymentService:
             return lambda e: (remaining(e) if remaining(e) is not None else 10**9, *name(e))
         return name
 
+    def _status_page_light(self, org_id: str, *, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int) -> Optional[PaymentStatusPage]:
+        """READY1-FIX-B 4.2: the tab «Все» - the light list of the scope (the same SQL filters), sorted by the SAME ``_sort_key``, the ledger only for the page.
+        A row depends on the other participations only through the chain of its transfers (read to the end, or ``chain_cut``) and on the other participations of its student (read from the base for every
+        student of the page, ``_load_left_days``); if the chain was cut at MAX_TRANSFER_HOPS the answer is not trusted: None = the whole request goes the full way with a fresh loader."""
+        loader = self._loader(org_id)
+        rows = loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="tracked", light=True)
+        fake = [SimpleNamespace(membership=SimpleNamespace(id=r[0]), student=SimpleNamespace(id=r[1], last_name=r[2], first_name=r[3]), group=SimpleNamespace(name=r[4])) for r in rows]
+        fake.sort(key=self._sort_key(ps.BUCKET_ALL, False))
+        entries = loader.run([e.membership.id for e in fake[offset : offset + limit]])
+        if loader.chain_cut:
+            return None
+        return PaymentStatusPage(
+            items=self._rows(entries, ps.BUCKET_ALL), total=len(fake), limit=limit, offset=offset, as_of=loader.today.isoformat(),
+            students=len({e.student.id for e in fake}), amount_total=0, left_students=0, left_count=0,
+        )
+
     def status_page(
         self,
         org_id: str,
@@ -1202,6 +1219,10 @@ class PaymentService:
         age: Optional[str],
         left_only: bool = False,
     ) -> PaymentStatusPage:
+        if LIGHT_STATUS_PAGE and bucket == ps.BUCKET_ALL and sort != "debt" and age is None and not left_only:
+            light = self._status_page_light(org_id, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset)
+            if light is not None:
+                return light
         loader = self._loader(org_id)
         if bucket == pv.BUCKET_DEBT_ALIAS:                   # the old name of the debtors tab
             bucket = pv.BUCKET_DEBTORS
