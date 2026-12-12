@@ -62,21 +62,33 @@ def test_business_now_target_becomes_the_offset(stand_clock):
     assert abs(now.replace(tzinfo=None) - target) < timedelta(seconds=5)
 
 
-def test_the_cache_lives_a_fraction_of_a_second(stand_clock, monkeypatch):
+def test_the_test_mode_has_no_cache_every_read_asks_redis_and_sees_the_other_process_at_once(stand_clock):
     stand_clock.store[bc.OFFSET_KEY] = "100"
     assert bc.current_offset_seconds() == 100
-    stand_clock.store[bc.OFFSET_KEY] = "200"                           # changed by the other service
+    stand_clock.store[bc.OFFSET_KEY] = "200"                           # moved by the other process or service, a moment ago
     calls = stand_clock.calls
-    assert bc.current_offset_seconds() == 100 and stand_clock.calls == calls     # still cached
-    monkeypatch.setattr(bc, "_offset_cache", (100, time.monotonic() - 1))         # expired
-    assert bc.current_offset_seconds() == 200
+    assert bc.current_offset_seconds() == 200 and stand_clock.calls == calls + 1
+    for _ in range(5):
+        bc.current_offset_seconds()
+    assert stand_clock.calls == calls + 6                              # one ask of Redis per read, no memory in between
+    assert not hasattr(bc, "_offset_cache") and not hasattr(bc, "OFFSET_CACHE_SECONDS")
 
 
-def test_put_updates_the_local_cache_at_once(stand_clock):
+def test_put_is_seen_by_the_next_read_which_asks_redis_again(stand_clock):
     assert bc.current_offset_seconds() == 0
     bc.set_offset(600)
     calls = stand_clock.calls
-    assert bc.current_offset_seconds() == 600 and stand_clock.calls == calls      # no wait for the cache to expire
+    assert bc.current_offset_seconds() == 600 and stand_clock.calls == calls + 1
+
+
+def test_both_modes_in_one_run_the_stand_asks_every_time_and_the_production_never(stand_clock, monkeypatch):
+    stand_clock.store[bc.OFFSET_KEY] = "60"
+    assert [bc.current_offset_seconds() for _ in range(3)] == [60, 60, 60] and stand_clock.calls == 3
+    monkeypatch.setattr(bc, "TEST_CLOCK_MODE", False)                  # what stage and prod run
+    calls = stand_clock.calls
+    assert [bc.current_offset_seconds() for _ in range(3)] == [0, 0, 0]
+    bc.business_now(), bc.business_today()
+    assert stand_clock.calls == calls
 
 
 def test_redis_down_in_the_test_mode_is_a_clear_error_not_a_silent_zero(stand_clock):
@@ -93,7 +105,6 @@ def test_a_missing_redis_address_or_a_junk_value_is_a_clear_error(monkeypatch, s
         bc.current_offset_seconds()
     monkeypatch.setattr(bc, "_redis_client", None)
     monkeypatch.delenv("ALGO_TEST_CLOCK_REDIS_URL", raising=False)
-    monkeypatch.setattr(bc, "_offset_cache", (0, 0.0))
     with pytest.raises(bc.TestClockError, match="ALGO_TEST_CLOCK_REDIS_URL"):
         bc.current_offset_seconds()
 
@@ -105,7 +116,7 @@ def test_set_clock_of_the_tests_wins_over_the_offset(stand_clock):
     assert bc.business_now() == frozen
 
 
-def test_parallel_readers_and_writers_do_not_break_the_cache(stand_clock):
+def test_parallel_readers_and_writers_read_a_whole_value(stand_clock):
     seen, errors = [], []
 
     def reader():

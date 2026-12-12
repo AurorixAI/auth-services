@@ -36,7 +36,6 @@ def stand_clock(monkeypatch):
     monkeypatch.setattr(bc, "TEST_CLOCK_MODE", True)
     monkeypatch.setenv("APP_ENV", "development")                    # the second sign (the route checks both)
     monkeypatch.setattr(bc, "_redis_client", fake)
-    monkeypatch.setattr(bc, "_offset_cache", (0, 0.0))
     yield fake
     bc.set_clock(None)
 
@@ -47,6 +46,5 @@ def no_stand_clock(monkeypatch):
     fake = FakeRedis()
     monkeypatch.setattr(bc, "TEST_CLOCK_MODE", False)
     monkeypatch.setattr(bc, "_redis_client", fake)
-    monkeypatch.setattr(bc, "_offset_cache", (0, 0.0))
     yield fake
     bc.set_clock(None)
