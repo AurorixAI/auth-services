@@ -12,6 +12,7 @@ from src.models.auth import (
     StudentWriteoff,
 )
 
+from tests.ledger_redis_helpers import shared_redis  # noqa: F401  (fixture)
 from tests.pg_world import give_group_price, give_price, make_client, make_group, make_student, pg_session, world  # noqa: F401
 from tests.test_pay2_api_pg import (  # noqa: F401
     API, D, TODAY, e1_world, fixed_today, membership, owner, post_payment, preview, seed_payment, settings_block, stay,
@@ -419,7 +420,7 @@ def test_leaving_cuts_the_pause_that_holds_the_day_and_cancels_the_later_ones(wo
     assert (D(2026, 10, 27), True) in rows and rows[(D(2026, 10, 27), True)].void_reason == "ученик ушёл из группы"
 
 
-def test_the_row_says_that_an_individual_price_ends_on_leaving_and_the_summary_cache_sees_pauses_and_openings(world, fixed_today, monkeypatch):
+def test_the_row_says_that_an_individual_price_ends_on_leaving_and_the_summary_cache_sees_pauses_and_openings(world, fixed_today, shared_redis, monkeypatch):
     from src.auth import payments_service as svc
 
     m = money_world(world, paid=0)

@@ -77,7 +77,7 @@ def list_openings(
 def openings_summary(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Состояние запуска и счётчики без строк (баннер «Должников», чек-лист настроек)."""
     try:
-        return _can_set(OpeningsService(db).summary(user["org_id"]), user)
+        return _can_set(OpeningsService(db).summary(user["org_id"], use_cache=True), user)
     except PaymentError as exc:
         raise _http(exc)
 

@@ -155,7 +155,7 @@ def payment_settings_history(limit: int = Query(50, ge=1, le=200), user: dict = 
 @router.get("/org/payments/summary", response_model=PaymentsSummary)
 def payments_summary(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Счётчики для меню и баннера."""
-    return PaymentService(db).summary(user["org_id"])
+    return PaymentService(db).summary(user["org_id"], use_cache=True)
 
 
 @router.get("/org/payments/status", response_model=PaymentStatusPage)

@@ -119,6 +119,9 @@ def set_offset(seconds: int) -> int:
         except Exception as exc:  # noqa: BLE001
             raise TestClockError(f"управляемые часы: Redis недоступен ({type(exc).__name__}: {exc})") from exc
         _offset_cache = (seconds, time.monotonic() + OFFSET_CACHE_SECONDS)
+        from src.core import ledger_generation
+
+        ledger_generation.bump((), True)      # READY-1 Б 4.1: the stand day moves, the summaries of every centre are old (the test clock only)
         return seconds
 
 

@@ -55,7 +55,6 @@ from .payments_service import (
     ReasonRequired,
     _utcnow,
     deadlock_guard,
-    invalidate_summary,
 )
 
 logger = logging.getLogger(__name__)
@@ -386,7 +385,6 @@ class LeaveService:
         except ValueError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         done = leave_effects.after_settle(before_close, settled)
         return LeaveResult(message="Ученик убран из группы", settled=settled, effects=leave_effects.build(done, kind="leave", money=money, done=True),
                            recalc=leave_effects.recalc_of(before_close, done=True) if money else None, others=leave_effects.others_of(before_close, money))

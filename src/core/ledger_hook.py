@@ -1,0 +1,115 @@
+"""READY-1 Б 4.1: ONE hook on every ``Session`` raises the generations of the ledger (``ledger_generation``) after a write that the calculation of the money reads.
+
+Registered by ``src.core.database`` (imports it), so a script with ``Session(engine)`` (``scripts/sweep_exam_releases.py``) has it without importing a service.
+
+* ``after_flush`` / ``do_orm_execute`` collect the centres in ``session.info``: a flush of a model of the list marks the centre of the row (``org_id``; an ``Organization`` is its own centre); a model with no
+  ``org_id`` and every statement written past the flush (``insert().from_select``, bulk update / delete) mark the GENERAL counter.
+* ``after_commit`` raises the counters - only when the OUTER transaction is committed (it also fires when a SAVEPOINT closes: the data is not saved yet then).
+* a rolled back SAVEPOINT keeps the marks (an earlier write of the same transaction is still going to be saved); a rolled back outer transaction clears them and raises nothing.
+
+The list is built lazily (the models import this package).  A guard test scans the sources of the calculation and requires every model it reads to be here."""
+from __future__ import annotations
+
+from typing import Optional, Set, Tuple
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
+from src.core import ledger_generation as lg
+
+_KEY = "ledger_generation_marks"
+_NAMES = (
+    # the money records, prices, stays, the journal of lessons (the first list of ``payments_service``)
+    "GroupPrice", "MembershipPriceOverride", "MembershipOpeningBalance", "MembershipPause", "StudentGroup", "StudentGroupPeriod", "StudentPayment", "StudentWriteoff", "StudentRefund",
+    "MembershipTransfer", "GroupAttendance", "AttendanceExcuse", "Student", "Group", "Organization",
+    # READY-1 Б 4.1: everything else the calculation and the rows read
+    "OrgDayOff", "GroupScheduleOneOffLesson", "LessonSeriesDecision", "GroupAudit", "GroupScheduleAudit", "GroupScheduleOverride", "LessonSubstitutionRequest", "OrgMoneyAudit",
+    "OrganizationMember", "User", "StudentPaymentFile", "GroupAttendanceAudit",
+)
+_USER_NOISE = {"refresh_token_hash", "last_login_at", "login_count", "updated_at"}      # a sign-in changes these; the name of a person does not hide in them
+_models: Optional[tuple] = None
+
+
+def ledger_models() -> tuple:
+    global _models
+    if _models is None:
+        from src.models import auth
+
+        _models = tuple(getattr(auth, name) for name in _NAMES)
+    return _models
+
+
+def _user_matters(user, session: Session) -> bool:
+    if user in session.new or user in session.deleted:
+        return True
+    from sqlalchemy import inspect
+
+    return any(attr.history.has_changes() for attr in inspect(user).attrs if attr.key not in _USER_NOISE)
+
+
+def writes_of(session: Session) -> Tuple[Set[str], bool]:
+    """``(the centres written, the general counter)`` for what the session holds as new / changed / deleted now."""
+    from src.models.auth import Organization, User
+
+    models = ledger_models()
+    orgs: Set[str] = set()
+    general = False
+    for group in (session.new, session.dirty, session.deleted):
+        for obj in group:
+            if not isinstance(obj, models):
+                continue
+            if isinstance(obj, User) and not _user_matters(obj, session):
+                continue
+            org = obj.id if isinstance(obj, Organization) else getattr(obj, "org_id", None) if hasattr(type(obj), "org_id") else None
+            if org is None:
+                general = True
+            else:
+                orgs.add(str(org))
+    return orgs, general
+
+
+def _mark(session: Session, orgs: Set[str], general: bool) -> None:
+    if not orgs and not general:
+        return
+    marks = session.info.setdefault(_KEY, {"orgs": set(), "general": False})
+    marks["orgs"] |= orgs
+    marks["general"] = marks["general"] or general
+
+
+def on_after_flush(session: Session, flush_context) -> None:
+    _mark(session, *writes_of(session))
+
+
+def on_orm_execute(state) -> None:
+    """A statement past the flush (``session.execute(insert / update / delete)``, ``query.update()``, ``query.delete()``): the general counter."""
+    if state.is_select or not (state.is_insert or state.is_update or state.is_delete):
+        return
+    mapper = state.bind_arguments.get("mapper") if state.bind_arguments else None
+    models = ledger_models()
+    if mapper is not None:
+        hit = issubclass(mapper.class_, models)
+    else:
+        table = getattr(state.statement, "table", None)
+        hit = table is not None and any(table is m.__table__ for m in models)
+    if hit:
+        _mark(state.session, set(), True)
+
+
+def on_after_commit(session: Session) -> None:
+    if session.in_nested_transaction():      # the SAVEPOINT closed - the outer transaction is not written yet
+        return
+    marks = session.info.pop(_KEY, None)
+    if marks:
+        lg.bump(marks["orgs"], marks["general"])
+
+
+def on_after_soft_rollback(session: Session, previous_transaction) -> None:
+    if getattr(previous_transaction, "nested", False):      # a SAVEPOINT rolled back: the earlier writes of the transaction stay marked
+        return
+    session.info.pop(_KEY, None)
+
+
+event.listen(Session, "after_flush", on_after_flush)
+event.listen(Session, "do_orm_execute", on_orm_execute)
+event.listen(Session, "after_commit", on_after_commit)
+event.listen(Session, "after_soft_rollback", on_after_soft_rollback)

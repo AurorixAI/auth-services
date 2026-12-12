@@ -71,7 +71,6 @@ from .payments_service import (
     _Moved,
     _utcnow,
     deadlock_guard,
-    invalidate_summary,
 )
 
 logger = logging.getLogger(__name__)
@@ -399,7 +398,6 @@ class OpeningService(_Base):
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("opening balance set membership=%s actor=%s changed=%s", membership_id, actor_id, changed)
         return OpeningSaved(opening=self._out(row) if row else None, impact=out.impact, dry_run=False,
                             row=self._row(org_id, membership_id, today), warnings=out.warnings)
@@ -433,7 +431,6 @@ class OpeningService(_Base):
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         return OpeningVoided(opening=self._out(row), impact=impact_of(before, after), row=self._row(org_id, row.membership_id, today))
 
 
@@ -639,7 +636,6 @@ class PauseService(_Base):
                 self.db.rollback()
                 raise PauseOverlap("Пауза пересекается с другой паузой этого ученика") from exc
             raise
-        invalidate_summary(org_id)
         logger.info("pause created id=%s membership=%s actor=%s", row.id, membership_id, actor_id)
         return self._saved(org_id, membership, row, before, after, money=money, owner=owner, dry_run=False, today=today,
                            first=row.first_day, last=row.last_day, regimes=was[membership.id].inp.regimes, others=others, changed=_days(row.first_day, row.last_day))
@@ -770,7 +766,6 @@ class PauseService(_Base):
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         return self._saved(org_id, membership, row, before, after, money=money, owner=owner, dry_run=False, today=today,
                            first=min(first, old[0]), last=max(last, old[1]), regimes=was[membership.id].inp.regimes, others=others, changed=_days(first, last) ^ _days(old[0], old[1]))
 
@@ -805,7 +800,6 @@ class PauseService(_Base):
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         return PauseVoided(pause=self._out(row), impact=impact_of(before, after) if money else None, charge_rows=rows, charge_later=later, row=self._row(org_id, row.membership_id, today) if money else None,
                            new_debts=moved.new_debts if money else [], advance_drops=moved.advance_drops if money else [], other_gains=moved.gains if money else [], other_groups_text=(text or None) if money else None)
 

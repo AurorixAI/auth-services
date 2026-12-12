@@ -66,6 +66,9 @@ class CommitInFailedTransaction(RuntimeError):
     and no error, and the driver raises nothing: the request would say "saved" over an empty database.  The message has no data of people or money - only the place is in the log (the traceback)."""
 
 
+from src.core import ledger_hook  # noqa: E402,F401  (READY-1 Б 4.1: the listeners of the generations of the ledger belong to EVERY Session of the process, scripts included)
+
+
 @event.listens_for(Session, "before_commit")
 def _refuse_commit_of_aborted_transaction(session: Session) -> None:
     """A statement failed, the error was swallowed without ``rollback()``, and the code went on to ``commit()``: refuse loudly (the general handler makes it a 500 with ``request_id``).

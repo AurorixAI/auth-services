@@ -133,7 +133,10 @@ def _isolated_counters(monkeypatch):
         login_throttle._memory.clear()
         login_throttle._known.clear()
 
+    from src.core import ledger_generation
+
     redis_client.reset_for_tests()
+    ledger_generation.reset_for_tests()
     monkeypatch.setattr(redis_client, "get_redis", lambda: None)
     clear()
     yield

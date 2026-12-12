@@ -24,6 +24,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm.attributes import flag_modified
 
+from src.core import ledger_generation
 from src.models.auth import (
     Group,
     MembershipOpeningBalance,
@@ -81,7 +82,6 @@ from .payments_service import (
     _person,
     _utcnow,
     deadlock_guard,
-    invalidate_summary,
 )
 from . import payments_service as _payments_service
 
@@ -313,17 +313,19 @@ class OpeningsService(_Base):
             as_of=today, accounting_start=settings.accounting_start, state=state, launch_closed=closed, period_mode=mode,
             paid_until_max=today + timedelta(days=366), totals=totals, groups=list(blocks.values()))
 
-    def summary(self, org_id: str) -> OpeningsSummary:
+    def summary(self, org_id: str, *, use_cache: bool = False) -> OpeningsSummary:
         today = ps.business_today()
         ttl, cache = _payments_service.OPENINGS_SUMMARY_TTL_SECONDS, _payments_service._OPENINGS_SUMMARY_CACHE
-        if ttl > 0:         # wave C DM-011: three widgets ask on every open of the page; any write of the ledger models drops it (the hook of ``payments_service``)
+        # wave C DM-011: three widgets ask on every open of the page (the GET of the summary: ``use_cache=True``); the generations of the ledger (the hook of the session, READY-1 Б 4.1) and the day drop it
+        token = ledger_generation.read_token(org_id, today.isoformat()) if use_cache and ttl > 0 else None      # BEFORE the calculation
+        if token is not None:
             hit = cache.get(str(org_id))
-            if hit and hit[0] > time.monotonic() and hit[1] == today.isoformat():
+            if hit and hit[0] > time.monotonic() and hit[1] == token:
                 return hit[2]
         settings, tracked, left, state, closed = self._table(org_id, today)
         result = OpeningsSummary(accounting_start=settings.accounting_start, state=state, launch_closed=closed, totals=self._totals(tracked, left, 0))
-        if ttl > 0:
-            cache[str(org_id)] = (time.monotonic() + ttl, today.isoformat(), result)
+        if token is not None:
+            cache[str(org_id)] = (time.monotonic() + ttl, token, result)
         return result
 
     # ------------------------------------------------------------------------------------------------ the state
@@ -668,7 +670,6 @@ class OpeningsService(_Base):
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("openings batch org=%s actor=%s batch=%s changed=%s", org_id, actor_id, batch_id, len(written))
         return answer
 

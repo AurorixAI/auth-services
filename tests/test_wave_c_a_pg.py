@@ -521,6 +521,7 @@ def test_dm012_skill_states_one_select_for_any_number_of_topics_same_outcome(wor
 from datetime import date as _date, datetime as _datetime  # noqa: E402
 
 from tests.ops_helpers import build_org  # noqa: E402
+from tests.ledger_redis_helpers import shared_redis  # noqa: E402,F401  (fixture)
 from tests.test_pay2_api_pg import fixed_today  # noqa: E402,F401  (fixture)
 from tests.payf_helpers import centre, client as pay_client, pay as pay_row  # noqa: E402
 
@@ -698,7 +699,7 @@ def test_cost_copies_of_all_the_groups_in_one_query_with_the_same_cancels(pg_ses
 # ---- DM-011: the counters of the openings page are asked once, dropped by every write -------------------------------------------------------------------
 
 
-def test_dm011_openings_summary_is_cached_and_every_write_drops_it(pg_session, clock):
+def test_dm011_openings_summary_is_cached_and_every_write_drops_it(pg_session, clock, shared_redis):
     from src.auth import payments_service
     from src.models.auth import MembershipOpeningBalance
 

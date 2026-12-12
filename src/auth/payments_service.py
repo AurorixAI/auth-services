@@ -31,11 +31,12 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import event, func, insert, literal, select
+from sqlalchemy import func, insert, literal, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.orm.attributes import flag_modified
 
+from src.core import ledger_generation as lg
 from src.models.auth import (
     AttendanceExcuse,
     Group,
@@ -164,59 +165,25 @@ AUDIT_TRANSFER = "student_transferred"      # Money-2: a transfer carries money 
 DECISION_ACTIONS = (AUDIT_PAYMENT_VOID, AUDIT_PAYMENT_REPLACE, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER)
 
 # /org/payments/summary is asked by the banner and the menu of every administrator: a few seconds of cache.
+# READY-1 Б 4.1: the cache is EXACT and works in two processes.  The value lives in the memory of the process; Redis holds only the GENERATIONS (the counters of the centre and the general one,
+# ``src/core/ledger_generation.py``) - an entry keeps the pair of generations and the business day read BEFORE the calculation and is good only while they are the same and the time is not out.
+# ONE hook on the session (``src/core/ledger_hook.py``, registered by ``src.core.database``) raises the counters after the commit of the OUTER transaction - no service forgets the cache by hand.
+# Only the GET of the summary reads it (``use_cache=True`` from the router); every other caller - and every answer of a write - is the calculation with no cache.
 LIGHT_STATUS_PAGE = True      # READY1-FIX-B 4.2: the tab «Все» (no debt sort, no age, no left_only) works out the ledger only for the participations of the page; False = the old full path (the tests' reference)
 SUMMARY_TTL_SECONDS = float(os.getenv("PAYMENTS_SUMMARY_TTL", "15"))
-_SUMMARY_CACHE: Dict[str, Tuple[float, PaymentsSummary]] = {}
-# wave C DM-011: the counters of «остатки» (the checklist banner; NOT money: how many openings are still to enter) - the same life as the summary above: the same hook drops it
+_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], PaymentsSummary]] = {}      # org -> (valid until, (generation of the centre, general generation, business day), summary)
+# wave C DM-011: the counters of «остатки» (the checklist banner; NOT money: how many openings are still to enter) - the same life as the summary above: the same generations drop it
 OPENINGS_SUMMARY_TTL_SECONDS = float(os.getenv("OPENINGS_SUMMARY_TTL", "30"))
-_OPENINGS_SUMMARY_CACHE: Dict[str, Tuple[float, str, Any]] = {}      # org -> (valid until, business day, OpeningsSummary)
+_OPENINGS_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], Any]] = {}      # org -> (valid until, the same token, OpeningsSummary)
 
 
 def invalidate_summary(org_id: Any = None) -> None:
-    """Forget the cached summary (any write of money / price / settings of the centre)."""
-    if org_id is None:
-        _SUMMARY_CACHE.clear()
-        _OPENINGS_SUMMARY_CACHE.clear()
-    else:
-        _SUMMARY_CACHE.pop(str(org_id), None)
-        _OPENINGS_SUMMARY_CACHE.pop(str(org_id), None)
+    """Forget the cached summaries of THIS process (the hook calls it when the counters cannot be raised; the tests call it).  No service calls it after a write: the hook is the place."""
+    _SUMMARY_CACHE.clear()
+    _OPENINGS_SUMMARY_CACHE.clear()
 
 
-# Every write that can change a ledger drops the cached summary - ONE hook on the session instead of a call in every write
-# path: a flush (or a bulk update / delete) that touches prices, memberships and their stays, money records, transfers, the
-# journal (lessons), excuses, the students / groups or the organisation (settings) marks the session; the commit that follows
-# forgets the cache of all centres (cheap; the summary is rebuilt on the next ask).
-_LEDGER_MODELS = (
-    GroupPrice, MembershipPriceOverride, MembershipOpeningBalance, MembershipPause, StudentGroup, StudentGroupPeriod, StudentPayment, StudentWriteoff, StudentRefund,
-    MembershipTransfer, GroupAttendance, AttendanceExcuse, Student, Group, Organization,
-)
-_DIRTY_FLAG = "payments_summary_dirty"
-
-
-@event.listens_for(Session, "after_flush")
-def _mark_ledger_writes(session, flush_context):
-    if any(isinstance(o, _LEDGER_MODELS) for group in (session.new, session.dirty, session.deleted) for o in group):
-        session.info[_DIRTY_FLAG] = True
-
-
-@event.listens_for(Session, "after_bulk_update")
-@event.listens_for(Session, "after_bulk_delete")
-def _mark_ledger_bulk_writes(context):
-    mapper = getattr(context, "mapper", None)
-    if mapper is not None and issubclass(mapper.class_, _LEDGER_MODELS):
-        context.session.info[_DIRTY_FLAG] = True
-
-
-@event.listens_for(Session, "after_commit")
-def _forget_summary_after_commit(session):
-    if session.info.pop(_DIRTY_FLAG, False):
-        _SUMMARY_CACHE.clear()
-        _OPENINGS_SUMMARY_CACHE.clear()
-
-
-@event.listens_for(Session, "after_rollback")
-def _forget_mark_after_rollback(session):
-    session.info.pop(_DIRTY_FLAG, None)
+lg.register_local_cache(invalidate_summary)
 
 
 # ============================================================================
@@ -667,7 +634,6 @@ class PaymentService:
         for action, details in audit:
             self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=action, details=details, occurred_at=_utcnow()))
         self.db.commit()
-        invalidate_summary(org_id)
         logger.info(
             "payment settings updated org=%s actor=%s fields=%s",
             org_id, actor_id, sorted(list(changes) + (["accounting_start_date"] if new_start is not None else []) + (["centre_cancel_recalc"] if recalc is not None else [])),
@@ -1076,12 +1042,16 @@ class PaymentService:
 
     # -------------------------------------------------------------- reading
 
-    def summary(self, org_id: str) -> PaymentsSummary:
-        if SUMMARY_TTL_SECONDS > 0:
+    def summary(self, org_id: str, *, use_cache: bool = False) -> PaymentsSummary:
+        """The counters of the menu and of the banner.  ``use_cache=True`` is for the GET of the summary ONLY (the router): a stored answer is served while the generations (Redis) and the
+        business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3)."""
+        today = ps.business_today()      # ONE call of the clock: the day of the key and the ``today`` of the calculation
+        token = lg.read_token(org_id, today.isoformat()) if use_cache and SUMMARY_TTL_SECONDS > 0 else None      # BEFORE the calculation: a write that lands meanwhile moves the counters past this token
+        if token is not None:
             hit = _SUMMARY_CACHE.get(str(org_id))
-            if hit and hit[0] > time.monotonic() and hit[1].as_of == ps.business_today().isoformat():
-                return hit[1]
-        loader = self._loader(org_id)
+            if hit and hit[0] > time.monotonic() and hit[1] == token:
+                return hit[2]
+        loader = self._loader(org_id, today)
         # wave C MN-05: ONE select - "all" holds every tracked membership (``select``: tracked OR a stay since the start OR money), and the tracked ones are told apart by the same condition in Python
         entries = loader.run(loader.select(scope="all"))
         tracked = {e.membership.id for e in entries if e.membership.is_active is True and e.group.status == "active" and e.student.status is not None and e.student.status != "archived"}
@@ -1157,8 +1127,8 @@ class PaymentService:
             pay_due_days=settings.pay_due_days, pay_due_lessons=settings.pay_due_lessons, pay_due_package_max_days=pay_due.PACKAGE_DUE_MAX_DAYS,
             debt_ages=[DebtAgeBasket(bucket=k, students=len(v["students"]), memberships=v["memberships"], debt_total=v["debt_total"]) for k, v in ages.items()],
         )
-        if SUMMARY_TTL_SECONDS > 0:
-            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, result)
+        if token is not None:
+            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
         return result
 
     @staticmethod
@@ -1695,7 +1665,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("payment created id=%s membership=%s actor=%s", payment.id, membership_id, actor_id)
         return self._created(org_id, payment, before, today)
 
@@ -1789,7 +1758,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("payment restored old=%s new=%s membership=%s actor=%s", payment_id, payment.id, membership.id, actor_id)
         return self._created(org_id, payment, before, today, moved=moved)
 
@@ -1857,7 +1825,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info(
             "payment replaced old=%s new=%s membership=%s actor=%s", payment_id, payment.id, membership.id, actor_id,
         )
@@ -1892,7 +1859,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("payment voided id=%s actor=%s", payment_id, actor_id)
         users = self._users([payment.created_by, payment.voided_by])
         entry = self._loader(org_id).run([payment.membership_id])[0]
@@ -2092,7 +2058,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("writeoff created id=%s membership=%s actor=%s", row.id, membership_id, actor_id)
         entry = self._entry_of(org_id, membership_id, today)
         return WriteoffCreated(writeoff=self._writeoff_out(row, after.forgiven_used_by.get(str(row.id), 0)), unpaid_before=before.debt, unpaid_after=after.debt, closes=self._closes(before, after),
@@ -2136,7 +2101,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("writeoff voided id=%s actor=%s", writeoff_id, actor_id)
         return WriteoffVoided(writeoff=self._writeoff_out(row),
                               row=self._rows([self._entry_of(org_id, row.membership_id)])[0])
@@ -2189,7 +2153,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("refund created id=%s membership=%s actor=%s", row.id, membership_id, actor_id)
         entry = self._entry_of(org_id, membership_id, today)
         return RefundCreated(refund=self._refund_out(row), advance_before=before.advance, advance_after=after.advance,
@@ -2250,7 +2213,6 @@ class PaymentService:
         except PaymentError:
             self.db.rollback()
             raise
-        invalidate_summary(org_id)
         logger.info("refund voided id=%s actor=%s", refund_id, actor_id)
         return RefundVoided(refund=self._refund_out(row), row=self._rows([self._entry_of(org_id, row.membership_id)])[0])
 
@@ -2313,7 +2275,6 @@ class PaymentService:
                     "to_membership_id": str(link.to_membership_id), "amount": int(carried), "at": link.at.isoformat(),
                     "pay_from": pay_from.isoformat() if pay_from is not None else None}, at=stamps.next())
         logger.info("transfer recorded to=%s from=%s actor=%s", target.id, [str(m.id) for m in sources], actor_id)
-        invalidate_summary(org_id)
         notes: List[Dict[str, Any]] = []
         if total > 0:
             if not detailed:

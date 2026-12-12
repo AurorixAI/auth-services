@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -106,7 +107,7 @@ def test_a_fresh_interpreter_with_only_the_database_module_has_the_listeners():
         "print('LISTENERS-OK')\n"
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=90,
-                         env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT), "DATABASE_URL": "sqlite://", "APP_ENV": "testing", "JWT_SECRET_KEY": "x" * 40})
+                         env=dict(os.environ))
     assert "LISTENERS-OK" in out.stdout, out.stdout[-400:] + out.stderr[-800:]
 
 

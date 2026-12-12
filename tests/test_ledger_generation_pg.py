@@ -21,6 +21,7 @@ from src.auth import business_clock as bc
 from src.auth import payment_status as ps
 from src.auth import payments_service as svc
 from src.auth.payments_service import PaymentService
+from src.core import ledger_generation as lg
 from src.models.auth import Group, OrgDayOff, StudentPaymentFile, User
 
 from tests.ledger_redis_helpers import BrokenRedis, FakeRedis, generations, shared_redis  # noqa: F401  (fixtures)
@@ -200,6 +201,7 @@ def test_redis_down_means_no_cache_and_one_warning(world, monkeypatch, caplog):
     monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
     monkeypatch.setattr(redis_client, "get_redis", lambda: BrokenRedis())
     c = owner(world)
+    lg.reset_for_tests()                                         # the writes of the set-up above had their warning already
     with caplog.at_level(logging.WARNING):
         c.get(SUMMARY)
         _, n1 = count_statements(world, lambda: c.get(SUMMARY).json())
@@ -297,6 +299,7 @@ def test_redis_stopped_for_real_means_no_cache_and_one_warning(world, real_redis
     from src.core import redis_client
 
     redis_client.reset_for_tests()
+    lg.reset_for_tests()
     with caplog.at_level(logging.WARNING):
         for _ in range(4):
             r = c.get(SUMMARY)

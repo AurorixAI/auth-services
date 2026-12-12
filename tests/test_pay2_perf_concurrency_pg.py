@@ -12,6 +12,7 @@ from src.auth.payments_schemas import PaymentCreate
 from src.auth.payments_service import PaymentError, PaymentService
 from src.models.auth import GroupAudit, StudentGroup, StudentPayment, StudentRefund
 
+from tests.ledger_redis_helpers import shared_redis  # noqa: F401  (fixture)
 from tests.pg_world import (  # noqa: F401  (fixtures)
     business_today, give_group_price, make_client, make_group, make_student, needs_pg, pg_session, world,
 )
@@ -94,7 +95,7 @@ def test_every_list_and_report_has_a_fixed_budget_of_queries(world, monkeypatch)
     assert c.get(f"{API}/org/payments/summary").json()["tracked_total"] >= 200
 
 
-def test_summary_cache_is_short_and_dropped_by_a_write(world, monkeypatch):
+def test_summary_cache_is_short_and_dropped_by_a_write(world, shared_redis, monkeypatch):
     import src.auth.payments_service as svc
 
     monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
@@ -243,7 +244,7 @@ def test_timing_at_1500_memberships(world, monkeypatch):
         print(f"TIMING {name}: min {min(samples):.2f}s max {max(samples):.2f}s")
 
 
-def test_the_cached_summary_is_dropped_by_every_write_that_can_change_a_ledger(world, monkeypatch):
+def test_the_cached_summary_is_dropped_by_every_write_that_can_change_a_ledger(world, shared_redis, monkeypatch):
     """A price (group / individual), a membership change, a stay, the settings, a journal row - each shows in the summary at once."""
     import src.auth.payments_service as svc
     from src.models.auth import GroupAttendance, MembershipPriceOverride
