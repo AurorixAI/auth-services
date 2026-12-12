@@ -226,6 +226,20 @@ _DEV_CODE_KEY = "algo:dev:invite-code:"
 _DEV_CODE_TTL_SECONDS = 3600
 
 
+_last_memory_only_warning = float("-inf")
+
+
+def _warn_memory_only(exc: BaseException) -> None:
+    """One WARNING a minute: the code is kept only in the memory of THIS process (another worker will not find it)."""
+    global _last_memory_only_warning
+    import logging
+    import time
+
+    if time.monotonic() - _last_memory_only_warning >= 60.0:
+        _last_memory_only_warning = time.monotonic()
+        logging.getLogger(__name__).warning("The invitation code was saved only in the memory of this process (Redis: %s: %s)", type(exc).__name__, exc)
+
+
 def remember_code(email: str, code: str) -> None:
     key = (email or "").strip().lower()
     _DEV_CODES[key] = code
@@ -237,6 +251,7 @@ def remember_code(email: str, code: str) -> None:
             client.set(_DEV_CODE_KEY + key, code, ex=_DEV_CODE_TTL_SECONDS)
         except Exception as exc:  # noqa: BLE001 - dev helper: the memory copy stays
             mark_down(exc)
+            _warn_memory_only(exc)
 
 
 def _recall_code(email: str):

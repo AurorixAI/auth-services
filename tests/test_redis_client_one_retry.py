@@ -78,3 +78,22 @@ def test_the_shared_client_is_set_to_exactly_one_retry_without_a_pause(point_at)
     point_at("redis://127.0.0.1:1/0")
     retry = REAL_GET_REDIS().get_retry()
     assert retry is not None and retry._retries == 1 and isinstance(retry._backoff, NoBackoff)
+
+
+def test_a_failed_dev_code_write_warns_once_a_minute(monkeypatch, caplog):
+    import logging
+
+    from src.auth import dev_router
+
+    class Broken:
+        def set(self, *a, **k):
+            raise ConnectionError("down")
+
+    monkeypatch.setattr(redis_client, "get_redis", lambda: Broken())
+    monkeypatch.setattr(dev_router, "_last_memory_only_warning", float("-inf"))
+    with caplog.at_level(logging.WARNING, logger=dev_router.__name__):
+        dev_router.remember_code("a@b.kz", "111")
+        dev_router.remember_code("c@d.kz", "222")
+    lines = [r for r in caplog.records if "only in the memory" in r.getMessage()]
+    assert len(lines) == 1
+    assert dev_router._DEV_CODES["a@b.kz"] == "111"

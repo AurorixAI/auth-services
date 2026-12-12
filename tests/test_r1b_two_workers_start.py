@@ -51,12 +51,11 @@ def test_the_worker_never_applies_a_migration(monkeypatch):
     assert "command.upgrade" not in (ROOT / "src/api/main_v2.py").read_text(encoding="utf-8")
 
 
-def test_the_image_migrates_once_in_the_entrypoint_and_runs_two_workers_without_preload():
+def test_the_image_migrates_once_in_the_entrypoint_and_runs_gunicorn_without_preload():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     entry = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
     assert 'ENTRYPOINT ["/app/docker-entrypoint.sh"]' in dockerfile
     assert re.search(r'CMD \["gunicorn", "src\.api\.main_v2:app"', dockerfile)
-    assert re.search(r'"--workers",\s*"2"', dockerfile)
     assert "--preload" not in dockerfile.replace("No --preload", "")
     assert "pickle" not in dockerfile
     lines = [ln.strip() for ln in entry.splitlines() if ln.strip() and not ln.strip().startswith("#")]

@@ -99,7 +99,10 @@ def _fail(reason: str, orgs, general: bool) -> None:
 
 
 def bump(org_ids: Iterable, general: bool = False) -> None:
-    """Raise the counters of the centres (and the general one), with the raises that failed before.  Never raises."""
+    """Raise the counters of the centres (and the general one), with the raises that failed before.  Never raises.
+
+    Known narrow race (accepted): thread A, after a successful send, clears the set of the pending centres; thread B has just added a FAILED raise of the same centre
+    in between -> it is wiped.  The consequence is bounded by the cache lifetime of the summaries (15 s)."""
     global _direct_blocked_until, _pending_general
     try:
         orgs = [str(o) for o in org_ids]

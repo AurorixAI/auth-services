@@ -3,7 +3,7 @@
 The compose files give the service its own Redis (``REDIS_URL``); ``redis`` is a declared dependency.
 A counter store must never take the service down with it, so:
 
-* connect/read timeouts are short (a dead Redis costs a request at most ~0.5 s, once; the ledger counters have their own client with 0.3 s and no retries);
+* connect/read timeouts are short (a dead Redis costs the first call at most ~1 s (0.5 s timeout, one retry without a pause), once; the ledger counters have their own client with 0.3 s and no retries);
 * after a failure the client is reported as absent (``None``) for ``RETRY_AFTER_FAILURE_SECONDS``, so
   callers run on their per-process in-memory fallback instead of paying the timeout on every request;
 * nothing here raises: callers get a client or ``None``.
@@ -79,10 +79,14 @@ def _make_client():
 
             from src.core.config import get_settings
 
+            from redis.backoff import NoBackoff
+            from redis.retry import Retry
+
             _client = redis.Redis.from_url(
                 get_settings().redis_url,
                 socket_connect_timeout=_SOCKET_TIMEOUT_SECONDS,
                 socket_timeout=_SOCKET_TIMEOUT_SECONDS,
+                retry=Retry(NoBackoff(), 1),    # one retry without a pause (the default of older redis-py: 10 with pauses = 2-7 s a call)
                 decode_responses=True,
             )
         except Exception as exc:  # noqa: BLE001 - any failure here means "no Redis"
