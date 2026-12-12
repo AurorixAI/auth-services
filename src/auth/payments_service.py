@@ -1167,7 +1167,10 @@ class PaymentService:
         rows = loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="tracked", light=True)
         fake = [SimpleNamespace(membership=SimpleNamespace(id=r[0]), student=SimpleNamespace(id=r[1], last_name=r[2], first_name=r[3]), group=SimpleNamespace(name=r[4])) for r in rows]
         fake.sort(key=self._sort_key(ps.BUCKET_ALL, False))
-        entries = loader.run([e.membership.id for e in fake[offset : offset + limit]])
+        page = [e.membership.id for e in fake[offset : offset + limit]]
+        students = {e.student.id for e in fake[offset : offset + limit]}
+        loader.load_facts(page + [e.membership.id for e in fake if e.student.id in students])      # READY1-FIX-B 12.1: the pauses of the OTHER participations of the student (``_load_left_days`` -> ``_holds_day``) are read as the full way reads them, in one call
+        entries = loader.run(page)
         if loader.chain_cut:
             return None
         return PaymentStatusPage(
