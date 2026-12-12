@@ -19,11 +19,19 @@ from src.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 WARN_EVERY_SECONDS = 60.0
+DIRECT_RETRY_SECONDS = 2.0        # READY1-FIX-B 12.3+: after a failed direct attempt the next one comes not sooner (a dead Redis costs the timeout of the client, 0.5 s, on EVERY write otherwise)
+ERROR_EVERY_SECONDS = 60.0
 Token = Tuple[str, str, str]      # (generation of the centre, general generation, business day)
 
 _lock = threading.Lock()
 _last_warning = float("-inf")
+_last_error = float("-inf")
+_direct_blocked_until = float("-inf")
 _local_caches: List[Callable[[], None]] = []
+
+
+def _now() -> float:
+    return time.monotonic()
 
 
 def key_prefix() -> str:
@@ -55,7 +63,7 @@ def clear_local_caches() -> None:
 def _warn(reason: str) -> None:
     """One WARNING a minute (LESSONS 248: a silent fallback must be seen, and a request must not write a line)."""
     global _last_warning
-    now = time.monotonic()
+    now = _now()
     with _lock:
         if now - _last_warning < WARN_EVERY_SECONDS:
             return
@@ -78,11 +86,31 @@ def read_token(org_id, day: str) -> Optional[Token]:
     return (mine or "0", general or "0", day)
 
 
+def _error(reason: str) -> None:
+    """One ERROR a minute: with a dead Redis every write fails, and a line per write would bury the log."""
+    global _last_error
+    now = _now()
+    with _lock:
+        if now - _last_error < ERROR_EVERY_SECONDS:
+            return
+        _last_error = now
+    logger.error("ledger summary cache: %s; the other process may serve a stale summary until its cache expires", reason)
+
+
+def _fail(reason: str) -> None:
+    _error(reason)
+    clear_local_caches()
+
+
 def bump(org_ids: Iterable, general: bool = False) -> None:
     """Raise the counters of the centres (and the general one).  Never raises."""
+    global _direct_blocked_until
     try:
         orgs = [str(o) for o in org_ids]
         if not orgs and not general:
+            return
+        if _now() < _direct_blocked_until:          # a direct attempt failed a moment ago: no new wait for the timeout, the failure way at once
+            _fail("Redis did not answer a moment ago: the attempt is not repeated for 2 s")
             return
         r = redis_client.get_redis_direct()         # READY1-FIX-B 12.3: past the «down» mark of the others (one failed read must not silence the raises of the next 15 s); the timeouts of the client are short
         if r is None:
@@ -95,8 +123,10 @@ def bump(org_ids: Iterable, general: bool = False) -> None:
         if general:
             pipe.incr(all_key())
         pipe.execute()
+        _direct_blocked_until = float("-inf")
     except Exception as exc:  # noqa: BLE001 - the data is saved already; a 500 now would be a lie
-        logger.error("ledger summary cache: the generation could not be raised (%s: %s); the other process may serve a stale summary until its cache expires", type(exc).__name__, exc)
+        _direct_blocked_until = _now() + DIRECT_RETRY_SECONDS
+        _error(f"the generation could not be raised ({type(exc).__name__}: {exc})")
         try:
             redis_client.mark_down(exc)
         except Exception:  # noqa: BLE001
@@ -105,5 +135,7 @@ def bump(org_ids: Iterable, general: bool = False) -> None:
 
 
 def reset_for_tests() -> None:
-    global _last_warning
+    global _last_warning, _last_error, _direct_blocked_until
     _last_warning = float("-inf")
+    _last_error = float("-inf")
+    _direct_blocked_until = float("-inf")

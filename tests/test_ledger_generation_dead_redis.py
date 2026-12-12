@@ -75,8 +75,6 @@ def test_twenty_writes_with_a_dead_redis_cost_one_timeout_not_twenty(monkeypatch
     assert spent < 1.0 + 0.5, spent                       # one timeout of 0.5 s, the other 19 writes at once ("not more than ~1 s above the usual")
     assert len(cleared) == 20                             # every write clears the cache of THIS process
     assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1     # ERROR once a minute, not on every write
-    clock[0] += 61
-    lg.bump(["org-1"]) if False else None
 
 
 def test_a_second_attempt_comes_after_two_seconds_and_the_error_again_after_a_minute(monkeypatch, clock, caplog):
