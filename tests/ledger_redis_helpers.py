@@ -52,6 +52,7 @@ def shared_redis(monkeypatch):
 
     fake = FakeRedis()
     monkeypatch.setattr(redis_client, "get_redis", lambda: fake)
+    monkeypatch.setattr(redis_client, "get_redis_direct", lambda: fake)
     monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
     monkeypatch.setattr(svc, "OPENINGS_SUMMARY_TTL_SECONDS", 30.0)
     svc._SUMMARY_CACHE.clear()

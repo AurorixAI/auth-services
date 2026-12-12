@@ -84,7 +84,7 @@ def bump(org_ids: Iterable, general: bool = False) -> None:
         orgs = [str(o) for o in org_ids]
         if not orgs and not general:
             return
-        r = redis_client.get_redis()
+        r = redis_client.get_redis_direct()         # READY1-FIX-B 12.3: past the «down» mark of the others (one failed read must not silence the raises of the next 15 s); the timeouts of the client are short
         if r is None:
             _warn("Redis is not available")
             clear_local_caches()

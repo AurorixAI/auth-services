@@ -30,9 +30,19 @@ def _now() -> float:
 
 def get_redis():
     """The shared client, or None while Redis is unavailable (callers fall back to process memory)."""
-    global _client
     if _now() < _down_until:
         return None
+    return _make_client()
+
+
+def get_redis_direct():
+    """The shared client WITHOUT the «down» pause (READY1-FIX-B 12.3): for a write that must be tried even right after a failure of another call (the counters of the generations of the ledger:
+    a skipped raise leaves the other process with a stale summary).  The timeouts of the client are the short ones above; ``None`` only when the client cannot be made."""
+    return _make_client()
+
+
+def _make_client():
+    global _client
     if _client is not None:
         return _client
     with _lock:

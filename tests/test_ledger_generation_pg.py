@@ -200,6 +200,7 @@ def test_redis_down_means_no_cache_and_one_warning(world, monkeypatch, caplog):
     svc._SUMMARY_CACHE.clear()
     monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
     monkeypatch.setattr(redis_client, "get_redis", lambda: BrokenRedis())
+    monkeypatch.setattr(redis_client, "get_redis_direct", lambda: BrokenRedis())
     c = owner(world)
     lg.reset_for_tests()                                         # the writes of the set-up above had their warning already
     with caplog.at_level(logging.WARNING):
@@ -220,6 +221,7 @@ def test_a_failing_counter_after_the_commit_never_raises_and_clears_the_local_ca
     from src.core import redis_client
 
     monkeypatch.setattr(redis_client, "get_redis", lambda: BrokenRedis())
+    monkeypatch.setattr(redis_client, "get_redis_direct", lambda: BrokenRedis())
     with caplog.at_level(logging.ERROR):
         r = c.post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 100_000, "paid_on": "2026-10-21", "method": "cash"})
     assert r.status_code == 201                                  # the payment is saved, the answer is not a 500
@@ -254,6 +256,7 @@ def real_redis(monkeypatch):
         else:
             pytest.fail("the Redis container did not answer in 30 s")
         monkeypatch.setattr(redis_client, "get_redis", lambda: client)
+        monkeypatch.setattr(redis_client, "get_redis_direct", lambda: client)
         monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
         yield SimpleClient(client, name)
     finally:
