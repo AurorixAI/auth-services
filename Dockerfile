@@ -53,6 +53,7 @@ RUN rm -rf tests/ .git/ .github/ *.md .env* Dockerfile* docker-compose*
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    WEB_CONCURRENCY=1 \
     PYTHONPATH=/app \
     APP_ENV=production
 
@@ -71,7 +72,6 @@ USER algo
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "src.api.main_v2:app", \
      "--worker-class", "uvicorn.workers.UvicornWorker", \
-     "--workers", "2", \
      "--bind", "0.0.0.0:8000", \
      "--timeout", "120", \
      "--keep-alive", "5", \

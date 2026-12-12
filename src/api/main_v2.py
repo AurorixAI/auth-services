@@ -83,6 +83,7 @@ async def lifespan(app: FastAPI):
     anyio.to_thread.current_default_thread_limiter().total_tokens = _get_settings().thread_pool_size
     from src.core import overload
     overload.warn_if_rule_broken()
+    overload.warn_if_workers_exceed_connections()    # READY1-FIX-B 13.1: WEB_CONCURRENCY x pools against max_connections
     from src.core import request_watch
     request_watch.WATCHDOG.start()                   # READY-1: the watchdog of requests that do not come back (a thread of its own, holds no lock)
 

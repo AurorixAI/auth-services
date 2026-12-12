@@ -72,6 +72,28 @@ def warn_if_rule_broken() -> Optional[str]:
     return text
 
 
+WORKER_CONNECTION_BUDGET = 90                             # of max_connections=100 of the database: the rest is for the sweep, the checks, the scripts
+
+
+def warn_if_workers_exceed_connections() -> Optional[str]:
+    """READY1-FIX-B 13.1: the number of gunicorn workers (``WEB_CONCURRENCY``, one process when it is not set or is junk) times the pool of one process
+    (``DB_POOL_SIZE + DB_MAX_OVERFLOW``) must stay within ``WORKER_CONNECTION_BUDGET``.  A warning, not a refusal (like the rule above)."""
+    import os
+
+    try:
+        workers = max(1, int((os.environ.get("WEB_CONCURRENCY") or "1").strip()))
+    except ValueError:
+        workers = 1
+    s = get_settings()
+    per_process = int(s.db_pool_size) + int(s.db_max_overflow)
+    total = workers * per_process
+    if total <= WORKER_CONNECTION_BUDGET:
+        return None
+    text = f"WEB_CONCURRENCY={workers} x (DB_POOL_SIZE + DB_MAX_OVERFLOW = {per_process}) = {total} connections, more than {WORKER_CONNECTION_BUDGET} of the 100 the database allows"
+    logger.warning("worker pools too big (the server starts anyway): %s - under a burst the database can refuse connections", text)
+    return text
+
+
 # ---------------------------------------------------------------------------------------------------------------------------- numbers for the log
 class Stats:
     """What the fuse saw since the last line of the log. No addresses, names or tokens - only counts."""
