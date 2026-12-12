@@ -65,6 +65,9 @@ def include_object(obj, name, type_, reflected, compare_to):
     return True
 
 
+MIGRATION_LOCK_KEY = 7320150212  # a fixed key of the advisory lock of the migrations of this service
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
     url = config.get_main_option("sqlalchemy.url")
@@ -94,18 +97,30 @@ def run_migrations_online() -> None:
         connect_args=utc_connect_args(config.get_main_option("sqlalchemy.url")),
     )
 
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            include_object=include_object,
-            compare_type=True,
-            compare_server_default=False,
-            render_as_batch=False,
-        )
+    # READY1-FIX-B 13.2: two containers on one database must not fight for the DDL - one session-level advisory lock on a connection of its own
+    # (outside the transaction of the migration) for the whole run; the second process waits, then finds the head and does nothing.
+    with connectable.connect() as lock_connection:
+        locked = lock_connection.dialect.name == "postgresql"
+        if locked:
+            lock_connection.exec_driver_sql("SELECT pg_advisory_lock(%d)" % MIGRATION_LOCK_KEY)
+            lock_connection.commit()
+        try:
+            with connectable.connect() as connection:
+                context.configure(
+                    connection=connection,
+                    target_metadata=target_metadata,
+                    include_object=include_object,
+                    compare_type=True,
+                    compare_server_default=False,
+                    render_as_batch=False,
+                )
 
-        with context.begin_transaction():
-            context.run_migrations()
+                with context.begin_transaction():
+                    context.run_migrations()
+        finally:
+            if locked:
+                lock_connection.exec_driver_sql("SELECT pg_advisory_unlock(%d)" % MIGRATION_LOCK_KEY)
+                lock_connection.commit()
 
 
 if context.is_offline_mode():
