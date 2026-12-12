@@ -10,6 +10,7 @@ Registered by ``src.core.database`` (imports it), so a script with ``Session(eng
 The list is built lazily (the models import this package).  A guard test scans the sources of the calculation and requires every model it reads to be here."""
 from __future__ import annotations
 
+import logging
 from typing import Optional, Set, Tuple
 
 from sqlalchemy import event
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from src.core import ledger_generation as lg
 
+logger = logging.getLogger(__name__)
 _KEY = "ledger_generation_marks"
 _NAMES = (
     # the money records, prices, stays, the journal of lessons (the first list of ``payments_service``)
@@ -76,23 +78,39 @@ def _mark(session: Session, orgs: Set[str], general: bool) -> None:
     marks["general"] = marks["general"] or general
 
 
+def _mark_general_after_failure(session: Session, where: str) -> None:
+    """READY1-FIX-B 12.2: the hook runs INSIDE a write that the person has made: an error here must not lose the write.  The centre is not known any more - the GENERAL counter is marked (every cache
+    of every process forgets), the error goes to the journal."""
+    logger.exception("ledger generations: the hook failed in %s; the general counter is marked, the write goes on", where)
+    try:
+        _mark(session, set(), True)
+    except Exception:  # noqa: BLE001 - nothing may leave the hook
+        logger.exception("ledger generations: the general mark could not be put either (%s)", where)
+
+
 def on_after_flush(session: Session, flush_context) -> None:
-    _mark(session, *writes_of(session))
+    try:
+        _mark(session, *writes_of(session))
+    except Exception:  # noqa: BLE001 - see ``_mark_general_after_failure``
+        _mark_general_after_failure(session, "after_flush")
 
 
 def on_orm_execute(state) -> None:
     """A statement past the flush (``session.execute(insert / update / delete)``, ``query.update()``, ``query.delete()``): the general counter."""
-    if state.is_select or not (state.is_insert or state.is_update or state.is_delete):
-        return
-    mapper = state.bind_arguments.get("mapper") if state.bind_arguments else None
-    models = ledger_models()
-    if mapper is not None:
-        hit = issubclass(mapper.class_, models)
-    else:
-        table = getattr(state.statement, "table", None)
-        hit = table is not None and any(table is m.__table__ for m in models)
-    if hit:
-        _mark(state.session, set(), True)
+    try:
+        if state.is_select or not (state.is_insert or state.is_update or state.is_delete):
+            return
+        mapper = state.bind_arguments.get("mapper") if state.bind_arguments else None
+        models = ledger_models()
+        if mapper is not None:
+            hit = issubclass(mapper.class_, models)
+        else:
+            table = getattr(state.statement, "table", None)
+            hit = table is not None and any(table is m.__table__ for m in models)
+        if hit:
+            _mark(state.session, set(), True)
+    except Exception:  # noqa: BLE001 - see ``_mark_general_after_failure``
+        _mark_general_after_failure(state.session, "do_orm_execute")
 
 
 def on_after_commit(session: Session) -> None:
