@@ -190,7 +190,7 @@ def test_the_block_of_the_teacher_after_the_lesson_is_given_back(pg_session, clo
 # ============================================================================================ the number of the queries
 class _Counter:
     def __init__(self, engine):
-        self.engine, self.n = engine, 0
+        self.engine, self.n, self.statements = engine, 0, []
 
     def __enter__(self):
         event.listen(self.engine, "before_cursor_execute", self._hook)
@@ -202,6 +202,7 @@ class _Counter:
     def _hook(self, conn, cursor, statement, params, context, executemany):
         if statement.lstrip()[:6].upper() in ("SELECT", "INSERT", "UPDATE", "DELETE"):
             self.n += 1
+            self.statements.append(" ".join(statement.split()))
 
 
 def test_the_lists_ask_the_database_no_more_than_before_plus_one(pg_session, clock):
@@ -214,11 +215,13 @@ def test_the_lists_ask_the_database_no_more_than_before_plus_one(pg_session, clo
     clock.set("2026-11-26 12:00")
     _held_late(w, g, people)
     before = {"pending": 24, "decided": 22, "all": 22, "summary": 12, "mine": 19}
-    seen = {}
+    seen, pair_reads = {}, {}
     for name, who, path, params in (("pending", "owner", "", {"status": "pending"}), ("decided", "owner", "", {"status": "decided"}), ("all", "owner", "", {"status": "all"}),
                                     ("summary", "owner", "/summary", {}), ("mine", "A", "/mine", {})):
         with _Counter(w.db.get_bind()) as c:
             assert client(w, who).get(f"{SUB}{path}", params=params).status_code == 200
         seen[name] = c.n
-    room = {"mine": 2, "pending": 2, "all": 2}          # LEDGER-FREEZE Д1: the lists that carry the counters of the badge read the waiting series too (+2 statements, a constant - not per row; measured pending 26, all 24); С10.2: the block of the teacher reads the window of the centre once (``canWithdraw``): +1 more, a constant (not per row) - measured 21
+        pair_reads[name] = sum("FROM membership_transfers JOIN student_groups" in q for q in c.statements)
+    room = {"mine": 2, "pending": 3, "all": 3}          # READY1-FIX-B 3.4: +1 постоянный запрос пар групп, связанных переводами (пачки загрузчика); LEDGER-FREEZE Д1: the lists that carry the counters of the badge read the waiting series too (+2 statements, a constant - not per row; measured pending 26, all 24); С10.2: the block of the teacher reads the window of the centre once (``canWithdraw``): +1 more, a constant (not per row) - measured 21
     assert {k: v <= before[k] + room.get(k, 1) for k, v in seen.items()} == {k: True for k in before}, (seen, before)
+    assert {k: pair_reads[k] for k in ("pending", "decided", "all", "summary")} == {"pending": 1, "decided": 1, "all": 1, "summary": 1}, pair_reads   # the query of the pairs of groups: once per list, not per row

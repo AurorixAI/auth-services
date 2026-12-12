@@ -6,6 +6,7 @@
 from datetime import date
 
 import pytest
+from sqlalchemy import event
 
 from src.auth import billing_ledger as bl
 from src.auth import ledger_service as ls
@@ -192,3 +193,19 @@ def test_a_chain_of_transfers_is_the_same_and_a_chain_longer_than_eight_goes_the
         same_as_slice(world, ref, 1, offset)
     same_as_slice(world, ref, 50, 0)
     assert bool(loads) is fallback, (groups, len(loads))
+
+
+def test_a_page_of_the_all_tab_reads_the_prices_exactly_once(world, fixed_today):
+    # hand: ONE load of the facts per request -> group_prices and membership_price_overrides are each selected once (before: twice, the second load_facts re-read the prices)
+    big_world(world, fixed_today)
+    statements = []
+    engine = world.db.get_bind()
+    listener = lambda conn, cur, stmt, *a: statements.append(" ".join(stmt.split()))
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        page = get(world, limit=50)
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert len(page["items"]) == 50
+    reads = {t: sum(q.upper().startswith("SELECT") and f"FROM {t}" in q for q in statements) for t in ("group_prices", "membership_price_overrides")}
+    assert reads == {"group_prices": 1, "membership_price_overrides": 1}, reads
