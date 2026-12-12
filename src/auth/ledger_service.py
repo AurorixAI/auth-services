@@ -1597,9 +1597,11 @@ class LedgerLoader:
 
     # ---------------------------------------------------------------- results
 
-    def run(self, ids: Sequence[UUID]) -> List[MembershipLedger]:
-        """Facts -> ledgers of ``ids`` (in order); ids that do not exist are skipped."""
-        self.load_facts(ids)
+    def run(self, ids: Sequence[UUID], *, also: Iterable[UUID] = ()) -> List[MembershipLedger]:
+        """Facts -> ledgers of ``ids`` (in order); ids that do not exist are skipped.
+
+        ``also``: more memberships whose facts are needed in the same single load (no second ``load_facts`` -> no second prices read); ledgers are built for ``ids`` only."""
+        self.load_facts([*ids, *also])
         out: List[MembershipLedger] = []
         for mid in ids:
             if mid not in self.members:
