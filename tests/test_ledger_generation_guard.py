@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 pytestmark = pytest.mark.time_limit(120)
 ROOT = Path(__file__).resolve().parents[1]
 READ_CALLS = {"query", "select", "join", "outerjoin", "add_columns", "with_entities", "exists"}
-SCANNED = ("ledger_service", "billing_ledger", "pricing", "recalc_issued", "membership_periods", "payments_files")
+SCANNED = ("ledger_service", "billing_ledger", "pricing", "recalc_issued", "membership_periods", "payments_files", "payments_views")      # READY1-FIX-B 12.4: + the views of the rows
+SCANNED_FUNCTIONS = (("payments_service", "_counted_lesson_dates"), ("openings_service", "_table"))      # READY1-FIX-B 12.4: the counted lessons and the table of the openings read the journal too
 
 
 def _model_names():
@@ -46,12 +47,27 @@ def read_models():
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_preload_schedule_data":
             found |= {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in models}
+    for module, function in SCANNED_FUNCTIONS:
+        scanned = [n for n in ast.walk(ast.parse((ROOT / f"src/auth/{module}.py").read_text(encoding="utf-8"))) if isinstance(n, ast.FunctionDef) and n.name == function]
+        assert scanned, f"{module}.{function} is not found: the scan of the guard must follow the code"
+        for node in scanned:
+            found |= _read_by(node, models)
     return found
 
 
 def test_the_scan_sees_the_known_readers():
     found = read_models()
     assert {"StudentPayment", "OrgDayOff", "GroupScheduleOverride", "StudentPaymentFile", "OrgMoneyAudit", "LessonSubstitutionRequest"} <= found, sorted(found)
+    assert {"GroupAttendance"} <= found                            # read by ``_counted_lesson_dates`` (12.4)
+
+
+def test_the_scan_follows_the_added_readers_of_12_4():
+    import ast
+
+    for module, function in SCANNED_FUNCTIONS:
+        tree = ast.parse((ROOT / f"src/auth/{module}.py").read_text(encoding="utf-8"))
+        assert any(isinstance(n, ast.FunctionDef) and n.name == function for n in ast.walk(tree)), (module, function)
+    assert "payments_views" in SCANNED
 
 
 def test_every_model_the_ledger_reads_is_in_the_hook():

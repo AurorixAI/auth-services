@@ -597,7 +597,15 @@ class LedgerLoader:
 
     # ---------------------------------------------------------------- selecting
 
-    def select(
+    def select(self, **filters: Any) -> List[Any]:
+        """The ids of the memberships a list needs (see ``_scope_query`` for the filters), in a deterministic order."""
+        return [row[0] for row in self._scope_query(**filters).all()]
+
+    def select_light(self, **filters: Any) -> List[Any]:
+        """READY1-FIX-B 4.2: the same filters as ``select``, with what the sort key of a list needs: ``(membership id, student id, last name, first name, group name)``."""
+        return self._scope_query(**filters).add_columns(Student.id, Student.last_name, Student.first_name, Group.name).all()
+
+    def _scope_query(
         self,
         *,
         membership_id: Optional[UUID] = None,
@@ -608,9 +616,8 @@ class LedgerLoader:
         teacher_id: Optional[UUID] = None,
         search: Optional[str] = None,
         scope: str = "tracked",
-        light: bool = False,
-    ) -> List[Any]:
-        """The ids of the memberships a list needs, in a deterministic order.
+    ):
+        """The query of the memberships a list needs (the ONE place of the filters of ``select`` and ``select_light``); the first column is the membership id.
 
         ``tracked``: active memberships of active groups of students who are not archived (the status lists);
         ``all``: those plus every membership that still matters for the money (a stay since the accounting start, or any
@@ -664,9 +671,7 @@ class LedgerLoader:
                     Student.display_id.ilike(pattern, escape="\\"),
                 )
             )
-        if light:      # READY1-FIX-B 4.2: the same filters, with what the sort key of a list needs (membership, student, last / first name, group name)
-            return query.add_columns(Student.id, Student.last_name, Student.first_name, Group.name).all()
-        return [row[0] for row in query.all()]
+        return query
 
     # ---------------------------------------------------------------- loading the facts
 

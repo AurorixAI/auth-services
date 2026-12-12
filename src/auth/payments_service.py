@@ -1164,7 +1164,7 @@ class PaymentService:
         A row depends on the other participations only through the chain of its transfers (read to the end, or ``chain_cut``) and on the other participations of its student (read from the base for every
         student of the page, ``_load_left_days``); if the chain was cut at MAX_TRANSFER_HOPS the answer is not trusted: None = the whole request goes the full way with a fresh loader."""
         loader = self._loader(org_id)
-        rows = loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="tracked", light=True)
+        rows = loader.select_light(group_id=group_id, teacher_id=teacher_id, search=search, scope="tracked")
         fake = [SimpleNamespace(membership=SimpleNamespace(id=r[0]), student=SimpleNamespace(id=r[1], last_name=r[2], first_name=r[3]), group=SimpleNamespace(name=r[4])) for r in rows]
         fake.sort(key=self._sort_key(ps.BUCKET_ALL, False))
         page = [e.membership.id for e in fake[offset : offset + limit]]
