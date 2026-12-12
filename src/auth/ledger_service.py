@@ -577,9 +577,11 @@ class LedgerLoader:
         self._centre: Dict[UUID, bool] = {}        # PAY-DUE: student id -> he is in the centre (see ``in_centre``)
         self._schedule: Optional[Any] = None          # the one-off lessons and overrides of the groups in ``_scheduled`` (it grows with every portion, see ``_occurrences``)
         self._scheduled: Set[UUID] = set()
+        self._schedule_seen: Tuple[int, int] = (-1, -1)          # (members, other groups) the last pass of ``_read_schedule`` walked over
         self.other_groups: Dict[UUID, Group] = {}          # the groups of the other memberships of the students (Р-10: where they left a day), not loaded as facts
         self._moved_one_offs: Dict[Any, Set[Tuple[str, str]]] = {}   # group id -> keys (loaded per group, the loader's groups grow)
         self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
+        self._template_memo: Dict[Any, Any] = {}      # READY1-FIX-B 4.4: the patterns of the windows of this loader (``sc.composition_of``); lives and dies with the loader
         self._audited: Set[UUID] = set()
         self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]]]] = {}
         self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
@@ -958,6 +960,9 @@ class LedgerLoader:
         """The one-off lessons and the overrides of the loader's groups are read once (and again for the groups of a later portion)."""
         from .service import AuthService  # lazy: service is heavy
 
+        seen = (len(self.members), len(self.other_groups))          # both only grow (a portion, ``_load_batch`` / the groups of the other memberships): the same size = the same members
+        if group.id in self._scheduled and seen == self._schedule_seen:          # READY1-FIX-B 4.4: the group is read and nobody came since the last pass - no walk over the members
+            return
         todo = [gid for gid in {g.id for _, _, g, _ in self.members.values()} | set(self.other_groups) | {group.id} if gid not in self._scheduled]
         if todo:            # Д-4: the loader is run in portions (the night reconciliation: 150 memberships at a time) - the groups of a later portion are read too, with their one-offs and overrides
             low = self.settings.accounting_start - timedelta(days=62)
@@ -969,6 +974,7 @@ class LedgerLoader:
                 self._schedule.one_offs.update(found.one_offs)
                 self._schedule.overrides.update(found.overrides)
             self._scheduled.update(todo)
+        self._schedule_seen = seen          # after the read: a failed read leaves the next ask to walk again
 
     def _occurrences(self, group: Group, start: date, end: date, *, pattern: bool = False) -> List[Dict[str, Any]]:
         """The resolved lessons of ``group`` in ``start .. end`` (cancelled ones included; ``pattern=True``: the FULL schedule pattern, the ``validFrom`` of the slots ignored)."""
@@ -1141,7 +1147,7 @@ class LedgerLoader:
         key = ("composition", group.id, moment, closed_at)
         if key not in self._lesson_days_cache:
             self._lesson_days_cache[key] = sc.composition_of(
-                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start)
+                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start, self._template_memo, group.id)
         return self._lesson_days_cache[key]
 
     def composition_on(self, group: Group, stays: Sequence[bl.Stay], day: date) -> bl.Composition:

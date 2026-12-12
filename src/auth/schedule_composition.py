@@ -84,9 +84,11 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
 
 
 def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[datetime], lessons: Callable[[date, date, bool, bool], Sequence[Dict[str, Any]]],
-                   start_of: Callable[[Dict[str, Any]], Optional[datetime]], occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]]) -> bl.Composition:
+                   start_of: Callable[[Dict[str, Any]], Optional[datetime]], occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]],
+                   shared: Optional[Dict[Any, Any]] = None, group_key: Any = None) -> bl.Composition:
     """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it).  ``lessons(a, b, regular, pattern)`` = the lessons of the
-    group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload."""
+    group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload.
+    ``shared`` + ``group_key``: the memory of ONE loader (never of a module, never between requests) - the pattern of a window is worked out once for the same group, window, kept slots and their stops / known revisions (the answer is a tuple)."""
     empty = closed_at is not None and facts.first_recorded is not None and closed_at < facts.first_recorded      # А1.3: every stay closed before the first slot was written down - the group had no schedule for him
     ids = facts.ids
     kept = {s.lesson_id for s in facts.slots if not empty and (s.original or s.recorded_at <= moment)}
@@ -106,14 +108,25 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
             memo["template", a, b, regular] = _template(a, b, regular)
         return memo["template", a, b, regular]
 
-    def _template(a: date, b: date, regular: bool) -> List[Tuple[date, Optional[datetime]]]:
+    state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
+
+    def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
+        if lesson_id not in state:
+            state[lesson_id] = (_stop_at(facts.stops.get(lesson_id, ()), moment), [r for r in facts.revisions.get(lesson_id, ()) if (r.created_at or datetime.min) <= moment])
+        return state[lesson_id]
+
+    def _template(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
+        key = None
+        if shared is not None:          # the same group, window and kept slots with the same stops and the same known revisions give the same lessons (the revisions known only grow with the moment: their number says which)
+            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, known_of(s.lesson_id)[0], len(known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
+            if key in shared:
+                return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
         for slot in facts.slots:
             if slot.lesson_id not in kept:
                 continue
             begin = None if slot.original else date.fromisoformat(slot.valid_from)
-            stop = _stop_at(facts.stops.get(slot.lesson_id, ()), moment)
-            known = [r for r in facts.revisions.get(slot.lesson_id, ()) if (r.created_at or datetime.min) <= moment]
+            stop, known = known_of(slot.lesson_id)
             day = a if begin is None else max(a, begin)
             while day <= b:
                 if stop is None or day.isoformat() < stop:
@@ -123,7 +136,10 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
                 day += timedelta(days=1)
         if not regular:         # a cell that began before ``REGULAR_SCHEDULE_FROM`` counts the ordinary one-off lessons in the denominator, as before (they are no slot)
             found.extend((date.fromisoformat(item["occurrenceDate"]), start_of(item)) for item in lessons(a, b, False, True) if item.get("isOneOff"))
-        return sorted(found, key=lambda x: (x[0], x[1] or datetime.min))
+        answer = tuple(sorted(found, key=lambda x: (x[0], x[1] or datetime.min)))
+        if key is not None:
+            shared[key] = answer
+        return answer
 
     return bl.Composition(holds=holds, starts=real, pattern=template)
 
