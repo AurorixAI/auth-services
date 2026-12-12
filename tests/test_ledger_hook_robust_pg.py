@@ -58,17 +58,29 @@ def test_a_broken_classification_of_a_statement_does_not_break_the_write_and_rai
 
 def test_bump_raises_the_counter_while_redis_is_marked_down_but_alive(monkeypatch):
     assert REAL_DIRECT is not None, "redis_client.get_redis_direct is missing"
-    fake = FakeRedis()
-    monkeypatch.setattr(redis_client, "_client", fake)
+    shared, direct = BrokenRedis(), FakeRedis()                # the shared client must NOT be touched; the direct one has its own client
+    monkeypatch.setattr(redis_client, "_client", shared)
     monkeypatch.setattr(redis_client, "_down_until", time.monotonic() + 600)       # one failure a second ago: ``get_redis`` says «no Redis» for 15 s
+    monkeypatch.setattr(redis_client, "_direct_client", direct)
     monkeypatch.setattr(redis_client, "get_redis_direct", REAL_DIRECT)
+    assert redis_client.get_redis() is None                    # the shared path is really «down»
     lg.bump(["org-1"], True)
-    assert generations(fake, "org-1") == (1, 1)
+    assert generations(direct, "org-1") == (1, 1)              # the centre counter and the general one are raised through the direct client
 
 
 def test_bump_never_raises_when_the_direct_call_fails_too(monkeypatch, caplog):
     assert REAL_DIRECT is not None, "redis_client.get_redis_direct is missing"
     monkeypatch.setattr(redis_client, "get_redis_direct", lambda: BrokenRedis())
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.WARNING):
         lg.bump(["org-1"], False)                                # no exception
-    assert any(r.levelno >= logging.ERROR for r in caplog.records)
+        lg.bump(["org-1"], False)                                # inside the retry interval: the failure way, no second line
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING and "ledger" in r.getMessage().lower()]
+    assert len(warnings) == 1                                    # one WARNING an interval (``_warn``)
+    assert lg._pending_orgs == {"org-1"} and lg._pending_general is False       # the raise is kept for later
+    # the next successful attempt (the interval over) sends it, with the raise of ANOTHER centre
+    fake = FakeRedis()
+    monkeypatch.setattr(lg, "_direct_blocked_until", float("-inf"))
+    monkeypatch.setattr(redis_client, "get_redis_direct", lambda: fake)
+    lg.bump(["org-2"], True)
+    assert generations(fake, "org-1") == (1, 1) and generations(fake, "org-2") == (1, 1)
+    assert not lg._pending_orgs and lg._pending_general is False
