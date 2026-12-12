@@ -28,6 +28,7 @@ from .substitution_schemas import (
     DecideRequest,
     LessonExamBinding,
     LessonAccessOut,
+    LessonScopeOut,
     LessonMoveCheckOut,
     LessonMoveRequest,
     LessonRestoreOut,
@@ -107,6 +108,14 @@ def my_substitution_requests(
 ):
     """Мои запросы и уроки, где меня назначили заменяющим.  W1 round 2: only a teacher leads lessons, so for an owner / admin everything is empty (they ask nothing and are nobody's substitute)."""
     return _subs(db).mine(user["org_id"], user["user_id"], status, past_days)
+
+
+@router.get("/org/substitutions/lesson-scope", response_model=LessonScopeOut)
+def my_lesson_scope(user: dict = Depends(_member), db: Session = Depends(get_db)):
+    """READY1-FIX-B 11.1 (для exam-service, только чтение): все уроки, где вызывающий — заменяющий, по правилу `lesson-access` (одна функция окна и отбора), одним запросом.  Право — как у `mine`."""
+    from .lesson_substitutions import lesson_scope
+
+    return lesson_scope(_svc(db), user["org_id"], user["user_id"])
 
 
 @router.get("/org/substitutions/colleagues", response_model=list[ColleagueOut])

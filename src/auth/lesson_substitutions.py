@@ -2237,23 +2237,38 @@ def moved_one_off_keys(db, group_ids: Iterable[Any]) -> Set[Tuple[str, str]]:
 # ======================================================================================================================
 # D-1: what exam-service may ask about a substitute
 # ======================================================================================================================
+def open_assignments(db, org_id: Any, actor_id: Any, group_id: Any = None):
+    """READY1-FIX-B 11.1: the ONE rule of «the lessons where the actor is the substitute and that are open to him» (``lesson_access`` and ``lesson_scope`` read it, they must never differ): the live
+    assignments (``cancelled_at IS NULL``) of the actor in the groups of the centre, from the day ``today - access`` (``teacher_lesson_window_start`` of the access window of the centre: max(7, the
+    window)); no other filter (an archived group, a far future stay).  ``group_id`` narrows it to one group.  The query, ordered by date and lesson id."""
+    from .ops_rules import teacher_lesson_window_start
+
+    window_from = teacher_lesson_window_start(bc.business_today(), CentrePolicy.of(db, org_id).access_days).isoformat()
+    query = (
+        db.query(LessonTeacherAssignment)
+        .join(Group, Group.id == LessonTeacherAssignment.group_id)
+        .filter(Group.org_id == org_id, LessonTeacherAssignment.teacher_id == _uuid(actor_id), LessonTeacherAssignment.cancelled_at.is_(None),
+                LessonTeacherAssignment.lesson_date >= window_from)
+    )
+    if group_id is not None:
+        query = query.filter(LessonTeacherAssignment.group_id == group_id)
+    return query.order_by(LessonTeacherAssignment.lesson_date, LessonTeacherAssignment.lesson_id, LessonTeacherAssignment.group_id)
+
+
+def lesson_scope(svc, org_id: Any, actor_id: Any) -> Dict[str, Any]:
+    """READY1-FIX-B 11.1: ALL the lessons the actor substitutes in, by the rule of ``lesson_access`` (``open_assignments``), in ONE read and with no write: what the summary of exams asks instead of a
+    ``lesson-access`` per group.  No name of a group or of a person: the group id, the lesson id and the date."""
+    return {"lessons": [{"groupId": str(a.group_id), "lessonId": a.lesson_id, "lessonDate": a.lesson_date} for a in open_assignments(svc.db, org_id, actor_id).all()]}
+
+
 def lesson_access(svc, org_id: Any, actor_id: Any, group_id: Any) -> Dict[str, Any]:
     """The group (name, grade) and ONLY the lessons the actor substitutes in (active assignments with ``lesson_date >= today - 7``): nothing about the roster, the journal or
     the other lessons.  403 for anybody who has no such lesson (the group teacher goes through the group page, the managers see every group)."""
-    from .ops_rules import teacher_lesson_window_start
-
     gid, actor = _uuid(group_id), _uuid(actor_id)
     group = svc.db.query(Group).filter(Group.id == gid, Group.org_id == org_id).first() if gid else None
     if group is None:
         raise not_found("GROUP_NOT_FOUND", "Группа не найдена")
-    window_from = teacher_lesson_window_start(bc.business_today(), CentrePolicy.of(svc.db, org_id).access_days).isoformat()
-    rows = (
-        svc.db.query(LessonTeacherAssignment)
-        .filter(LessonTeacherAssignment.group_id == group.id, LessonTeacherAssignment.teacher_id == actor, LessonTeacherAssignment.cancelled_at.is_(None),
-                LessonTeacherAssignment.lesson_date >= window_from)
-        .order_by(LessonTeacherAssignment.lesson_date, LessonTeacherAssignment.lesson_id)
-        .all()
-    )
+    rows = open_assignments(svc.db, org_id, actor, group.id).all()
     if not rows:
         raise forbidden("NOT_LESSON_TEACHER", "В этой группе у вас нет замены")
     teacher = svc.db.query(User).filter(User.id == group.teacher_id).first() if group.teacher_id else None

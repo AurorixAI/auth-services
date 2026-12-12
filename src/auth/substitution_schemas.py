@@ -613,6 +613,18 @@ class LessonAccessLesson(BaseModel):
     lessonDate: str
 
 
+class LessonScopeLesson(BaseModel):
+    groupId: str
+    lessonId: str
+    lessonDate: str
+
+
+class LessonScopeOut(BaseModel):
+    """READY1-FIX-B 11.1: all the lessons where the caller is the substitute, by the rule of ``lesson-access`` (the group id, the lesson id and the date - nothing else)."""
+
+    lessons: List[LessonScopeLesson] = Field(default_factory=list)
+
+
 class LessonAccessOut(BaseModel):
     """What exam-service may ask a substitute about: the group (name, grade) and ONLY the lessons he substitutes in."""
 
