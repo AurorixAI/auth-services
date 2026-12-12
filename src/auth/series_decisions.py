@@ -15,9 +15,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_
+from sqlalchemy.orm import aliased
 from sqlalchemy.orm.attributes import flag_modified  # noqa: F401  (kept for the callers that edit the schedule in the same transaction)
 
-from src.models.auth import Group, GroupAttendance, LessonSeriesDecision, OrgMoneyAudit, OrganizationMember, StudentGroup, StudentGroupPeriod, User
+from src.models.auth import Group, GroupAttendance, LessonSeriesDecision, MembershipTransfer, OrgMoneyAudit, OrganizationMember, StudentGroup, StudentGroupPeriod, User
 
 from . import billing_ledger as bl
 from . import business_clock as bc
@@ -129,32 +130,82 @@ class SeriesDecisions:
     @staticmethod
     def _pieces_of(loader: Any, group: Group, slots: List[str]) -> Dict[str, List[Tuple[List[date], List[Tuple[int, int]]]]]:
         """``{slot: pieces}`` of several series of ONE group from ONE pass of its book."""
-        out: Dict[str, List[Tuple[List[date], List[Tuple[int, int]]]]] = {slot: [] for slot in slots}
-        for entry in loader.run(loader.select(group_id=group.id, scope="tracked")):
-            for slot in slots:
+        found = SeriesDecisions._pieces_of_groups(loader, [(group, slots)])
+        return {slot: found[(group.id, slot)] for slot in slots}
+
+    @staticmethod
+    def _pieces_of_groups(loader: Any, wanted: List[Tuple[Group, List[str]]]) -> Dict[Tuple[Any, str], List[Tuple[List[date], List[Tuple[int, int]]]]]:
+        """``{(group id, slot): pieces}`` of the series of SEVERAL groups from ONE pass of ONE loader (the groups are not linked by a transfer - ``_batches``; the assumptions of the loader are registered before the read)."""
+        slots_of = {group.id: slots for group, slots in wanted}
+        out: Dict[Tuple[Any, str], List[Tuple[List[date], List[Tuple[int, int]]]]] = {(group.id, slot): [] for group, slots in wanted for slot in slots}
+        for entry in loader.run(loader.select(group_ids=list(slots_of), scope="tracked")):
+            gid = entry.group.id
+            for slot in slots_of.get(gid, ()):
                 mine = [(s, [i for i, of in enumerate(s.of_series) if of == slot]) for s in entry.ledger.segments if s.kind == "series"]
                 mine = [(s, idx) for s, idx in mine if idx]
                 if mine:
-                    out[slot].append((sorted(s.days[i] for s, idx in mine for i in idx), [(s.price.amount, s.amount) for s, _ in mine]))
+                    out[(gid, slot)].append((sorted(s.days[i] for s, idx in mine for i in idx), [(s.price.amount, s.amount) for s, _ in mine]))
         return out
+
+    def _batches(self, org_id: Any, group_ids: List[Any]) -> List[List[Any]]:
+        """READY1-FIX-B 3.4: the groups that may share ONE loader.  A transfer links two groups (and, through the next transfer, a third): the loader reads the linked memberships and the assumption of a series of one group would be
+        applied to the other (``ledger_service.series_rows``), so the groups of one linked set are never in the same batch - the i-th group of every set goes to the i-th batch (a set of one group: always the first).  The links are read in ONE query."""
+        parent: Dict[Any, Any] = {}
+
+        def root(x: Any) -> Any:
+            parent.setdefault(x, x)
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        src, dst = aliased(StudentGroup), aliased(StudentGroup)
+        for a, b in (self.db.query(src.group_id, dst.group_id).select_from(MembershipTransfer).join(src, src.id == MembershipTransfer.from_membership_id)
+                     .join(dst, dst.id == MembershipTransfer.to_membership_id).filter(MembershipTransfer.org_id == org_id).distinct()):
+            parent[root(a)] = root(b)
+        batches: List[List[Any]] = []
+        seen: Dict[Any, int] = {}
+        for gid in group_ids:
+            r = root(gid)
+            n = seen.get(r, 0)
+            seen[r] = n + 1
+            if n == len(batches):
+                batches.append([])
+            batches[n].append(gid)
+        return batches
 
     def pairs_of_group(self, org_id: Any, group: Group, slots: List[str]) -> Dict[str, Tuple[int, List[date]]]:
         """The pairs «student - lesson» of the series ``slots`` of ``group`` (the lesson is OUTSIDE the composition of the period of the student - the very predicate of the payroll, ``bl.outside_composition``): ``{slot id: (how many
         students, the dates)}`` for the slots that have a pair.  ONE pass of the book of the whole group for all its slots (every one is read as «платно» since always).  The lessons are looked for in the periods the book itself has
         (no window of a fixed number of days: a pause of up to a year lengthens a period of «свой месяц»): the regular lessons of the slot, the copies of a move and the make-ups of it that the centre did not cancel."""
-        loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), series_assume={(group.id, slot): LONG_AGO for slot in slots})
-        students: Dict[str, set] = {slot: set() for slot in slots}
-        found: Dict[str, set] = {slot: set() for slot in slots}
-        for entry in loader.run(loader.select(group_id=group.id, scope="all")):
-            for seg in entry.ledger.segments:
-                if seg.kind != "period" or not seg.days:
+        found = self.pairs_of_groups(org_id, [(group, slots)])
+        return {slot: pair for (_gid, slot), pair in found.items()}
+
+    def pairs_of_groups(self, org_id: Any, wanted: List[Tuple[Group, List[str]]]) -> Dict[Tuple[Any, str], Tuple[int, List[date]]]:
+        """``pairs_of_group`` of SEVERAL groups: ``{(group id, slot): (students, dates)}``.  The groups that no transfer links share ONE loader (the assumptions of all of them are given to it BEFORE the read); the linked ones are read one by one
+        (``_batches``): the result of every group is the one it has read by itself."""
+        by_id = {group.id: (group, slots) for group, slots in wanted}
+        out: Dict[Tuple[Any, str], Tuple[int, List[date]]] = {}
+        for batch in self._batches(org_id, list(by_id)):
+            loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), series_assume={(gid, slot): LONG_AGO for gid in batch for slot in by_id[gid][1]})
+            students: Dict[Tuple[Any, str], set] = {(gid, slot): set() for gid in batch for slot in by_id[gid][1]}
+            found: Dict[Tuple[Any, str], set] = {key: set() for key in students}
+            for entry in loader.run(loader.select(group_ids=batch, scope="all")):
+                gid = entry.group.id
+                if gid not in by_id or gid not in batch:
                     continue
-                inside = set(seg.days)
-                for lesson in loader.series_lessons(group, min(seg.days), max(seg.days)):
-                    if lesson.series_id in students and lesson.day in inside and bl.outside_composition(seg, lesson.series_id):
-                        students[lesson.series_id].add(entry.membership.id)
-                        found[lesson.series_id].add(lesson.day)
-        return {slot: (len(students[slot]), sorted(found[slot])) for slot in slots if students[slot]}
+                group = by_id[gid][0]
+                for seg in entry.ledger.segments:
+                    if seg.kind != "period" or not seg.days:
+                        continue
+                    inside = set(seg.days)
+                    for lesson in loader.series_lessons(group, min(seg.days), max(seg.days)):
+                        key = (gid, lesson.series_id)
+                        if key in students and lesson.day in inside and bl.outside_composition(seg, lesson.series_id):
+                            students[key].add(entry.membership.id)
+                            found[key].add(lesson.day)
+            out.update({key: (len(students[key]), sorted(found[key])) for key in students if students[key]})
+        return out
 
     # ================================================================================================ the list «ждут решения»
     def _waiting(self, org_id: Any) -> List[Tuple[LessonSeriesDecision, Group, int, List[date]]]:
@@ -171,9 +222,7 @@ class SeriesDecisions:
         for row, group in rows:
             by_group.setdefault(group.id, []).append(row)
             groups[group.id] = group
-        found: Dict[Tuple[Any, str], Tuple[int, List[date]]] = {}
-        for gid, mine in by_group.items():
-            found.update({(gid, slot): pair for slot, pair in self.pairs_of_group(org_id, groups[gid], [r.lesson_id for r in mine]).items()})
+        found = self.pairs_of_groups(org_id, [(groups[gid], [r.lesson_id for r in mine]) for gid, mine in by_group.items()])
         shown = [(row, groups[row.group_id], *found[(row.group_id, row.lesson_id)]) for rows_of in by_group.values() for row in rows_of if (row.group_id, row.lesson_id) in found]
         shown.sort(key=lambda x: (x[0].added_at, str(x[0].id)))
         return shown
@@ -215,17 +264,16 @@ class SeriesDecisions:
         """The pieces of the book for the cards of the list, ONE pass of the book of a group for the series that wait («если платно сейчас», all of them assumed paid from ``now``) and one for the series already decided «платно» (what is
         really charged): the cost of the list grows with the groups, not with the series."""
         out: Dict[Tuple[Any, str], List[Tuple[List[date], List[Tuple[int, int]]]]] = {}
-        by_group: Dict[Any, Dict[bool, List[LessonSeriesDecision]]] = {}
+        kinds: Dict[bool, Dict[Any, List[LessonSeriesDecision]]] = {}
         groups: Dict[Any, Group] = {}
         for row, group, _count, _dates in shown:
             if row.students != FREE:
-                by_group.setdefault(group.id, {}).setdefault(row.students == PAID, []).append(row)
+                kinds.setdefault(row.students == PAID, {}).setdefault(group.id, []).append(row)
                 groups[group.id] = group
-        for gid, kinds in by_group.items():
-            for is_paid, rows in kinds.items():
-                loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), **({} if is_paid else {"series_assume": {(gid, r.lesson_id): now for r in rows}}))
-                found = self._pieces_of(loader, groups[gid], [r.lesson_id for r in rows])
-                out.update({(gid, slot): pieces for slot, pieces in found.items()})
+        for is_paid, by_group in kinds.items():          # one kind of assumption per loader (none for the decided ones, «from now» for the waiting ones)
+            for batch in self._batches(org_id, list(by_group)):
+                loader = ls.LedgerLoader(self.db, str(org_id), bc.business_today(), **({} if is_paid else {"series_assume": {(gid, r.lesson_id): now for gid in batch for r in by_group[gid]}}))
+                out.update(self._pieces_of_groups(loader, [(groups[gid], [r.lesson_id for r in by_group[gid]]) for gid in batch]))
         return out
 
     def _card_calc(self, org_id: Any, group: Group, row: LessonSeriesDecision, pair_dates: List[date], now: datetime, money: bool, pieces: Optional[List[Tuple[List[date], List[Tuple[int, int]]]]] = None) -> Dict[str, Any]:

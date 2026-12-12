@@ -586,6 +586,9 @@ class LedgerLoader:
         self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
         self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
         self._loaded: Set[UUID] = set()
+        self._series_facts: Dict[UUID, Set[Tuple[str, str]]] = {}      # READY1-FIX-B 3.4: group id -> {(day, lesson id)} the centre cancelled (``_series_cancelled``)
+        self._series_copies: Dict[UUID, Tuple[Set[str], List[Tuple[str, str]], List[Tuple[str, str]]]] = {}      # group id -> (the slots read, the make-ups, the copies of a move) of the slots read so far (``_copies_of_slots``)
+        self._days_off_all: Optional[List[Tuple[date, date, datetime]]] = None      # the live days off of the centre (``_days_off``)
         self._links_at: Dict[Tuple[UUID, Any], Dict[UUID, MembershipTransfer]] = {}      # (student, instant) -> the links loaded so far
         self._link_ranks: Dict[Tuple[UUID, Any], Tuple[Tuple[int, int], Dict[UUID, int]]] = {}      # (student, instant of the links) -> (what was known when it was worked out, link id -> place)
 
@@ -598,6 +601,7 @@ class LedgerLoader:
         membership_ids: Optional[Iterable[UUID]] = None,
         student_id: Optional[UUID] = None,
         group_id: Optional[UUID] = None,
+        group_ids: Optional[Iterable[UUID]] = None,
         teacher_id: Optional[UUID] = None,
         search: Optional[str] = None,
         scope: str = "tracked",
@@ -643,6 +647,8 @@ class LedgerLoader:
             query = query.filter(StudentGroup.student_id == student_id)
         if group_id:
             query = query.filter(StudentGroup.group_id == group_id)
+        if group_ids is not None:
+            query = query.filter(StudentGroup.group_id.in_(list(group_ids)))
         if teacher_id:
             query = query.filter(Group.teacher_id == teacher_id)
         for word in (search or "").split():
@@ -1047,30 +1053,60 @@ class LedgerLoader:
                     self._series_rows[gid][slot] = ("paid", moment)
         return self._series_rows.get(group.id, {})
 
+    def _paid_slots_of(self, gid: UUID) -> Set[str]:
+        """The slots of group ``gid`` whose series is read as «платно» from a moment (``series_rows``)."""
+        return {slot for slot, (students, at) in self._series_rows.get(gid, {}).items() if students == "paid" and at is not None}
+
+    def _series_groups(self, group: Group) -> List[UUID]:
+        """READY1-FIX-B 3.4: ``group`` and every group the loader has read the series of that has a «платно» slot and whose series facts are not read yet - they are read in ONE query each (not one per group)."""
+        return [gid for gid in dict.fromkeys([group.id, *self._series_rows]) if gid not in self._series_facts and (gid == group.id or self._paid_slots_of(gid))]
+
+    def _series_cancelled(self, group: Group) -> Set[Tuple[str, str]]:
+        """``{(day, lesson id)}`` of the lessons of ``group`` the centre cancelled (any day): read for all the groups with a «платно» series at once."""
+        if group.id not in self._series_facts:
+            todo = self._series_groups(group)
+            found: Dict[UUID, Set[Tuple[str, str]]] = {gid: set() for gid in todo}
+            for gid, day, lesson_id in self.db.query(GroupAttendance.group_id, GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(
+                    GroupAttendance.org_id == self.org_id, GroupAttendance.group_id.in_(todo), GroupAttendance.status == "cancelled"):
+                found[gid].add((day, lesson_id or ""))
+            self._series_facts.update(found)
+        return self._series_facts[group.id]
+
     def _copies_of_slots(self, group: Group, slots: Set[str]) -> Dict[str, str]:
-        """LEDGER-FREEZE В3: ``{one-off lesson id: the slot it stands for}`` of the lessons of ``group`` that carry a slot of ``slots`` on - the COPY of a move (``purpose = 'moved'``: the request that moved it names the lesson) and the MAKE-UP
-        of a cancelled lesson (``made_up_lesson_id``).  A copy and a make-up inherit the decision of the series of their lesson."""
+        """LEDGER-FREEZE В3: ``{one-off lesson id: the slot it stands for}`` of the lessons of ``group`` that carry a slot of ``slots`` on - the COPY of a move (``purpose = 'moved'``: the request that moved it names the lesson) and the MAKE
+        of a cancelled lesson (``made_up_lesson_id``).  A copy and a make-up inherit the decision of the series of their lesson.  Read for all the groups with a «платно» series at once (READY1-FIX-B 3.4), then cut to the slots asked."""
+        if group.id not in self._series_copies or not set(slots) <= self._series_copies[group.id][0]:          # not read yet, or read for other slots only: read (this group alone in the second case)
+            todo = [gid for gid in dict.fromkeys([group.id, *self._series_rows]) if gid not in self._series_copies and (gid == group.id or self._paid_slots_of(gid))] if group.id not in self._series_copies else [group.id]
+            wanted = set(slots).union(*(self._paid_slots_of(gid) for gid in todo), *((self._series_copies[gid][0] for gid in todo if gid in self._series_copies)))
+            made: Dict[UUID, List[Tuple[str, str]]] = {gid: [] for gid in todo}
+            moved: Dict[UUID, List[Tuple[str, str]]] = {gid: [] for gid in todo}
+            for gid, lesson_id, made_up in self.db.query(GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.made_up_lesson_id).filter(
+                    GroupScheduleOneOffLesson.group_id.in_(todo), GroupScheduleOneOffLesson.purpose == "makeup", GroupScheduleOneOffLesson.made_up_lesson_id.in_(list(wanted))):
+                made[gid].append((lesson_id, made_up))
+            for gid, moved_to, original in self.db.query(LessonSubstitutionRequest.group_id, LessonSubstitutionRequest.moved_to_lesson_id, LessonSubstitutionRequest.lesson_id).filter(
+                    LessonSubstitutionRequest.group_id.in_(todo), LessonSubstitutionRequest.status == "rescheduled", LessonSubstitutionRequest.moved_to_lesson_id.isnot(None), LessonSubstitutionRequest.lesson_id.in_(list(wanted))):
+                moved[gid].append((moved_to, original))
+            self._series_copies.update({gid: (wanted, made[gid], moved[gid]) for gid in todo})
         key = ("copies", group.id, tuple(sorted(slots)))
         if key not in self._lesson_days_cache:
+            _covered, made_rows, moved_rows = self._series_copies[group.id]
             found: Dict[str, str] = {}
-            for lesson_id, made in self.db.query(GroupScheduleOneOffLesson.id, GroupScheduleOneOffLesson.made_up_lesson_id).filter(
-                    GroupScheduleOneOffLesson.group_id == group.id, GroupScheduleOneOffLesson.purpose == "makeup", GroupScheduleOneOffLesson.made_up_lesson_id.in_(slots)):
-                found[lesson_id] = made
-            for moved_to, original in self.db.query(LessonSubstitutionRequest.moved_to_lesson_id, LessonSubstitutionRequest.lesson_id).filter(
-                    LessonSubstitutionRequest.group_id == group.id, LessonSubstitutionRequest.status == "rescheduled", LessonSubstitutionRequest.moved_to_lesson_id.isnot(None), LessonSubstitutionRequest.lesson_id.in_(slots)):
-                found[moved_to] = original
+            for lesson_id, made_up in made_rows:
+                if made_up in slots:
+                    found[lesson_id] = made_up
+            for moved_to, original in moved_rows:
+                if original in slots:
+                    found[moved_to] = original
             self._lesson_days_cache[key] = found
         return self._lesson_days_cache[key]
 
     def _days_off(self, start: date, end: date) -> List[Tuple[date, date, datetime]]:
-        """LEDGER-FREEZE В, п. 8 / Д11: the LIVE days off of the centre (``org_days_off``) that touch ``start .. end``: ``(first day, last day, the moment it was written (naive UTC))``.  A lesson of a new series that such a day off WOULD cancel
+        """LEDGER-FREEZE В, п. 8 / Д11: the LIVE days off of the centre (``org_days_off``) that touch ``start .. end``: ``(first day, last day, the moment it was written (naive UTC))``.  A lesson of a new series that such a day off WOULD ca
         is not in the piece «Новые уроки» (the book does not charge a day off; the cancellation
         rows of the day off are written AFTER the writing of a slot, so the INPUT of the book has to know the day by itself: the probe, the answer of the adding and the account after the writing then give one number)."""
-        key = ("days_off", start, end)
-        if key not in self._lesson_days_cache:
-            self._lesson_days_cache[key] = [(first, last, written) for first, last, written in self.db.query(OrgDayOff.date_from, OrgDayOff.date_to, OrgDayOff.created_at).filter(
-                OrgDayOff.org_id == self.org_id, OrgDayOff.voided_at.is_(None), OrgDayOff.date_to >= start, OrgDayOff.date_from <= end)]
-        return self._lesson_days_cache[key]
+        if self._days_off_all is None:          # READY1-FIX-B 3.4: the live days off of the centre are few: ONE query, then cut to the range asked
+            self._days_off_all = [(first, last, written) for first, last, written in self.db.query(OrgDayOff.date_from, OrgDayOff.date_to, OrgDayOff.created_at).filter(OrgDayOff.org_id == self.org_id, OrgDayOff.voided_at.is_(None))]
+        return [(first, last, written) for first, last, written in self._days_off_all if last >= start and first <= end]
 
     def series_lessons(self, group: Group, start: date, end: date) -> List[bl.SeriesLesson]:
         """LEDGER-FREEZE В2: the lessons of ``group`` in ``start .. end`` of the weekly series whose decision for the students is «платно», for the piece «Новые уроки» of the book: the regular lessons of the slot, the copy of a move
@@ -1080,9 +1116,7 @@ class LedgerLoader:
             return []
         key = ("series", group.id, start, end)
         if key not in self._lesson_days_cache:
-            cancelled = {(day, lesson_id or "") for day, lesson_id in self.db.query(GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(
-                GroupAttendance.org_id == self.org_id, GroupAttendance.group_id == group.id, GroupAttendance.status == "cancelled",
-                GroupAttendance.lesson_date >= start.isoformat(), GroupAttendance.lesson_date <= end.isoformat())}
+            cancelled = {(day, lesson_id) for day, lesson_id in self._series_cancelled(group) if start.isoformat() <= day <= end.isoformat()}
             copies = self._copies_of_slots(group, set(paid))
             off = self._days_off(start, end)
             journal = {(day, lesson_id or "") for day, lesson_id in self.db.query(GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(      # a row of the journal in ANY status decides the lesson (held, going, cancelled: the usual way)
