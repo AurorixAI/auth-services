@@ -3,13 +3,14 @@
 World: ``lesson_rules_helpers.world`` (group «Г» of the teacher A «Иванов И.», Mon / Wed 10:00-11:30, nine students).  Today Thu 26.11 12:00 unless a test sets another time.  The teacher cancels Mon
 23.11 (3 days ago) -> ``unconfirmed``.  The expectation of each test is in its comment BEFORE the call."""
 import json
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from sqlalchemy import event
 
 from tests.lesson_rules_helpers import MON, PAST_MON, WED, accounts, kind_in_db, marks_of, reconcile, save, set_kind, teacher_cancels, world, clock, pg_session, needs_pg, client, API  # noqa: F401
-from tests.ops_helpers import grant_money_right
+from tests.ops_helpers import grant_money_right, new_group, new_slot, new_student
+from tests.pg_world import give_group_price
 
 pytestmark = needs_pg
 SUB = f"{API}/org/substitutions"
@@ -225,3 +226,27 @@ def test_the_lists_ask_the_database_no_more_than_before_plus_one(pg_session, clo
     room = {"mine": 2, "pending": 3, "all": 3}          # READY1-FIX-B 3.4: +1 постоянный запрос пар групп, связанных переводами (пачки загрузчика); LEDGER-FREEZE Д1: the lists that carry the counters of the badge read the waiting series too (+2 statements, a constant - not per row; measured pending 26, all 24); С10.2: the block of the teacher reads the window of the centre once (``canWithdraw``): +1 more, a constant (not per row) - measured 21
     assert {k: v <= before[k] + room.get(k, 1) for k, v in seen.items()} == {k: True for k in before}, (seen, before)
     assert {k: pair_reads[k] for k in ("pending", "decided", "all", "summary")} == {"pending": 1, "decided": 1, "all": 1, "summary": 1}, pair_reads   # the query of the pairs of groups: once per list, not per row
+
+
+def test_the_query_of_the_pairs_of_groups_runs_once_per_list_with_three_groups_each_with_a_record(pg_session, clock):
+    """Hand: the centre has THREE groups («Г» and two more, same schedule and price), each with a cancellation the teacher made on Mon 23.11 -> three records waiting.  The query of the pairs of groups
+    tied by transfers (``FROM membership_transfers JOIN student_groups``) is ONE per list for the whole centre, not one per group: pending, decided, all and summary read it exactly once.  (On 0a9b995 the query
+    does not exist at all, so the test is not red there; it guards the shape - a per-group read would give 3.)"""
+    w, g, people, members = world(pg_session, clock)
+    groups = [g]
+    for i in (2, 3):
+        gi = new_group(pg_session, w.org, w.ids, f"GL{i}", f"Г{i}", w.A, [new_slot(MON, 1, "10:00", "11:30", "2026-01-01"), new_slot(WED, 3, "10:00", "11:30", "2026-01-01")])
+        give_group_price(pg_session, gi, 450_000, valid_from=date(2026, 1, 1))
+        for j in range(3):
+            new_student(pg_session, w.org, w.ids, f"g{i}s{j}", f"Ученик{i}{j}", "Тест", gi, joined=datetime(2026, 10, 20, 6, 0))
+        groups.append(gi)
+    pg_session.commit()
+    for gi in groups:
+        teacher_cancels(w, gi)
+    assert listing(w, status="pending")["total"] == 3
+    pair_reads = {}
+    for name, path, params in (("pending", "", {"status": "pending"}), ("decided", "", {"status": "decided"}), ("all", "", {"status": "all"}), ("summary", "/summary", {})):
+        with _Counter(w.db.get_bind()) as c:
+            assert client(w, "owner").get(f"{SUB}{path}", params=params).status_code == 200
+        pair_reads[name] = sum("FROM membership_transfers JOIN student_groups" in q for q in c.statements)
+    assert pair_reads == {"pending": 1, "decided": 1, "all": 1, "summary": 1}, pair_reads

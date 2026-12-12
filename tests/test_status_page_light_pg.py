@@ -195,9 +195,10 @@ def test_a_chain_of_transfers_is_the_same_and_a_chain_longer_than_eight_goes_the
     assert bool(loads) is fallback, (groups, len(loads))
 
 
-def test_a_page_of_the_all_tab_reads_the_prices_exactly_once(world, fixed_today):
+def test_a_page_of_the_all_tab_reads_the_prices_exactly_once(world, fixed_today, monkeypatch):
     # hand: ONE load of the facts per request -> group_prices and membership_price_overrides are each selected once (before: twice, the second load_facts re-read the prices)
     big_world(world, fixed_today)
+    counter = RunCounter(monkeypatch)
     statements = []
     engine = world.db.get_bind()
     listener = lambda conn, cur, stmt, *a: statements.append(" ".join(stmt.split()))
@@ -207,5 +208,7 @@ def test_a_page_of_the_all_tab_reads_the_prices_exactly_once(world, fixed_today)
     finally:
         event.remove(engine, "before_cursor_execute", listener)
     assert len(page["items"]) == 50
+    # the light path answered: the ledger ran once per row of the page (50), not once per participation of the centre (220 > limit); the full path would give >= 200
+    assert page["total"] >= 200 and counter.calls == 50, (page["total"], counter.calls)
     reads = {t: sum(q.upper().startswith("SELECT") and f"FROM {t}" in q for q in statements) for t in ("group_prices", "membership_price_overrides")}
     assert reads == {"group_prices": 1, "membership_price_overrides": 1}, reads
