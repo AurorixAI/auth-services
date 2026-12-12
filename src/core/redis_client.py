@@ -3,7 +3,7 @@
 The compose files give the service its own Redis (``REDIS_URL``); ``redis`` is a declared dependency.
 A counter store must never take the service down with it, so:
 
-* connect/read timeouts are short (a dead Redis costs a request at most ~0.5 s, once);
+* connect/read timeouts are short (a dead Redis costs a request at most ~0.5 s, once; the ledger counters have their own client with 0.3 s and no retries);
 * after a failure the client is reported as absent (``None``) for ``RETRY_AFTER_FAILURE_SECONDS``, so
   callers run on their per-process in-memory fallback instead of paying the timeout on every request;
 * nothing here raises: callers get a client or ``None``.
@@ -18,9 +18,11 @@ logger = logging.getLogger(__name__)
 
 RETRY_AFTER_FAILURE_SECONDS = 15.0
 _SOCKET_TIMEOUT_SECONDS = 0.5
+_DIRECT_TIMEOUT_SECONDS = 0.3   # the client of the counters of the ledger: no retries, a failed attempt costs at most this (READY1-FIX-B 12.3)
 
 _lock = threading.Lock()
 _client = None
+_direct_client = None
 _down_until = 0.0
 
 
@@ -36,9 +38,33 @@ def get_redis():
 
 
 def get_redis_direct():
-    """The shared client WITHOUT the «down» pause (READY1-FIX-B 12.3): for a write that must be tried even right after a failure of another call (the counters of the generations of the ledger:
-    a skipped raise leaves the other process with a stale summary).  The timeouts of the client are the short ones above; ``None`` only when the client cannot be made."""
-    return _make_client()
+    """A client of its OWN, WITHOUT the «down» pause and WITHOUT retries (READY1-FIX-B 12.3): for the counters of the generations of the ledger, a write that must be tried
+    even right after a failure of another call (a skipped raise leaves the other process with a stale summary).  redis-py retries a failed call 10 times by default (2.5-11 s);
+    here ``Retry(NoBackoff(), 0)`` and 0.3 s timeouts: a failed attempt costs at most about 0.3 s.  The shared client ``get_redis`` is not touched.  ``None`` only when the client cannot be made."""
+    global _direct_client
+    if _direct_client is not None:
+        return _direct_client
+    with _lock:
+        if _direct_client is not None:
+            return _direct_client
+        try:
+            import redis
+            from redis.backoff import NoBackoff
+            from redis.retry import Retry
+
+            from src.core.config import get_settings
+
+            _direct_client = redis.Redis.from_url(
+                get_settings().redis_url,
+                socket_connect_timeout=_DIRECT_TIMEOUT_SECONDS,
+                socket_timeout=_DIRECT_TIMEOUT_SECONDS,
+                retry=Retry(NoBackoff(), 0),
+                decode_responses=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Redis client for the ledger counters could not be made (%s: %s)", type(exc).__name__, exc)
+            return None
+    return _direct_client
 
 
 def _make_client():
@@ -80,7 +106,8 @@ def mark_down(error: BaseException) -> None:
 
 def reset_for_tests() -> None:
     """Forget the client and any 'down' mark (tests swap the client or the clock)."""
-    global _client, _down_until
+    global _client, _direct_client, _down_until
     with _lock:
         _client = None
+        _direct_client = None
         _down_until = 0.0

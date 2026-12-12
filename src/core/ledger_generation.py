@@ -5,7 +5,7 @@ statement, the test clock).  The prefix is ``algo:<APP_ENV>:`` (the compose of e
 the memory of each process and keeps the pair of generations (and the business day) read BEFORE the calculation: it is good only while they are the same.
 
 Redis unavailable -> ``read_token`` answers ``None`` (no cache: the calculation every time, right but slower), one WARNING a minute.  ``bump`` never raises (it runs after the commit of a payment that is
-saved already): a failure is an ERROR and the cache of THIS process is cleared (the other process may lag by the time of its cache, 15 s - accepted, ROADMAP READY-1 Б 4.1)."""
+saved already): a failure is a WARNING (one an interval), the raise is kept and sent with the next success, and the cache of THIS process is cleared (the other process may lag by the time of its cache, 15 s - accepted, ROADMAP READY-1 Б 4.1)."""
 from __future__ import annotations
 
 import logging
@@ -20,12 +20,10 @@ logger = logging.getLogger(__name__)
 
 WARN_EVERY_SECONDS = 60.0
 DIRECT_RETRY_SECONDS = 2.0        # READY1-FIX-B 12.3+: after a failed direct attempt the next one comes not sooner (a dead Redis costs the timeout of the client, 0.5 s, on EVERY write otherwise)
-ERROR_EVERY_SECONDS = 60.0
 Token = Tuple[str, str, str]      # (generation of the centre, general generation, business day)
 
 _lock = threading.Lock()
 _last_warning = float("-inf")
-_last_error = float("-inf")
 _direct_blocked_until = float("-inf")
 _local_caches: List[Callable[[], None]] = []
 
@@ -86,56 +84,58 @@ def read_token(org_id, day: str) -> Optional[Token]:
     return (mine or "0", general or "0", day)
 
 
-def _error(reason: str) -> None:
-    """One ERROR a minute: with a dead Redis every write fails, and a line per write would bury the log."""
-    global _last_error
-    now = _now()
+_pending_orgs: set = set()        # raises that were skipped or failed: sent with the next successful attempt (of ANY centre) - a lost raise would leave the other process with a stale summary
+_pending_general = False
+
+
+def _fail(reason: str, orgs, general: bool) -> None:
+    """The failure way: keep the raise for later, one WARNING an interval (``_warn``), forget the cache of THIS process."""
+    global _pending_general
     with _lock:
-        if now - _last_error < ERROR_EVERY_SECONDS:
-            return
-        _last_error = now
-    logger.error("ledger summary cache: %s; the other process may serve a stale summary until its cache expires", reason)
-
-
-def _fail(reason: str) -> None:
-    _error(reason)
+        _pending_orgs.update(orgs)
+        _pending_general = _pending_general or general
+    _warn(reason)
     clear_local_caches()
 
 
 def bump(org_ids: Iterable, general: bool = False) -> None:
-    """Raise the counters of the centres (and the general one).  Never raises."""
-    global _direct_blocked_until
+    """Raise the counters of the centres (and the general one), with the raises that failed before.  Never raises."""
+    global _direct_blocked_until, _pending_general
     try:
         orgs = [str(o) for o in org_ids]
+    except Exception:  # noqa: BLE001
+        orgs = []
+    try:
         if not orgs and not general:
             return
         if _now() < _direct_blocked_until:          # a direct attempt failed a moment ago: no new wait for the timeout, the failure way at once
-            _fail("Redis did not answer a moment ago: the attempt is not repeated for 2 s")
+            _fail("Redis did not answer a moment ago (the raise is kept and sent later)", orgs, general)
             return
-        r = redis_client.get_redis_direct()         # READY1-FIX-B 12.3: past the «down» mark of the others (one failed read must not silence the raises of the next 15 s); the timeouts of the client are short
+        with _lock:
+            send_orgs = set(orgs) | _pending_orgs
+            send_general = general or _pending_general
+        r = redis_client.get_redis_direct()         # READY1-FIX-B 12.3: its own client, past the «down» mark of the others, no retries, short timeouts
         if r is None:
-            _warn("Redis is not available")
-            clear_local_caches()
+            _fail("Redis is not available", orgs, general)
             return
         pipe = r.pipeline(transaction=False)
-        for org in orgs:
+        for org in sorted(send_orgs):
             pipe.incr(org_key(org))
-        if general:
+        if send_general:
             pipe.incr(all_key())
         pipe.execute()
+        with _lock:
+            _pending_orgs.difference_update(send_orgs)
+            _pending_general = False if send_general else _pending_general
         _direct_blocked_until = float("-inf")
     except Exception as exc:  # noqa: BLE001 - the data is saved already; a 500 now would be a lie
         _direct_blocked_until = _now() + DIRECT_RETRY_SECONDS
-        _error(f"the generation could not be raised ({type(exc).__name__}: {exc})")
-        try:
-            redis_client.mark_down(exc)
-        except Exception:  # noqa: BLE001
-            pass
-        clear_local_caches()
+        _fail(f"the generation could not be raised ({type(exc).__name__}: {exc}); the other process may serve a stale summary until its cache expires", orgs, general)
 
 
 def reset_for_tests() -> None:
-    global _last_warning, _last_error, _direct_blocked_until
+    global _last_warning, _direct_blocked_until, _pending_general
     _last_warning = float("-inf")
-    _last_error = float("-inf")
     _direct_blocked_until = float("-inf")
+    _pending_orgs.clear()
+    _pending_general = False

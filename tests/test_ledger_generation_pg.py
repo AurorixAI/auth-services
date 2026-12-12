@@ -222,11 +222,11 @@ def test_a_failing_counter_after_the_commit_never_raises_and_clears_the_local_ca
 
     monkeypatch.setattr(redis_client, "get_redis", lambda: BrokenRedis())
     monkeypatch.setattr(redis_client, "get_redis_direct", lambda: BrokenRedis())
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.WARNING):
         r = c.post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 100_000, "paid_on": "2026-10-21", "method": "cash"})
     assert r.status_code == 201                                  # the payment is saved, the answer is not a 500
     assert svc._SUMMARY_CACHE == {}
-    assert any(rec.levelno >= logging.ERROR for rec in caplog.records)
+    assert any(rec.levelno >= logging.WARNING and "ledger" in rec.getMessage() for rec in caplog.records)
 
 
 # ------------------------------------------------------------------------------------ two processes (a real Redis)

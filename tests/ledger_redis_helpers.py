@@ -50,6 +50,9 @@ def shared_redis(monkeypatch):
     from src.auth import payments_service as svc
     from src.core import redis_client
 
+    from src.core import ledger_generation
+
+    ledger_generation.reset_for_tests()          # the set-up of the world raised counters while there was no store: those kept raises (and the pause) are not this test's
     fake = FakeRedis()
     monkeypatch.setattr(redis_client, "get_redis", lambda: fake)
     monkeypatch.setattr(redis_client, "get_redis_direct", lambda: fake)
