@@ -28,7 +28,7 @@ from .models import Group, Student, StudentGroup
 from .name_keys import name_key, name_key_strict, phone_key, similar
 from .ops_schemas import ImportDecisions, ReviewAnswer, ReviewOption, ReviewRow, ReviewSecond, ReviewSecondOption, ReviewSimilar, Situation, SituationAction
 
-NBSP = " "
+NBSP = "\u00a0"
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
 OTHER_PERSON_ACTION = "import_other_student"
 Person = Tuple[str, Any]      # ("s", Student) a student of the centre | ("n", "p<row>") a new student named by its first row
