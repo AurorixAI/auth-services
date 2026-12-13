@@ -853,7 +853,7 @@ class World(Walker):
             if not options:
                 return
             hit, taken = self.rng.choice(options)
-            allowed[hit] = {(a, reason) for a in ("ENROLLED", "GROUP_FULL", "LESSON_IN_PROGRESS") if a != reason}      # a lesson is checked before the seats: a full group that gets a lesson says «идёт урок»
+            allowed[hit] = {(a, reason) for a in ("ENROLLED", "GROUP_FULL", "LESSON_IN_PROGRESS", "SECOND_GROUP_DECLINED") if a != reason}      # the obstacle of the group comes before the consent of the second group and the lesson before the seats: a full group that gets a lesson says «идёт урок»
             grp = letter[hit]
             if kind == "lesson":
                 open_lesson(w, grp, lesson_id="race-open")
@@ -968,8 +968,7 @@ def run_sweep(pg_session) -> Dict[str, Any]:
         body = walker.prev(root)
         walker.check_defaults(body, {}, walker.facts0, "б", [])
         walker.probe_actions(body, {**root, "plan_token": body["plan_token"]}, [])
-        waiting = [e for e in body["review"] if e["required"]]
-        if waiting:
+        if body["counts"]["students_pending"] > 0:      # 43.1: a row in a group that cannot take it now is listed and required but waits for nothing - the write skips it by the words of its group; only a row that really waits stops the write
             walker.probe_pending({**root, "plan_token": body["plan_token"]}, [])
         defaults = [e for e in body["review"] if e["chosen_by"] == "default" and len(e["options"]) > 1]
         if defaults and paths:      # a path that changes a default: the person may always say «another student»

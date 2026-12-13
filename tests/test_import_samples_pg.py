@@ -15,6 +15,7 @@ from tests.ops_helpers import new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
     book, build_d0, clock, client, needs_pg, pg_session, w,
 )
+from tests.test_import_existing_group_pg import open_lesson
 from tests.test_import_matches_pg import stranger
 
 pytestmark = needs_pg
@@ -111,3 +112,10 @@ def test_s7_the_refusals_of_the_write(w):
     d["plan_token"] = pv["plan_token"]
     invalid = send(w, "commit", data, d).json()
     check("c3v_commit_questions_invalid.json", invalid, "invalid", students)
+
+
+def test_s9_a_lesson_in_a_group_of_the_file_is_in_the_outcome_of_its_rows_only(w):
+    """43.1: the lesson of 7-Б does not take a row out of the list: the rows of 7-Б stay asked and say «Не добавляем — идёт урок, загрузите файл после урока» (the rows of the other group are as without the lesson)."""
+    students = world(w)
+    open_lesson(w, w.G2)
+    check("c3v_preview_s9_lesson.json", preview(w, book([], FILE)), "s9", students)
