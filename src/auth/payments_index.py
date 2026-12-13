@@ -331,7 +331,6 @@ class CentreCoalescer:
                     self._drop(org, entry)
                 return None
             self._kept.move_to_end(org)
-            self.served_from_store += 1
             return entry.result
 
     def _keep(self, org: str, token: Optional[tuple], taken: float, result: Any) -> None:
@@ -385,6 +384,8 @@ class CentreCoalescer:
         if not fresh:
             kept = self._stored(org)
             if kept is not None:
+                with self._lock:
+                    self.served_from_store += 1
                 return kept
         attempts = 0
         while True:
@@ -430,6 +431,7 @@ class CentreCoalescer:
             slot = self._slots.get(org)
             if slot is not None and slot.planned is flight:
                 slot.planned = None
+            self.served_from_store += 1                           # counted only when the plan is really closed by the kept result
             return True
 
     # ---- the leader
