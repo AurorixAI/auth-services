@@ -167,7 +167,7 @@ def test_p2_an_import_row_that_meets_the_missing_source_is_its_own_line_and_does
     a, b, c = groups3(world, fixed_today)
     s0 = world.students[0]
     monkeypatch.setattr(import_ops, "_live_groups_of", lambda *args, **kw: {})
-    item = {"existing": s0, "row": 2, "group_name": b.name, "first": "x", "last": "y", "class_level": None, "phone": None, "comment": None}
+    item = {"existing": s0, "row": 2, "group_name": b.name, "first": "x", "last": "y", "class_level": None, "phone": None, "comment": None, "opening": None, "mode": "transfer", "base": [], "person": None}
     out = import_ops._enrol(world.db, AuthService(world.db), world.org.id, world.owner.id, "owner", item, b.id, {"created": {}, "added": defaultdict(set)}, True)
     assert out[:2] == ("skipped", "IN_OTHER_GROUP")
     assert membership(world, s0, a).is_active is True
