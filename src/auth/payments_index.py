@@ -206,9 +206,10 @@ def ranks_of(count: int, keys: Dict[str, Callable[[int], Any]]) -> List[Tuple[in
 
 class _Flight:
     """One calculation: planned (``started`` is False: readers may still join), running, finished (``result`` or ``error``)."""
-    __slots__ = ("started", "start_no", "done", "result", "error", "fresh")
+    __slots__ = ("started", "start_no", "done", "result", "error", "fresh", "last_arrival")
 
-    def __init__(self, fresh: bool = False) -> None:
+    def __init__(self, fresh: bool = False, arrival: int = 0) -> None:
+        self.last_arrival = arrival            # the greatest number of arrival among the readers of this plan (the leader's own and those who joined)
         self.fresh = fresh                     # a reader who has just written is among those who wait for it: it must really be calculated
         self.started = False
         self.start_no = 0
@@ -400,16 +401,18 @@ class CentreCoalescer:
             slot = self._slots.setdefault(org, _Slot())
             if slot.planned is not None:
                 slot.planned.fresh = slot.planned.fresh or fresh
+                slot.planned.last_arrival = max(slot.planned.last_arrival, arrival)
                 return slot.planned, False
             if slot.running is not None and slot.running.start_no > arrival:
                 return slot.running, False                       # (a reader who tries again after a failure: this one started after his arrival)
-            slot.planned = flight = _Flight(fresh)
+            slot.planned = flight = _Flight(fresh, arrival)
             return flight, True
 
-    def _close_planned(self, org: str, flight: _Flight) -> bool:
-        """The planned calculation is not going to be made (a kept result serves everybody who joined it): ``False`` when a reader who needs a real calculation (``fresh``) is among them."""
+    def _close_planned(self, org: str, flight: _Flight, mark: int) -> bool:
+        """The planned calculation is not going to be made (a kept result serves everybody who joined it): ``False`` when a reader who needs a real calculation (``fresh``) is among them, or when
+        somebody came after ``mark`` (the number taken BEFORE the store was looked at): a write may have been saved between the look and now, and he came after it."""
         with self._lock:
-            if flight.fresh:
+            if flight.fresh or flight.last_arrival > mark:
                 return False
             slot = self._slots.get(org)
             if slot is not None and slot.planned is flight:
@@ -421,9 +424,11 @@ class CentreCoalescer:
         held = False
         try:
             self._wait_turn(org, flight, deadline)
-            if not flight.fresh:                                 # the calculation that ran meanwhile may have been kept, and nothing written since: all who joined this plan came before NOW - they are served
+            if not flight.fresh:                                 # the calculation that ran meanwhile may have been kept, and nothing written since: all who joined this plan came before the look - they are served
+                with self._lock:
+                    mark = self._no                              # before the look at the store: whoever comes after it may have come after a write that lands between the look and the closing
                 kept = self._stored(org)
-                if kept is not None and self._close_planned(org, flight):
+                if kept is not None and self._close_planned(org, flight, mark):
                     self._finish(org, flight, result=kept, held=False)
                     return kept
             held = self._leaders.acquire(timeout=max(deadline - time.monotonic(), 0.0))
