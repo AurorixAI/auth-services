@@ -226,7 +226,7 @@ def open_lesson(w, group, day="2026-10-21", lesson_id="lesson-open"):
 
 def test_l1_a_group_with_an_open_lesson_skips_the_row_and_the_rest_of_the_file_is_written(w):
     open_lesson(w, w.G2)
-    text = "В группе «7-Б» идёт урок — загрузите файл после урока."
+    text = "В группе «7\u2011Б» идёт урок — загрузите файл после урока."
     pv, cm = both(w, book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Восьмов", "Тимур", 8, None, "8-В"], [w.s4.last_name, w.s4.first_name, 7, None, "7-Б"],
                                [w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]))
     assert pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS"), (4, "ALREADY_IN_GROUP"), (5, "LESSON_IN_PROGRESS")]       # already in the group first, then the lesson; a student of another group is not asked about a group that takes nobody now (16.3 Б)
@@ -268,7 +268,7 @@ def test_r2_a_lesson_was_opened_between_the_plan_and_the_write(w, monkeypatch):
     monkeypatch.setattr(import_ops, "build_plan", plan_then_open)
     out = post(w, "commit", book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Восьмов", "Тимур", 8, None, "8-В"]])).json()
     assert out["ok"] is True and pairs(out["skipped"]) == [(2, "LESSON_IN_PROGRESS")] and out["counts"]["students_enrolled"] == 1
-    assert out["skipped"][0]["message"] == "В группе «7-Б» идёт урок — загрузите файл после урока."
+    assert out["skipped"][0]["message"] == "В группе «7\u2011Б» идёт урок — загрузите файл после урока."
     assert in_group(w, "Новиков", w.G2) is None and in_group(w, "Восьмов", w.G3) == 1
 
 
@@ -299,7 +299,7 @@ def test_e2_a_plan_row_without_a_group_stops_the_file_before_any_write(w, monkey
     groups_before = w.db.query(Group).filter_by(org_id=w.org.id).count()
     students_before = w.db.query(Student).filter_by(org_id=w.org.id).count()
     out = post(w, "commit", book([["6-Д", 6, None, None]], [["Шестов", "Тимур", 6, None, "6-Д"], ["Новиков", "Ильдар", 7, None, "7-Б"]])).json()
-    assert out["ok"] is False and out["issues"][0]["message"] == "Импорт не выполнен: не удалось определить группу для строки 3. Загрузите файл снова."
+    assert out["ok"] is False and out["issues"][0]["message"] == "Импорт не выполнен: не удалось определить группу для строки\u00a03. Загрузите файл снова."
     w.db.expire_all()
     assert w.db.query(Group).filter_by(org_id=w.org.id).count() == groups_before and w.db.query(Student).filter_by(org_id=w.org.id).count() == students_before
 

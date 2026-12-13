@@ -8,8 +8,10 @@ import json
 import os
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 
+from src.models.auth import Student, StudentGroup
 from tests.import_q_helpers import answer_with, empty, preview, put_answer, send, settle
 from tests.ops_helpers import new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
@@ -41,6 +43,9 @@ def stable(body, label, students):
 
 
 def check(name, body, label, students):
+    body = json.loads(json.dumps(body))
+    for e in body.get("review", []):      # 51.1: ``row_key`` is a hash of the ids of the run - replaced by a stable one by the number of the row
+        e["row_key"] = hid(f"{label}-rowkey-{e['row']}")[:20]
     clean = stable(body, label, students)
     text = json.dumps(clean, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     path = OUT / name
@@ -119,3 +124,24 @@ def test_s9_a_lesson_in_a_group_of_the_file_is_in_the_outcome_of_its_rows_only(w
     students = world(w)
     open_lesson(w, w.G2)
     check("c3v_preview_s9_lesson.json", preview(w, book([], FILE)), "s9", students)
+
+
+def test_s10_after_the_write_the_file_checked_again_with_the_old_answer_new(w):
+    """51.1: the file was written with the answer «Новый ученик» of row 3; it is checked again with the SAME answer (the screen kept it after a cut connection): the rows are another classification now - the new ``row_key`` of
+    each, the students of the file are the candidates, and the answer «Новый» is still a valid key (the screen drops it by ``row_key``)."""
+    data = book([], [["Иванов", "Иван", 7, None, "7-Б"], ["Иванов", "Иван", 7, None, "8-В"]])
+    first = preview(w, data)
+    d = put_answer(empty(), 3, who="new")
+    d["plan_token"] = first["plan_token"]
+    assert send(w, "commit", data, d).json()["ok"] is True
+    w.db.expire_all()
+    in_group = {m.student_id: m.group_id for m in w.db.query(StudentGroup).filter(StudentGroup.is_active.is_(True)).all()}
+    made = []
+    for s in w.db.query(Student).filter(Student.org_id == w.org.id, Student.last_name == "Иванов").all():      # by the group, not by the random id
+        key = "n1" if in_group[s.id] == w.G2.id else "n2"
+        s.created_at = datetime(2026, 10, 21, 9, 0 if key == "n1" else 1)      # the two cards of one write have one moment: the order of the options of the sample is the order of the cards - made fixed
+        made.append((key, s.id))
+    w.db.commit()
+    body = preview(w, data, d)
+    assert [e["row_key"] for e in body["review"]] != [e["row_key"] for e in first["review"]]
+    check("c3v_preview_s10_after_write.json", body, "s10", made)

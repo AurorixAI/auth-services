@@ -67,7 +67,7 @@ def test_p1_a_student_of_the_centre_is_found_by_his_phone_however_it_is_typed(w,
     """«Каримов Азиз» (8-В, +998901112200): the file says 7-Б -> he is NOT created again, he is found by his phone (rule 1 + rule 5: «add him to the group of the file too?», the answer «no»)."""
     pv, cm = both(w, book([], [["Каримов", "Азиз", 8, typed, "7-Б"]]), rows=1, rule=answer_with(second="skip"))
     assert pairs(pv["skipped"]) == [(2, "SECOND_GROUP_DECLINED")] and pv["counts"]["students_new"] == 0 and pv["counts"]["students_existing"] == 1
-    assert "«8-В»" in cm["skipped"][0]["message"] and count_of(w, "Каримов") == 2                    # Алишер and Азиз, nobody new
+    assert "«8\u2011В»" in cm["skipped"][0]["message"] and count_of(w, "Каримов") == 2                    # Алишер and Азиз, nobody new
 
 
 def test_p2_another_number_is_another_person_and_a_row_twice_in_one_file_is_one_row(w):
@@ -118,7 +118,7 @@ def test_h1_the_namesake_is_decided_by_the_phone_then_by_the_group(w, case, cent
         assert pairs(cm["skipped"]) == [(2, code)] and cm["counts"]["students_enrolled"] == 0
     assert count_of(w, "Тёзкин") == people                                 # a namesake is never created behind the back of the one who may be him: only an answer «another student» makes a new card
     if code == "SECOND_GROUP_DECLINED":
-        assert "«8-В»" in cm["skipped"][0]["message"]
+        assert "«8\u2011В»" in cm["skipped"][0]["message"]
     if rule is None and code == "ALREADY_IN_GROUP":
         assert [e["row"] for e in pv["review"]] == [2] and required_rows(pv) == [] and pv["review"][0]["chosen_by"] == "default"      # the default «Это он» is listed and nobody is asked
 

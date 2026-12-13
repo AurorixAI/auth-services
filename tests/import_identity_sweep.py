@@ -1,4 +1,6 @@
-"""ALGO-80 step 5 / SPEC 34.12 and 36.9: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
+"""THE LIBRARY of the sweep (the four files ``test_import_identity_sweep_p1..p4_pg.py`` run its parts, SPEC 51.5; each part is its own worker under ``--dist loadfile``).
+
+ALGO-80 step 5 / SPEC 34.12 and 36.9: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
 
 A generator with a fixed seed builds scenarios from a small space: 1-4 rows of the file (a name of {the main one, the main + a patronymic, the main one in Latin, another one, «Семёнов» and «Семенов»}, a phone of {none, P, Q},
 a group of {А, Б, В}), 0-2 students of the centre with the same name (a phone of {none, P, Q}; in А / in Б / in В / no group / archived; two of one name in one group), a lesson that is open in А, group В is full (3 of 3).
@@ -34,7 +36,12 @@ Rules (the letters are those of 28.5, 34.12 and 36.9):
 WHICH CHECKS ARE INDEPENDENT OF THE CODE (the expectation is made by the rules of the owner, not by the logic of the server): (а), (в), (г), (ж), (д2) and (з) - they count rows, memberships, consents, the equality of the preview and the
 write, the database after a repeat, the outcome of the rows of the other groups.  WHICH ONES REPEAT ITS LOGIC (the oracle is a second writing of the same rule of the owner, so a wrong rule is in both): the default in (б) (the matching
 of 36.1-36.2) and the kinds of the questions of a repeat in (д) (36.3).  After SPEC 43.1 the oracle knows no «hidden» row: a lesson or a full group does not take a row out of the list or out of the options of the rows below.
-A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT=<file>`` writes the list of violations to the file."""
+(и) the obstacle that is GONE (51.3, 49 (3)): between the preview with all the answers and the write the lesson of a group of the file ends / a seat of a full group is freed (a student of it is moved out by the route of the transfer).  The token does not move; if a row
+     of that group needs an answer now (nobody answered it: it was folded as optional) the write is ``QUESTIONS_PENDING`` for the whole file, nothing is written, and only rows of THAT group are newly required; otherwise the write goes on, equals the preview made after the
+     change, the rows of the other groups keep their outcome and the memberships grew by what the write says it enrolled.
+(к) every preview, on every path: a row that an answer of another row refers to («Тот же, что строка N») and that has no answer is required (48.10); an optional row without an answer is folded with a summary (48.10).
+A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT_DIR=<folder>`` makes each part write its numbers and violations there (``part<n>.json``)."""
+import json
 import os
 import random
 import re
@@ -43,15 +50,12 @@ from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-import pytest
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, MembershipOpeningBalance, Student, StudentAudit, StudentGroup
-from tests.import_q_helpers import pairs, preview, send
-from tests.ops_helpers import build_d0, clock, needs_pg, new_student, pg_session  # noqa: F401  (fixtures)
+from src.models.auth import Group, GroupAttendance, MembershipOpeningBalance, Student, StudentAudit, StudentGroup
+from tests.import_q_helpers import COUNT_FIELDS, pairs, preview, send
+from tests.ops_helpers import build_d0, new_student
 from tests.test_import_existing_group_pg import book, open_lesson
-
-pytestmark = [needs_pg, pytest.mark.time_limit(2400)]
 
 SEED = 20261213
 SCENARIOS = int(os.environ.get("IDENTITY_SWEEP_SCENARIOS", "400"))      # the sample of the space (the space is far wider); at least 300 (28.5)
@@ -59,6 +63,7 @@ LEAVES_PER_SCENARIO = 14      # the walk of one scenario stops after so many com
 MAX_DEPTH = 14
 PERMUTED = int(os.environ.get("IDENTITY_SWEEP_PERMUTED", "24"))      # scenarios of the rule (е): every row answered in every way, in the order of the file and in the reverse order
 PERMUTED_LEAVES = 120
+PARTS = 4      # 51.5: the scenarios are split into four parts by the number of the scenario; each part is its own file (its own worker), the size of the sweep is the sum
 
 NAMES = {"M": ("Саидов", "Азиз"), "L": ("Saidov", "Aziz"), "P": ("Саидов", "Азиз Рустамович"), "O": ("Рашидов", "Бахром"), "E": ("Семёнов", "Пётр"), "F": ("Семенов", "Петр")}
 SOFT = {"M": "m", "L": "m", "P": "p", "O": "o", "E": "e", "F": "e"}      # the oracle: M and L are one name (Latin), P is M + a patronymic, E and F differ by «ё» / «е» (a soft match, never a confirmation)
@@ -70,6 +75,7 @@ PHONE_SHOWN = {k: v for k, v in PHONES.items()}
 
 
 RACE_KINDS = ("lesson", "seats", "group_archived", "candidate_archived", "candidate_moved")      # 43.3
+GONE_KINDS = ("lesson", "seat")      # 51.3: the obstacle that goes between the preview and the write
 
 
 def send_transfer(w, student_id, to_group_id, from_group_id) -> int:
@@ -343,7 +349,20 @@ class Walker:
 
     def prev(self, decisions: Dict[str, Any]) -> Dict[str, Any]:
         self.stats["previews"] += 1
-        return preview(self.w, self.data, decisions, self.uploader)
+        body = preview(self.w, self.data, decisions, self.uploader)
+        self.check_references(body, decisions)
+        return body
+
+    def check_references(self, body: Dict[str, Any], decisions: Dict[str, Any]) -> None:
+        """(к) 48.10 on EVERY preview: the row an answer refers to and that has no answer is required; an optional row without an answer is folded (it has a summary, it is not asked)."""
+        shown = {e["row"]: e for e in body["review"]}
+        for e in body["review"]:
+            if (e["chosen"] or "").startswith("row:"):
+                target = shown.get(int(e["chosen"][4:]))
+                if target is not None and target["chosen"] is None and not target["required"]:
+                    self.report("к", f"row {e['row']} refers to row {target['row']} that has no answer and is not required", [])
+            if e["view"] == "compare" and e["chosen"] is None and not e["required"] and not e["summary"]:
+                self.report("к", f"row {e['row']} is optional without an answer and has no summary to fold by", [])
 
     @staticmethod
     def todo(body: Dict[str, Any], decisions: Dict[str, Any], mode: str) -> Optional[Tuple[Dict[str, Any], str]]:
@@ -402,12 +421,12 @@ class Walker:
         for situation in body["situations"]:
             for action in situation["actions"]:
                 kind = "add" if action["label"].startswith("Добавить всех") else "skip" if action["label"] == "Не добавлять никого" else None
-                if kind is None or "с ответом" not in action["scope_text"] or kind in self.bulk_seen:
+                if kind is None or "у кого выбрано" not in action["scope_text"] or kind in self.bulk_seen:
                     continue
                 self.bulk_seen.add(kind)
                 review = {e["row"]: e for e in body["review"]}
                 steps, answers = [], {k: dict(v) for k, v in decisions["answers"].items()}
-                if action["scope_text"] != f"Для {len(action['answers'])} с ответом «Это он»:":
+                if action["scope_text"] != f"Для {len(action['answers'])}, у кого выбрано «Это он»:":
                     self.report("г", f"the scope of «{action['label']}» does not count its map: «{action['scope_text']}» for {len(action['answers'])} rows", path)
                 for row, a in action["answers"].items():
                     e = review[int(row)]
@@ -639,7 +658,7 @@ class World(Walker):
             for o in e["options"]:      # 38.1 (а): a row with a default is offered only when it has exactly ONE compatible student, and the label names him
                 if o["key"].startswith("row:"):
                     n = int(o["key"][4:])
-                    if (n in want or (review.get(n) or {}).get("chosen_by") == "default") and (facts.ncompat.get(n) != 1 or not o["label"].startswith(f"Тот же, что строка {n} — сейчас: ")):
+                    if (n in want or (review.get(n) or {}).get("chosen_by") == "default") and (facts.ncompat.get(n) != 1 or not o["label"].startswith(f"Тот же, что строка\u00a0{n} — сейчас: ")):
                         self.report("б", f"row {r} is offered «{o['label']}» but row {n} holds a default with {facts.ncompat.get(n)} compatible students (38.1 (а))", path)
             if e["view"] == "compare":
                 for n in sorted(want):
@@ -686,8 +705,8 @@ class World(Walker):
                 continue
             f = min(twin)
             told = [i for i in issues if i["row"] == d]
-            if [i["message"] for i in told] != [f"Оплата и долг взяты из строки {f}"]:
-                self.report("е", f"row {d} repeats row {f} (one person, one group) with another payment: the warning has to be «Оплата и долг взяты из строки {f}», the write says {[i['message'] for i in told]}", path)
+            if [i["message"] for i in told] != [f"Оплата и долг взяты из строки\u00a0{f}"]:
+                self.report("е", f"row {d} repeats row {f} (one person, one group) with another payment: the warning has to be «Оплата и долг взяты из строки\u00a0{f}» (a no-break space, 48.11), the write says {[i['message'] for i in told]}", path)
             card = card_of.get(f - 1)
             if card is None:
                 continue
@@ -921,6 +940,66 @@ class World(Walker):
             if gained:
                 self.report("з", f"{kind}: {gained} students were put in {GROUPS[hit]} though it cannot take them", path)
 
+    # ---------------------------------------------------------------------------------------------------------- the obstacle that is gone (51.3, rule и)
+    def probe_gone(self, kind: str, decisions: Dict[str, Any], pv: Dict[str, Any], path) -> None:
+        """The lesson of the group A ends / a seat of the full group C is freed between the preview with all the answers and the write (the opposite of ``probe_race``).  The expectation is made from 43.1 and 49 (3), not from the code:
+        the token does not move; a row of THAT group that was folded without an answer is required now, so the write is ``QUESTIONS_PENDING`` with nothing written and only rows of that group are newly required; without such a row the write goes on,
+        equals the preview made after the change, the rows of the other groups keep their outcome, the memberships grew by what the write says it enrolled."""
+        sc, w, db = self.sc, self.w, self.db
+        hit = "A" if kind == "lesson" else "C"
+        if not any(g == hit for _n, _p, g in sc.rows) or (kind == "lesson" and not sc.lesson):
+            return
+        if kind == "lesson":
+            db.query(GroupAttendance).filter_by(group_id=w.G2.id).delete()
+            db.commit()
+        else:
+            db.expire_all()
+            if db.query(StudentGroup).filter(StudentGroup.group_id == w.G1.id, StudentGroup.is_active.is_(True)).count() < (w.G1.max_students or 0):
+                return      # a seat is free already
+            targets = [w.G2] + ([] if sc.seat else [w.G3])
+            if not any(send_transfer(w, w.s1.id, g.id, w.G1.id) == 200 for g in targets):
+                return      # the transfer was refused: no seat is freed
+        self.stats["gone_" + kind] += 1
+        was_required = {e["row"]: e["required"] for e in pv["review"]}
+        before = self.snapshot()
+        now = self.prev(decisions)      # the preview a screen repeats with the SAME answers, after the change
+        if now["plan_token"] != pv["plan_token"]:
+            self.report("и", f"gone {kind}: the plan_token moved - a lesson and the seats are not in the classification (43.1)", path)
+        cm = send(w, "commit", self.data, decisions, self.uploader).json()
+        self.stats["commits"] += 1
+        after = self.snapshot()
+        codes = [i["code"] for i in cm["issues"]]
+        if now["counts"]["students_pending"] > 0:
+            if cm["ok"] is not False or codes[:1] != ["QUESTIONS_PENDING"]:
+                self.report("и", f"gone {kind}: a row waits for its answer now but the write answered ok={cm['ok']} {codes[:2]}, not QUESTIONS_PENDING", path)
+            if after != before:
+                self.report("и", f"gone {kind}: the write that asks for an answer CHANGED the database", path)
+            for e in cm["review"]:
+                if e["required"] and not was_required.get(e["row"]) and e["group"] != GROUPS[hit]:
+                    self.report("и", f"gone {kind}: row {e['row']} of {e['group']} is newly required - only rows of {GROUPS[hit]} may be", path)
+            if not any(e["required"] and not was_required.get(e["row"]) for e in cm["review"]) and not any(e["second"] is not None and e["second"]["chosen"] is None for e in cm["review"]):
+                self.report("и", f"gone {kind}: the write is QUESTIONS_PENDING and no row of the list says what it waits for", path)
+            return
+        if cm["ok"] is not True:
+            self.report("и", f"gone {kind}: nothing waits for an answer, the write is refused with {codes[:2]}", path)
+            return
+        for field in COUNT_FIELDS:
+            if now["counts"][field] != cm["counts"][field]:
+                self.report("и", f"gone {kind}: the counter {field} of the preview after the change {now['counts'][field]} is {cm['counts'][field]} in the write", path)
+        if pairs(now["skipped"]) != pairs(cm["skipped"]):
+            self.report("и", f"gone {kind}: the skipped rows of the preview after the change differ from the write's", path)
+        was = {s["row"]: s["code"] for s in pv["skipped"]}
+        got = {s["row"]: s["code"] for s in cm["skipped"]}
+        for r in range(2, len(sc.rows) + 2):
+            a, b = was.get(r, "ENROLLED"), got.get(r, "ENROLLED")
+            if sc.rows[r - 2][2] != hit and a != b:
+                self.report("и", f"gone {kind}: row {r} of another group was «{a}» in the preview and is «{b}» in the write", path)
+            if kind == "lesson" and sc.rows[r - 2][2] == hit and b == "LESSON_IN_PROGRESS":
+                self.report("и", f"gone {kind}: row {r} is still skipped for a lesson that ended", path)
+        grew = sum(len(v[2]) for v in after.values()) - sum(len(v[2]) for v in before.values())
+        if grew != cm["counts"]["students_enrolled"]:
+            self.report("и", f"gone {kind}: the memberships grew by {grew}, the write says it enrolled {cm['counts']['students_enrolled']}", path)
+
     # ---------------------------------------------------------------------------------------------------------- the rule (е)
     def outcomes(self, cap: int) -> Optional[set]:
         """The set of the outcomes of the file, every row answered in every way: an outcome = the persons with their groups and the codes of the skipped rows, written so that the order of the rows does not show."""
@@ -954,15 +1033,15 @@ class World(Walker):
 
 
 # ------------------------------------------------------------------------------------------------------------------ the sweep
-RESULT: Dict[str, Any] = {}
-
-
-def run_sweep(pg_session) -> Dict[str, Any]:
+def run_sweep(pg_session, part: int) -> Dict[str, Any]:
+    """One PART of the sweep (1..PARTS): the scenarios whose number has the remainder ``part - 1`` of ``PARTS``; the sample of all the parts is the one ``generate`` makes from the seed."""
     started = time.time()
     scenarios = generate(random.Random(SEED), SCENARIOS)
     violations: List[Dict[str, Any]] = []
     stats: Dict[str, int] = defaultdict(int)
     for index, sc in enumerate(scenarios):
+        if index % PARTS != part - 1:
+            continue
         t0 = time.time()
         walker = World(pg_session, sc, f"sw{index}", violations, stats)
         paths: List[List[Tuple[int, str, str]]] = []
@@ -1000,6 +1079,11 @@ def run_sweep(pg_session) -> Dict[str, Any]:
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
                 other.probe_race(RACE_KINDS[(k // 3) % len(RACE_KINDS)], d2, pv2, path)
+            if k % 3 == 1 and sc.rows and (sc.lesson or any(g == "C" for _n, _p, g in sc.rows)):      # 51.3: the obstacle that is gone
+                other = World(pg_session, sc, f"sw{index}g{k}", violations, stats)
+                other.reported = walker.reported
+                d2, pv2 = other.replay(path)
+                other.probe_gone("lesson" if sc.lesson else "seat", d2, pv2, path)
             if k % 8 == 1:
                 other = World(pg_session, sc, f"sw{index}w{k}", violations, stats)
                 other.reported = walker.reported
@@ -1010,6 +1094,8 @@ def run_sweep(pg_session) -> Dict[str, Any]:
     # (е) the order of the rows does not change the set of the reachable outcomes
     small = [sc for sc in scenarios if 2 <= len(sc.rows) <= 3 and not sc.seat and not sc.money][:PERMUTED]      # a seat for two rows and the payments of the rows are decided by the order on purpose (36.6): they have their own checks
     for index, sc in enumerate(small):
+        if index % PARTS != part - 1:
+            continue
         forward, backward = World(pg_session, sc, f"pf{index}", violations, stats), World(pg_session, sc.reversed(), f"pb{index}", violations, stats)
         a, b = forward.outcomes(PERMUTED_LEAVES), backward.outcomes(PERMUTED_LEAVES)
         stats["permuted"] += 1
@@ -1019,11 +1105,14 @@ def run_sweep(pg_session) -> Dict[str, Any]:
         if a != b:
             forward.report("е", f"the set of the reachable outcomes changes with the order of the rows: {len(a)} outcomes, {len(b)} in the reverse order; only in the file order {sorted(a - b, key=repr)[:2]}; only in the reverse order {sorted(b - a, key=repr)[:2]}", [])
     races, kinds = sum(stats["race_" + k] for k in RACE_KINDS), ", ".join(k + " " + str(stats["race_" + k]) for k in RACE_KINDS)
-    summary = f"сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), гонок {races} ({kinds}), секунд {time.time() - started:.0f} (обход {stats['t_walk'] // 1000}, пути {stats['t_path'] // 1000}, пробы {stats['t_probe'] // 1000})"
-    report = os.environ.get("IDENTITY_SWEEP_REPORT")
+    stats["seconds"] = int(time.time() - started)
+    gone = ", ".join(f"{k} {stats['gone_' + k]}" for k in GONE_KINDS)
+    summary = f"часть {part} из {PARTS}: сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), гонок {races} ({kinds}), препятствие исчезло {sum(stats['gone_' + k] for k in GONE_KINDS)} ({gone}), секунд {time.time() - started:.0f} (обход {stats['t_walk'] // 1000}, пути {stats['t_path'] // 1000}, пробы {stats['t_probe'] // 1000})"
+    report = os.environ.get("IDENTITY_SWEEP_REPORT_DIR")      # the parts are separate processes: each leaves its own file, ``scripts/identity_sweep_report.py`` collects them into one report
     if report:
-        with open(report, "w", encoding="utf-8") as f:
-            f.write(summary + "\n" + render(violations) + "\n")
+        os.makedirs(report, exist_ok=True)
+        with open(os.path.join(report, f"part{part}.json"), "w", encoding="utf-8") as f:
+            json.dump({"part": part, "summary": summary, "stats": dict(stats), "violations": [{k: v for k, v in x.items() if k != "sig"} for x in violations]}, f, ensure_ascii=False, indent=1)
     return {"violations": violations, "stats": dict(stats), "summary": summary}
 
 
@@ -1039,23 +1128,30 @@ def render(violations: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def swept(pg_session, clock) -> Dict[str, Any]:
-    if not RESULT:
+RESULTS: Dict[int, Dict[str, Any]] = {}
+
+
+def swept(part: int, pg_session, clock) -> Dict[str, Any]:
+    """The part runs ONCE per process: the tests of a part (the size and one per rule) read the same result."""
+    if part not in RESULTS:
         clock.set("2026-10-21 14:00")
-        RESULT.update(run_sweep(pg_session))
-    return RESULT
+        RESULTS[part] = run_sweep(pg_session, part)
+    return RESULTS[part]
 
 
-def test_sweep_is_big_enough(pg_session, clock):
-    """The sample holds at least 300 scenarios and 1500 paths «scenario × answers» (28.5); the search ran the rule (е) on the permuted files."""
-    r = swept(pg_session, clock)
-    assert r["stats"]["scenarios"] >= 300 and r["stats"]["paths"] >= 1500, r["summary"]
-    assert r["stats"]["permuted"] >= 20 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
-    assert all(r["stats"].get("race_" + kind, 0) >= 30 for kind in RACE_KINDS), r["summary"]      # every kind of the races of 43.3 was really applied at least 30 times
+def check_big_enough(part: int, pg_session, clock) -> None:
+    """A part holds its quarter of the sample: at least 75 scenarios and 375 paths (the whole: 300 and 1500, 28.5), 5 permuted files (20 of all), 8 races of every kind of 43.3 (the whole: 30), 3 cases of every kind of the obstacle that is gone."""
+    r = swept(part, pg_session, clock)
+    assert r["stats"]["scenarios"] >= SCENARIOS // PARTS * 3 // 4 and r["stats"]["paths"] >= 375, r["summary"]
+    assert r["stats"]["permuted"] >= 5 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
+    assert all(r["stats"].get("race_" + kind, 0) >= 8 for kind in RACE_KINDS), r["summary"]      # every kind of the races of 43.3 was really applied (4 parts x 8 = 32 >= 30 of the whole)
+    assert all(r["stats"].get("gone_" + kind, 0) >= 3 for kind in GONE_KINDS), r["summary"]
 
 
-@pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "д2", "е", "ж", "з"])
-def test_no_path_of_answers_breaks_the_rule(rule, pg_session, clock):
-    r = swept(pg_session, clock)
+RULES = ["а", "б", "в", "г", "д", "д2", "е", "ж", "з", "и", "к"]
+
+
+def check_rule(part: int, rule: str, pg_session, clock) -> None:
+    r = swept(part, pg_session, clock)
     found = [v for v in r["violations"] if v["rule"] == rule]
     assert not found, f"\n{r['summary']}\n" + render(found)

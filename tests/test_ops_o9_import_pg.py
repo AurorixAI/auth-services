@@ -64,6 +64,8 @@ def post(w, kind, data, who="admin", decisions=None):
 def real_ids(expected, actual, student, day):
     """The token and the id of a student are the run's (a hash of the file bytes and of the centre), the day of his card is the run's: the fixture holds the words and the numbers."""
     expected["plan_token"] = actual["plan_token"]
+    for shown, real in zip(expected.get("review", []), actual.get("review", [])):      # 51.1: ``row_key`` is a hash of the ids of the run
+        shown["row_key"] = real["row_key"]
     text = json.dumps(expected, ensure_ascii=False).replace("STUDENT_ID", str(student.id)).replace("ADDED_ON", day(student))
     return json.loads(text)
 

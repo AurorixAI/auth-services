@@ -69,7 +69,7 @@ def test_r1_a_student_in_other_groups_is_a_short_row_and_rule_5_asks_the_second_
     pv = preview(w, data)
     (e,) = pv["review"]
     assert (e["view"], e["required"], e["chosen"], e["situation"], e["situation_title"]) == ("short", True, None, "second_group", "Уже ходят в другие группы")
-    assert e["file_line"] == "8-В → 7-Б" and e["second"]["question"] == "Он уже ходит в «8-В». Добавить и в «7-Б»?" and [o["label"] for o in e["second"]["options"]] == ["Добавить", "Не добавлять"]
+    assert e["file_line"] == "8\u2011В → 7\u2011Б" and e["second"]["question"] == "Он уже ходит в «8\u2011В». Добавить и в «7\u2011Б»?" and [o["label"] for o in e["second"]["options"]] == ["Добавить", "Не добавлять"]
     assert pv["counts"]["students_pending"] == 1 and pv["counts"]["students_enrolled"] == 0
     assert pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую"
     _pv, cm, _d = both_q(w, data, answer_with(second="skip"))
@@ -162,8 +162,8 @@ def test_r4_a_row_above_is_offered_and_the_answer_makes_one_student_or_two(w):
     data = book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "8-В"]])
     pv = preview(w, data)
     (e,) = pv["review"]      # row 2 is the first of the name: new, no question; row 3 is asked
-    assert e["row"] == 3 and e["situation"] == "similar_row" and [o["key"] for o in e["options"]] == ["row:2", "new"] and e["options"][0]["label"] == "Тот же, что строка 2"
-    assert e["similar"][0]["label"] == "Строка 2"
+    assert e["row"] == 3 and e["situation"] == "similar_row" and [o["key"] for o in e["options"]] == ["row:2", "new"] and e["options"][0]["label"] == "Тот же, что строка\u00a02"
+    assert e["similar"][0]["label"] == "Строка\u00a02"
     _pv, cm, _d = both_q(w, data, answer_with("row"))
     assert len(people(w, "Новиков")) == 1 and live_groups(w, "Новиков") == ["7-Б", "8-В"] and cm["counts"]["students_new"] == 1
     other = book([], [["Петров", "Иван", 7, None, "7-Б"], ["Петров", "Иван", 7, None, "8-В"]])
@@ -180,7 +180,7 @@ def test_r4_the_same_name_in_one_group_twice_is_answered_as_a_repeat_or_as_two_s
     twice = book([], [["Свободов", "Фарид", 9, None, "7-Б"], ["Свободов", "Фарид", 9, None, "7-Б"]])
     d = put_answer(put_answer(empty(), 2, who=f"student:{people(w, 'Свободов')[0].id}"), 3, who="row:2")
     shown = preview(w, twice, d)
-    assert row_of(shown, 2)["result"] == "Добавим в «7-Б». Строка 3 — повтор, не учитываем." and pairs(shown["skipped"]) == [(3, "DUPLICATE_IN_FILE")]
+    assert row_of(shown, 2)["result"] == "Добавим в «7\u2011Б». Строка\u00a03 — повтор, не учитываем." and pairs(shown["skipped"]) == [(3, "DUPLICATE_IN_FILE")]
 
 
 def test_r4_extra_words_with_the_same_phone_are_a_question_and_the_name_of_the_student_is_shown(w):
@@ -217,7 +217,7 @@ def test_r4_two_similar_students_are_told_apart_by_their_groups_and_then_by_a_nu
     stranger(w, "a", "Орлов", "Тимур", w.G2, None)
     stranger(w, "b", "Орлов", "Тимур", w.G1, None)
     (e,) = preview(w, book([], [["Орлов", "Тимур", 9, None, "8-В"]]))["review"]
-    assert [o["label"] for o in e["options"]] == ["Это он — из группы «7-Б»", "Это он — из группы «9-А»", "Новый ученик"]
+    assert [o["label"] for o in e["options"]] == ["Это он — из группы «7\u2011Б»", "Это он — из группы «9\u2011А»", "Новый ученик"]
     stranger(w, "c", "Юсупов", "Алим", w.G2, None)
     stranger(w, "d", "Юсупов", "Алим", w.G2, "+998 90 000 00 01")
     (e,) = preview(w, book([], [["Юсупов", "Алим", 9, None, "8-В"]]))["review"]
@@ -307,17 +307,17 @@ def test_r5_the_consent_is_bound_to_the_student_and_an_answer_for_another_is_inv
     d = put_answer(empty(), 2, second_group=f"add:{w.s4.id}")
     d["plan_token"] = pv["plan_token"]
     shown = preview(w, data, d)["review"][0]
-    assert shown["second"]["chosen"] is None and shown["required"] and shown["result"] == "Ответ на строку 2 не подходит. Выберите вариант из списка"      # the preview: no choice and the words, not a refusal
+    assert shown["second"]["chosen"] is None and shown["required"] and shown["result"] == "Ответ на строку\u00a02 не подходит. Выберите вариант из списка"      # the preview: no choice and the words, not a refusal
     before = active_memberships(w)
     cm = send(w, "commit", data, d).json()
-    assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_INVALID" and cm["issues"][0]["message"] == "Ответ на строку 2 не подходит. Выберите вариант из списка" and active_memberships(w) == before
+    assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_INVALID" and cm["issues"][0]["message"] == "Ответ на строку\u00a02 не подходит. Выберите вариант из списка" and active_memberships(w) == before
 
 
 def test_r5_he_was_moved_out_of_the_group_today_and_the_question_says_so(w):
     moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.s6.id}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
     assert moved.status_code == 200, moved.text
     (e,) = preview(w, book([], [["Каримов", "Азиз", 8, "+998901112200", "8-В"]]))["review"]
-    assert e["second"]["question"] == "Он уже ходит в «7-Б». Сегодня его перевели из «8-В» в «7-Б». Добавить и в «8-В»?"
+    assert e["second"]["question"] == "Он уже ходит в «7\u2011Б». Сегодня его перевели из «8\u2011В» в «7\u2011Б». Добавить и в «8\u2011В»?"
 
 
 # ------------------------------------------------------------------------------------------------------------------ the second file of «another subject» and the actions of the situations
@@ -402,7 +402,7 @@ def test_f_an_answer_that_is_not_an_option_of_its_row_is_invalid_and_writes_noth
     d = put_answer(empty(), 2, who="row:7")
     d["plan_token"] = pv["plan_token"]
     shown = preview(w, data, d)["review"][0]
-    assert shown["chosen"] is None and shown["required"] and shown["result"] == "Ответ на строку 2 не подходит. Выберите вариант из списка"
+    assert shown["chosen"] is None and shown["required"] and shown["result"] == "Ответ на строку\u00a02 не подходит. Выберите вариант из списка"
     before = active_memberships(w)
     cm = send(w, "commit", data, d).json()
     assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_INVALID" and active_memberships(w) == before
@@ -432,7 +432,7 @@ def test_h_a_student_without_groups_joined_another_group_between_the_plan_and_th
     monkeypatch.setattr(import_ops, "build_plan", plan_then_enrol)
     out = send(w, "commit", book([], [["Рахимов", "Жасур", 9, "90 555 44 33", "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])).json()
     assert out["ok"] is True and pairs(out["skipped"]) == [(2, "IN_OTHER_GROUP")] and out["counts"]["students_enrolled"] == 1
-    assert out["skipped"][0]["message"] == "Ученик уже есть в центре и состоит в группе «8-В». Перевод выполните вручную — при переводе переносятся оплаты" and live_groups(w, "Рахимов") == ["8-В"]
+    assert out["skipped"][0]["message"] == "Ученик уже есть в центре и состоит в группе «8\u2011В». Перевод выполните вручную — при переводе переносятся оплаты" and live_groups(w, "Рахимов") == ["8-В"]
 
 
 def test_h_a_second_group_whose_student_changed_groups_at_the_write_is_not_added(w, monkeypatch):
@@ -488,7 +488,7 @@ def test_h_the_return_of_a_student_who_left_earlier_is_told_in_the_row_and_in_th
     data = book([], [["Рашидова", "Малика", 7, None, "7-Б"]])
     d = put_answer(empty(), 2, who=f"student:{w.s5.id}")
     (e,) = preview(w, data, d)["review"]
-    assert e["result"] == "Добавим в «7-Б». Возвращается в группу — оплата с ближайшего занятия"
+    assert e["result"] == "Добавим в «7\u2011Б». Возвращается в группу — оплата с ближайшего занятия"
     pv, cm, _ = both_q(w, data, answer_with("student"))
     assert [i["message"] for i in pv["issues"] if i["code"] == "RETURN_TO_GROUP"] == ["возвращается в группу — оплата с ближайшего занятия"] and live_groups(w, "Рашидова") == ["7-Б"]
     assert journal(w, w.db.get(Student, w.s5.id)) == ["import_same_student"]
@@ -605,7 +605,7 @@ def test_n_the_words_of_the_second_group_say_every_group_not_both(w):
     assert client(w, "admin").post(f"/api/v1/auth/org/groups/{fourth.id}/students/{x.id}", params={"mode": "add"}, json={}).status_code == 200
     pv = preview(w, book([], [["Двугруппов", "Фарид", 9, P1, "7-Б"]]))
     (e,) = pv["review"]
-    assert e["second"]["question"] == "Он уже ходит в «8-В», «Д-4». Добавить и в «7-Б»?" and pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить во все свои группы и платить за каждую"
+    assert e["second"]["question"] == "Он уже ходит в «8\u2011В», «Д\u20114». Добавить и в «7\u2011Б»?" and pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить во все свои группы и платить за каждую"
 
 
 def test_o_no_price_is_no_row_at_all_and_a_price_that_starts_later_is_a_price():
@@ -696,7 +696,7 @@ def test_s2_a_row_with_one_compatible_student_is_offered_to_the_row_of_the_same_
     pv = preview(w, data)
     r2, r3 = pv["review"]
     assert (r2["chosen"], r2["chosen_by"]) == (f"student:{x.id}", "default") and r3["chosen"] is None and r3["required"]
-    assert keys_of(r3) == [f"student:{x.id}", "row:2", "new"] and r3["options"][1]["label"] == "Тот же, что строка 2 — сейчас: Орлов Тимур, 7-Б"
+    assert keys_of(r3) == [f"student:{x.id}", "row:2", "new"] and r3["options"][1]["label"] == "Тот же, что строка\u00a02 — сейчас: Орлов Тимур, 7\u2011Б"
     d = put_answer(put_answer(empty(), 2, who="new"), 3, who="row:2")      # the default is switched to «Новый» and the row of the same child in 8-В refers to it
     after = preview(w, data, d)
     assert after["counts"]["students_new"] == 1 and after["counts"]["students_pending"] == 0
@@ -736,7 +736,7 @@ def test_s2_a_row_of_the_class_of_rule_2_inherits_the_default_of_the_first_row_w
     pv = preview(w, data)
     r2, r3 = pv["review"]
     assert (r2["chosen"], r2["chosen_by"], r2["required"]) == (f"student:{x.id}", "default", False)
-    assert r3["view"] == "short" and r3["required"] and r3["note"] == "Это Орлов Тимур — по строке 2 (уже в «7-Б»). Если другой — измените строку 2"
+    assert r3["view"] == "short" and r3["required"] and r3["note"] == "Это Орлов Тимур — по строке\u00a02 (уже в «7\u2011Б»). Если другой — измените строку\u00a02"
     assert r2["note"] == ""
     both_q(w, data, answer_with("student", "add"))
     assert live_groups_of(w, x) == ["7-Б", "8-В"]
@@ -822,7 +822,7 @@ def test_u_two_rows_of_one_person_in_one_group_write_the_payment_of_the_upper_ro
     pv, cm, _ = both_q(w, book([], rows), who="owner")
     assert pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")] and paid_of(w, "Новиков") == [first]
     for body in (pv, cm):
-        assert [(i["row"], i["code"], i["message"]) for i in body["issues"] if i["code"] == "PERSON_DATA_DIFFERS"] == [(3, "PERSON_DATA_DIFFERS", "Оплата и долг взяты из строки 2")]
+        assert [(i["row"], i["code"], i["message"]) for i in body["issues"] if i["code"] == "PERSON_DATA_DIFFERS"] == [(3, "PERSON_DATA_DIFFERS", "Оплата и долг взяты из строки\u00a02")]
 
 
 def test_u_two_rows_of_one_person_with_the_same_payment_say_nothing(w):
@@ -885,12 +885,12 @@ def test_x_the_actions_of_the_situations_have_short_scope_texts_and_the_words_of
     names = [("Ахмедов", "Тимур"), ("Рашидова", "Малика")]
     pv = preview(w, book([], [[a, b, 7, None, "8-В"] for a, b in names]))
     (s,) = pv["situations"]
-    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для всех 2:", "Считаем этих 2 учениками центра"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
+    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для всех 2:", "Это ученики центра (2) — новые карточки не создаём"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
     stranger(w, "x", "Орлов", "Тимур", w.G2, None)
     stranger(w, "y", "Орлов", "Тимур", w.G2, None)
     mixed = preview(w, book([], [["Орлов", "Тимур", 7, None, "8-В"], ["Ахмедов", "Тимур", 7, None, "8-В"]]))      # row 2 has two students to choose from, row 3 has one
     (s,) = mixed["situations"]
-    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для 1 из 2:", "Считаем этого ученика учеником центра"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
+    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для 1 из 2:", "Это ученик центра — новую карточку не создаём"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
 
 
 def test_x_the_second_group_actions_say_what_they_do(w):
@@ -898,7 +898,7 @@ def test_x_the_second_group_actions_say_what_they_do(w):
     stranger(w, "b", "Рашидов", "Тимур", w.G3, P2)
     pv = preview(w, book([], [["Рахимов", "Азиз", 7, P1, "8-В"], ["Рашидов", "Тимур", 7, P2, "7-Б"]]))
     (s,) = pv["situations"]
-    assert [(a["label"], a["result_text"]) for a in s["actions"]] == [("Не добавлять никого", "Никого из 2 не добавляем в группы из файла"), ("Добавить всех 2", "Добавим 2 учеников и в группы из файла. Платить будут за каждую группу")]
+    assert [(a["label"], a["result_text"]) for a in s["actions"]] == [("Не добавлять никого", "Никого из 2 не добавляем в группы из файла"), ("Добавить всех 2", "Добавим 2 учеников и в группы из файла. Оплата — за каждую группу отдельно")]
 
 
 def test_x_the_second_file_of_the_same_rows_says_they_are_repeats(w):
@@ -955,8 +955,8 @@ def test_x_after_this_is_he_for_three_rows_the_second_step_has_two_actions_with_
     (s,) = after["situations"]
     assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики", "Добавить всех 3", "Не добавлять никого"]
     add_all, add_none = s["actions"][2], s["actions"][3]
-    assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3 с ответом «Это он»:", "Добавим 3 учеников и в группы из файла. Платить будут за каждую группу")
-    assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3 с ответом «Это он»:", "Никого из 3 не добавляем в группы из файла")
+    assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Добавим 3 учеников и в группы из файла. Оплата — за каждую группу отдельно")
+    assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Никого из 3 не добавляем в группы из файла")
     assert clean(add_all["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": f"add:{k.id}"} for i, k in enumerate(kids)}
     assert clean(add_none["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": "skip"} for i, k in enumerate(kids)}
     assert after["plan_token"] == first["plan_token"]      # the actions are not in the token: the answers do not change it
@@ -994,7 +994,7 @@ def test_x_a_row_answered_new_and_a_row_with_the_consent_are_not_in_the_map(w):
     put_answer(d, 5, who=f"student:{extra.id}")
     (s,) = preview(w, data, d)["situations"]
     add_all = next(a for a in s["actions"] if a["label"].startswith("Добавить всех"))
-    assert add_all["label"] == "Добавить всех 2" and add_all["scope_text"] == "Для 2 с ответом «Это он»:" and add_all["result_text"].startswith("Добавим 2 учеников")
+    assert add_all["label"] == "Добавить всех 2" and add_all["scope_text"] == "Для 2, у кого выбрано «Это он»:" and add_all["result_text"].startswith("Добавим 2 учеников")
     assert clean(add_all["answers"]) == {"4": {"who": f"student:{kids[2].id}", "second_group": f"add:{kids[2].id}"}, "5": {"who": f"student:{extra.id}", "second_group": f"add:{extra.id}"}}
     assert next(a for a in s["actions"] if a["label"] == "Не добавлять никого")["result_text"] == "Никого из 2 не добавляем в группы из файла"
 
@@ -1083,7 +1083,7 @@ def test_k43_a_row_without_an_answer_in_a_group_with_a_lesson_is_in_the_list_and
     assert [(e["row"], e["required"]) for e in pv["review"]] == [(2, False), (3, True)]      # nobody refers to row 2: the person need not answer it
     d = put_answer(empty(), 3, who="row:2")      # row 3 refers to row 2: now row 2 is the question that stops the write (the person of row 3 is unknown without it)
     pv = preview(w, book([], [["Орлов", "Тимур", 9, None, "7-Б"], ["Орлов", "Тимур", 9, None, "8-В"]]), d)
-    assert [(e["row"], e["required"]) for e in pv["review"]] == [(2, True), (3, False)] and row_of(pv, 3)["result"] == "Зависит от строки 2 — ответьте на неё" and pv["counts"]["students_pending"] == 1
+    assert [(e["row"], e["required"]) for e in pv["review"]] == [(2, True), (3, False)] and row_of(pv, 3)["result"] == "Зависит от строки\u00a02 — ответьте на неё" and pv["counts"]["students_pending"] == 1
 
 
 @pytest.mark.parametrize("obstacle", ["lesson", "seats"])
@@ -1123,7 +1123,7 @@ def test_k43_a_student_in_two_groups_and_a_third_group_of_the_file_the_question_
     data = book([], [["Рахимов", "Жасур", 9, "90 555 44 33", "6-Г"]])
     pv = preview(w, data)
     (e,) = pv["review"]
-    assert e["view"] == "short" and e["file_line"] == "7-Б, 8-В → 6-Г" and e["second"]["question"] == "Он уже ходит в «7-Б», «8-В». Добавить и в «6-Г»?"
+    assert e["view"] == "short" and e["file_line"] == "7\u2011Б, 8\u2011В → 6\u2011Г" and e["second"]["question"] == "Он уже ходит в «7\u2011Б», «8\u2011В». Добавить и в «6\u2011Г»?"
     assert [o["key"] for o in e["second"]["options"]] == [f"add:{x.id}", "skip"] and pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить во все свои группы и платить за каждую"
     _pv, cm, d = both_q(w, data, answer_with(second="add"))
     assert d["answers"] == {"2": {"second_group": f"add:{x.id}"}} and live_groups(w, "Рахимов") == ["6-Г", "7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 1
