@@ -453,3 +453,69 @@ def test_a_fresh_reader_among_those_who_wait_is_never_served_a_kept_result(one):
     out = _readers_come_while_a_calculation_runs(one, fresh_second=True)
     assert one.calculations == 2, "the reader who has just written was served a result that began before he came"
     assert {out["a"].version, out["b"].version} == {1}
+
+
+# ---- 11.1: the leader of a planned calculation checks the store, THEN closes the plan (two takings of the lock): a write between them
+def _race_of_the_plan(one, order):
+    """X calculates and stands after its snapshot; L (a reader who came after X started) plans the next calculation and waits for X; X ends and keeps v1; then, AT THE CHECK of L's
+    (the point is the store check itself: ``_stored`` is wrapped), a write is saved and a new reader R (no ``fresh``) comes and joins the plan L still holds open."""
+    gate, reached, planned, r_joined = threading.Event(), threading.Event(), threading.Event(), threading.Event()
+    box = {"l": None, "calls": 0}
+    out = {}
+
+    def stand():
+        reached.set()
+        assert gate.wait(WAIT)
+
+    original_join, original_stored = one.co._join, one.co._stored
+
+    def join(org, arrival, fresh=False):
+        got = original_join(org, arrival, fresh)
+        if box["l"] is not None:
+            planned.set()
+        return got
+
+    def intervene():
+        one.write()                                              # saved and committed: Redis and the counter of the process are raised
+        r = threading.Thread(target=lambda: out.setdefault("r", one.get()), daemon=True)
+        out["r_thread"] = r
+        r.start()
+        assert r_joined.wait(WAIT)                               # R has joined the plan that is still open
+
+    def stored(org):
+        if threading.current_thread() is not box["l"]:
+            return original_stored(org)
+        box["calls"] += 1
+        if box["calls"] < 2:                                     # the first look of L is at his arrival; the check of the leader of the plan is the second
+            return original_stored(org)
+        if order == "write_before_check":
+            intervene()
+            return original_stored(org)
+        kept = original_stored(org)
+        intervene()
+        return kept
+
+    one.co._join, one.co.points["after_snapshot"], one.co.points["joined"] = join, stand, r_joined.set
+    x = threading.Thread(target=lambda: out.setdefault("x", one.get()), daemon=True)
+    x.start()
+    assert reached.wait(WAIT)
+    one.co.points.pop("after_snapshot")
+    box["l"] = l = threading.Thread(target=lambda: out.setdefault("l", one.get()), daemon=True)
+    one.co._stored = stored
+    l.start()
+    assert planned.wait(WAIT)                                    # L holds the open plan and waits for X
+    gate.set()
+    for t in (x, l):
+        t.join(WAIT)
+        assert not t.is_alive()
+    out["r_thread"].join(WAIT)
+    assert not out["r_thread"].is_alive()
+    return out
+
+
+@pytest.mark.parametrize("order", ["write_after_check", "write_before_check"])
+def test_a_reader_who_comes_after_a_write_never_gets_the_kept_result_from_the_plan_he_joined(order, one):
+    out = _race_of_the_plan(one, order)
+    assert out["x"].version == 1
+    assert out["r"].version == 2, f"R came after the write and was given a result of before it ({order})"
+    assert one.get().version == 2
