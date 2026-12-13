@@ -522,3 +522,57 @@ def test_a_reader_who_comes_after_a_write_never_gets_the_kept_result_from_the_pl
     assert out["x"].version == 1
     assert out["r"].version == 2, f"R came after the write and was given a result of before it ({order})"
     assert one.get().version == 2
+
+
+def test_the_estimate_of_a_row_holds_for_rows_of_the_tab_advance_with_cyrillic_words():
+    """11.4: the words of the tab «Аванс» (each row its own two Cyrillic strings, ~20 and ~70 characters: 2 bytes a character in memory) are in the weight of a row besides its JSON."""
+    import gc
+    import tracemalloc
+    import uuid
+
+    count, payload = 5000, b"x" * 2000
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        rows = tuple(
+            pi.IndexRow(
+                payload=payload + bytes([i % 7]), membership_id=str(uuid.uuid4()), student_id=str(uuid.uuid4()), teacher_id="t", tracked=True, status="paid", tabs=1, closed=True,
+                debt=0, due=0, advance=150_000 + i,
+                age_bucket="none",
+                advance_words=(f"Аванс {(150_000 + i):,} сум".replace(",", " "), f"ушёл {i % 28 + 1:02d}.11 · оплачено до {i % 28 + 1:02d}.12 · абонемент закрыт, остаток {i} сум не возвращён"),
+                ranks=tuple(1000 + i + k for k in range(6)),
+            )
+            for i in range(count)
+        )
+        held = tracemalloc.get_traced_memory()[0] - before
+    finally:
+        tracemalloc.stop()
+    assert len(rows) == count
+    per_row = held / count - len(payload) - 1
+    assert per_row <= pi.ROW_OVERHEAD_BYTES, f"{per_row:.0f} bytes besides the JSON: raise ROW_OVERHEAD_BYTES"
+
+
+def test_a_leader_that_started_later_than_fifteen_seconds_after_the_arrival_is_written_to_the_log(one, caplog):
+    import logging
+    import time
+
+    caplog.set_level(logging.WARNING, logger=pi.logger.name)
+    one.get(arrived_at=time.monotonic() - (pi.LATE_START_SECONDS + 3))      # the queues and the wait took 18 s; it begins all the same (and keeps its result)
+    assert any("began" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records)
+    assert one.calculations == 1 and one.co.kept_orgs == ["org"]
+    caplog.clear()
+    one.write()
+    one.get(arrived_at=time.monotonic() - 1.0)
+    assert not [r for r in caplog.records if "began" in r.getMessage()], "a calculation that began at once was written to the log"
+
+
+def test_a_domain_error_with_its_code_stays_the_same_error_at_the_waiters(one):
+    """11.4: ``_copy_of`` keeps the kind, the status and the body of a domain error (a 4xx must not become a 500 for those who waited)."""
+    from src.auth.payments_service import DuplicatePayment, PaymentNotFound
+
+    for original in (DuplicatePayment("Такая оплата уже внесена", payment_id="p1"), PaymentNotFound("Оплата не найдена")):
+        copy_ = pi._copy_of(original)
+        assert copy_ is not original and type(copy_) is type(original)
+        assert (copy_.status_code, copy_.detail, str(copy_)) == (original.status_code, original.detail, str(original))
+        assert 400 <= copy_.status_code < 500

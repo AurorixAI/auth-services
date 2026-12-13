@@ -405,7 +405,7 @@ def test_status_and_summary_use_a_bounded_number_of_queries(world, mode, way, re
     populate(25)
     large = [count_queries(p) for p in paths]
     assert large == small, (small, large)   # no query per row
-    # the old way stays <= 22; the shared calculation is 23: the same 22 plus the leader's ``select 1`` that opens the snapshot (measured +1 on the empty path).  LEDGER-FREEZE А1: +2 (the journals of the groups), LOGIC-A: +2 (pauses, opening balances), G-8: +1, ...
+    # measured (11.4, the leader's ``select 1`` is gone): the old way 22 (status); the shared one 23 - the statement diff is one more read of the centre's settings (the leader reads them in HIS session: ``PaymentService(leader_db)``) and the ids of the groups read apart.  LEDGER-FREEZE А1: +2 (the journals of the groups), LOGIC-A: +2 (pauses, opening balances), G-8: +1, ...
     assert max(large) <= (22 if way == "old" else 23), (way, large)
 
 

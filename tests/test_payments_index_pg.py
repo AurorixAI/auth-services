@@ -233,10 +233,10 @@ def test_the_route_rolls_back_a_clean_session_but_never_an_unsaved_one(world):
 
     clean = world.db
     clean.query(Student).first()                                        # a transaction is open (the check of the rights read something)
-    assert clean.in_transaction() and router_module._release_for_waiting(clean) is True and not clean.in_transaction()
+    assert clean.in_transaction() and router_module._use_shared_calculation(clean) is True and not clean.in_transaction()
     pending = Student(org_id=world.org.id, first_name="Не", last_name="Сохранён", class_level=9, status="new")
     clean.add(pending)
-    assert router_module._release_for_waiting(clean) is True and pending in clean.new, "the rollback of the route lost an unsaved change"
+    assert router_module._use_shared_calculation(clean) is True and pending in clean.new, "the rollback of the route lost an unsaved change"
     clean.expunge(pending)
 
 
@@ -244,7 +244,7 @@ def test_flag_off_the_route_does_not_share_anything(world, co, monkeypatch, day)
     _centre(world)
     monkeypatch.setenv("PAYMENTS_INDEX", "0")
     get_settings.cache_clear()
-    assert router_module._release_for_waiting(world.db) is False
+    assert router_module._use_shared_calculation(world.db) is False
     calls = counting(monkeypatch)
     assert owner(world).get(SUMMARY).status_code == 200 and owner(world).get(f"{API}/org/payments/status").status_code == 200
     assert calls == [] and co.calculations == 0
