@@ -536,6 +536,7 @@ class Resolver:
     def _outcomes(self) -> None:
         counts = self.plan.counts
         self.person_groups: Dict[str, Set[str]] = defaultdict(set)
+        self.person_first: Dict[str, Row] = {}
         for st in self.rows:
             group = st.group
             if group is not None and group.status != "active":
@@ -629,8 +630,12 @@ class Resolver:
             return
         if follower:
             self.multi.add(person)
+            first = self.person_first[person]
+            if (first.item["class_level"], first.item["comment"]) != (st.item["class_level"], st.item["comment"]):      # 16.4: the class and the comment are the first row's
+                plan.warn("Ученики", st.row, "Класс", f"Класс и комментарий взяты из строки {first.row} — в этой строке они другие", "PERSON_DATA_DIFFERS")
         else:
             plan.counts.students_new += 1
+            self.person_first[person] = st
         prior.add(st.gkey)
         if st.item["opening"] is not None:
             plan.counts.openings += 1
