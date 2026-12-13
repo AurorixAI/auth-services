@@ -176,6 +176,15 @@ def hand_world_e(x, h):
     h.eq("С4 А (начислено, долг)", numbers(x, 0, x.world.a, "charged", "debt"), (400_000, 400_000))
 
 
+def hand_world_f(x, h):
+    """Д7 (the second road: ``load_marks.skip``).  Б is a stay of ONE day: he came to Б on Thu 12.11 at 09:00, the lesson of 15:00 is marked «не был» (it counts), the pause of Б over 12-13.11 is put at 16:00, he left Б at 17:30 (the pause is cut
+    to 12.11) and was added to А at 17:40.  A stay of one day charges its day only by a counted mark that is NOT on a day of the pause of that stay: the mark of 12.11 is on its pause day, so Б charges NOTHING (0 / 0 / 0, no money was paid)
+    and does not hold the day: А charges the lesson of 18:00: 50 000, unpaid 50 000, 1 lesson.  The single read of А (the other participation of the student not seen) took the mark of Б for Б's day."""
+    a, b = x.world.a, x.world.b
+    h.eq("Д7 Б (начислено, долг, аванс)", numbers(x, 0, b, "charged", "debt", "advance"), (0, 0, 0))
+    h.eq("Д7 А (начислено, долг, уроков не оплачено)", numbers(x, 0, a, "charged", "debt", "lessons_unpaid"), (50_000, 50_000, 1))
+
+
 A, S = A_SLOTS_1, None
 ANCHORS = {
     "С1-С2-С7-С8-С10-С12-С13-С14 (packages, today 16.11)": dict(regime="pk", today=16, a_slots=A_SLOTS_1, hand=hand_world_a, cells=[
@@ -190,6 +199,8 @@ ANCHORS = {
         Cell("pk", "manual", "covers", "absent", "active", a2=True)]),
     "С3 (nobody marked the lesson of Б on D)": dict(regime="pk", today=16, a_slots=A_SLOTS_1, hand=hand_world_d, unmarked_d=True, cells=[
         Cell("pk", "manual", "covers", "absent", "active")]),
+    "Д7 (Б is a stay of one day with a mark on the day of its pause)": dict(regime="pk", today=13, a_slots=A_SLOTS_1, hand=hand_world_f, cells=[
+        Cell("pk", "manual", "cut", "absent", "left_earlier", today=13, one_day_b=True)]),
     "С4 (the common month)": dict(regime="cm", today=16, a_slots=A_SLOTS_1, hand=hand_world_e, cells=[
         Cell("cm", "manual", "covers", "absent", "active")]),
 }
