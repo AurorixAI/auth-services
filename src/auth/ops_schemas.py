@@ -786,7 +786,7 @@ class ImportAnswerIn(BaseModel):
     choice: Optional[str] = None      # the key of an option of the question (not for ``file_pair``: it is answered by ``partition``)
     second_step: Optional[str] = None      # the key of an option of the second step
     selected_rows: Optional[List[int]] = None      # ``by_one`` of a bulk question: the rows the person switched on
-    partition: Optional[List[List[int]]] = None      # ``file_pair``: the rows of the question split into students, [[2, 5], [9]]; the write refuses (QUESTIONS_CHANGED) one that does not cover exactly the rows of the question
+    partition: Optional[List[List[int]]] = None      # ``file_pair``: the rows of the question split into students, [[2, 5], [9]]; a partition of SOME rows is a draft (the options of the rest are worked out from it, the question stays open); one with a row the question does not have, a row twice or an empty student is QUESTIONS_CHANGED; a whole one with a forbidden student is QUESTIONS_INVALID
 
 
 class ImportDecisions(BaseModel):
