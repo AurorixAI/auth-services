@@ -3,7 +3,9 @@
 The key of a name: the words of the surname and the first name, Latin letters read as Cyrillic (Uzbek and Russian Latin), then the normaliser of the exam entry
 (``student_identity.normalize_name``: apostrophes, dashes, Uzbek Cyrillic, ``ё`` = ``е``), the order of the words does not matter.  Two names are candidates for «the same person» only when
 the SETS of words are equal; a phone is the other half of the proof (``same_person``).  ``normalize_name`` itself and the exam entry are not touched.
-«ий» + «е» is read as «ие» in both scripts (Aliyev = Алиев, Valiyev, Gʻaniyev); «Mariya» = «Мария», «Yevgeniy» = «Евгений», «Aliya» = «Алия» do not change.
+A vowel + «йе» is read as the vowel + «е» in both scripts (Aliyev = Алиев, Abdullayev = Абдуллаев, Musayev, Boboyev, Gʻaniyev); «Mariya» = «Мария», «Yevgeniy» = «Евгений», «Aliya» = «Алия» do not change.
+TWO levels (21.5): the SOFT key (``name_key``) folds ё = е and э = е and makes two names a CANDIDATE; the STRICT key (``name_key_strict``) does not fold them, the rest of the normalisation is the same, and only
+an equal strict key together with an equal phone CONFIRMS the person («Ёркин» / «Эркин», «Ёлкина» / «Елкина» with one family phone are a question, never a confirmation).  Latin «yo» is «ё» in the strict key.
 Not covered (accepted): a double name written together or apart (Abdulaziz / Abdul Aziz).
 """
 from __future__ import annotations
@@ -21,13 +23,17 @@ _UZ_UNITS = (
 )
 # the longest sequences first (the scan takes the first that fits)
 _DIGRAPHS = (
-    ("dzh", "ж"), ("sh", "ш"), ("ch", "ч"), ("yo", "е"), ("yu", "ю"), ("ya", "я"), ("ts", "ц"), ("kh", "х"), ("zh", "ж"), ("dj", "ж"),
+    ("dzh", "ж"), ("sh", "ш"), ("ch", "ч"), ("yo", "ё"), ("yu", "ю"), ("ya", "я"), ("ts", "ц"), ("kh", "х"), ("zh", "ж"), ("dj", "ж"),
 )
 _LETTERS = {
     "a": "а", "b": "б", "c": "к", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "х", "i": "и", "j": "ж", "k": "к", "l": "л", "m": "м",
     "n": "н", "o": "о", "p": "п", "q": "к", "r": "р", "s": "с", "t": "т", "u": "у", "v": "в", "w": "в", "x": "х", "y": "й", "z": "з",
 }
 _REMOVED_AFTER = str.maketrans({"ъ": None, "ь": None, "э": "е"})
+_REMOVED_STRICT = str.maketrans({"ъ": None, "ь": None})
+_KEPT_YO = "ѳ"      # the strict key keeps «ё» apart from «е»: the normaliser of the exam entry folds it, so the letter is hidden from it under a mark no name has
+_VOWELS_BEFORE_YE = "аеиоуыюяѳэ"
+_VOWEL_YE = re.compile("([" + _VOWELS_BEFORE_YE + "])йе")
 
 
 def latin_to_cyrillic(raw: Optional[str]) -> str:
@@ -53,18 +59,35 @@ def latin_to_cyrillic(raw: Optional[str]) -> str:
     return "".join(out)
 
 
-def name_words(*parts: Optional[str]) -> Tuple[str, ...]:
+def _words(part: Optional[str], strict: bool) -> list:
+    text = latin_to_cyrillic(part)
+    if strict:
+        text = normalize_name(text.replace("ё", _KEPT_YO)).replace("дж", "ж").translate(_REMOVED_STRICT)
+    else:
+        text = normalize_name(text).replace("дж", "ж").translate(_REMOVED_AFTER)
+    return _VOWEL_YE.sub(r"\1е", text).split()      # the surnames of the type Aliyev / Abdullayev / Boboyev: vowel + «йе» = vowel + «е» on BOTH sides (Алиев, Абдуллаев)
+
+
+def name_words(*parts: Optional[str], strict: bool = False) -> Tuple[str, ...]:
     """The distinct words of the name parts, comparable across scripts, sorted (so the order of the words and of the parts never matters)."""
     words = set()
     for part in parts:
-        text = normalize_name(latin_to_cyrillic(part)).replace("дж", "ж").translate(_REMOVED_AFTER).replace("ийе", "ие")      # the surnames of the type Aliyev / Valiyev: «iy» + «e» = «ие» on BOTH sides (Алиев)
-        words.update(text.split())
+        words.update(_words(part, strict))
     return tuple(sorted(words))
 
 
 def name_key(last: Optional[str], first: Optional[str]) -> str:
     """ONE key of the name of a person (the file's «Фамилия» + «Имя», or the card's ``last_name`` + ``first_name``): the sorted words joined by a space; empty = no name."""
     return " ".join(name_words(last, first))
+
+
+def name_key_strict(last: Optional[str], first: Optional[str]) -> str:
+    """21.5: the STRICT key - ``name_key`` without the folding of «ё» = «е» and «э» = «е».  Only an equal strict key and an equal phone CONFIRM a person."""
+    return " ".join(name_words(last, first, strict=True))
+
+
+def name_key_strict_of(full_name: Optional[str]) -> str:
+    return " ".join(name_words(full_name, strict=True))
 
 
 def name_key_of(full_name: Optional[str]) -> str:
@@ -97,5 +120,5 @@ def phone_key(raw: Optional[str]) -> Optional[str]:
 
 
 def same_person(name_a: str, phone_a: Optional[str], name_b: str, phone_b: Optional[str]) -> bool:
-    """16.2: the person is CONFIRMED when the key of the name is equal and the key of the phone is equal and not empty."""
+    """16.2 / 21.5: the person is CONFIRMED when the STRICT key of the name (``name_key_strict*``) is equal and the key of the phone is equal and not empty."""
     return bool(name_a) and name_a == name_b and phone_a is not None and phone_a == phone_b

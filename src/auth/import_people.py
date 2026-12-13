@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from . import leave_undo
 from .models import Group, Student, StudentGroup
-from .name_keys import extra_words_only, name_key, phone_key
+from .name_keys import extra_words_only, name_key, name_key_strict, phone_key
 from .ops_schemas import (
     ImportDecisions,
     Presumed,
@@ -80,6 +80,7 @@ class Row:
     row: int
     full: str
     fio: str
+    fio_strict: str      # the strict key (21.5): only it, with the phone, CONFIRMS a student
     pk: Optional[str]
     gkey: str
     gname: str
@@ -141,17 +142,19 @@ class Resolver:
         target = self.group_by_key.get(item["key"])
         group = target["group"] if target else self.org_groups.get(item["key"])
         name = group.name if group is not None else item["group_name"].strip()
-        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", fio=name_key(item["last"], item["first"]), pk=phone_key(item["phone"]),
+        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", fio=name_key(item["last"], item["first"]), fio_strict=name_key_strict(item["last"], item["first"]), pk=phone_key(item["phone"]),
                    gkey=item["key"], gname=name, group=group, target=target)
 
     def _load_people(self) -> None:
         by_key: Dict[str, List[Student]] = defaultdict(list)
         by_phone: Dict[str, List[Student]] = defaultdict(list)
         self.skey: Dict[Any, str] = {}
+        self.skey_strict: Dict[Any, str] = {}
         self.order: Dict[Any, int] = {}
         for index, student in enumerate(self.db.query(Student).filter(Student.org_id == self.org_id).order_by(Student.created_at, Student.id).all()):
             key = name_key(student.last_name, student.first_name)
             self.skey[student.id], self.order[student.id] = key, index
+            self.skey_strict[student.id] = name_key_strict(student.last_name, student.first_name)
             by_key[key].append(student)
             pk = phone_key(student.student_phone)
             if pk is not None:
@@ -167,8 +170,8 @@ class Resolver:
         return out
 
     def _confirmed(self, st: Row) -> List[Student]:
-        """16.2: the same key of the name and the same non-empty key of the phone (live ones first: an archived one only when there is no other)."""
-        sure = [c for c in st.cands if st.pk is not None and self.skey[c.id] == st.fio and phone_key(c.student_phone) == st.pk]
+        """16.2 / 21.5: the same STRICT key of the name (ё and э are not folded) and the same non-empty key of the phone (live ones first: an archived one only when there is no other)."""
+        sure = [c for c in st.cands if st.pk is not None and self.skey_strict[c.id] == st.fio_strict and phone_key(c.student_phone) == st.pk]
         live = [c for c in sure if c.status != "archived"]
         return live or sure[:1]
 
@@ -468,14 +471,14 @@ class Resolver:
         for (fio, _gkey), rows in pools.items():
             anchor = next((st.anchor_hint for st in rows if st.leftover and st.anchor_hint is not None and st.anchor_hint.student is not None and st.anchor_hint.kind != "new"), None)
             entities: List[List[Row]] = [[anchor]] if anchor is not None else []
-            by_pk: Dict[str, List[Row]] = {anchor.pk: entities[0]} if anchor is not None and anchor.pk is not None else {}
+            by_pk: Dict[Tuple[str, str], List[Row]] = {(anchor.pk, anchor.fio_strict): entities[0]} if anchor is not None and anchor.pk is not None else {}      # 21.5: one phone joins rows of ONE strict name only
             for st in rows:
-                if st.pk is not None and st.pk in by_pk:
-                    by_pk[st.pk].append(st)
+                if st.pk is not None and (st.pk, st.fio_strict) in by_pk:
+                    by_pk[(st.pk, st.fio_strict)].append(st)
                     continue
                 entities.append([st])
                 if st.pk is not None:
-                    by_pk[st.pk] = entities[-1]
+                    by_pk[(st.pk, st.fio_strict)] = entities[-1]
             if len(entities) >= 2:      # 21.1: two students of one name in the file are never told apart or joined in silence - equal phones are ONE student, anything else is asked
                 self._pair_question(fio, entities, anchor)
             else:
