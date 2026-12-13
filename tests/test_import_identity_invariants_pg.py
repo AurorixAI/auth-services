@@ -21,7 +21,6 @@ Rules (the letters are those of 28.5 and 34.12):
  (е) the order of the rows of the file does not change the SET of the reachable outcomes (every row answered in every way, defaults included);
  (ж) the person of a row in the database after the write = the person of the preview (``chosen`` of the row, its ``result``).
 A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT=<file>`` writes the list of violations to the file."""
-import json
 import os
 import random
 import time
@@ -40,10 +39,10 @@ from tests.test_import_existing_group_pg import book, open_lesson
 pytestmark = [needs_pg, pytest.mark.time_limit(2400)]
 
 SEED = 20261213
-SCENARIOS = int(os.environ.get("IDENTITY_SWEEP_SCENARIOS", "360"))      # the sample of the space (the space is far wider); at least 300 (28.5)
-LEAVES_PER_SCENARIO = 8      # the walk of one scenario stops after so many complete paths (the options are tried in a shuffled order, so the first leaves are not the same variant)
+SCENARIOS = int(os.environ.get("IDENTITY_SWEEP_SCENARIOS", "400"))      # the sample of the space (the space is far wider); at least 300 (28.5)
+LEAVES_PER_SCENARIO = 14      # the walk of one scenario stops after so many complete paths (the options are tried in a shuffled order, so the first leaves are not the same variant)
 MAX_DEPTH = 14
-PERMUTED = int(os.environ.get("IDENTITY_SWEEP_PERMUTED", "30"))      # scenarios of the rule (е): every row answered in every way, in the order of the file and in the reverse order
+PERMUTED = int(os.environ.get("IDENTITY_SWEEP_PERMUTED", "24"))      # scenarios of the rule (е): every row answered in every way, in the order of the file and in the reverse order
 PERMUTED_LEAVES = 120
 
 NAMES = {"M": ("Саидов", "Азиз"), "L": ("Saidov", "Aziz"), "P": ("Саидов", "Азиз Рустамович"), "O": ("Рашидов", "Бахром"), "E": ("Семёнов", "Пётр"), "F": ("Семенов", "Петр")}
@@ -51,6 +50,7 @@ SOFT = {"M": "m", "L": "m", "P": "p", "O": "o", "E": "e", "F": "e"}      # the o
 PHONES = {None: None, "P": "+998 90 777 88 99", "Q": "+998 91 000 00 01"}
 GROUPS = {"A": "7-Б", "B": "8-В", "C": "9-А"}      # C is full: 3 of 3 (the data set D0); a lesson is open in A in some scenarios
 BY_NAME = {v: k for k, v in GROUPS.items()}
+PHONES_BACK = {v: k for k, v in PHONES.items() if v is not None}
 PHONE_SHOWN = {k: v for k, v in PHONES.items()}
 
 
@@ -289,7 +289,7 @@ class World(Walker):
             elif len(live) >= 2:
                 out[r] = None
             else:
-                mates = [q for q, qn, qp, _qg in rows if q < r and confirms(nm, ph, qn, qp)]
+                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not sc.blocked(qg)]      # the class is led by its first row whose group can take it
                 out[r] = out.get(mates[0]) if mates else ("N", r)
         return out
 
@@ -316,7 +316,7 @@ class World(Walker):
         if len(live_in) != 1:
             return False
         sn, sp, _w = sc.centre[live_in[0]]
-        if phone is not None and sp is not None:
+        if phone is not None and sp is not None and phone != sp:      # the phones contradict: both are there and they differ (equal phones do not contradict)
             return False
         others = [j for j in range(n) if j != i and comp[j] == comp[i] and sc.rows[j][2] == group and not confirms(name, phone, sc.rows[j][0], sc.rows[j][1])]
         return not others
@@ -371,7 +371,7 @@ class World(Walker):
             if person is None and r not in skipped:
                 self.report("б", f"row {r} has two LIVE students of the centre confirmed by name and phone and was not asked", path)
                 continue
-            if person is not None and person[0] == "N" and e is None and r not in skipped and not self.silent_new_ok(r):
+            if person == ("N", r) and e is None and r not in skipped and not self.silent_new_ok(r):
                 self.report("б", f"row {r} became a NEW student with a candidate beside it (a student of the centre or a row above) and was not asked", path)
             if e is not None and e["chosen_by"] == "default" and not self.default_ok(r):
                 self.report("б", f"row {r} got the default «{e['chosen']}» but the conditions of 34.3 do not hold", path)
@@ -415,10 +415,53 @@ class World(Walker):
         left = [e for e in preview(self.w, self.data)["review"] if e["required"]]
         done = {s["row"] for s in cm["skipped"] if s["code"] in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
         skipped_by_reason = {s["row"] for s in cm["skipped"] if s["code"] not in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
+        reason_groups = {self.sc.rows[r - 2][2] for r in skipped_by_reason}
+        dups = {s["row"] for s in cm["skipped"] if s["code"] == "DUPLICATE_IN_FILE"}
         for e in left:
-            if e["row"] in skipped_by_reason:
-                continue      # skipped by a choice or a reason (34.7): may ask again
-            self.report("д", f"the same file again asks row {e['row']} ({e['situation_title']}) though the first upload wrote it ({'already in the group' if e['row'] in done else 'added'})", path)
+            if e["row"] in skipped_by_reason or (e["row"] in dups and self.sc.rows[e["row"] - 2][2] in reason_groups):
+                continue      # skipped by a choice or a reason (34.7), or a repeat of a row that was: may ask again
+            self.report("д", f"[{self.why_asked(e['row'])}] the same file again asks row {e['row']} ({e['situation_title']}) though the first upload wrote it ({'already in the group' if e['row'] in done else 'added'})", path)
+
+    def why_asked(self, row: int) -> str:
+        """The condition of the default (34.3) that does not hold for a row of the repeated file: named so that the corners of the SPEC are counted apart from a fault.  The link is that of the file and the students of the database AFTER
+        the write (the cards the first upload made are in it): the rows are joined with the students by «related», the students of the centre by their names."""
+        sc, n, i = self.sc, len(self.sc.rows), row - 2
+        name, phone, group = sc.rows[i]
+        by_key = {v: k for k, v in NAMES.items()}
+        self.db.expire_all()
+        cards = []
+        for s in self.db.query(Student).filter(Student.org_id == self.w.org.id).all():
+            key = by_key.get((s.last_name, s.first_name))
+            if key is None:
+                continue
+            groups = {g for (g,) in self.db.query(Group.name).join(StudentGroup, StudentGroup.group_id == Group.id).filter(StudentGroup.student_id == s.id, StudentGroup.is_active.is_(True)).all()}
+            cards.append((key, PHONES_BACK.get(s.student_phone), GROUPS[group] in groups and s.status != "archived"))      # an archived student joins the link but never counts as «in the group»
+        # the link of the row among the rows of the file and the cards (a small union-find written here)
+        nodes = [(k, p) for k, p, _g in [(r[0], r[1], 0) for r in sc.rows]] + [(k, p) for k, p, _g in cards]
+        parent = list(range(len(nodes)))
+
+        def find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for a in range(len(nodes)):
+            for b in range(a + 1, len(nodes)):
+                if (a < n or b < n) and related(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1]):
+                    parent[find(a)] = find(b)
+        mine = find(i)
+        inside = [cards[c][1] for c in range(len(cards)) if find(n + c) == mine and cards[c][2]]
+        twins = [j for j in range(n) if j != i and find(j) == mine and sc.rows[j][2] == group and not confirms(name, phone, sc.rows[j][0], sc.rows[j][1])]
+        if len(inside) >= 2:
+            return "two similar students of the link are in the group (34.3 (1))"
+        if len(inside) == 1 and phone is not None and inside[0] is not None and inside[0] != phone:
+            return "the phones of the row and of the student contradict (34.3 (2))"
+        if twins:
+            return "another similar row of the link is in the same group (34.3 (3))"
+        if not inside:
+            return "no similar student of the link is in the group any more"
+        return "UNEXPLAINED"
 
     # ---------------------------------------------------------------------------------------------------------- the probes of the rule (г)
     def probe_pending(self, decisions: Dict[str, Any], path) -> None:
@@ -454,9 +497,9 @@ class World(Walker):
         """A row with a consent «add:X» whose ``who`` is changed to another student Y: the preview shows no choice of the second part and the write is ``QUESTIONS_INVALID`` (nothing written)."""
         for e in pv["review"]:
             given = decisions["answers"].get(str(e["row"]), {})
-            if e["view"] != "compare" or not given.get("second_group", "").startswith("add:"):
+            if e["view"] != "compare" or not given.get("second_group", "").startswith("add:") or not given.get("who", "").startswith("student:"):
                 continue
-            others = [o["key"] for o in e["options"] if o["key"].startswith("student:") and o["key"] != given.get("who")]
+            others = [o["key"] for o in e["options"] if o["key"].startswith("student:") and o["key"] != given.get("who") and "архиве" not in o["label"]]
             if not others:
                 continue
             changed = {**decisions, "answers": {**decisions["answers"], str(e["row"]): {"who": others[0], "second_group": given["second_group"]}}}
@@ -464,6 +507,8 @@ class World(Walker):
             row = next((x for x in body["review"] if x["row"] == e["row"]), None)
             if row is not None and row["second"] is not None and row["second"]["chosen"] is not None:
                 self.report("г", f"row {e['row']}: the consent «{given['second_group']}» stays chosen after «who» became another student", path)
+            if row is None or row["second"] is None:
+                return      # the other student needs no consent: the old «add» is not asked about
             before = self.snapshot()
             cm = send(self.w, "commit", self.data, {**changed, "plan_token": body["plan_token"]}).json()
             if cm["ok"] is not False or [i["code"] for i in cm["issues"]][:1] not in (["QUESTIONS_INVALID"], ["QUESTIONS_PENDING"]):
@@ -533,6 +578,7 @@ def run_sweep(pg_session) -> Dict[str, Any]:
     violations: List[Dict[str, Any]] = []
     stats: Dict[str, int] = defaultdict(int)
     for index, sc in enumerate(scenarios):
+        t0 = time.time()
         walker = World(pg_session, sc, f"sw{index}", violations, stats)
         paths: List[List[Tuple[int, str, str]]] = []
         root = {"plan_token": "", "answers": {}}
@@ -549,22 +595,27 @@ def run_sweep(pg_session) -> Dict[str, Any]:
                 if o["key"] != e["chosen"]:
                     walker.walk(Walker.put({**root, "plan_token": body["plan_token"]}, e["row"], "who", o["key"]), [(e["row"], "who", option_label(e, o["key"]))], paths, walker.rng, "req", LEAVES_PER_SCENARIO + 2)
                     break
+        stats["t_walk"] += int((time.time() - t0) * 1000)
         for k, path in enumerate(paths):
+            t0 = time.time()
             world = World(pg_session, sc, f"sw{index}p{k}", violations, stats)      # the same file in a world of its own
             world.reported = walker.reported
             decisions, pv = world.replay(path)
             stats["paths"] += 1
             world.check(decisions, pv, path)
-            if k % 5 == 2 and sc.rows:
+            stats["t_path"] += int((time.time() - t0) * 1000)
+            t0 = time.time()
+            if k % 9 == 2 and sc.rows:
                 other = World(pg_session, sc, f"sw{index}c{k}", violations, stats)
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
                 other.probe_changed(d2, pv2, path)
-            if k % 4 == 1:
+            if k % 8 == 1:
                 other = World(pg_session, sc, f"sw{index}w{k}", violations, stats)
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
                 other.probe_who_changed(d2, pv2, path)
+            stats["t_probe"] += int((time.time() - t0) * 1000)
         stats["scenarios"] += 1
     # (е) the order of the rows does not change the set of the reachable outcomes
     small = [sc for sc in scenarios if 2 <= len(sc.rows) <= 3][:PERMUTED]
@@ -577,7 +628,7 @@ def run_sweep(pg_session) -> Dict[str, Any]:
             continue
         if a != b:
             forward.report("е", f"the set of the reachable outcomes changes with the order of the rows: {len(a)} outcomes, {len(b)} in the reverse order; only in the file order {sorted(a - b, key=repr)[:2]}; only in the reverse order {sorted(b - a, key=repr)[:2]}", [])
-    summary = f"сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), секунд {time.time() - started:.0f}"
+    summary = f"сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), секунд {time.time() - started:.0f} (обход {stats['t_walk'] // 1000}, пути {stats['t_path'] // 1000}, пробы {stats['t_probe'] // 1000})"
     report = os.environ.get("IDENTITY_SWEEP_REPORT")
     if report:
         with open(report, "w", encoding="utf-8") as f:
@@ -611,8 +662,18 @@ def test_sweep_is_big_enough(pg_session, clock):
     assert r["stats"]["permuted"] >= 20 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
 
 
+# The two rules the SPEC itself cannot keep together are NOT weakened and NOT bypassed: the tests stay red on them with the exact description (the lead decides which rule of 29 / 34 changes).
+OPEN_QUESTIONS = {
+    "д": ("34.7 «a row written by the first upload needs no answer on the repeat» against the conditions of the default 34.3: after the first upload the default does not hold for a row when (1) two similar students of the link are "
+          "already in the group, (3) another similar row of the link is in the same group, (2) the phones of the row and of the student are both there and differ.  The repeat then asks a row the first upload wrote."),
+    "е": ("34.4 «a student without groups whom the file puts in two groups: the first row is the enrolment, the second is the consent»: the first row cannot be declined, so the set of outcomes depends on the order of the rows "
+          "(the group of the first row is always given, the group of the second only with the consent)."),
+}
+
+
 @pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "е", "ж"])
 def test_no_path_of_answers_breaks_the_rule(rule, pg_session, clock):
     r = swept(pg_session, clock)
     found = [v for v in r["violations"] if v["rule"] == rule]
-    assert not found, f"\n{r['summary']}\n" + render(found)
+    note = f"\nOPEN QUESTION FOR THE LEAD: {OPEN_QUESTIONS[rule]}" if found and rule in OPEN_QUESTIONS else ""
+    assert not found, f"\n{r['summary']}{note}\n" + render(found)

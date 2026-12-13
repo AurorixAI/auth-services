@@ -61,14 +61,15 @@ def post(w, kind, data, who="admin", decisions=None):
     return client(w, who).post(f"{IMP}/{kind}", files={"file": ("import.xlsx", data, MIME)}, **extra)
 
 
-def real_ids(expected, actual):
-    """The ids of the questions, the token and the ids of the students are the run's (a hash of the file bytes and of the centre): the fixture holds the words and the numbers."""
+def real_ids(expected, actual, student, day):
+    """The token and the id of a student are the run's (a hash of the file bytes and of the centre), the day of his card is the run's: the fixture holds the words and the numbers."""
     expected["plan_token"] = actual["plan_token"]
-    for e, a in zip(expected["questions"], actual["questions"]):
-        e["id"] = a["id"]
-    for e, a in zip(expected["presumed"], actual["presumed"]):
-        e["student_id"] = a["student_id"]
-    return expected
+    text = json.dumps(expected, ensure_ascii=False).replace("STUDENT_ID", str(student.id)).replace("ADDED_ON", day(student))
+    return json.loads(text)
+
+
+def added_on(student):
+    return student.created_at.strftime("%d.%m.%Y")
 
 
 def test_chain3_preview_commit_and_repeat_golden(w):
@@ -77,19 +78,20 @@ def test_chain3_preview_commit_and_repeat_golden(w):
     assert blocked.status_code == 200 and blocked.json() == fixture("c3_preview_teacher_not_teacher.json")
     data = chain3(w)      # ONE file: the ids of the questions are a hash of its bytes
     r = post(w, "preview", data)
-    expected_preview = real_ids(fixture("c3_preview_ok.json"), r.json())
+    expected_preview = real_ids(fixture("c3_preview_ok.json"), r.json(), w.s3, added_on)
     for g in expected_preview["groups_preview"]:
         if g["teacher_email"] == "TEACHER_EMAIL":
             g["teacher_email"] = w.C.email.lower()
     assert r.status_code == 200 and not diff(r.json(), expected_preview), diff(r.json(), expected_preview)
     before = w.db.query(Student).filter_by(org_id=w.org.id).count()
     assert before == 6                                                               # a preview writes nothing
-    (question,) = r.json()["questions"]      # «Иванов Иван» of 9-А, no phone, is in the file for 6-Д: «Да, это они — в группы из файла не добавлять»
-    decisions = {"plan_token": r.json()["plan_token"], "answers": {question["id"]: {"choice": "skip"}}, "overrides": {}}
+    (row,) = r.json()["review"]      # «Иванов Иван» of 9-А, no phone, is in the file for 6-Д: «Это он» (6-Д has two seats, the rows above take them: the row is skipped with the reason, nobody asks the consent)
+    decisions = {"plan_token": r.json()["plan_token"], "answers": {"6": {"who": f"student:{w.s3.id}"}}}
+    assert row["row"] == 6
     done = post(w, "commit", data, decisions=decisions)
     assert done.status_code == 200, done.text
     out = done.json()
-    expected = real_ids(fixture("c3_commit_ok.json"), out)
+    expected = real_ids(fixture("c3_commit_ok.json"), out, w.s3, added_on)
     created = out["created_groups"]
     assert len(created) == 1 and created[0]["name"] == "6-Д"
     expected["created_groups"][0]["id"] = created[0]["id"]
@@ -105,12 +107,13 @@ def test_chain3_preview_commit_and_repeat_golden(w):
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before + 2                          # the skipped rows made nobody
     assert w.db.query(StudentGroup).filter_by(group_id=w.G1.id, is_active=True).count() == 3             # INV-O9-1: 9-А is still 3/3
     assert w.db.query(StudentGroup).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == w.org.id, Group.status == "archived").count() == 0         # INV-O9-2
-    repeat = post(w, "preview", data).json()      # the centre changed (the two students are in, 6-Д is full): nothing is asked any more; the old answer and token are a changed state
-    assert repeat["questions"] == [] and repeat["plan_token"] != decisions["plan_token"] and repeat["counts"]["students_pending"] == 0
+    repeat = post(w, "preview", data).json()      # the centre changed (the two students are in, 6-Д is full): nothing is required any more; the old token is a changed state
+    assert [e["required"] for e in repeat["review"]] == [False] and repeat["plan_token"] != decisions["plan_token"] and repeat["counts"]["students_pending"] == 0
     stale = post(w, "commit", data, decisions=decisions).json()
     assert stale["ok"] is False and stale["issues"][0]["code"] == "QUESTIONS_CHANGED"
-    again = post(w, "commit", data, decisions={"plan_token": repeat["plan_token"], "answers": {}, "overrides": {}})
-    exp2 = real_ids(fixture("c3_commit_repeat.json"), again.json())
+    again = post(w, "commit", data, decisions={"plan_token": repeat["plan_token"], "answers": {}})
+    rahimov = w.db.query(Student).filter_by(org_id=w.org.id, last_name="Рахимов").one()
+    exp2 = real_ids(fixture("c3_commit_repeat.json"), again.json(), rahimov, added_on)
     assert not diff(again.json(), exp2), diff(again.json(), exp2)                                                            # INV-O9-5
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before + 2
 
@@ -142,8 +145,8 @@ def test_r7_homonym_without_phone_and_the_teacher_errors(w):
     new_student(w.db, w.org, w.ids, "hom", "Тёзкин", "Тёзка", None, phone="+998900000001")      # in no group: (a namesake who is in the group of the row is the same person, ALREADY_IN_GROUP - 12.2)
     w.db.commit()
     data = book([["7-Б", 9, None, None]], [["Тёзкин", "Тёзка", 9, None, "7-Б", None]])
-    r = post(w, "preview", data).json()      # a namesake with a phone in no group, the file has none: «is it he?» is asked (16.3 В); nobody is created behind his back
-    assert r["skipped"] == [] and [q["kind"] for q in r["questions"]] == ["identity"] and r["counts"]["students_pending"] == 1 and r["counts"]["students_new"] == 0
+    r = post(w, "preview", data).json()      # a namesake with a phone in no group, the file has none: a row of the list «Это он или новый?» (rule 4); nobody is created behind his back
+    assert r["skipped"] == [] and [(e["view"], e["required"]) for e in r["review"]] == [("compare", True)] and r["counts"]["students_pending"] == 1 and r["counts"]["students_new"] == 0
     w.member("D").is_active = False
     w.db.commit()
     bad = post(w, "preview", book([["Новая", 9, w.D.email, None]], []))
@@ -169,7 +172,7 @@ def test_r9_new_students_are_active_at_once_and_a_student_without_a_group_is_enr
     w.db.commit()
     data = book([["7-Б", 9, None, None]], [["Свободный", "Ученик", 9, None, "7-Б", None], ["Свежий", "Ученик", 9, "+998911111111", "7-Б", None]])
     pv = post(w, "preview", data).json()      # no phone on either side: «is it he?» - yes
-    decisions = {"plan_token": pv["plan_token"], "answers": {q["id"]: {"choice": "same"} for q in pv["questions"]}, "overrides": {}}
+    decisions = {"plan_token": pv["plan_token"], "answers": {str(e["row"]): {"who": e["options"][0]["key"]} for e in pv["review"] if e["required"]}}
     r = post(w, "commit", data, decisions=decisions).json()
     assert r["counts"]["students_enrolled"] == 2 and r["counts"]["students_new"] == 1
     w.db.expire_all()

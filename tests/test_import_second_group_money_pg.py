@@ -17,7 +17,7 @@ from openpyxl import Workbook
 
 from src.models.auth import GroupAttendance, Student, StudentGroup
 
-from tests.import_q_helpers import empty, open_questions
+from tests.import_q_helpers import answer_with, empty, put_answer, required_rows
 from tests.money1b_helpers import MWF, account, add, clock_at, set_schedule
 from tests.pg_world import give_group_price, make_group, make_student, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import fixed_today, owner, settings_block  # noqa: F401  (fixtures)
@@ -49,16 +49,18 @@ def book(rows):
 
 
 def import_all(w, rows):
-    """The file through the preview, the answer «yes, add them to the groups of the file» to the common question, the write."""
+    """The file through the preview, the answer «yes, add him to the group of the file» to every row of the list (rule 1 + rule 5), the write."""
     data = book(rows)
     c = owner(w)
     files = {"file": ("import.xlsx", data, MIME)}
-    body = c.post(f"{API}/org/import/preview", files=files).json()
     decisions = empty()
-    for q in open_questions(body):
-        assert q["kind"] == "second_group_bulk"
-        decisions["answers"][q["id"]] = {"choice": "all"}
-    decisions["plan_token"] = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()["plan_token"]
+    for _round in range(3):
+        body = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
+        decisions["plan_token"] = body["plan_token"]
+        for e in required_rows(body):
+            assert e["view"] == "short"
+            put_answer(decisions, e["row"], second_group=e["second"]["options"][0]["key"])
+    assert not required_rows(body)
     r = c.post(f"{API}/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     return r.json()
@@ -142,17 +144,17 @@ from tests.test_pay2_api_pg import membership as membership_of, stay  # noqa: E4
 TODAY2 = D(2026, 11, 20)
 
 
-def run_import(w, rows, answers):
-    """The file, the answers by the kind of the question (``answers``: kind -> the answer), the write; returns ``(preview with the answers, the write)``."""
+def run_import(w, rows, rule):
+    """The file, the answers of the rows of the list by ``rule`` (``answer_with``), the write; returns ``(preview with the answers, the write)``."""
     data = book(rows)
     c = owner(w)
     files = {"file": ("import.xlsx", data, MIME)}
     decisions = empty()
-    for _round in range(3):
+    for _round in range(4):
         body = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
         decisions["plan_token"] = body["plan_token"]
-        for q in open_questions(body):
-            decisions["answers"][q["id"]] = answers[q["kind"]]
+        for e in required_rows(body):
+            put_answer(decisions, e["row"], **rule(e))
     r = c.post(f"{API}/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     return body, r.json()
@@ -183,9 +185,9 @@ def test_r1_left_today_and_back_by_file_is_the_leave_cancelled_like_the_manual_r
     leave(w, a, s0)
     leave(w, a, s1)
     assert snap(w, s0, a) != before[0]
-    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], {})
+    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], answer_with())
     add(w, s1, group=a, mode="add")
-    assert [i["message"] for i in pv["issues"] if i["code"] == "RETURN_TO_GROUP"] == ["ушёл из группы сегодня — уход отменим, вернётся как был"] and pv["questions"] == []
+    assert [i["message"] for i in pv["issues"] if i["code"] == "RETURN_TO_GROUP"] == ["ушёл из группы сегодня — уход отменим, вернётся как был"] and required_rows(pv) == []
     assert snap(w, s0, a) == snap(w, s1, a) == before[0] == before[1]
 
 
@@ -196,7 +198,7 @@ def test_r2_a_refund_after_the_leaving_keeps_the_leave_and_the_file_returns_him_
     a, b, c, s0, s1 = two_students_of_a(w, fixed_today)
     for s in (s0, s1):
         leave(w, a, s, [{"membership_id": str(membership_of(w, s, a).id), "action": "refund", "method": "cash"}])
-    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], {})
+    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], answer_with())
     add(w, s1, group=a, mode="add")
     assert [i["message"] for i in pv["issues"] if i["code"] == "RETURN_TO_GROUP"] == [
         "ушёл из группы сегодня, но уход не отменяется (после ухода был возврат аванса, прощение долга или перевод) — оплата с ближайшего занятия"]
@@ -205,30 +207,32 @@ def test_r2_a_refund_after_the_leaving_keeps_the_leave_and_the_file_returns_him_
     assert [(p.billing_from) for p in m.periods][-1] == D(2026, 11, 21) == [(p.billing_from) for p in membership_of(w, s1, a).periods][-1]      # pays from the next lesson
 
 
-def test_r3_moved_out_of_the_group_today_is_a_card_of_its_own_and_adding_again_is_the_manual_add(world, fixed_today):
-    """20.5 з: he was MOVED from A to B today; the file puts him in A again: not the common question, a card «Сегодня его перевели из «A» в «B». Добавить снова в «A»?».  «Да» = the adding by hand (mode add) of the other
-    student in the same state: both are in A and B now."""
+def test_r3_moved_out_of_the_group_today_is_a_short_row_with_its_own_words_and_adding_again_is_the_manual_add(world, fixed_today):
+    """He was MOVED from A to B today; the file puts him in A again (his phone is there): rule 1 + rule 5, a short row «Он уже ходит в «B». Сегодня его перевели из «A» в «B». Добавить и в «A»?».  «Да» = the adding by hand
+    (mode add) of the other student in the same state: both are in A and B now."""
     w = world
     a, b, c, s0, s1 = two_students_of_a(w, fixed_today)
     for s in (s0, s1):
         add(w, s, group=b, mode="transfer", from_group_id=str(a.id))
     body = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", book([[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]]), MIME)}).json()
-    (q,) = body["questions"]
-    assert q["kind"] == "identity" and q["question"] == f"Сегодня его перевели из «{a.name}» в «{b.name}». Добавить снова в «{a.name}»?" and [o["key"] for o in q["options"]] == ["add", "skip"]
-    run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], {"identity": {"choice": "add"}})
+    (e,) = body["review"]
+    assert e["view"] == "short" and e["second"]["question"] == f"Он уже ходит в «{b.name}». Сегодня его перевели из «{a.name}» в «{b.name}». Добавить и в «{a.name}»?" and [o["key"].split(":")[0] for o in e["second"]["options"]] == ["add", "skip"]
+    run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", a.name]], answer_with(second="add"))
     add(w, s1, group=a, mode="add")
     assert membership_of(w, s0, a).is_active and membership_of(w, s0, b).is_active and snap(w, s0, a) == snap(w, s1, a) and snap(w, s0, b) == snap(w, s1, b)
-    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", c.name]], {"second_group_bulk": {"choice": "none"}})      # another group of the file: the ordinary common question
+    pv, cm = run_import(w, [[s0.last_name, s0.first_name, 9, "90 123 45 67", c.name]], answer_with(second="skip"))      # another group of the file: the ordinary second group
     assert [s["code"] for s in cm["skipped"]] == ["SECOND_GROUP_DECLINED"]
 
 
 def test_r3_the_same_for_a_student_whose_name_alone_is_known(world, fixed_today):
-    """No phone in the file: «is it he?» first, then the second step with the same words about the transfer of today."""
+    """No phone in the file: «is it he?» first, then the second choice of the same row with the same words about the transfer of today."""
     w = world
     a, b, c, s0, s1 = two_students_of_a(w, fixed_today)
     add(w, s0, group=b, mode="transfer", from_group_id=str(a.id))
     s0.student_phone = None
     w.db.commit()
-    body = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", book([[s0.last_name, s0.first_name, 9, None, a.name]]), MIME)}).json()
-    (q,) = body["questions"]
-    assert q["kind"] == "identity" and q["second_steps"][0]["question"] == f"Сегодня его перевели из «{a.name}» в «{b.name}». Добавить снова в «{a.name}»?"
+    data = book([[s0.last_name, s0.first_name, 9, None, a.name]])
+    d = put_answer(empty(), 2, who=f"student:{s0.id}")
+    body = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": json.dumps(d)}).json()
+    (e,) = body["review"]
+    assert e["view"] == "compare" and e["second"]["question"] == f"Он уже ходит в «{b.name}». Сегодня его перевели из «{a.name}» в «{b.name}». Добавить и в «{a.name}»?"

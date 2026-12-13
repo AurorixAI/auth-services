@@ -11,7 +11,7 @@ import pytest
 from src.auth import import_ops
 from src.models.auth import Student, StudentGroup
 
-from tests.import_q_helpers import by_kind
+from tests.import_q_helpers import answer_with
 from tests.ops_helpers import new_group, new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
     active_memberships, book, build_d0, clock, client, needs_pg, pairs, pg_session, post, w,
@@ -165,13 +165,13 @@ def test_c15_5_the_seat_condition_is_shared_by_the_enrolment_and_the_plan(w):
 # ------------------------------------------------------------------------------------------------------------------ 16.1 the key of a name replaces the old key of the plan
 @pytest.mark.parametrize("last,first", [("Karimov", "Aziz"), ("Азиз", "Каримов"), ("КАРИМОВ", "азиз")])
 def test_c16_1_the_student_of_the_centre_is_found_by_the_key_of_the_name_in_another_script_or_order(w, last, first):
-    """«Каримов Азиз» (8-В, +998901112200) is in the centre; the file names him in Latin / with the columns swapped, with the same phone, for 7-Б: he is FOUND (another group: the common question, the answer «no»), nobody is created."""
+    """«Каримов Азиз» (8-В, +998901112200) is in the centre; the file names him in Latin / with the columns swapped, with the same phone, for 7-Б: he is FOUND (another group: rule 5, the answer «no»), nobody is created."""
     before = w.db.query(Student).filter_by(org_id=w.org.id).count()
-    pv, cm = both(w, book([], [[last, first, 8, "+998901112200", "7-Б"]]), rows=1, rule=by_kind(second_group_bulk={"choice": "none"}))
+    pv, cm = both(w, book([], [[last, first, 8, "+998901112200", "7-Б"]]), rows=1, rule=answer_with(second="skip"))
     assert pairs(pv["skipped"]) == [(2, "SECOND_GROUP_DECLINED")] and pv["counts"]["students_new"] == 0 and pv["counts"]["students_existing"] == 1
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before
 
 
 def test_c16_1_a_row_twice_in_one_file_in_two_scripts_is_one_row(w):
-    pv, cm = both(w, book([], [["Novikov", "Ildar", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]]), rows=2, rule=by_kind(file_pair={"choice": "same"}))      # no phone: asked as a pair
+    pv, cm = both(w, book([], [["Novikov", "Ildar", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]]), rows=2, rule=answer_with("row"))      # no phone: the second row is asked, the answer «the same as row 2»
     assert pairs(pv["skipped"]) == [(3, "DUPLICATE_IN_FILE")] == pairs(cm["skipped"])

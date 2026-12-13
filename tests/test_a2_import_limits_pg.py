@@ -96,7 +96,7 @@ def test_a_normal_school_file_imports_exactly_as_before(owner, world):
     assert p["counts"]["students_skipped"] == 0 and len(p["groups_preview"]) == 7 and len(p["students_preview"]) == 41
     assert world.db.query(Student).filter_by(org_id=world.org.id).count() == 3                                        # a preview writes nothing
 
-    done = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": p["plan_token"], "answers": {}, "overrides": {}})})      # the token of the preview (21.7)
+    done = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": p["plan_token"], "answers": {}})})      # the token of the preview (21.7)
     assert done.status_code == 200, done.text
     out = done.json()
     assert out["ok"] is True and len(out["created_groups"]) == 7 and out["counts"]["students_enrolled"] == 41 and out["counts"]["students_new"] == 41
@@ -106,7 +106,7 @@ def test_a_normal_school_file_imports_exactly_as_before(owner, world):
     assert seats == 41
 
     token = post(owner, "preview", data).json()["plan_token"]                                                         # the repeat: the screen shows the preview («counted as the same» 41), then writes with its token (21.7)
-    again = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": token, "answers": {}, "overrides": {}})}).json()      # a repeat changes nothing
+    again = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": token, "answers": {}})}).json()      # a repeat changes nothing
     assert again["ok"] is True and again["counts"]["students_enrolled"] == 0 and again["counts"]["students_unchanged"] == 41
     assert world.db.query(Student).filter_by(org_id=world.org.id).count() == 3 + 41
 
@@ -301,7 +301,7 @@ def test_an_existing_student_and_group_are_still_recognised(owner, world):
     p = post(owner, "preview", data).json()
     assert p["counts"]["groups_existing"] == 1 and p["counts"]["groups_new"] == 1
     assert [s["code"] for s in p["skipped"]] == ["GROUP_FULL"]                                                           # limit 1 in «Новая-1»: «Один» takes the place, «Два» is refused
-    assert [(q["kind"], q["rows"]) for q in p["questions"]] == [("identity_bulk", [2])] and p["counts"]["students_pending"] == 1    # Каримова is in her group, the same name and no phone: «is it she?» is asked
+    assert [(e["row"], e["view"], e["required"]) for e in p["review"]] == [(2, "compare", True)] and p["counts"]["students_pending"] == 1    # Каримова is in her group, the same name and no phone: «is it she?» is asked
     assert p["counts"]["students_enrolled"] == 1 and [i["code"] for i in p["issues"]] == ["GROUPS_CREATED_BARE"]      # no error; the one line about the group the file creates
 
 

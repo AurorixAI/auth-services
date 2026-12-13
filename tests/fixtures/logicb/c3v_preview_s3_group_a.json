@@ -1,34 +1,43 @@
 {
   "counts": {
-    "groups_existing": 2,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
     "students_enrolled": 1,
-    "students_existing": 2,
+    "students_existing": 5,
     "students_failed": 0,
     "students_new": 1,
-    "students_pending": 2,
-    "students_skipped": 1,
-    "students_total": 4,
-    "students_unchanged": 0,
+    "students_pending": 5,
+    "students_skipped": 0,
+    "students_total": 8,
+    "students_unchanged": 2,
     "teachers_existing": 0,
     "teachers_new": 0
   },
   "groups_preview": [],
-  "issues": [],
+  "issues": [
+    {
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "8-В: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
+    }
+  ],
   "ok": true,
-  "plan_token": "PLAN_TOKEN",
+  "plan_token": "7590ee7929116165ef67e6618899ace5dc7a6531a013b6f7d7b5a576b7ae2fd0",
   "review": [
     {
-      "chosen": "student:STUDENT_1",
+      "chosen": "student:48536206-1ffb-5ddd-9698-06070ed90678",
       "chosen_by": "answer",
-      "file_line": "+998 90 123 45 67 · 7 класс",
+      "file_line": "+998 90 123 45 67 · 7 класс",
       "full_name": "Каримов Джамшид",
-      "group": "Математика 7",
+      "group": "7-Б",
       "options": [
         {
           "hint": "",
-          "key": "student:STUDENT_1",
+          "key": "student:48536206-1ffb-5ddd-9698-06070ed90678",
           "label": "Это он"
         },
         {
@@ -39,13 +48,13 @@
       ],
       "question": "Это он или новый ученик?",
       "required": true,
-      "result": "Выберите, добавлять ли в «Математика 7»",
-      "row": 7,
+      "result": "Выберите, добавлять ли в «7-Б»",
+      "row": 2,
       "second": {
         "chosen": null,
         "options": [
           {
-            "key": "add:STUDENT_1",
+            "key": "add:48536206-1ffb-5ddd-9698-06070ed90678",
             "label": "Добавить — платить будет за каждую группу"
           },
           {
@@ -53,35 +62,35 @@
             "label": "Не добавлять"
           }
         ],
-        "question": "Он уже ходит в «Математика 8». Добавить и в «Математика 7»?"
+        "question": "Он уже ходит в «8-В». Добавить и в «7-Б»?"
       },
       "similar": [
         {
           "label": "В центре",
-          "text": "Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026"
+          "text": "8-В · телефон не указан · 8 класс · добавлен 01.09.2026"
         }
       ],
       "situation": "similar",
       "situation_title": "Похожий ученик уже есть в центре",
-      "summary": "",
+      "summary": "Каримов Джамшид · строка 2 — это он",
       "view": "compare"
     },
     {
       "chosen": null,
       "chosen_by": null,
-      "file_line": "+998 93 111 22 33 · 7 класс",
+      "file_line": "+998 93 111 22 33 · 7 класс",
       "full_name": "Юсупова Мадина",
-      "group": "Математика 7",
+      "group": "7-Б",
       "options": [
         {
           "hint": "",
-          "key": "student:STUDENT_2",
-          "label": "Это он — из группы «Математика 7»"
+          "key": "student:9f0fafe8-5052-54a5-b5da-0c36e0f9b71f",
+          "label": "Это он — из группы «7-Б»"
         },
         {
           "hint": "",
-          "key": "student:STUDENT_3",
-          "label": "Это он — из группы «Химия 8»"
+          "key": "student:83d030cf-13c9-50d3-9bf2-5ced3ef8ce9e",
+          "label": "Это он — из группы «8-В»"
         },
         {
           "hint": "",
@@ -92,16 +101,16 @@
       "question": "Это он или новый ученик?",
       "required": true,
       "result": "Выберите, кто это",
-      "row": 15,
+      "row": 3,
       "second": null,
       "similar": [
         {
           "label": "В центре 1",
-          "text": "Математика 7 · +998 90 555 66 77 · 7 класс · добавлен 03.09.2026"
+          "text": "7-Б · +998 90 555 66 77 · 7 класс · добавлен 01.09.2026"
         },
         {
           "label": "В центре 2",
-          "text": "Химия 8 · телефон не указан · 7 класс · добавлен 28.08.2026"
+          "text": "8-В · телефон не указан · 7 класс · добавлен 01.09.2026"
         }
       ],
       "situation": "similar",
@@ -110,45 +119,78 @@
       "view": "compare"
     },
     {
-      "chosen": "new",
-      "chosen_by": "answer",
-      "file_line": "+998 90 000 11 22 · 7 класс",
-      "full_name": "Иванов Иван",
-      "group": "Физика 9",
-      "options": [
-        {
-          "hint": "",
-          "key": "new",
-          "label": "Новый ученик"
-        }
-      ],
-      "question": "Это тот же ученик или новый?",
-      "required": false,
-      "result": "Создадим новую карточку",
-      "row": 5,
-      "second": null,
-      "similar": [
-        {
-          "label": "В файле",
-          "text": "строка 5"
-        }
-      ],
-      "situation": "similar_row",
-      "situation_title": "Похожий ученик есть в этом же файле",
-      "summary": "Иванов Иван · строка 5 — новый ученик",
-      "view": "compare"
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "9-А → 7-Б",
+      "full_name": "Рахимов Азиз",
+      "group": "7-Б",
+      "options": [],
+      "question": "",
+      "required": true,
+      "result": "Выберите, добавлять ли в «7-Б»",
+      "row": 4,
+      "second": {
+        "chosen": null,
+        "options": [
+          {
+            "key": "add:1d15fd5e-1ded-5378-935b-95c5af0062fb",
+            "label": "Добавить"
+          },
+          {
+            "key": "skip",
+            "label": "Не добавлять"
+          }
+        ],
+        "question": "Он уже ходит в «9-А». Добавить и в «7-Б»?"
+      },
+      "similar": [],
+      "situation": "second_group",
+      "situation_title": "Уже ходят в другие группы",
+      "summary": "",
+      "view": "short"
     },
     {
-      "chosen": "row:5",
-      "chosen_by": "answer",
-      "file_line": "+998 90 000 11 22 · 7 класс",
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "8-В → 7-Б",
+      "full_name": "Юсупова Лола",
+      "group": "7-Б",
+      "options": [],
+      "question": "",
+      "required": true,
+      "result": "Выберите, добавлять ли в «7-Б»",
+      "row": 5,
+      "second": {
+        "chosen": null,
+        "options": [
+          {
+            "key": "add:02b635e2-92bd-55a4-9a24-ee61b1b1d55c",
+            "label": "Добавить"
+          },
+          {
+            "key": "skip",
+            "label": "Не добавлять"
+          }
+        ],
+        "question": "Он уже ходит в «8-В». Добавить и в «7-Б»?"
+      },
+      "similar": [],
+      "situation": "second_group",
+      "situation_title": "Уже ходят в другие группы",
+      "summary": "",
+      "view": "short"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "+998 90 000 11 23 · 7 класс",
       "full_name": "Иванов Иван",
-      "group": "Физика 9",
+      "group": "8-В",
       "options": [
         {
           "hint": "",
-          "key": "row:5",
-          "label": "Тот же, что строка 5"
+          "key": "row:6",
+          "label": "Тот же, что строка 6"
         },
         {
           "hint": "",
@@ -157,19 +199,87 @@
         }
       ],
       "question": "Это тот же ученик или новый?",
-      "required": false,
-      "result": "Тот же, что строка 5 — строка 9 повтор, не учитываем",
-      "row": 9,
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 7,
       "second": null,
       "similar": [
         {
-          "label": "Строка 5",
-          "text": "Физика 9 · +998 90 000 11 22 · 7 класс"
+          "label": "Строка 6",
+          "text": "8-В · +998 90 000 11 22 · 7 класс"
         }
       ],
       "situation": "similar_row",
       "situation_title": "Похожий ученик есть в этом же файле",
-      "summary": "Иванов Иван · строка 9 — тот же, что строка 5",
+      "summary": "",
+      "view": "compare"
+    },
+    {
+      "chosen": "student:1655d013-667e-5fa9-b1eb-4b82463d30e5",
+      "chosen_by": "default",
+      "file_line": "телефон не указан · 7 класс",
+      "full_name": "Ахмедов Тимур",
+      "group": "7-Б",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:1655d013-667e-5fa9-b1eb-4b82463d30e5",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Уже в этой группе — повторно не добавляем",
+      "row": 8,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "7-Б · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "situation": "already_here",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
+      "summary": "Ахмедов Тимур · строка 8 — уже в группе, повторно не добавляем",
+      "view": "compare"
+    },
+    {
+      "chosen": "student:415ed88f-b38d-5174-af2a-e8d59a3f4973",
+      "chosen_by": "default",
+      "file_line": "телефон не указан · 7 класс",
+      "full_name": "Рашидова Малика",
+      "group": "7-Б",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:415ed88f-b38d-5174-af2a-e8d59a3f4973",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Уже в этой группе — повторно не добавляем",
+      "row": 9,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "7-Б · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "situation": "already_here",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
+      "summary": "Рашидова Малика · строка 9 — уже в группе, повторно не добавляем",
       "view": "compare"
     }
   ],
@@ -178,9 +288,9 @@
       "actions": [
         {
           "answers": {
-            "7": {
+            "2": {
               "second_group": null,
-              "who": "student:STUDENT_1"
+              "who": "student:48536206-1ffb-5ddd-9698-06070ed90678"
             }
           },
           "label": "Это они",
@@ -188,11 +298,11 @@
         },
         {
           "answers": {
-            "15": {
+            "2": {
               "second_group": null,
               "who": "new"
             },
-            "7": {
+            "3": {
               "second_group": null,
               "who": "new"
             }
@@ -207,14 +317,107 @@
       "title": "Похожий ученик уже есть в центре"
     },
     {
-      "actions": [],
-      "count": 2,
+      "actions": [
+        {
+          "answers": {
+            "7": {
+              "second_group": null,
+              "who": "row:6"
+            }
+          },
+          "label": "Это одни и те же",
+          "scope_text": "Для всех 1:"
+        },
+        {
+          "answers": {
+            "7": {
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "scope_text": "Для всех 1:"
+        }
+      ],
+      "count": 1,
       "key": "similar_row",
       "note": "",
       "title": "Похожий ученик есть в этом же файле"
+    },
+    {
+      "actions": [
+        {
+          "answers": {
+            "4": {
+              "second_group": "skip",
+              "who": null
+            },
+            "5": {
+              "second_group": "skip",
+              "who": null
+            }
+          },
+          "label": "Не добавлять никого",
+          "scope_text": "Для всех 2:"
+        },
+        {
+          "answers": {
+            "4": {
+              "second_group": "add:1d15fd5e-1ded-5378-935b-95c5af0062fb",
+              "who": null
+            },
+            "5": {
+              "second_group": "add:02b635e2-92bd-55a4-9a24-ee61b1b1d55c",
+              "who": null
+            }
+          },
+          "label": "Добавить всех 2",
+          "scope_text": "Для всех 2:"
+        }
+      ],
+      "count": 2,
+      "key": "second_group",
+      "note": "Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую",
+      "title": "Уже ходят в другие группы"
+    },
+    {
+      "actions": [],
+      "count": 2,
+      "key": "already_here",
+      "note": "Совпало имя, а телефона в файле или в карточке нет. Если это другой человек — выберите «Новый ученик»",
+      "title": "Уже в этой группе: 2 — повторно не добавляем"
     }
   ],
-  "skipped": [],
-  "students_preview": [],
+  "skipped": [
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 8,
+      "sheet": "Ученики",
+      "student": "Ахмедов Тимур"
+    },
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 9,
+      "sheet": "Ученики",
+      "student": "Рашидова Малика"
+    }
+  ],
+  "students_preview": [
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "8-В",
+      "name": "Иванов Иван",
+      "phone": "+998900001122"
+    }
+  ],
   "teachers_preview": []
 }

@@ -1,34 +1,34 @@
 {
   "counts": {
-    "groups_existing": 2,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
     "students_enrolled": 0,
-    "students_existing": 3,
+    "students_existing": 2,
     "students_failed": 0,
     "students_new": 0,
     "students_pending": 0,
     "students_skipped": 0,
-    "students_total": 3,
-    "students_unchanged": 3,
+    "students_total": 2,
+    "students_unchanged": 2,
     "teachers_existing": 0,
     "teachers_new": 0
   },
   "groups_preview": [],
   "issues": [],
   "ok": true,
-  "plan_token": "PLAN_TOKEN",
+  "plan_token": "3a59fc98332c3cf627a3e6722059f5c588b975e35863ab5a158cef39dc75e488",
   "review": [
     {
-      "chosen": "student:STUDENT_12",
+      "chosen": "student:3c9aa652-7fe8-57eb-ab83-81d32a8ba7e7",
       "chosen_by": "default",
       "file_line": "телефон не указан · 7 класс",
-      "full_name": "Каримов Али",
-      "group": "Математика 7",
+      "full_name": "Ахмедов Тимур",
+      "group": "7-Б",
       "options": [
         {
           "hint": "",
-          "key": "student:STUDENT_12",
+          "key": "student:3c9aa652-7fe8-57eb-ab83-81d32a8ba7e7",
           "label": "Это он"
         },
         {
@@ -40,29 +40,29 @@
       "question": "Это он или новый ученик?",
       "required": false,
       "result": "Уже в этой группе — повторно не добавляем",
-      "row": 12,
+      "row": 2,
       "second": null,
       "similar": [
         {
           "label": "В центре",
-          "text": "Математика 7 · телефон не указан · 7 класс · добавлен 03.09.2026"
+          "text": "7-Б · телефон не указан · 9 класс · добавлен 01.09.2026"
         }
       ],
       "situation": "already_here",
-      "situation_title": "Уже в этой группе: 3 — повторно не добавляем",
-      "summary": "Каримов Али · строка 12 — уже в группе, повторно не добавляем",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
+      "summary": "Ахмедов Тимур · строка 2 — уже в группе, повторно не добавляем",
       "view": "compare"
     },
     {
-      "chosen": "student:STUDENT_13",
+      "chosen": "student:1dbcfd2e-b0de-57a9-8b00-ed29948e3657",
       "chosen_by": "default",
       "file_line": "телефон не указан · 7 класс",
-      "full_name": "Юсупова Лола",
-      "group": "Математика 7",
+      "full_name": "Рашидова Малика",
+      "group": "7-Б",
       "options": [
         {
           "hint": "",
-          "key": "student:STUDENT_13",
+          "key": "student:1dbcfd2e-b0de-57a9-8b00-ed29948e3657",
           "label": "Это он"
         },
         {
@@ -74,64 +74,51 @@
       "question": "Это он или новый ученик?",
       "required": false,
       "result": "Уже в этой группе — повторно не добавляем",
-      "row": 13,
+      "row": 3,
       "second": null,
       "similar": [
         {
           "label": "В центре",
-          "text": "Математика 7 · телефон не указан · 7 класс · добавлен 03.09.2026"
+          "text": "7-Б · телефон не указан · 9 класс · добавлен 01.09.2026"
         }
       ],
       "situation": "already_here",
-      "situation_title": "Уже в этой группе: 3 — повторно не добавляем",
-      "summary": "Юсупова Лола · строка 13 — уже в группе, повторно не добавляем",
-      "view": "compare"
-    },
-    {
-      "chosen": "student:STUDENT_14",
-      "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
-      "full_name": "Рашидов Тимур",
-      "group": "Математика 7",
-      "options": [
-        {
-          "hint": "",
-          "key": "student:STUDENT_14",
-          "label": "Это он"
-        },
-        {
-          "hint": "",
-          "key": "new",
-          "label": "Новый ученик"
-        }
-      ],
-      "question": "Это он или новый ученик?",
-      "required": false,
-      "result": "Уже в этой группе — повторно не добавляем",
-      "row": 14,
-      "second": null,
-      "similar": [
-        {
-          "label": "В центре",
-          "text": "Математика 7 · телефон не указан · 7 класс · добавлен 03.09.2026"
-        }
-      ],
-      "situation": "already_here",
-      "situation_title": "Уже в этой группе: 3 — повторно не добавляем",
-      "summary": "Рашидов Тимур · строка 14 — уже в группе, повторно не добавляем",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
+      "summary": "Рашидова Малика · строка 3 — уже в группе, повторно не добавляем",
       "view": "compare"
     }
   ],
   "situations": [
     {
       "actions": [],
-      "count": 3,
+      "count": 2,
       "key": "already_here",
-      "note": "Эти ученики уже стоят в группе. Если это другой человек, выберите «Новый ученик»",
-      "title": "Уже в этой группе: 3 — повторно не добавляем"
+      "note": "Совпало имя, а телефона в файле или в карточке нет. Если это другой человек — выберите «Новый ученик»",
+      "title": "Уже в этой группе: 2 — повторно не добавляем"
     }
   ],
-  "skipped": [],
+  "skipped": [
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 2,
+      "sheet": "Ученики",
+      "student": "Ахмедов Тимур"
+    },
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 3,
+      "sheet": "Ученики",
+      "student": "Рашидова Малика"
+    }
+  ],
   "students_preview": [],
   "teachers_preview": []
 }

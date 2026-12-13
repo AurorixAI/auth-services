@@ -14,7 +14,7 @@ from sqlalchemy import event
 from src.auth import import_ops
 from src.models.auth import Group, GroupAttendance, MembershipOpeningBalance, Student, StudentGroup
 
-from tests.import_q_helpers import SAME, both_q, by_kind
+from tests.import_q_helpers import answer_with, both_q
 
 from tests.ops_helpers import (  # noqa: F401  (fixtures)
     build_d0, clock, client, needs_pg, new_group, new_student, pg_session,
@@ -119,7 +119,7 @@ def test_m3_a_student_of_the_centre_without_a_group_is_enrolled_and_gets_no_open
     """Row 3: he exists (no group) -> enrolled, the opening is NOT written (the warning says so, as before)."""
     new_student(w.db, w.org, w.ids, "free", "Свободов", "Фарид", None, status="new")
     w.db.commit()
-    pv, cm, _ = both_q(w, book([], [["Свободов", "Фарид", 9, None, "7-Б", None, date(2026, 10, 31)]]), by_kind(identity=SAME), who="owner")      # no phone on either side: «is it he?» is asked (16.3 В), the answer «yes»
+    pv, cm, _ = both_q(w, book([], [["Свободов", "Фарид", 9, None, "7-Б", None, date(2026, 10, 31)]]), answer_with("student", "add"), who="owner")      # no phone on either side: the row of the list «Это он или новый?» (rule 4), the answer «yes»
     assert pv["counts"]["students_enrolled"] == 1 and pv["counts"]["students_new"] == 0 and pv["counts"]["openings"] == 0
     assert any(i["message"] == "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке" for i in pv["issues"])
     assert in_group(w, "Свободов", w.G2) == 1
@@ -133,8 +133,8 @@ def test_m4_already_in_this_group(w):
 
 
 def test_m5_in_another_group(w):
-    """Row 5: the name and the phone are his - one common question «add him to the groups of the file too?»; the answer «no» is SECOND_GROUP_DECLINED (a transfer is never made by a file)."""
-    pv, cm, _ = both_q(w, book([], [[w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]), by_kind(second_group_bulk={"choice": "none"}))
+    """Row 5: the name and the phone are his - rule 1 and rule 5: a row of the list «Добавить и в эту группу?»; the answer «no» is SECOND_GROUP_DECLINED (a transfer is never made by a file)."""
+    pv, cm, _ = both_q(w, book([], [[w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]), answer_with(second="skip"))
     assert pairs(cm["skipped"]) == [(2, "SECOND_GROUP_DECLINED")]
     w.db.expire_all()
     rows = w.db.query(StudentGroup).filter_by(student_id=w.s6.id, is_active=True).all()

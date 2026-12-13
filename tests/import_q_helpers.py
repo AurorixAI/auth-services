@@ -1,6 +1,6 @@
-"""Helpers of the tests of the questions of the import (ALGO-80 step 4): the person answers through the SAME preview a screen repeats (``decisions``), then the write is made with the answers.
+"""Helpers of the tests of the check of the matches of the import (ALGO-80 step 5): the person answers through the SAME preview a screen repeats (``decisions``), then the write is made with the answers.
 
-``settle`` answers every open question by a rule and repeats the preview until nothing waits; ``both_q`` is the invariant «preview + answers = write»: the counters (all of them, ``students_pending`` = 0) and the
+``settle`` answers every required row of ``review`` by a rule and repeats the preview until nothing waits; ``both_q`` is the invariant «preview + answers = write»: the counters (all of them, ``students_pending`` = 0) and the
 pairs «row, code» of the preview equal the write's, the rows with data = enrolled + unchanged + skipped (+ pending), the memberships of the database grew by what the write says it enrolled."""
 import json
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -38,36 +38,61 @@ def preview(w, data: bytes, decisions: Optional[Dict[str, Any]] = None, who: str
 
 
 def empty() -> Dict[str, Any]:
-    return {"plan_token": "", "answers": {}, "overrides": {}}
+    return {"plan_token": "", "answers": {}}
 
 
-def open_questions(body: Dict[str, Any]):
-    return [q for q in body["questions"] if not q["answered"]]
+def required_rows(body: Dict[str, Any]):
+    return [e for e in body["review"] if e["required"]]
 
 
-def settle(w, data: bytes, rule: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]], who: str = "admin", overrides: Optional[Dict[str, str]] = None, rounds: int = 8) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Answer the open questions by ``rule(question) -> answer | None`` until none is open; returns ``(decisions, the last preview)``."""
+def option_key(e: Dict[str, Any], kind: str) -> str:
+    """The key of the first option of a kind: ``student`` / ``row`` / ``new``."""
+    keys = [o["key"] for o in e["options"]]
+    for want in (kind, "row", "new"):      # the kind asked for, else the nearest the row has
+        found = next((k for k in keys if k == want or k.startswith(want + ":")), None)
+        if found is not None:
+            return found
+    raise AssertionError(keys)
+
+
+def answer_with(who: str = "student", second: str = "add"):
+    """A rule for ``settle``: the first thing a row waits for - who he is (``student`` / ``row`` / ``new``), then the second group (``add`` / ``skip``)."""
+    def rule(e: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if e["view"] == "compare" and e["chosen"] is None:
+            return {"who": option_key(e, who)}
+        if e["second"] is not None and e["second"]["chosen"] is None:
+            return {"second_group": next(o["key"] for o in e["second"]["options"] if o["key"].split(":")[0] == second)}
+        return None
+    return rule
+
+
+def put_answer(decisions: Dict[str, Any], row: int, **answer: Any) -> Dict[str, Any]:
+    decisions["answers"][str(row)] = {**decisions["answers"].get(str(row), {}), **answer}
+    return decisions
+
+
+def settle(w, data: bytes, rule: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]], who: str = "admin", rounds: int = 10) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Answer the required rows by ``rule(row of review) -> {"who"?, "second_group"?} | None`` until none waits; returns ``(decisions, the last preview)``."""
     decisions = empty()
-    decisions["overrides"] = dict(overrides or {})
     for _ in range(rounds):
         body = preview(w, data, decisions, who)
-        waiting = open_questions(body)
+        waiting = required_rows(body)
         decisions["plan_token"] = body["plan_token"]
         if not waiting:
             return decisions, body
         moved = False
-        for q in waiting:
-            answer = rule(q)
+        for e in waiting:
+            answer = rule(e)
             if answer is not None:
-                decisions["answers"][q["id"]] = answer
+                put_answer(decisions, e["row"], **answer)
                 moved = True
-        assert moved, [q["kind"] for q in waiting]
-    raise AssertionError("the questions do not settle")
+        assert moved, [(e["row"], e["view"]) for e in waiting]
+    raise AssertionError("the rows do not settle")
 
 
-def both_q(w, data: bytes, rule, who: str = "admin", overrides: Optional[Dict[str, str]] = None):
-    """The invariant «preview + answers = write» (SPEC 18); returns ``(preview, commit, decisions)``."""
-    decisions, pv = settle(w, data, rule, who, overrides)
+def both_q(w, data: bytes, rule=None, who: str = "admin"):
+    """The invariant «preview + answers = write»; returns ``(preview, commit, decisions)``."""
+    decisions, pv = settle(w, data, rule or answer_with(), who)
     before = active_memberships(w)
     assert pv["ok"] is True and pv["counts"]["students_pending"] == 0, pv["counts"]
     cm = send(w, "commit", data, decisions, who)
@@ -82,17 +107,3 @@ def both_q(w, data: bytes, rule, who: str = "admin", overrides: Optional[Dict[st
         assert c["students_total"] == c["students_enrolled"] + c["students_unchanged"] + c["students_skipped"] + c["students_pending"], c
     assert active_memberships(w) == before + cm["counts"]["students_enrolled"]
     return pv, cm, decisions
-
-
-def by_kind(**rules):
-    """A rule that answers by the KIND of the question: ``by_kind(identity={"choice": "other"}, second_group_bulk={"choice": "all"})``; a missing kind is not answered."""
-    def rule(q):
-        a = rules.get(q["kind"])
-        return a(q) if callable(a) else a
-    return rule
-
-
-SAME_ADD = {"choice": "same", "second_step": "add"}
-SAME_SKIP = {"choice": "same", "second_step": "skip"}
-SAME = {"choice": "same"}
-OTHER = {"choice": "other"}
