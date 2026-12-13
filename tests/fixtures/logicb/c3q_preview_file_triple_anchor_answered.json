@@ -87,13 +87,6 @@
           "options": [
             {
               "hint": "",
-              "joins_row": 2,
-              "key": "same_as:2",
-              "label": "Тот же, что в строке 2",
-              "partition": null
-            },
-            {
-              "hint": "",
               "joins_row": null,
               "key": "other",
               "label": "Другой ученик",

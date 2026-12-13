@@ -102,3 +102,39 @@ def test_27_2_two_anchors_in_one_student_name_both_rows(w):
     (q,) = body["questions"]
     r = send(w, "commit", data, {"plan_token": body["plan_token"], "answers": {q["id"]: {"partition": [[2, 4], [3, 5]]}}, "overrides": {}}).json()
     assert [(i["code"], i["message"]) for i in r["issues"]][0][0] == "QUESTIONS_INVALID" and "Строки 2 и 4" in r["issues"][0]["message"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 27.3: two students of the centre of one name in the group, the phone does not tell them apart
+def twins(w):
+    return stranger(w, "t2", "Ахмедов", "Тимур", w.G2, None)      # the second Ахмедов Тимур in 7-Б (the first is of the world)
+
+
+def test_27_3_two_students_of_the_name_in_the_group_are_a_card_with_a_choice_never_the_first_by_date(w):
+    twins(w)
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]])
+    body = preview(w, data)
+    assert body["presumed"] == [] and [(q["kind"], q["rows"]) for q in body["questions"]] == [("identity", [2])] and body["counts"]["students_pending"] == 1
+    (q,) = body["questions"]
+    assert len(q["options"]) == 3 and q["options"][-1]["key"] == "other" and q["question"] == "Это кто-то из них?"
+    assert len(q["compare"]) == 3      # the row of the file and both students of the centre
+
+
+def test_27_3_the_chosen_student_is_the_one_who_stays_and_another_student_is_a_new_card(w):
+    twin = twins(w)
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]])
+    before = len(people(w, "Ахмедов"))
+    pv, cm, _ = both_q(w, data, by_kind(identity=lambda q: {"choice": str(twin.id)}))
+    assert pv["counts"]["students_new"] == 0 and cm["counts"]["students_unchanged"] == 1 and len(people(w, "Ахмедов")) == before
+    pv, cm, _ = both_q(w, data, by_kind(identity=OTHER))
+    assert cm["counts"]["students_new"] == 1 and len(people(w, "Ахмедов")) == before + 1
+
+
+def test_27_3_one_student_of_the_name_in_the_group_is_still_counted_as_the_same_without_a_question(w):
+    body = preview(w, book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]]))
+    assert [p["row"] for p in body["presumed"]] == [2] and body["questions"] == []
+
+
+def test_27_3_as_many_rows_as_students_of_the_name_in_the_group_ask_nothing_a_repeat_of_the_file(w):
+    twins(w)
+    body = preview(w, book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]]))
+    assert body["questions"] == [] and [p["row"] for p in body["presumed"]] == [2, 3] and body["counts"]["students_pending"] == 0
