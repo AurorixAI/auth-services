@@ -159,3 +159,18 @@ def test_c15_5_the_seat_condition_is_shared_by_the_enrolment_and_the_plan(w):
     assert str(AuthService._seat_criteria([group.id])[0]).startswith("student_groups.group_id IN")
     pv, cm = both(w, book([], [["Новиков", "Ильдар", 7, None, "Малютка"]]), rows=1)
     assert pv["counts"]["students_enrolled"] == 1 == cm["counts"]["students_enrolled"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 16.1 the key of a name replaces the old key of the plan
+@pytest.mark.parametrize("last,first", [("Karimov", "Aziz"), ("Азиз", "Каримов"), ("КАРИМОВ", "азиз")])
+def test_c16_1_the_student_of_the_centre_is_found_by_the_key_of_the_name_in_another_script_or_order(w, last, first):
+    """«Каримов Азиз» (8-В, +998901112200) is in the centre; the file names him in Latin / with the columns swapped, with the same phone, for 7-Б: he is FOUND (another group), nobody is created."""
+    before = w.db.query(Student).filter_by(org_id=w.org.id).count()
+    pv, cm = both(w, book([], [[last, first, 8, "+998901112200", "7-Б"]]), rows=1)
+    assert pairs(pv["skipped"]) == [(2, "IN_OTHER_GROUP")] and pv["counts"]["students_new"] == 0 and pv["counts"]["students_existing"] == 1
+    assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before
+
+
+def test_c16_1_a_row_twice_in_one_file_in_two_scripts_is_one_row(w):
+    pv, cm = both(w, book([], [["Novikov", "Ildar", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]]), rows=2)
+    assert pairs(pv["skipped"]) == [(3, "DUPLICATE_IN_FILE")] == pairs(cm["skipped"])
