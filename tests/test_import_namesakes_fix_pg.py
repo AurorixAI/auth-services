@@ -169,3 +169,27 @@ def test_21_7_an_empty_token_stops_a_plan_with_questions_or_presumed_rows_and_no
     presumed = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]])
     r = send(w, "commit", presumed, {"plan_token": "", "answers": {}, "overrides": {}}).json()
     assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and r["plan_token"] != ""
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.9: the lock of two creations of one name
+def test_21_9_the_creation_takes_the_lock_of_the_name_before_it_looks_at_the_candidates(w):
+    from sqlalchemy import event
+
+    from tests.ops_helpers import client
+
+    seen = []
+    engine = w.db.get_bind()
+
+    def spy(_conn, _cursor, statement, _params, _context, _many):
+        if "pg_advisory_xact_lock" in statement:
+            seen.append("lock")
+        elif "FROM students" in statement and "students.org_id" in statement and "first_name" in statement and "student_phone" in statement and "class_level" in statement and "created_at" in statement and not seen:
+            seen.append("candidates-before-lock")
+
+    event.listen(engine, "before_cursor_execute", spy)
+    try:
+        r = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Тимур", "last_name": "Ларионов", "class_level": 7, "student_phone": "+998 90 321 00 11"})
+    finally:
+        event.remove(engine, "before_cursor_execute", spy)
+    assert r.status_code == 201, r.text
+    assert seen and seen[0] == "lock", seen
