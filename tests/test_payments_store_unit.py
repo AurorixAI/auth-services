@@ -411,8 +411,9 @@ def test_the_estimate_of_a_row_holds_for_a_big_centre():
 
 
 def _readers_come_while_a_calculation_runs(one, *, fresh_second=False, write=False):
-    """A calculation stands after its snapshot; two readers come AFTER its start (they wait for it, then lead / join the next); it ends.  Returns ``(answers of the two, who kept what)``."""
-    gate, reached = threading.Event(), threading.Event()
+    """A calculation stands after its snapshot; two readers come AFTER its start: one leads the plan and stands at ``waiting_turn`` (it waits for the running calculation), the other has joined
+    (``joined``); only when BOTH are there (events, not time) is a write saved (``write``) and the running calculation let go."""
+    gate, reached, leader_waits, joined = threading.Event(), threading.Event(), threading.Event(), threading.Event()
 
     def stand():
         reached.set()
@@ -424,12 +425,14 @@ def _readers_come_while_a_calculation_runs(one, *, fresh_second=False, write=Fal
     first.start()
     assert reached.wait(WAIT)
     one.co.points.pop("after_snapshot")
+    one.co.points["waiting_turn"], one.co.points["joined"] = leader_waits.set, joined.set
     a = threading.Thread(target=lambda: out.setdefault("a", one.get()), daemon=True)
     b = threading.Thread(target=lambda: out.setdefault("b", one.get(fresh=fresh_second)), daemon=True)
     a.start()
     b.start()
+    assert leader_waits.wait(WAIT) and joined.wait(WAIT)
     if write:
-        one.write()
+        one.write()                                              # certainly after both have come
     gate.set()
     for t in (first, a, b):
         t.join(WAIT)
