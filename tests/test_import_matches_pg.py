@@ -715,7 +715,7 @@ def test_s2_two_compatible_students_and_a_similar_row_in_another_group_nobody_in
     pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "8-В"]]))
     r2, r3 = pv["review"]
     assert (r2["chosen"], r2["required"], r3["chosen"], r3["required"]) == (None, True, None, True) and pv["counts"]["students_enrolled"] == 0
-    assert keys_of(r2) == [f"student:{x.id}", f"student:{y.id}", "new"] and keys_of(r3) == [f"student:{x.id}", f"student:{y.id}", "new"]
+    assert keys_of(r2) == [f"student:{x.id}", f"student:{y.id}", "new"] and keys_of(r3) == [f"student:{x.id}", f"student:{y.id}", "row:2", "new"]
 
 
 def test_s2_the_same_through_rule_2_one_question_for_the_class_and_the_second_group_asks_the_consent_for_the_chosen_student(w):

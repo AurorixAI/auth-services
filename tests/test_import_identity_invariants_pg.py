@@ -96,8 +96,8 @@ def compatible(name: str, phone: Optional[str], s: Stu) -> bool:
 class Facts:
     """What the oracle knows about the rows of the file against the students of the centre (the state AT THE START of an upload)."""
 
-    def __init__(self, rows: List[Tuple[int, str, Optional[str], str]], studs: List[Stu]) -> None:
-        self.rows, self.studs = rows, studs
+    def __init__(self, rows: List[Tuple[int, str, Optional[str], str]], studs: List[Stu], blocked=lambda g: False) -> None:
+        self.rows, self.studs, self.blocked = rows, studs, blocked
         n, m = len(rows), len(studs)
         parent = list(range(n + m))
 
@@ -121,6 +121,7 @@ class Facts:
             live = [s for s in studs if not s.arch and confirms(a, pa, s.name, s.phone)]
             dead = [s for s in studs if s.arch and confirms(a, pa, s.name, s.phone)]
             self.sure[r] = live[0] if len(live) == 1 else (None if live else (dead[0] if dead else None))
+        self.overflow: set = set()      # the pairs (link, group) with more compatible rows than students: no default, every row asks
         self.pairs: Dict[Tuple[int, str], Dict[str, Any]] = {}
         self.default: Dict[int, Stu] = {}
         self.ncompat: Dict[int, int] = {}      # the number of the students the row is compatible with (36.1) in its pair
@@ -132,13 +133,22 @@ class Facts:
         _r, a, pa, _g = next(x for x in self.rows if x[0] == r)
         return [q for q, qa, qp, _qg in self.rows if confirms(a, pa, qa, qp)]
 
+    def lead(self, r: int) -> int:
+        """38.2: the row of the class of rule 2 that takes part in the matching - the first one, but a row whose group cannot take anybody and has no student of the link inside does not lead (the class is led by the next)."""
+        mates = sorted(self.mates(r) or [r])
+        grp = {q: g for q, _a, _p, g in self.rows}
+        for m in mates:
+            if not (self.blocked(grp[m]) and not any(self.slink[s.id] == self.link[m] and not s.arch and grp[m] in s.groups for s in self.studs)):
+                return m
+        return mates[0]
+
     def other_group_row(self, r: int) -> bool:
         """38.1 (б): the link of the row holds a row in ANOTHER group (the same person by rule 2, or only a similar row)."""
         grp = {q: g for q, _a, _p, g in self.rows}
         return any(grp[q] != grp[r] for q in grp if q != r and self.link[q] == self.link[r])
 
     def _pair(self, L: int, g: str) -> None:
-        rows = [x for x in self.rows if self.link[x[0]] == L and x[3] == g and self.sure[x[0]] is None and min(self.mates(x[0]) or [x[0]]) == x[0]]      # a repeat of a person is one row (rule 2: the first one leads)
+        rows = [x for x in self.rows if self.link[x[0]] == L and x[3] == g and self.sure[x[0]] is None and self.lead(x[0]) == x[0]]      # a repeat of a person is one row (rule 2: the first one leads)
         occupied = {self.sure[x[0]].id for x in self.rows if self.link[x[0]] == L and x[3] == g and self.sure[x[0]] is not None}
         pool = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and s.id not in occupied]
         info = {"rows": [x[0] for x in rows], "pool": [s.id for s in pool]}
@@ -148,6 +158,7 @@ class Facts:
         compat = {x[0]: [s for s in pool if compatible(x[1], x[2], s)] for x in rows}
         self.ncompat.update({r: len(c) for r, c in compat.items()})
         if sum(1 for r in compat if compat[r]) > len(pool):      # more rows than students: NO default for any row of the pair
+            self.overflow.add((L, g))
             return
         free = list(pool)
         got: Dict[int, Stu] = {}
@@ -173,19 +184,28 @@ class Facts:
                 continue
             self.default[r] = s
 
+    def chain_only(self, r: int) -> bool:
+        """The row is joined to the students of its group only by a CHAIN of similar names (no student of the group is similar to it directly)."""
+        _r, a, pa, g = next(x for x in self.rows if x[0] == r)
+        L = self.link[r]
+        inside = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups]
+        return bool(inside) and not any(related(a, pa, s.name, s.phone) for s in inside)
+
     def kinds(self, r: int) -> List[str]:
         """The five kinds of 36.3 that make a question of this row right on a repeat (the kind 3, «not written the last time», is judged by the caller)."""
         _r, a, pa, g = next(x for x in self.rows if x[0] == r)
         L = self.link[r]
         info = self.pairs[(L, g)]
         pool = [s for s in self.studs if s.id in info["pool"]]
-        sims = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and related(a, pa, s.name, s.phone)]
+        sims = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and compatible(a, pa, s)]      # the students of the group the row can be (the phones do not contradict)
+        simil = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and related(a, pa, s.name, s.phone)]
         out = []
-        if sims and pa is not None and all(s.phone is not None and s.phone != pa for s in sims):
+        if simil and pa is not None and all(s.phone is not None and s.phone != pa for s in simil):
             out.append("1 phones differ")
-        if pool and len(info["rows"]) > len(pool):
+        group_rows = [q for q, qa, qp, qg in self.rows if qg == g and self.link[q] == L and (q == r or related(a, pa, qa, qp)) and self.lead(q) == q]
+        if (L, g) in self.overflow or (sims and len(group_rows) > len(sims)):      # 36.3 (2): more rows than students (in the pair, or among the rows similar to this one and the students it can be - the ones that rule 1 took count too)
             out.append("2 more rows than students")
-        if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in sims):
+        if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in simil):
             out.append("4 yo/e/ae")
         if sum(1 for s in pool if compatible(a, pa, s)) > 1 and self.other_group_row(r):
             out.append("5 two students and the person in another group")
@@ -397,10 +417,20 @@ class World(Walker):
             w.G3.max_students = taken + 1
             db.commit()
         self.facts0 = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(sc.rows)],
-                            [Stu(str(w.ids(f"c{i}")), name, phone, {where} if where in GROUPS else set(), where == "arch") for i, (name, phone, where) in enumerate(sc.centre)])      # the state at the start of the upload, for the oracle of the default
+                            [Stu(str(w.ids(f"c{i}")), name, phone, {where} if where in GROUPS else set(), where == "arch") for i, (name, phone, where) in enumerate(sc.centre)], self.blocked_now)      # the state at the start of the upload, for the oracle of the default
         self.data = book([], [[NAMES[n][0], NAMES[n][1], i + 1, PHONES[p], GROUPS[g], None, sc.paid(i) if sc.money else None] for i, (n, p, g) in enumerate(sc.rows)])      # the class of a row is its number: a new card says which row made it
         self.rng = random.Random(f"{SEED}:{salt}")
         self.probes = 0
+
+    def blocked_now(self, group: str) -> bool:
+        """A group that cannot take a new student NOW: 9-А is full, 7-Б has a lesson in some scenarios, 8-В is full once its last seat is taken."""
+        if group == "C" or (group == "A" and self.sc.lesson):
+            return True
+        if group == "B" and self.sc.seat:
+            self.db.expire_all()
+            taken = self.db.query(StudentGroup).filter(StudentGroup.group_id == self.w.G3.id, StudentGroup.is_active.is_(True)).count()
+            return taken >= self.w.G3.max_students
+        return False
 
     # ---------------------------------------------------------------------------------------------------------- reporting
     def report(self, rule: str, text: str, path) -> None:
@@ -441,9 +471,15 @@ class World(Walker):
             elif len(live) >= 2:
                 out[r] = None
             else:
-                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not sc.blocked(qg)]      # the class is led by its first row whose group can take it
+                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not self.hidden(q)]      # the class is led by its first row that is not hidden (a row that is asked and cannot be taken by its group, with no default)
                 out[r] = out.get(mates[0]) if mates else ("N", r)
         return out
+
+    def hidden(self, row: int) -> bool:
+        """A row the person is not asked about because it would be asked and its group cannot take it (34.8); a row with a default is never hidden (the oracle of the default decides)."""
+        sc = self.sc
+        group = sc.rows[row - 2][2]
+        return sc.blocked(group) and not self.silent_new_ok(row) and row not in self.facts0.default
 
     def silent_new_ok(self, row: int) -> bool:
         """A NEW student without an answer is right only when no student of the centre and no earlier row is in the link of the row (blocked groups hide a row: the oracle does not judge a link that holds one)."""
@@ -632,7 +668,7 @@ class World(Walker):
         """(д) the same file again after the write asks a REQUIRED question only of the five kinds of 36.3; (д2) the repeat answered «as in the centre» changes nothing (36.4)."""
         first = decisions["answers"]
         repeat = self.prev({"plan_token": "", "answers": {}})
-        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
+        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state(), self.blocked_now)
         self.check_defaults(repeat, {}, facts, "д", path)
         not_written = {s["row"] for s in cm["skipped"] if s["code"] not in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
         reason_groups = {self.sc.rows[r - 2][2] for r in not_written}
@@ -641,7 +677,7 @@ class World(Walker):
             r = e["row"]
             if not e["required"] or r in not_written or (r in dups and self.sc.rows[r - 2][2] in reason_groups) or facts.kinds(r):
                 continue      # the kind 3 (the row was not written), or one of the kinds 1, 2, 4, 5
-            self.report("д", f"the same file again asks row {r} ({e['situation_title']}) and it is none of the five kinds of 36.3 (the first upload: {'already in the group' if r in {s['row'] for s in cm['skipped'] if s['code'] == 'ALREADY_IN_GROUP'} else 'added'})", path)
+            self.report("д", f"[{'chain only: no student of the group is similar to the row directly' if facts.chain_only(r) else 'other'}] the same file again asks row {r} ({e['situation_title']}) and it is none of the five kinds of 36.3 (the first upload: {'already in the group' if r in {s['row'] for s in cm['skipped'] if s['code'] == 'ALREADY_IN_GROUP'} else 'added'})", path)
         self.repeat_changes_nothing(repeat, first, facts, path)
 
     def repeat_changes_nothing(self, repeat: Dict[str, Any], first: Dict[str, Any], facts: Facts, path) -> None:
