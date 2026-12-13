@@ -130,6 +130,8 @@ class Resolver:
         self.rows = [self._row(item) for item in rows]
         self.live: Dict[Any, List[Group]] = {}
         self.history: Dict[Tuple[Any, Any], Dict[str, Any]] = {}
+        self.moved_out: Set[Any] = set()      # the closed stays of the plan that a transfer moved the student OUT of (one query for all)
+        self._returns: Dict[Tuple[Any, Any], Tuple[Optional[str], bool]] = {}
         self.archived_group: Dict[Any, str] = {}
         self.planned_seats: Dict[str, int] = {}
         self.student_groups: Dict[Any, Set[str]] = defaultdict(set)      # student id -> keys of the groups of the rows PLANNED to enrol him
@@ -186,7 +188,14 @@ class Resolver:
         group_ids = [st.group.id for st in self.rows if st.group is not None]
         if group_ids:
             for m in self.db.query(StudentGroup).filter(StudentGroup.student_id.in_(ids), StudentGroup.group_id.in_(group_ids), StudentGroup.is_active.is_(False)).all():
-                self.history[(m.student_id, m.group_id)] = {"membership": m, "left_at": m.left_at}
+                seen = self.history.get((m.student_id, m.group_id))      # 21.10: the stay that ended LAST (a student who came and left twice has two closed stays)
+                if seen is None or (m.left_at is not None and (seen["left_at"] is None or m.left_at > seen["left_at"])):
+                    self.history[(m.student_id, m.group_id)] = {"membership": m, "left_at": m.left_at}
+            if self.history:
+                from src.models.auth import MembershipTransfer
+
+                self.moved_out = {mid for (mid,) in self.db.query(MembershipTransfer.from_membership_id).filter(
+                    MembershipTransfer.from_membership_id.in_([h["membership"].id for h in self.history.values()]), MembershipTransfer.voided_at.is_(None)).all()}
         bare = [sid for sid in ids if not self.live.get(sid)]
         if bare:
             rows = (self.db.query(StudentGroup.student_id, Group.name, StudentGroup.left_at, StudentGroup.joined_at).join(Group, Group.id == StudentGroup.group_id)
@@ -215,14 +224,18 @@ class Resolver:
         ``transferred_today`` (he was moved OUT of this group today), ``earlier``; ``None`` when he never left it."""
         if st.group is None:
             return None, False
+        slot = (student.id, st.group.id)      # 21.10: ONE answer for a (student, group) pair in a plan - the card, the common question, the line and the text all ask it
+        if slot not in self._returns:
+            self._returns[slot] = self._return_kind(student, st)
+        return self._returns[slot]
+
+    def _return_kind(self, student: Student, st: Row) -> Tuple[Optional[str], bool]:
         info = self.history.get((student.id, st.group.id))
         if info is None:
             return None, False
         if not leave_undo.left_today(info["left_at"], self.today):
             return "earlier", False
-        from src.models.auth import MembershipTransfer
-
-        moved = self.db.query(MembershipTransfer.id).filter(MembershipTransfer.from_membership_id == info["membership"].id, MembershipTransfer.voided_at.is_(None)).first() is not None
+        moved = info["membership"].id in self.moved_out
         undone = leave_undo.would_undo(self.db, info["membership"], info["left_at"], self.today, [], False)
         if moved:
             return "transferred_today", False
