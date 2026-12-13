@@ -36,7 +36,7 @@ from .student_archive import (
     actor_role_for_audit,
 )
 from .membership_periods import naive_utc
-from . import business_clock as bc, import_limits, import_ops, import_service, student_matches, xlsx_style
+from . import business_clock as bc, import_limits, import_ops, import_service, xlsx_style
 from .ops_router import router as ops_router
 from .days_off_router import router as days_off_router
 from .centre_policy_router import router as centre_policy_router
@@ -72,7 +72,6 @@ from .ops_schemas import (
     ScheduleLessonResponseB,
     ScheduleOccurrenceResponseB,
     StartAttendanceOut,
-    StudentMatchesOut,
     StudentResponseB,
     TeacherDashboardSummaryResponseB,
 )
@@ -818,19 +817,6 @@ def create_student(
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
     return _svc(db).create_student(user["org_id"], request, created_by=user["user_id"])
-
-
-@router.get("/org/students/matches", response_model=StudentMatchesOut)
-def get_student_matches(
-    full_name: str = Query("", max_length=210),
-    phone: str = Query("", max_length=30),
-    user: dict = Depends(require_org_member),
-    db: Session = Depends(get_db),
-):
-    """The students of the centre that carry the typed name (and the phone): the page «Новый ученик» asks it before creating (SPEC 17.1)."""
-    if not is_org_manager(user):
-        raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
-    return student_matches.find_typed(db, user["org_id"], full_name=full_name, phone=phone)
 
 
 @router.get("/org/students")

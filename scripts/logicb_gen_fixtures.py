@@ -341,15 +341,6 @@ FILES["c3_commit_repeat.json"]["counts"]["students_skipped"] = 5
 for _path in sorted(OUT.glob("c3q_*.json")):
     put(_path.name, "ImportCommitResponseB" if "commit" in _path.name else "ImportPreviewResponseB", json.loads(_path.read_text(encoding="utf-8")))
 
-# ================================================================================================ chain 3r (ALGO-80 step 4: «Новый ученик», SPEC 17)
-MATCH_ONE = {"student_id": uid("sample-match-1"), "full_name": "Каримов Джамшид", "groups": ["Математика 8"], "archived_group": None, "phone": None, "class_level": 8,
-             "created_on": "2026-09-12", "archived": False, "phone_match": False}
-MATCH_EXACT = {**MATCH_ONE, "phone": "+998\u00a090\u00a0123\u00a045\u00a067", "phone_match": True}
-put("c3r_matches_name_only.json", "StudentMatchesOut", {"candidates": [MATCH_ONE], "exact": False, "phone_shared": []})                                          # frame r1a
-put("c3r_matches_exact.json", "StudentMatchesOut", {"candidates": [MATCH_EXACT], "exact": True, "phone_shared": []})                                              # frame r1b
-put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Каримова Лола", "groups": ["Математика 5"]}]})   # frame r1c
-put("c3r_matches_none.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": []})
-
 # ================================================================================================ chain 4
 put("c4_schedule_lesson_created.json", "ScheduleLessonResponseB", {
     "id": "lesson-ab12cd34ef", "groupId": IDS["G5"], "groupName": "10-А", "classLevel": 10, "subject": "Математика",

@@ -826,31 +826,6 @@ class StudentResponseB(StudentResponse):
     status_view: StudentStatusView = "new"
 
 
-class StudentMatchCandidate(BaseModel):
-    student_id: str
-    full_name: str
-    groups: List[str]      # the live groups, by the alphabet
-    archived_group: Optional[str] = None      # the last group he was in, when he has no live one and left an archived group
-    phone: Optional[str] = None
-    class_level: Optional[int] = None
-    created_on: str      # YYYY-MM-DD (the screen writes it as a date)
-    archived: bool = False      # the student is in the archive
-    phone_match: bool = False      # the key of the phone equals the key of the typed one
-
-
-class PhoneSharedStudent(BaseModel):
-    full_name: str
-    groups: List[str]
-
-
-class StudentMatchesOut(BaseModel):
-    """``GET /org/students/matches?full_name=&phone=`` (17.1): the candidates by the key of the name; ``exact`` = a candidate whose name AND phone match; ``phone_shared`` = students with ANOTHER name and the same phone."""
-
-    candidates: List[StudentMatchCandidate] = Field(default_factory=list)
-    exact: bool = False
-    phone_shared: List[PhoneSharedStudent] = Field(default_factory=list)
-
-
 class OrgStatsOut(BaseModel):
     model_config = ConfigDict(extra="allow")
     total_students: int = 0

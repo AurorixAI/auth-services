@@ -64,7 +64,6 @@ OPERATIONS = [
     ("post", "/org/import/commit"),
     # students (O12, O15)
     ("post", "/org/students"),
-    ("get", "/org/students/matches"),
     ("get", "/org/students/{student_id}"),
     ("put", "/org/students/{student_id}"),
     ("get", "/org/stats"),
