@@ -731,12 +731,7 @@ class PriceOverrideChanged(MembershipPriceOut):
     impact: Optional["PriceImpact"] = None
 
 
-class PaymentCreate(BaseModel):
-    """PAY-2: amount only.  ``amount`` 1..``MAX_MONEY`` (422 ``AMOUNT_RANGE``), ``paid_on`` not in the future and not older
-    than 3 years (422 ``PAID_ON_RANGE``).  ``method``: absent -> ``other`` (old front, one release); ``unknown`` ->
-    422 ``METHOD_REQUIRED``.  ``valid_from`` / ``valid_to`` / ``lessons_count`` are accepted and IGNORED (one release).
-    The header ``Idempotency-Key: <uuid>``: a second POST with the same key creates nothing and answers 409
-    ``DUPLICATE_PAYMENT`` whose detail carries ``payment_id`` of the payment the first call created."""
+class PaymentBody(BaseModel):  # ALGO-82 15.2: the fields a new payment and a corrected one share
     confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     amount: StrictInt  # MN-42: ``true`` / "100" / 1.5 are 422, never coerced
@@ -746,8 +741,6 @@ class PaymentCreate(BaseModel):
     valid_to: Optional[date] = Field(None, json_schema_extra={"deprecated": True})
     lessons_count: Optional[int] = Field(None, ge=1, le=120, json_schema_extra={"deprecated": True})
     note: Optional[str] = Field(None, max_length=500)
-    expected_unpaid: Optional[StrictInt] = Field(None, description="ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.")
-    expected_advance: Optional[StrictInt] = Field(None, description="ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.")
 
     @field_validator("note")
     @classmethod
@@ -756,7 +749,17 @@ class PaymentCreate(BaseModel):
         return value or None
 
 
-class PaymentReplace(PaymentCreate):
+class PaymentCreate(PaymentBody):  # a new payment: + the pair the window SHOWED (ALGO-82)
+    """PAY-2: amount only.  ``amount`` 1..``MAX_MONEY`` (422 ``AMOUNT_RANGE``), ``paid_on`` not in the future and not older
+    than 3 years (422 ``PAID_ON_RANGE``).  ``method``: absent -> ``other`` (old front, one release); ``unknown`` ->
+    422 ``METHOD_REQUIRED``.  ``valid_from`` / ``valid_to`` / ``lessons_count`` are accepted and IGNORED (one release).
+    The header ``Idempotency-Key: <uuid>``: a second POST with the same key creates nothing and answers 409
+    ``DUPLICATE_PAYMENT`` whose detail carries ``payment_id`` of the payment the first call created."""
+    expected_unpaid: Optional[StrictInt] = Field(None, description="ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.")
+    expected_advance: Optional[StrictInt] = Field(None, description="ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.")
+
+
+class PaymentReplace(PaymentBody):
     reason: Optional[str] = Field(None, max_length=500)  # Money-1 V6: mandatory (3..500) - 422 REASON_REQUIRED without it
 
 

@@ -98,6 +98,7 @@ from .payments_schemas import (
     OpeningBrief,
     PaymentsBuckets,
     PausedRange,
+    PaymentBody,
     PaymentCreate,
     PaymentCreated,
     PaymentFileOut,
@@ -1608,7 +1609,7 @@ class PaymentService:
             raise DuplicatePayment("Эта оплата уже внесена", payment_id=str(existing[0]))
 
     def _guard_duplicate(
-        self, org_id: str, membership: StudentGroup, data: PaymentCreate, key: Optional[UUID], *, soft: bool = True
+        self, org_id: str, membership: StudentGroup, data: PaymentBody, key: Optional[UUID], *, soft: bool = True
     ) -> None:
         self._guard_key(org_id, key)
         # the same student + date + sum a moment ago is a double click - only for a request WITHOUT a key (a key says it is
@@ -1630,7 +1631,7 @@ class PaymentService:
                 raise DuplicatePayment("Такая оплата только что внесена", payment_id=str(recent[0]))
 
     def _insert(
-        self, membership: StudentGroup, org_id: str, actor_id: str, data: PaymentCreate, method: str,
+        self, membership: StudentGroup, org_id: str, actor_id: str, data: PaymentBody, method: str,
         key: Optional[UUID], *, replaces: Optional[StudentPayment] = None, at: Optional[datetime] = None,
     ) -> StudentPayment:
         created_at = at or _utcnow()              # TIME-TESTS: the action gives its one moment
@@ -1757,8 +1758,8 @@ class PaymentService:
             self._guard_duplicate(org_id, membership, data, idempotency_key)
             before_entry = self._loader(org_id, today).run([membership_id])
             before = before_entry[0].ledger
-            self._check_seen("debt", data.expected_unpaid, before.debt, debt=before.debt, advance=before.advance)      # ALGO-82: the pair the window SHOWED (``due.unpaid``, ``due.advance``); under the lock of the membership, in the real pass of ``run_with_effects``
-            self._check_seen("advance", data.expected_advance, before.advance, advance=before.advance, debt=before.debt)
+            self._check_seen("pay_unpaid", data.expected_unpaid, before.debt, debt=before.debt, advance=before.advance)      # ALGO-82: the pair the window SHOWED (``due.unpaid``, ``due.advance``); under the lock of the membership, in the real pass of ``run_with_effects``
+            self._check_seen("pay_advance", data.expected_advance, before.advance, advance=before.advance, debt=before.debt)
             if self._is_left(membership):
                 self._check_left_ceiling(data.amount, before.debt)
             payment = self._insert(membership, org_id, actor_id, data, method, idempotency_key, at=_utcnow())
@@ -1870,7 +1871,7 @@ class PaymentService:
         org_id: str,
         payment_id: UUID,
         actor_id: str,
-        data: PaymentCreate,
+        data: PaymentBody,
         reason: Optional[str] = None,
         idempotency_key: Optional[UUID] = None,
         *,

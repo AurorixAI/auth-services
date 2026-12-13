@@ -37,7 +37,13 @@ def refunded_total_text(total: int, from_earlier: int) -> str:
 
 
 def stale_text(kind: str, was: int, now: int) -> str:
-    """Money-1 V1: the sum the person SAW is not the sum now - ``Сумма изменилась — обновите: было 100 000 сум, сейчас 70 000 сум`` (kind: debt | refundable | advance)."""
+    """Money-1 V1: the sum the person SAW is not the sum now - ``Сумма изменилась — обновите: было 100 000 сум, сейчас 70 000 сум`` (kind: debt | refundable | advance).
+    ALGO-82 15.1: the payment window has its own words (kind: pay_unpaid | pay_advance; the four other places keep the common text byte for byte)."""
+    if kind == "pay_unpaid" and now == 0:
+        return f"Пока окно было открыто, оплата уже внесена: было {money(was)}, сейчас платить нечего."
+    if kind in ("pay_unpaid", "pay_advance"):
+        what = "сумма к оплате изменилась" if kind == "pay_unpaid" else "аванс ученика изменился"
+        return f"Пока окно было открыто, {what}: было {money(was)}, сейчас {money(now)}. Проверьте и нажмите «Внести» ещё раз."
     lead = {"debt": "Сумма изменилась — обновите", "refundable": "Сумма к возврату изменилась", "advance": "Аванс изменился"}[kind]
     return f"{lead}: было {money(was)}, сейчас {money(now)}"
 
