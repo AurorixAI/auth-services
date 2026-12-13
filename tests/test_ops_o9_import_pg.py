@@ -107,13 +107,13 @@ def test_chain3_preview_commit_and_repeat_golden(w):
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before + 2                          # the skipped rows made nobody
     assert w.db.query(StudentGroup).filter_by(group_id=w.G1.id, is_active=True).count() == 3             # INV-O9-1: 9-А is still 3/3
     assert w.db.query(StudentGroup).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == w.org.id, Group.status == "archived").count() == 0         # INV-O9-2
-    repeat = post(w, "preview", data).json()      # the centre changed (the two students are in, 6-Д is full): nothing is required any more; the old token is a changed state
-    assert [e["required"] for e in repeat["review"]] == [False] and repeat["plan_token"] != decisions["plan_token"] and repeat["counts"]["students_pending"] == 0
+    repeat = post(w, "preview", data).json()      # the centre changed (the two students are in, 6-Д is full): nothing is required any more (43.1: row 6 stays in the list and says there is no seat); the old token is a changed state
+    assert [(e["row"], e["required"]) for e in repeat["review"]] == [(4, False), (6, False)] and repeat["plan_token"] != decisions["plan_token"] and repeat["counts"]["students_pending"] == 0
     stale = post(w, "commit", data, decisions=decisions).json()
     assert stale["ok"] is False and stale["issues"][0]["code"] == "QUESTIONS_CHANGED"
     again = post(w, "commit", data, decisions={"plan_token": repeat["plan_token"], "answers": {}})
     rahimov = w.db.query(Student).filter_by(org_id=w.org.id, last_name="Рахимов").one()
-    exp2 = real_ids(fixture("c3_commit_repeat.json"), again.json(), rahimov, added_on)
+    exp2 = json.loads(json.dumps(real_ids(fixture("c3_commit_repeat.json"), again.json(), rahimov, added_on), ensure_ascii=False).replace("THIRD_ID", str(w.s3.id)).replace("DAY_OF_THIRD", added_on(w.s3)))      # row 6: «Иванов Иван», the student of 9-А
     assert not diff(again.json(), exp2), diff(again.json(), exp2)                                                            # INV-O9-5
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before + 2
 

@@ -7,8 +7,8 @@
     "students_existing": 0,
     "students_failed": 0,
     "students_new": 2,
-    "students_pending": 1,
-    "students_skipped": 4,
+    "students_pending": 0,
+    "students_skipped": 5,
     "students_total": 7,
     "students_unchanged": 0,
     "teachers_existing": 0,
@@ -67,8 +67,8 @@
         }
       ],
       "question": "Это он или новый ученик?",
-      "required": true,
-      "result": "Выберите, кто это",
+      "required": false,
+      "result": "Не добавляем — нет мест (лимит 2, занято 2)",
       "row": 6,
       "second": null,
       "similar": [
@@ -135,6 +135,16 @@
       "row": 5,
       "sheet": "Ученики",
       "student": "Султанова Нодира"
+    },
+    {
+      "code": "GROUP_FULL",
+      "group": "6-Д",
+      "kind": "refused",
+      "message": "В группе «6-Д» нет мест: лимит 2, занято 2",
+      "reason": "нет мест (лимит 2, занято 2)",
+      "row": 6,
+      "sheet": "Ученики",
+      "student": "Иванов Иван"
     },
     {
       "code": "GROUP_ARCHIVED",

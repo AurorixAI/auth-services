@@ -305,15 +305,16 @@ put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
 })
 BARE_GROUP_LINE = {"sheet": "Группы", "row": 0, "field": "Название", "level": "warning", "code": "GROUPS_CREATED_BARE",
                    "message": "Группа «6-Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана"}
-PREVIEW_COUNTS = {**base_counts, "students_existing": 0, "students_skipped": 4, "students_pending": 1}      # row 6 waits for an answer: it is counted nowhere else (20.2), the student is not known yet
+PREVIEW_COUNTS = {**base_counts, "students_existing": 0, "students_skipped": 5, "students_pending": 0}      # SPEC 43.1: row 6 is asked (it stays in the list) but 6-Д has no seat left for it (the rows above take both): it is skipped by the words of its group and waits for nothing
+PREVIEW_ROW = {**C3_ROW, "required": False, "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # nobody refers to row 6: the person need not answer it
 put("c3_preview_ok.json", "ImportPreviewResponseB", {
-    "ok": True, "counts": PREVIEW_COUNTS, "issues": [BARE_GROUP_LINE], "teachers_preview": [], "plan_token": "PLAN_TOKEN", "review": [C3_ROW], "situations": [C3_SITUATION],
+    "ok": True, "counts": PREVIEW_COUNTS, "issues": [BARE_GROUP_LINE], "teachers_preview": [], "plan_token": "PLAN_TOKEN", "review": [PREVIEW_ROW], "situations": [C3_SITUATION],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"},
                        {"name": "6-Д", "class_level": 6, "teacher_email": "TEACHER_EMAIL", "action": "create"}],
     "students_preview": [{"name": "Каримова Лола", "class_level": 6, "phone": "+998901112233", "group": "6-Д", "action": "create"},
                          {"name": "Рахимов Жасур", "class_level": 6, "phone": None, "group": "6-Д", "action": "create"}],
-    "skipped": SKIPS,
+    "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
 })
 ANSWERED_ROW = {**C3_ROW, "chosen": "student:STUDENT_ID", "chosen_by": "answer", "required": False, "summary": "Иванов Иван · строка 6 — это он", "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # the answer of the test: «Это он»; 6-Д has two seats and the two rows above took them: the row is skipped, nobody asks the consent for a group that cannot take him
 ANSWERED_SITUATION = {**C3_SITUATION, "actions": [{**C3_SITUATION["actions"][0], "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}}, C3_SITUATION["actions"][1]]}
@@ -321,6 +322,8 @@ put("c3_commit_ok.json", "ImportCommitResponseB", {
     "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "credentials": [], "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
     "created_groups": [{"id": uid("group-6D"), "name": "6-Д"}], "plan_token": "PLAN_TOKEN", "review": [ANSWERED_ROW], "situations": [ANSWERED_SITUATION],
 })
+THIRD_ROW = json.loads(json.dumps(PREVIEW_ROW, ensure_ascii=False).replace("STUDENT_ID", "THIRD_ID").replace("добавлен ADDED_ON", "добавлен DAY_OF_THIRD"))
+THIRD_SITUATION = json.loads(json.dumps(C3_SITUATION, ensure_ascii=False).replace("STUDENT_ID", "THIRD_ID"))
 put("c3_commit_repeat.json", "ImportCommitResponseB", {
     "ok": True, "counts": {**base_counts, "groups_new": 0, "groups_existing": 3, "students_new": 0, "students_existing": 3,
                            "students_enrolled": 0, "students_unchanged": 2},
@@ -329,8 +332,8 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
                 "similar": [{"label": "В центре", "text": "6-Д · телефон не указан · 6 класс · добавлен ADDED_ON"}], "question": "Это он или новый ученик?",
                 "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}], "chosen": "student:STUDENT_ID", "chosen_by": "default", "second": None,
                 "required": False, "situation": "already_here", "situation_title": "Уже в этой группе: 1 — повторно не добавляем", "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
-                "result": "Уже в этой группе — повторно не добавляем", "note": ""}],
-    "situations": [{"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»", "count": 1, "actions": []}],
+                "result": "Уже в этой группе — повторно не добавляем", "note": ""}, THIRD_ROW],      # 43.1: row 6 (6-Д is full) stays in the list, not required; its student is the third one of the world (not the student of row 4)
+    "situations": [THIRD_SITUATION, {"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»", "count": 1, "actions": []}],
     "skipped": sorted(
         [{"sheet": "Ученики", "row": 3, "code": "ALREADY_IN_GROUP", "message": "Уже в этой группе",
           "student": "Каримова Лола", "group": "6-Д", "kind": "info", "reason": "уже в этой группе"},

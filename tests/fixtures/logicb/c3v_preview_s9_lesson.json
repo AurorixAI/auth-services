@@ -48,7 +48,7 @@
         }
       ],
       "question": "Это он или новый ученик?",
-      "required": true,
+      "required": false,
       "result": "Не добавляем — идёт урок, загрузите файл после урока",
       "row": 2,
       "second": null,
@@ -88,7 +88,7 @@
         }
       ],
       "question": "Это он или новый ученик?",
-      "required": true,
+      "required": false,
       "result": "Не добавляем — идёт урок, загрузите файл после урока",
       "row": 3,
       "second": null,

@@ -1080,6 +1080,10 @@ def test_k43_a_row_without_an_answer_in_a_group_with_a_lesson_is_in_the_list_and
     pv = preview(w, book([], [["Орлов", "Тимур", 9, None, "7-Б"], ["Орлов", "Тимур", 9, None, "8-В"]]))
     assert pairs(pv["skipped"]) == [(2, "LESSON_IN_PROGRESS")] and [e["row"] for e in pv["review"]] == [2, 3] and row_of(pv, 2)["result"] == LESSON_WORDS
     assert "row:2" in keys_of(row_of(pv, 3)) and pv["counts"]["students_pending"] == 1      # row 3 waits for its own answer; row 2 is a skip, not a question
+    assert [(e["row"], e["required"]) for e in pv["review"]] == [(2, False), (3, True)]      # nobody refers to row 2: the person need not answer it
+    d = put_answer(empty(), 3, who="row:2")      # row 3 refers to row 2: now row 2 is the question that stops the write (the person of row 3 is unknown without it)
+    pv = preview(w, book([], [["Орлов", "Тимур", 9, None, "7-Б"], ["Орлов", "Тимур", 9, None, "8-В"]]), d)
+    assert [(e["row"], e["required"]) for e in pv["review"]] == [(2, True), (3, False)] and row_of(pv, 3)["result"] == "Зависит от строки 2 — ответьте на неё" and pv["counts"]["students_pending"] == 1
 
 
 @pytest.mark.parametrize("obstacle", ["lesson", "seats"])

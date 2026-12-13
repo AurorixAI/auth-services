@@ -54,9 +54,74 @@
       "situation_title": "Уже в этой группе: 1 — повторно не добавляем",
       "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
       "view": "compare"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "телефон не указан · 9 класс",
+      "full_name": "Иванов Иван",
+      "group": "6-Д",
+      "note": "",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:THIRD_ID",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Не добавляем — нет мест (лимит 2, занято 2)",
+      "row": 6,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "9-А · телефон не указан · 9 класс · добавлен DAY_OF_THIRD"
+        }
+      ],
+      "situation": "similar",
+      "situation_title": "Похожий ученик уже есть в центре",
+      "summary": "",
+      "view": "compare"
     }
   ],
   "situations": [
+    {
+      "actions": [
+        {
+          "answers": {
+            "6": {
+              "second_group": null,
+              "who": "student:THIRD_ID"
+            }
+          },
+          "label": "Это они",
+          "result_text": "Считаем этого ученика учеником центра",
+          "scope_text": "Для всех 1:"
+        },
+        {
+          "answers": {
+            "6": {
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "result_text": "Добавим 1 нового ученика",
+          "scope_text": "Для всех 1:"
+        }
+      ],
+      "count": 1,
+      "key": "similar",
+      "note": "",
+      "title": "Похожий ученик уже есть в центре"
+    },
     {
       "actions": [],
       "count": 1,
