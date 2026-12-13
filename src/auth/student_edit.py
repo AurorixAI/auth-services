@@ -47,7 +47,8 @@ def note(db, org_id, student_id, actor_id: Optional[str], actor_role: Optional[s
     ``action`` is a short code (30 characters at most).  No commit: the caller's transaction.  Nothing without an actor (as ``journal``)."""
     if not actor_id:
         return None
-    assert len(action) <= 30, action
+    if len(action) > 30:
+        raise ValueError(f"the code of the action is longer than 30 characters: {action}")
     row = StudentAudit(org_id=org_id, student_id=student_id, actor_id=actor_id,
                        actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=action, changes={"note": text, **extra})
     db.add(row)

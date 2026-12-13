@@ -38,6 +38,22 @@ SKIP_TEXT = {
 }
 
 
+# 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
+REASON_TEXT = {
+    "GROUP_ARCHIVED": "группа в архиве",
+    "IN_OTHER_GROUP": "ученик уже состоит в {other}; перевод выполните вручную — при переводе переносятся оплаты",
+    "STUDENT_ARCHIVED": "ученик в архиве, верните его из архива в карточке",
+    "DUPLICATE_IN_FILE": "строка повторяется в файле",
+    "ALREADY_IN_GROUP": "уже в этой группе",
+    "GROUP_FULL": "нет мест (лимит {limit}, занято {taken})",
+    "ROW_ERROR": "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся",
+    "LESSON_IN_PROGRESS": "идёт урок, загрузите файл после урока",
+    "ROW_LOCKED": "группа или ученик заняты другой операцией, загрузите файл ещё раз",
+    "ROW_REFUSED": "{reason}",
+    "SECOND_GROUP_DECLINED": "вы решили не добавлять: уже ходит в «{other}»",
+}
+
+
 def show_phone(raw: Optional[str]) -> str:
     """A phone for a person: the nine digits of a number of the country as «+998 90 123 45 67» (no-break spaces), anything else as typed; none = the words."""
     key = phone_key(raw)

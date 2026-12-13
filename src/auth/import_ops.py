@@ -53,20 +53,7 @@ logger = logging.getLogger(__name__)
 
 ROLE_RU = {"owner": "владелец", "admin": "администратор", "teacher": "преподаватель"}
 SKIP_TEXT = qt.SKIP_TEXT      # the words of the skipped rows live with the other words of the import (``import_review_texts``): ``import_people`` reads them without importing this module
-# 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
-REASON_TEXT = {
-    "GROUP_ARCHIVED": "группа в архиве",
-    "IN_OTHER_GROUP": "ученик уже состоит в {other}; перевод выполните вручную — при переводе переносятся оплаты",
-    "STUDENT_ARCHIVED": "ученик в архиве, верните его из архива в карточке",
-    "DUPLICATE_IN_FILE": "строка повторяется в файле",
-    "ALREADY_IN_GROUP": "уже в этой группе",
-    "GROUP_FULL": "нет мест (лимит {limit}, занято {taken})",
-    "ROW_ERROR": "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся",
-    "LESSON_IN_PROGRESS": "идёт урок, загрузите файл после урока",
-    "ROW_LOCKED": "группа или ученик заняты другой операцией, загрузите файл ещё раз",
-    "ROW_REFUSED": "{reason}",
-    "SECOND_GROUP_DECLINED": "вы решили не добавлять: уже ходит в «{other}»",
-}
+REASON_TEXT = qt.REASON_TEXT      # the short reasons of a skipped row (12.11) live with the other words of the import
 FAILED_CODES = ("ROW_ERROR", "ROW_LOCKED")
 
 
@@ -100,8 +87,10 @@ class _Plan:
     def warn(self, sheet: str, row: int, field: Optional[str], msg: str, code: Optional[str] = None) -> None:
         self.issues.append(ImportIssueB(sheet=sheet, row=row, field=field, level="warning", message=msg, code=code))
 
-    def skip(self, row: int, code: str, message: str, student: str, group: str, **ctx: Any) -> None:
-        self.skipped.append(skipped_row(row, code, message, student, group, **ctx))
+    def skip(self, row: int, code: str, message: str, student: str, group: str, **ctx: Any) -> ImportSkipped:
+        item = skipped_row(row, code, message, student, group, **ctx)
+        self.skipped.append(item)
+        return item
 
 
 def _org_staff(db: Session, org_id: Any) -> Dict[str, Tuple[User, OrganizationMember]]:
@@ -236,7 +225,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
         seen.add(key)
         known_names.add(key)
         if key in ambiguous_groups:
-            plan.err(legacy.SHEET_GROUPS, r.row, "Название", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=name), "GROUP_NAME_AMBIGUOUS")
+            plan.err(legacy.SHEET_GROUPS, r.row, "Название", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(name)), "GROUP_NAME_AMBIGUOUS")
             continue
         class_raw = d.get(legacy.K_CLASS, "")
         class_level = legacy._parse_class_level(class_raw)
@@ -358,7 +347,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     from .service import AuthService
 
     busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
-    resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, live_of=lambda ids: _live_groups_of(db, org_id, ids), occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
+    resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, live_of=lambda ids: _live_groups_of(db, org_id, ids), occupancy=occupancy, busy=busy_groups,
                        file_hash=file_hash, today=enrol_day, decisions=decisions,
                        money_mode="read" if money else ("closed" if opening_closed else "none"))
     plan.students, plan.review, plan.situations, plan.plan_token, plan.invalid = resolved.students, resolved.review, resolved.situations, resolved.plan_token, resolved.invalid
@@ -587,7 +576,7 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any, *, money
 
 def _where(names: List[str]) -> str:
     """«группе «A»» / «группах «A», «B»» for the words of a skip."""
-    return ("группе " if len(names) == 1 else "группах ") + ", ".join(f"«{n}»" for n in names)
+    return ("группе " if len(names) == 1 else "группах ") + qt.quoted_groups(names)
 
 
 ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER", "ISSUED_NEEDS_MONEY_RIGHT", "ISSUED_DEBTS_REQUIRED", "ISSUED_DEBTS_CHANGED")
@@ -673,17 +662,17 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item
         return ("enrolled", created)
     except GroupArchivedForEnrolment:
         db.rollback()
-        return ("skipped", "GROUP_ARCHIVED", SKIP_TEXT["GROUP_ARCHIVED"].format(group=name), name, {})
+        return ("skipped", "GROUP_ARCHIVED", SKIP_TEXT["GROUP_ARCHIVED"].format(group=qt.gname(name)), name, {})
     except GroupFull as full:     # DM-043: by the type of the refusal, never by a word of its message
         db.rollback()
         limit, taken = full.limit, full.taken      # the refusal of the group always carries both numbers (service.py: ``GroupFull(group.max_students, active_count)``)
-        return ("skipped", "GROUP_FULL", SKIP_TEXT["GROUP_FULL"].format(group=name, limit=limit, taken=taken), name, {"limit": limit, "taken": taken})
+        return ("skipped", "GROUP_FULL", SKIP_TEXT["GROUP_FULL"].format(group=qt.gname(name), limit=limit, taken=taken), name, {"limit": limit, "taken": taken})
     except StudentArchivedForEnrolment:
         db.rollback()
         return ("skipped", "STUDENT_ARCHIVED", SKIP_TEXT["STUDENT_ARCHIVED"], name, {})
     except LessonInProgressForRoster:      # a lesson was opened between the plan and the row: the same code and words as the plan's
         db.rollback()
-        return ("skipped", "LESSON_IN_PROGRESS", SKIP_TEXT["LESSON_IN_PROGRESS"].format(group=name), name, {})
+        return ("skipped", "LESSON_IN_PROGRESS", SKIP_TEXT["LESSON_IN_PROGRESS"].format(group=qt.gname(name)), name, {})
     except MembershipConflict:      # 20.6: «add» into a group the student is in already (another person put him there a moment ago)
         db.rollback()
         return ("skipped", "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], name, {})

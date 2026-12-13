@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tupl
 from sqlalchemy.orm import Session
 
 from . import leave_undo
+from src.models.auth import Group, MembershipTransfer, Student, StudentGroup
+
 from .import_review_texts import gname
-from .models import Group, Student, StudentGroup
 from .name_keys import name_key, name_key_strict, phone_key, similar
 
 if TYPE_CHECKING:
@@ -108,8 +109,6 @@ class Centre:
                 if seen is None or (m.left_at is not None and (seen["left_at"] is None or m.left_at > seen["left_at"])):
                     self.history[(m.student_id, m.group_id)] = {"membership": m, "left_at": m.left_at}
             if self.history:
-                from src.models.auth import MembershipTransfer
-
                 self.moved_out = {mid for (mid,) in self.db.query(MembershipTransfer.from_membership_id).filter(
                     MembershipTransfer.from_membership_id.in_([h["membership"].id for h in self.history.values()]), MembershipTransfer.voided_at.is_(None)).all()}
         bare = [sid for sid in ids if not self.live.get(sid)]

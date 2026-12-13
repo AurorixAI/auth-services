@@ -118,8 +118,7 @@ class ReviewView:
         if code == "SECOND_GROUP_DECLINED":
             return rt.result_declined(res["others"])
         if code != "enrol":      # an obstacle of the group
-            ctx = next((s for s in r.plan.skipped if s.row == st.row), None)
-            return f"Не добавляем — {ctx.reason}" if ctx is not None else ""
+            return f"Не добавляем — {res['reason']}" if res.get("reason") else ""
         if res.get("new"):
             return rt.RESULT_NEW_TWIN if res["twin"] else rt.RESULT_NEW
         kind, undone = r.c.return_kind(st.person[1], st.group)

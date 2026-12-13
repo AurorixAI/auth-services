@@ -23,12 +23,12 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from . import import_review_texts as rt
+from .import_centre import Centre
+from .import_review_texts import student_name
 from .import_review_view import ReviewView
 from .import_service import SHEET_STUDENTS
-from .import_centre import Centre
 from .models import Group, Student
 from .name_keys import name_key, name_key_strict, phone_key, similar
-from .import_review_texts import student_name
 from .ops_schemas import ImportDecisions, ReviewAnswer, ReviewRow, Situation
 
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
@@ -87,11 +87,11 @@ class Resolved:
 
 class Resolver:
     def __init__(self, plan: Any, db: Session, org_id: Any, rows: List[Dict[str, Any]], *, org_groups: Dict[str, Group], group_by_key: Dict[str, Dict[str, Any]],
-                 live_of: Callable[[List[Any]], Dict[Any, List[Group]]], occupancy_of: Callable[[Any], int], busy_of: Callable[[Any], bool], file_hash: str, today: date,
+                 live_of: Callable[[List[Any]], Dict[Any, List[Group]]], occupancy: Dict[Any, int], busy: Set[Any], file_hash: str, today: date,
                  decisions: Optional[ImportDecisions], money_mode: str = "read") -> None:
-        self.plan, self.db, self.org_id = plan, db, org_id
+        self.plan = plan
         self.org_groups, self.group_by_key = org_groups, group_by_key
-        self.occupancy_of, self.busy_of = occupancy_of, busy_of
+        self.occupancy, self.busy = occupancy, busy      # the seats taken by group, the groups with an open lesson (read once for the whole file)
         self.c = Centre(db, org_id, live_of, today)      # the students of the centre: keys, living groups, history
         self.file_hash, self.today, self.money_mode = file_hash, today, money_mode      # 51.4: the right to enter money (read / closed / none) is in the token: the plan reads the cells of the opening only with it
         self.answers: Dict[str, ReviewAnswer] = dict(decisions.answers) if decisions else {}
@@ -137,12 +137,12 @@ class Resolver:
             return "GROUP_ARCHIVED", {}
         if permanent:
             return None
-        if group is not None and self.busy_of(group.id):
+        if group is not None and group.id in self.busy:
             return "LESSON_IN_PROGRESS", {}
         limit = group.max_students if group is not None else (st.target["max"] if st.target else 30)
         if limit is None:
             return None
-        taken = (self.occupancy_of(group.id) if group is not None else 0) + self.planned_seats.get(st.gkey, 0)
+        taken = (self.occupancy.get(group.id, 0) if group is not None else 0) + self.planned_seats.get(st.gkey, 0)
         return ("GROUP_FULL", {"limit": limit, "taken": taken}) if taken >= limit else None
 
     def compatible(self, st: Row, s: Student) -> bool:
@@ -408,7 +408,7 @@ class Resolver:
             setattr(plan.counts, name, getattr(plan.counts, name) + 1)
         if "skip" in res:
             text, ctx = res["skip"]
-            plan.skip(st.row, res["code"], text or rt.SKIP_TEXT[res["code"]].format(group=rt.gname(st.gname), **ctx), st.full, st.gname, **ctx)
+            res["reason"] = plan.skip(st.row, res["code"], text or rt.SKIP_TEXT[res["code"]].format(group=rt.gname(st.gname), **ctx), st.full, st.gname, **ctx).reason      # the short words of the skip go with the row to its card (no search in the skipped list)
         if "item" in res:
             if st.group is not None:
                 out.added_to[st.group.id] = st.group
