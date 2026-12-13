@@ -206,9 +206,10 @@ def ranks_of(count: int, keys: Dict[str, Callable[[int], Any]]) -> List[Tuple[in
 
 class _Flight:
     """One calculation: planned (``started`` is False: readers may still join), running, finished (``result`` or ``error``)."""
-    __slots__ = ("started", "start_no", "done", "result", "error")
+    __slots__ = ("started", "start_no", "done", "result", "error", "fresh")
 
-    def __init__(self) -> None:
+    def __init__(self, fresh: bool = False) -> None:
+        self.fresh = fresh                     # a reader who has just written is among those who wait for it: it must really be calculated
         self.started = False
         self.start_no = 0
         self.done = threading.Event()
@@ -373,7 +374,7 @@ class CentreCoalescer:
                 return kept
         attempts = 0
         while True:
-            flight, leads = self._join(org, arrival)
+            flight, leads = self._join(org, arrival, fresh)
             if leads:
                 try:
                     return self._lead(org, flight, compute, deadline)
@@ -394,21 +395,37 @@ class CentreCoalescer:
             if attempts >= 2:
                 raise PaymentsBusy("the calculation failed twice") from error
 
-    def _join(self, org: str, arrival: int) -> Tuple[_Flight, bool]:
+    def _join(self, org: str, arrival: int, fresh: bool = False) -> Tuple[_Flight, bool]:
         with self._lock:
             slot = self._slots.setdefault(org, _Slot())
             if slot.planned is not None:
+                slot.planned.fresh = slot.planned.fresh or fresh
                 return slot.planned, False
             if slot.running is not None and slot.running.start_no > arrival:
                 return slot.running, False                       # (a reader who tries again after a failure: this one started after his arrival)
-            slot.planned = flight = _Flight()
+            slot.planned = flight = _Flight(fresh)
             return flight, True
+
+    def _close_planned(self, org: str, flight: _Flight) -> bool:
+        """The planned calculation is not going to be made (a kept result serves everybody who joined it): ``False`` when a reader who needs a real calculation (``fresh``) is among them."""
+        with self._lock:
+            if flight.fresh:
+                return False
+            slot = self._slots.get(org)
+            if slot is not None and slot.planned is flight:
+                slot.planned = None
+            return True
 
     # ---- the leader
     def _lead(self, org: str, flight: _Flight, compute: Callable[[Callable[[str], None]], CentreResult], deadline: float) -> CentreResult:
         held = False
         try:
             self._wait_turn(org, flight, deadline)
+            if not flight.fresh:                                 # the calculation that ran meanwhile may have been kept, and nothing written since: all who joined this plan came before NOW - they are served
+                kept = self._stored(org)
+                if kept is not None and self._close_planned(org, flight):
+                    self._finish(org, flight, result=kept, held=False)
+                    return kept
             held = self._leaders.acquire(timeout=max(deadline - time.monotonic(), 0.0))
             if not held:
                 raise _GaveUp("no place for a calculation in time")
