@@ -2844,11 +2844,7 @@ class AuthService:
         if not already_member:
             active_count = (
                 self.db.query(StudentGroup)
-                .filter(
-                    StudentGroup.group_id == group_id,
-                    StudentGroup.is_active.is_(True),
-                    student_not_archived(),
-                )
+                .filter(*self._seat_criteria([group_id]))
                 .count()
             )
             if group.max_students is not None and active_count >= group.max_students:
@@ -4531,6 +4527,15 @@ class AuthService:
             GroupAttendance.org_id == org_id,
             GroupAttendance.group_id.in_(group_ids),
             GroupAttendance.status == LessonAttendanceStatus.IN_PROGRESS.value,
+        )
+
+    @staticmethod
+    def _seat_criteria(group_ids: list) -> tuple:
+        """The ONE condition of "a seat of the group is taken" (the seat limit of the enrolment and the plan of the import read it)."""
+        return (
+            StudentGroup.group_id.in_(group_ids),
+            StudentGroup.is_active.is_(True),
+            student_not_archived(),
         )
 
     def open_lesson_group_ids(self, org_id: str, group_ids: list[UUID]) -> set:

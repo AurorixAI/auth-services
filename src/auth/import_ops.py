@@ -11,7 +11,7 @@ role as a teacher, no audit, status "new").  This module plans and writes the sa
   ``TEACHER_NOT_TEACHER`` / ``TEACHER_INACTIVE``, ``max_students`` outside 1..100;
 * refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``,
   ``HOMONYM_NO_PHONE``, ``HOMONYM_PHONE_MISSING``, ``DUPLICATE_IN_FILE``, ``DUPLICATE_OTHER_GROUP`` (information: ``ALREADY_IN_GROUP``); every skipped row carries a ``kind`` and a short ``reason`` for the screen;
-* one key of a phone (``phone_key``) and one key of a name (``group_key`` for a group and a person) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
+* one key of a phone (``phone_key``) and one key of a name (``match_key`` for a group and a person) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
 * one import per centre at a time (advisory lock): a parallel one gets 409 ``IMPORT_IN_PROGRESS``.
 """
 from __future__ import annotations
@@ -39,16 +39,15 @@ from .ops_schemas import (
     ImportPreviewResponseB,
     ImportSkipped,
 )
-from .student_archive import student_not_archived
 
 logger = logging.getLogger(__name__)
 
 ROLE_RU = {"owner": "владелец", "admin": "администратор", "teacher": "преподаватель"}
 SKIP_TEXT = {
     "GROUP_ARCHIVED": "Группа «{group}» в архиве. Верните её из архива или выберите другую",
-    "IN_OTHER_GROUP": "Ученик уже есть в системе и состоит в группе «{other}». Перевод выполните вручную — при переводе переносятся оплаты",
+    "IN_OTHER_GROUP": "Ученик уже есть в центре и состоит в группе «{other}». Перевод выполните вручную — при переводе переносятся оплаты",
     "STUDENT_ARCHIVED": "Ученик в архиве. Верните его из архива в карточке",
-    "HOMONYM_NO_PHONE": "В системе уже есть ученик с таким ФИО без телефона. Если это тёзка, добавьте вручную",
+    "HOMONYM_NO_PHONE": "В центре уже есть ученик с таким ФИО без телефона. Если это тёзка, добавьте вручную",
     "HOMONYM_PHONE_MISSING": "В центре уже есть ученик с таким ФИО без телефона. Если это он — добавьте телефон в его карточке и загрузите файл снова; если тёзка — добавьте вручную",
     "DUPLICATE_IN_FILE": "Строка повторяется в файле",
     "DUPLICATE_OTHER_GROUP": "Ученик уже указан в строке {row} (группа «{group}»). В файле — одна строка на ученика",
@@ -58,6 +57,8 @@ SKIP_TEXT = {
     "DUPLICATE_ACTIVE_GROUP": "В центре несколько активных групп с названием «{name}». Переименуйте одну из них или отправьте лишнюю в архив.",
     "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
     "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
+    "ROW_REFUSED": "{reason}",      # 15.2: the refusal of a rule of the enrolment, in its own words (a fault of the row is ROW_ERROR)
+    "SECOND_GROUP_DECLINED": "Ученик уже ходит в «{other}» — вы решили не добавлять его в «{group}»",
 }
 # 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
 REASON_TEXT = {
@@ -73,6 +74,13 @@ REASON_TEXT = {
     "ROW_ERROR": "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся",
     "LESSON_IN_PROGRESS": "идёт урок, загрузите файл после урока",
     "ROW_LOCKED": "группа или ученик заняты другой операцией, загрузите файл ещё раз",
+    "ROW_REFUSED": "{reason}",
+    "SECOND_GROUP_DECLINED": "вы решили не добавлять: уже ходит в «{other}»",
+}
+# the lines of the write that stop it for the questions (SPEC 16.8 / 20.4); the code is the ``code`` of the one issue of the answer
+QUESTION_ISSUE_TEXT = {
+    "QUESTIONS_PENDING": "Ответьте на все вопросы по файлу — ничего не записано",
+    "QUESTIONS_CHANGED": "Данные в центре изменились — ответьте ещё раз",
 }
 FAILED_CODES = ("ROW_ERROR", "ROW_LOCKED")
 
@@ -138,33 +146,35 @@ def _live_groups_of(db: Session, org_id: Any, student_ids: List[Any]) -> Dict[An
 
 
 def _occupancy(db: Session, group_ids: List[Any]) -> Dict[Any, int]:
-    """The seats taken now in each of the groups (ONE grouped query for all the groups of the file); the same count as ``add_student_to_group`` makes."""
+    """The seats taken now in each of the groups (ONE grouped query for all the groups of the file); the SAME condition as ``add_student_to_group`` (``AuthService._seat_criteria``)."""
     if not group_ids:
         return {}
+    from .service import AuthService
+
     rows = (
         db.query(StudentGroup.group_id, func.count(StudentGroup.id))
-        .filter(StudentGroup.group_id.in_(group_ids), StudentGroup.is_active.is_(True), student_not_archived())
+        .filter(*AuthService._seat_criteria(group_ids))
         .group_by(StudentGroup.group_id)
         .all()
     )
     return {group_id: count for group_id, count in rows}
 
 
-def group_key(name: Optional[str]) -> str:
+def match_key(name: Optional[str]) -> str:
     """ONE key of a group name for the sheets and the centre (sample: ``regime_preview.name_key``): no-break space is a space, the edges are cut,
     inner runs of spaces are one, ``casefold``, «ё» is «е».  Both sides of every match (the sheet of groups, the student rows, the groups of the centre) go through it."""
     return " ".join((name or "").replace("\u00a0", " ").split()).casefold().replace("ё", "е")
 
 
 def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], set]:
-    """The groups of the centre by ``group_key(name)`` (keyed in Python, ONE query); when two groups share a key the active, then the older one wins.
+    """The groups of the centre by ``match_key(name)`` (keyed in Python, ONE query); when two groups share a key the active, then the older one wins.
     The second value: the keys carried by MORE THAN ONE ACTIVE group (the file cannot say which one it means)."""
     out: Dict[str, Group] = {}
     active_seen: set = set()
     ambiguous: set = set()
     rows = db.query(Group).filter(Group.org_id == org_id).order_by((Group.status != "active"), Group.created_at, Group.id).all()
     for group in rows:
-        key = group_key(group.name)
+        key = match_key(group.name)
         out.setdefault(key, group)
         if group.status == "active":
             if key in active_seen:
@@ -174,7 +184,7 @@ def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], set]:
 
 
 def phone_key(raw: Optional[str]) -> Optional[str]:
-    """ONE key of a phone for the students of the centre and the rows of the file (12.1): only the digits; 12 digits from 998 -> the last 9; 10 digits from 8 -> the last 9;
+    """ONE key of a phone for the students of the centre and the rows of the file (12.1): only the digits; 12 digits from 998 -> the last 9; 10 digits from 8 or 0 -> the last 9;
     9 digits as they are; 11 digits from 7 or 8 -> the last 10; otherwise all the digits.  No digits («-», «нет») = no phone (``None``).  Equal keys = one phone; «one is the end of the other» is NOT a rule (not transitive).
     (``demo_requests.normalise_phone`` answers another question - «is it a number we can call, in the +998 form» - and is left alone: its tests pin its words.)"""
     digits = "".join(ch for ch in (raw or "") if ch.isdigit())
@@ -182,11 +192,24 @@ def phone_key(raw: Optional[str]) -> Optional[str]:
         return None
     if len(digits) == 12 and digits.startswith("998"):
         return digits[-9:]
-    if len(digits) == 10 and digits.startswith("8"):
+    if len(digits) == 10 and digits[0] in "08":      # 15.3: «0 90 123 45 67» (a national form with the trunk 0) is the same number as «8 90 …»
         return digits[-9:]
     if len(digits) == 11 and digits[0] in "78":
         return digits[-10:]
     return digits
+
+
+_PHONE_SEPARATORS = re.compile(r"[,;/\r\n]+")
+MAX_NAME_LEN, MAX_GROUP_NAME_LEN, MAX_PHONE_LEN = 100, 200, 30      # the columns of ``students`` / ``groups``: a longer value must stop at the CHECK of the file, not at the write
+
+
+def several_phones(raw: Optional[str]) -> List[str]:
+    """15.1: a cell with several numbers («90 123 45 67, 93 111 22 33», a line break, ``;``, ``/``): the parts when there are two or more and EVERY part has 9 digits at least;
+    otherwise an empty list (a slash or a comma inside one number is not a list)."""
+    parts = [p.strip() for p in _PHONE_SEPARATORS.split(raw or "") if p.strip()]
+    if len(parts) >= 2 and all(sum(ch.isdigit() for ch in p) >= 9 for p in parts):
+        return parts
+    return []
 
 
 _EXPONENT_PHONE = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*[eE]\s*[+-]?\s*\d+\s*$")
@@ -199,7 +222,7 @@ def phone_unreadable(raw: Optional[str]) -> bool:
 
 def fio_key(last: Optional[str], first: Optional[str]) -> Tuple[str, str]:
     """The key of a name of a person: the same normaliser as of a group name (spaces, ``casefold``, «ё» is «е»)."""
-    return group_key(last), group_key(first)
+    return match_key(last), match_key(first)
 
 
 def _students_by_fio(db: Session, org_id: Any) -> Dict[Tuple[str, str], List[Student]]:
@@ -211,8 +234,10 @@ def _students_by_fio(db: Session, org_id: Any) -> Dict[Tuple[str, str], List[Stu
 
 
 OPENINGS_IGNORED_TEXT = {      # the name of the screen is the title of the openings page of the front (``OPENINGS_TITLE``, lib/openings.ts:429)
-    "no_right": "Остатки из файла не будут внесены: у вас нет права на деньги. Их может внести владелец — в карточках учеников или в таблице «Остатки на начало»",
-    "closed": "Остатки из файла не будут внесены: учёт уже запущен, остатки вносит только владелец — в карточках учеников или в таблице «Остатки на начало»",
+    "no_right": "Оплата и долг из файла не будут записаны: у вас нет права на деньги. Их может внести владелец или администратор с доступом к деньгам — в карточках учеников "
+                "или в таблице «Остатки на начало». Повторная загрузка файла их не запишет.",
+    "closed": "Оплата и долг из файла не будут записаны: учёт уже запущен, их вносит только владелец — в карточках учеников или в таблице «Остатки на начало». "
+              "Повторная загрузка файла их не запишет.",
 }
 
 
@@ -240,7 +265,10 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
         if not name:
             plan.err(legacy.SHEET_GROUPS, r.row, "Название", "Название группы обязательно.")
             continue
-        key = group_key(name)
+        if len(name) > MAX_GROUP_NAME_LEN:
+            plan.err(legacy.SHEET_GROUPS, r.row, "Название", f"Название группы — не длиннее {MAX_GROUP_NAME_LEN} знаков.")
+            continue
+        key = match_key(name)
         if key in seen:
             plan.warn(legacy.SHEET_GROUPS, r.row, "Название", f"Группа '{name}' повторяется — строка пропущена.")
             continue
@@ -270,7 +298,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             entry = staff.get(email)
             if entry is None:
                 plan.err(legacy.SHEET_GROUPS, r.row, "Почта учителя",
-                         f"Преподаватель {email} не найден в системе. Добавьте его через интерфейс.", "TEACHER_NOT_FOUND")
+                         f"Преподаватель {email} не найден в центре. Добавьте его через интерфейс.", "TEACHER_NOT_FOUND")
                 continue
             user, member = entry
             if not can_lead(member.org_role):
@@ -306,6 +334,9 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
         if not last or not first:
             plan.err(legacy.SHEET_STUDENTS, r.row, "Фамилия/Имя", "Фамилия и имя обязательны.")
             continue
+        if len(last) > MAX_NAME_LEN or len(first) > MAX_NAME_LEN:
+            plan.err(legacy.SHEET_STUDENTS, r.row, "Фамилия/Имя", f"Фамилия и имя — не длиннее {MAX_NAME_LEN} знаков каждое.")
+            continue
         class_level = legacy._parse_class_level(d.get(legacy.K_STUDENT_CLASS, ""))
         if class_level is None:
             plan.err(legacy.SHEET_STUDENTS, r.row, "Класс", "Класс обязателен и должен быть числом 1–11.")
@@ -315,6 +346,14 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             continue
         raw_phone = d.get(legacy.K_PHONE, "")
         phone = raw_phone or None
+        phones = several_phones(raw_phone)
+        if phones:      # 15.1: the first number is taken, the person is told which
+            phone = phones[0]
+        if phone is not None and len(phone) > MAX_PHONE_LEN:
+            plan.err(legacy.SHEET_STUDENTS, r.row, "Телефон", f"Телефон длиннее {MAX_PHONE_LEN} знаков")
+            continue
+        if phones:
+            plan.warn(legacy.SHEET_STUDENTS, r.row, "Телефон", f"В ячейке несколько номеров — взят первый: {phone}", "PHONE_SEVERAL")
         if phone_unreadable(raw_phone):
             plan.warn(legacy.SHEET_STUDENTS, r.row, "Телефон", "Телефон не распознан — введите его текстом, например +998901234567", "PHONE_UNREADABLE")
             phone = None
@@ -324,7 +363,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
         if not group_name:
             plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", "Группа обязательна")
             continue
-        gk = group_key(group_name)
+        gk = match_key(group_name)
         if gk in ambiguous_groups:
             plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=group_name.strip()), "GROUP_NAME_AMBIGUOUS")
             continue
@@ -338,7 +377,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             ok, paid_until, debt_amount, debt_on = True, None, None, None
         else:
             ok, paid_until, debt_amount, debt_on = legacy.parse_opening(
-                d, r.row, money=money, opening_closed=opening_closed, accounting_start=accounting_start, enrol_day=enrol_day, err=plan.err, warn=plan.warn)
+                d, r.row, accounting_start=accounting_start, enrol_day=enrol_day, err=plan.err, warn=plan.warn)
         if not ok:
             continue
         rows.append({"row": r.row, "last": last, "first": first, "class_level": class_level, "phone": phone,
@@ -468,14 +507,16 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             if item["opening"] is not None:
                 plan.counts.openings += 1
         elif item["opening"] is not None:
-            plan.warn(legacy.SHEET_STUDENTS, item["row"], "Остаток", "Ученик уже есть в системе — остаток не внесён.")
+            plan.warn(legacy.SHEET_STUDENTS, item["row"], "Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке")
             item = {**item, "opening": None}
         plan.students.append({**item, "existing": found, "group_id": group.id if group is not None else None})
     _group_warnings(db, plan, added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
-        plan.warn(legacy.SHEET_GROUPS, 0, "Название", "Группы " + ", ".join(f"«{n}»" for n in created)
-                  + " создаются без цены и расписания. Задайте их в карточках групп — оплата не считается, пока цена не задана", "GROUPS_CREATED_BARE")
+        names = ", ".join(f"«{n}»" for n in created)
+        text_ = (f"Группа {names} создаётся без цены и расписания. Задайте их в карточке группы" if len(created) == 1
+                 else f"Группы {names} создаются без цены и расписания. Задайте их в карточках групп") + " — оплата не считается, пока цена не задана"
+        plan.warn(legacy.SHEET_GROUPS, 0, "Название", text_, "GROUPS_CREATED_BARE")
     plan.skipped.sort(key=lambda s: s.row)
     return plan
 
@@ -483,16 +524,16 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
 def _group_warnings(db: Session, plan: _Plan, added_to: Dict[Any, Group], group_by_key: Dict[str, Dict[str, Any]]) -> None:
     """9.4: ONE warning per EXISTING group this file adds somebody to (the groups the file creates have their own line).  The prices of all these groups are read by ONE call of
     ``pricing.load_books`` (two copies of the rule «a group has no price» exist already: ``money_effects.teacher_share_text`` and ``openings_service`` ``NO_PRICE``; this is the one that reads in bulk)."""
-    from .pricing import load_books
+    from .pricing import group_has_no_price, load_books
 
     if not added_to:
         return
     books = load_books(db, list(added_to), [])
     sheet_row = {g["group"].id: g for g in group_by_key.values() if g["group"] is not None}
+    row = 0      # 15.6: the lines of the group level belong to the file, not to a row of the sheet
     for group_id, group in sorted(added_to.items(), key=lambda kv: kv[1].name):
         on_sheet = sheet_row.get(group_id)
-        row = on_sheet["row"] if on_sheet else 0
-        if books.group_price(group_id, date.max) is None:      # no row of the price history at all: a free group (0) or a price that starts later is NOT «no price»
+        if group_has_no_price(books, group_id):
             plan.warn(legacy.SHEET_GROUPS, row, "Название", f"{group.name}: у группы нет цены — оплата не считается, пока цена не задана", "GROUP_NO_PRICE")
         given = on_sheet["max_given"] if on_sheet else None
         if given is not None and given != group.max_students:
@@ -648,6 +689,7 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> Impor
 def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any], group_id: UUID) -> Tuple[str, ...]:
     """One student row in one transaction: ``("enrolled",)`` or ``("skipped", code, message, group_name, ctx)`` (``ctx``: the numbers / names the short reason of the screen needs)."""
     from .ops_rules import GroupArchivedForEnrolment, GroupFull, LessonInProgressForRoster, OpsError, StudentArchivedForEnrolment
+    from .payments_service import PaymentError
 
     group = db.query(Group).filter(Group.id == group_id).first()
     name = group.name if group else item["group_name"]
@@ -690,8 +732,7 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
         return ("skipped", "GROUP_ARCHIVED", SKIP_TEXT["GROUP_ARCHIVED"].format(group=name), name, {})
     except GroupFull as full:     # DM-043: by the type of the refusal, never by a word of its message
         db.rollback()
-        limit = full.limit or (group.max_students if group else None) or 30
-        taken = full.taken if full.taken is not None else limit
+        limit, taken = full.limit, full.taken      # the refusal of the group always carries both numbers (service.py: ``GroupFull(group.max_students, active_count)``)
         return ("skipped", "GROUP_FULL", SKIP_TEXT["GROUP_FULL"].format(group=name, limit=limit, taken=taken), name, {"limit": limit, "taken": taken})
     except StudentArchivedForEnrolment:
         db.rollback()
@@ -706,11 +747,10 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
         other = next(iter(_live_groups_of(db, org_id, [student.id]).get(student.id, [])), None)
         other_name = other.name if other else "другой"
         return ("skipped", "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=other_name), name, {"other": other_name})
-    except ValueError as exc:
+    except (ValueError, PaymentError) as exc:      # 15.2: a rule said no (a refusal of the enrolment, an opening out of its range): the row's line in its own words, NOT a fault; only an unknown exception is ROW_ERROR (``_write``)
         db.rollback()
-        text_ = str(exc)
-        # any other refusal of the row is the row's problem, never the file's: a bare 500 would lose the rows that were enrolled before
-        return ("skipped", "ROW_ERROR", SKIP_TEXT["ROW_ERROR"].format(reason=text_[:200] or "ошибка данных"), name, {})
+        text_ = (exc.message if isinstance(exc, PaymentError) else str(exc))[:200] or "ошибка данных"
+        return ("skipped", "ROW_REFUSED", SKIP_TEXT["ROW_REFUSED"].format(reason=text_), name, {"reason": text_})
     except OperationalError as exc:  # a lock timeout / a deadlock victim: the row can be repeated
         db.rollback()
         logger.warning("import: row %s skipped, database busy: %s", item.get("row"), exc.__class__.__name__)

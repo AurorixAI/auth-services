@@ -280,7 +280,7 @@ def _parse_money(raw: str) -> Optional[int]:
         raise ValueError(raw) from None
 
 
-def parse_opening(d: dict, row: int, *, money: bool, opening_closed: bool = False, accounting_start: date, enrol_day: date, err, warn):
+def parse_opening(d: dict, row: int, *, accounting_start: date, enrol_day: date, err, warn):
     """LOGIC-A: the opening-balance columns G-I of a student row -> ``(ok, paid_until, debt_amount, debt_on)``.  ``ok=False`` = a blocking error
     (already reported through ``err``).  Used by LOGIC-B's ``import_ops.build_plan`` (the legacy plan is deleted: Wave D-B DM-002)."""
     paid_until = debt_amount = debt_on = None
@@ -327,7 +327,7 @@ PHONE_HINT = "Телефон с кодом страны: +998901234567"
 INSTRUCTION_PARAGRAPHS = (
     "Заполните две вкладки: «Группы» и «Ученики». Колонки со звёздочкой (*) обязательные. Серая строка в каждой вкладке — пример заполнения: её можно "
     "удалить, а если оставить, ALGO её пропустит (в последней колонке у неё написано «пример — удалите»).",
-    "1) Группы — «Название группы» обязательно. «Почта учителя» необязательна; если указана, учитель должен уже существовать в системе (добавьте его "
+    "1) Группы — «Название группы» обязательно. «Почта учителя» необязательна; если указана, учитель должен уже существовать в центре (добавьте его "
     "через интерфейс). Класс — число от 1 до 11. Старый шаблон с колонкой «Email учителя» тоже принимается.",
     "2) Ученики — Фамилия, Имя и Класс (1–11) обязательны. Телефон — по желанию, с кодом страны: +998901234567. «Группа» — название из вкладки «Группы» "
     "или группы, которая уже есть в центре (ученик попадёт в эту группу). Один ученик — одна строка.",

@@ -419,6 +419,12 @@ class PriceBooks:
         return PriceBooks({**self.groups, **books}, self.overrides)
 
 
+def group_has_no_price(books: PriceBooks, group_id: Any) -> bool:
+    """The ONE rule of «the group has no price»: there is not a single row of its price history (a free group, price 0, and a price that starts in the future are NOT «no price»).
+    Read from loaded books: the import asks it for every group of a file at once.  (``openings_service`` asks another question - «is there a price on the first day of THIS row» - and keeps its own.)"""
+    return books.group_price(group_id, date.max) is None
+
+
 def load_books(db: Session, group_ids: Iterable[Any], membership_ids: Iterable[Any]) -> PriceBooks:
     """Price history of many groups and memberships in TWO queries (no query per group, student or day)."""
     gids = {_uuid(g) for g in group_ids if g is not None}
