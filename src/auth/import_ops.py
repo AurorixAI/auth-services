@@ -8,8 +8,8 @@ role as a teacher, no audit, status "new").  This module plans and writes the sa
   student of the file.  A new student is created without commit and enrolled in the same transaction: a refusal rolls the row back, no orphan stays;
 * row by row, one transaction each; a second run changes nothing (existing groups / students are recognised);
 * blocking errors (structure and teachers) refuse the whole file: a wrong class, an empty name, an unknown group, ``TEACHER_NOT_FOUND`` / ``TEACHER_NOT_TEACHER`` / ``TEACHER_INACTIVE``, ``max_students`` outside 1..100;
-* WHO a row is (a new student / one of the centre / «counted as the same») and the questions the person must answer first live in ``import_people`` (one path ``build_plan(decisions)`` for the preview and the write);
-  a write without all the answers, or with answers the centre no longer matches, writes nothing (``QUESTIONS_PENDING`` / ``QUESTIONS_CHANGED``);
+* WHO a row is (a new student / one of the centre) and the rows of the list «Проверьте совпадения» the person must answer live in ``import_people`` (one path ``build_plan(decisions)`` for the preview and the write);
+  a write without all the answers, with answers that are not the options of their rows, or with a list the centre no longer matches, writes nothing (``QUESTIONS_PENDING`` / ``QUESTIONS_INVALID`` / ``QUESTIONS_CHANGED``);
 * refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``, ``DUPLICATE_IN_FILE``, ``SECOND_GROUP_DECLINED``
   (information: ``ALREADY_IN_GROUP``); a rule that says no is ``ROW_REFUSED``; every skipped row carries a ``kind`` and a short ``reason`` for the screen;
 * one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
@@ -30,7 +30,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from . import import_question_texts as qt
+from . import import_review_texts as qt
 from . import import_service as legacy
 from .models import Group, GroupAudit, OrganizationMember, Student, StudentGroup, User
 from .lesson_teachers import can_lead
@@ -80,11 +80,6 @@ REASON_TEXT = {
     "ROW_REFUSED": "{reason}",
     "SECOND_GROUP_DECLINED": "вы решили не добавлять: уже ходит в «{other}»",
 }
-# the lines of the write that stop it for the questions (SPEC 16.8 / 20.4); the code is the ``code`` of the one issue of the answer
-QUESTION_ISSUE_TEXT = {
-    "QUESTIONS_PENDING": "Ответьте на все вопросы по файлу — ничего не записано",
-    "QUESTIONS_CHANGED": "Данные в центре изменились — ответьте ещё раз",
-}
 FAILED_CODES = ("ROW_ERROR", "ROW_LOCKED")
 
 
@@ -103,12 +98,10 @@ class _Plan:
         self.students: List[Dict[str, Any]] = []      # {row, last, first, class_level, phone, comment, group_name, parsed}
         self.skipped: List[ImportSkipped] = []
         self.counts = ImportCountsB()
-        self.questions: List[Any] = []
-        self.presumed: List[Any] = []
-        self.presumed_texts: Any = None
+        self.review: List[Any] = []      # the list «Проверьте совпадения» (SPEC 30)
+        self.situations: List[Any] = []
         self.plan_token = ""
-        self.stale = False
-        self.invalid: Optional[Tuple[int, int]] = None      # 27.2: the two rows of a forbidden student of an answer
+        self.invalid: Optional[Tuple[int, str]] = None      # 34.5: the first row whose answer is not one of its options
 
     @property
     def has_errors(self) -> bool:
@@ -380,8 +373,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
     resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
                        file_hash=file_hash, today=enrol_day, decisions=decisions)
-    plan.students, plan.questions, plan.presumed, plan.presumed_texts, plan.plan_token, plan.stale, plan.invalid = (
-        resolved.students, resolved.questions, resolved.presumed, resolved.presumed_texts, resolved.plan_token, resolved.stale, resolved.invalid)
+    plan.students, plan.review, plan.situations, plan.plan_token, plan.invalid = resolved.students, resolved.review, resolved.situations, resolved.plan_token, resolved.invalid
     _group_warnings(db, plan, resolved.added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
@@ -424,7 +416,7 @@ def _fatal(parsed) -> ImportPreviewResponseB:
 
 
 def _questions_part(plan: _Plan) -> Dict[str, Any]:
-    return {"plan_token": plan.plan_token, "questions": plan.questions, "presumed": plan.presumed, "presumed_texts": plan.presumed_texts}
+    return {"plan_token": plan.plan_token, "review": plan.review, "situations": plan.situations}
 
 
 def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False, decisions: Optional[ImportDecisions] = None) -> ImportPreviewResponseB:
@@ -433,10 +425,6 @@ def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, openin
         return _fatal(parsed)
     plan = build_plan(org_id, parsed, db, money=money, opening_closed=opening_closed, file_hash=hashlib.sha256(data).hexdigest(), decisions=decisions)
     issues = list(plan.issues)
-    if plan.stale and not plan.has_errors:      # an answer the file does not ask any more (the centre changed): the preview shows the questions as they are now
-        issues.append(ImportIssueB(sheet="-", row=0, level="warning", message=QUESTION_ISSUE_TEXT["QUESTIONS_CHANGED"], code=ISSUE_QUESTIONS_CHANGED))
-    if plan.invalid is not None and not plan.has_errors:      # 27.2: the answer joins two rows that cannot be one student: the questions stay open, the person is told which rows
-        issues.append(ImportIssueB(sheet="-", row=0, level="warning", message=qt.questions_invalid(*plan.invalid), code=ISSUE_QUESTIONS_INVALID))
     return ImportPreviewResponseB(
         ok=not plan.has_errors,
         counts=plan.counts,
@@ -472,18 +460,17 @@ def _org_lock(db: Session, org_id: Any):
 
 
 def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Optional[ImportCommitResponseB]:
-    """16.8 / 20.4: the write stops, writes NOTHING and answers with the questions as they are now: another ``plan_token`` / an answer to an id the file does not ask / a switch of a row that is not in the list
-    (``QUESTIONS_CHANGED``), or a required question without its answer (``QUESTIONS_PENDING``).  With the SAME token an answer to an id the plan does not ask (a common answer removed a dependent pair) is ignored (21.7)."""
+    """SPEC 30: the write stops, writes NOTHING and answers with the list as it is now: another ``plan_token`` (the file or the centre changed since the preview; no token while a row of the list is not a default one)
+    is ``QUESTIONS_CHANGED``; an answer that is not one of the options of its row (or a consent for another student) is ``QUESTIONS_INVALID``; a row that still needs an answer is ``QUESTIONS_PENDING``."""
     token = decisions.plan_token if decisions is not None else ""
-    if plan.stale or (token != plan.plan_token and (token or plan.questions or plan.presumed)):      # 21.7: no token is a stop when the plan has questions or rows «counted as the same»
-        code = ISSUE_QUESTIONS_CHANGED
-    elif plan.invalid is not None:      # 27.2: the answer is whole but forbidden
-        code = ISSUE_QUESTIONS_INVALID
+    if token != plan.plan_token and (token or any(r.chosen_by != "default" for r in plan.review)):
+        code, message = ISSUE_QUESTIONS_CHANGED, qt.CHANGED_TEXT if token else qt.EMPTY_TOKEN_TEXT      # no token at all is «check the file first», not «the data changed»
+    elif plan.invalid is not None:
+        code, message = ISSUE_QUESTIONS_INVALID, plan.invalid[1]
     elif plan.counts.students_pending > 0:
-        code = ISSUE_QUESTIONS_PENDING
+        code, message = ISSUE_QUESTIONS_PENDING, qt.PENDING_TEXT
     else:
         return None
-    message = qt.questions_invalid(*plan.invalid) if code == ISSUE_QUESTIONS_INVALID else qt.EMPTY_TOKEN_TEXT if (code == ISSUE_QUESTIONS_CHANGED and not token) else QUESTION_ISSUE_TEXT[code]      # 26.4: no token at all is «check the file first», not «the data changed»
     return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=message, code=code)],
                                  skipped=plan.skipped, **_questions_part(plan))
 

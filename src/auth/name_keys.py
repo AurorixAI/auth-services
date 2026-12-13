@@ -99,6 +99,14 @@ def extra_words_only(key_a: str, key_b: str) -> bool:
     return len(small) >= 2 and small < big and len(big - small) <= MAX_EXTRA_NAME_WORDS
 
 
+def similar(key_a: str, phone_a: Optional[str], key_b: str, phone_b: Optional[str]) -> bool:
+    """SPEC 29 / 34.1 (ONE place of «similar», next to «confirmed» = ``same_person``): two people may be one person when the SOFT keys of the names are equal, or when the names differ only by extra words and the phone is the same and not empty.
+    Only a chain of such pairs makes a link of rows of the file and students of the centre; the person is asked, never merged by this."""
+    if not key_a or not key_b:
+        return False
+    return key_a == key_b or (phone_a is not None and phone_a == phone_b and extra_words_only(key_a, key_b))
+
+
 def phone_key(raw: Optional[str]) -> Optional[str]:
     """ONE key of a phone for the students of the centre and the rows of the file (12.1, 15.3): only the digits; 12 digits from 998 -> the last 9; 10 digits from 8 or 0 -> the last 9;
     9 digits as they are; 11 digits from 7 or 8 -> the last 10; otherwise all the digits.  No digits («-», «нет») = no phone (``None``).  Equal keys = one phone; «one is the end of the other» is NOT a rule (not transitive).
