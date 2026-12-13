@@ -154,7 +154,7 @@ def payment_settings_history(limit: int = Query(50, ge=1, le=200), user: dict = 
 # ---- status -----------------------------------------------------------------
 
 
-def _release_for_waiting(db: Session) -> bool:
+def _use_shared_calculation(db: Session) -> bool:
     """ALGO-79, the flag ``PAYMENTS_INDEX``: ``True`` = the two heavy reads below take the shared calculation of the centre (``payments_index``: the readers who came before it started share one, and its result
     is kept while nothing is written).  A reader waits for it without a transaction of his own (the connection goes back to the pool): the session is rolled back first - but only when it holds nothing unsaved."""
     if not get_settings().payments_index:
@@ -182,7 +182,7 @@ def payments_summary(
 ):
     """Счётчики для меню и баннера."""
     try:
-        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_release_for_waiting(db), fresh=fresh, arrived_at=_arrived_at(request))
+        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_use_shared_calculation(db), fresh=fresh, arrived_at=_arrived_at(request))
     except payments_index.PaymentsBusy:
         return _busy()
 
@@ -213,7 +213,7 @@ def payments_status(
         return PaymentService(db).status_page(
             user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
             search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
-            use_index=_release_for_waiting(db), fresh=fresh, arrived_at=_arrived_at(request),
+            use_index=_use_shared_calculation(db), fresh=fresh, arrived_at=_arrived_at(request),
         )
     except payments_index.PaymentsBusy:
         return _busy()

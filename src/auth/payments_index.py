@@ -241,12 +241,22 @@ def _retryable(error: BaseException) -> bool:
     return isinstance(error, (OperationalError, _GaveUp))
 
 
+LATE_START_SECONDS = 15.0          # a calculation that begins later than this after the arrival of the request that led it is written to the log (it begins all the same: its result is kept and the retry takes it)
+
+
 def _copy_of(error: BaseException) -> BaseException:
     """The mistake of a leader for ONE waiter: a new object of the same kind (the same exception object must not travel between threads: its traceback would be written by all of them)."""
     try:
         new = copy.copy(error)
         if new is not error:
             return new
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                                       # the same kind with the same state, whatever its constructor wants (a domain error keeps its code: 4xx stays 4xx)
+        new = error.__class__.__new__(error.__class__)
+        new.__dict__.update(getattr(error, "__dict__", {}))
+        new.args = error.args
+        return new
     except Exception:  # noqa: BLE001
         pass
     return RuntimeError(f"{type(error).__name__}: {error}")
@@ -266,10 +276,13 @@ class CentreCoalescer:
         self._no = 0
         self._slots: Dict[str, _Slot] = {}
         self._leaders = threading.BoundedSemaphore(leaders)
-        self.calculations = 0                                    # started calculations (a test and the log read it)
+        self.calculations = 0                                    # started calculations (the tests read it)
         self._token = token_reader or process_token
         self._ttl, self._max_bytes, self._max_entries = ttl, max_bytes, max_entries
         self._clock = clock                                      # the age of a kept result (a test gives its own clock; the waits of the readers are real time)
+        # ACCEPTED (11.5): a write saved in ANOTHER process whose raise of the counter in Redis was lost is not seen by a reader without ``fresh`` for up to STORE_TTL_SECONDS (15 s) - the same lag the
+        # old cache of the summary had; the author of the write sees it at once (the counter of his own process goes up before Redis).  ``fresh=1`` always takes the place of a leader: the screen sends
+        # it only in the reads that follow its OWN write.
         self._kept: "OrderedDict[str, _Kept]" = OrderedDict()   # the least recently used first
         self._kept_bytes = 0
         self.served_from_store = 0
@@ -452,6 +465,9 @@ class CentreCoalescer:
             token = self._read_token(org)                        # right after the start and BEFORE the snapshot: a write that lands after this moment is in no kept result
             taken = self._clock()
             self.at("after_token")
+            late = time.monotonic() - (deadline - self.ceiling)
+            if late > LATE_START_SECONDS:
+                logger.warning("shared calculation of the centre %s began %.1f s after the request came (queues and the previous calculation)", org, late)
             result = compute(self.at)
             self.at("before_publish")
             self._keep(org, token, taken, result)                # before the waiters are woken: nobody comes between the answer and the store
