@@ -8,7 +8,7 @@ from .payments_texts import money, plural
 
 # the three codes that stop a write (the ``code`` of the one issue of the answer)
 PENDING_TEXT = "Ответьте на все вопросы по файлу — ничего не записано"
-CHANGED_TEXT = "Данные в центре изменились — ответьте ещё раз"
+CHANGED_TEXT = "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз."
 EMPTY_TOKEN_TEXT = "Сначала проверьте файл ещё раз: ответы на вопросы не получены"      # a write with no ``plan_token`` (the code stays ``QUESTIONS_CHANGED``)
 
 # the warnings of the plan
@@ -160,6 +160,11 @@ def scope_some(k: int, n: int) -> str:
 def _acc(n: int, one: str, many: str) -> str:
     """The animate accusative after a number: 1 ученика / 2 учеников, 21 ученика."""
     return one if n % 10 == 1 and n % 100 != 11 else many
+
+
+def scope_chosen(n: int) -> str:
+    """41.2: the second step covers the rows whose answer is «Это он» (the rows with another answer or without one are not in it)."""
+    return f"Для {n} с ответом «Это он»:"
 
 
 def result_same_students(n: int) -> str:

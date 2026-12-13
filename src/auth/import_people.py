@@ -698,6 +698,13 @@ class Resolver:
                                                    result_text=rt.result_same_students(len(ones)) if key == "similar" else rt.result_same_rows(len(ones)),
                                                    answers={str(r.row): ReviewAnswer(who=one[r.row][0]) for r in ones}))
                 actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswer(who="new") for r in rows}))
+                asked = [r for r in rows if r.chosen is not None and r.chosen.startswith("student:") and r.second is not None and r.second.chosen is None]      # 41.2: «Это он» is the answer, the consent of the second group is not
+                if asked:
+                    k = len(asked)
+                    actions.append(SituationAction(label=f"Добавить всех {k}", scope_text=rt.scope_chosen(k), result_text=rt.result_add_all(k),
+                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group=r.second.options[0].key) for r in asked}))
+                    actions.append(SituationAction(label="Не добавлять никого", scope_text=rt.scope_chosen(k), result_text=rt.result_add_none(k),
+                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group="skip") for r in asked}))
             elif key == "second_group":
                 note = rt.note_second(any(len(self.cards[r.row][1]["others"]) >= 2 for r in rows))
                 actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswer(second_group="skip") for r in rows}),

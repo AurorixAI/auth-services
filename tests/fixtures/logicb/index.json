@@ -28,6 +28,7 @@
   "c3v_preview_s4_second_all.json": "ImportPreviewResponseB",
   "c3v_preview_s5_answered.json": "ImportPreviewResponseB",
   "c3v_preview_s6_default_changed.json": "ImportPreviewResponseB",
+  "c3v_preview_s7_second_pending.json": "ImportPreviewResponseB",
   "c4_lesson_too_old.json": "-",
   "c4_not_lesson_teacher.json": "-",
   "c4_reconcile_not_in_schedule.json": "-",
