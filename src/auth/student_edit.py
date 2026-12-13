@@ -40,3 +40,15 @@ def journal(db, student, before: Dict[str, Any], actor_id: Optional[str], actor_
                        actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION, changes=changes)
     db.add(row)
     return row
+
+
+def note(db, org_id, student_id, actor_id: Optional[str], actor_role: Optional[str], action: str, text: str, **extra: Any) -> Optional[StudentAudit]:
+    """20.9: one journal row for an EVENT that is not a change of a field (a student created beside a namesake, a student of an import recognised as the same one): ``changes`` = ``{"note": text, ...}``,
+    ``action`` is a short code (30 characters at most).  No commit: the caller's transaction.  Nothing without an actor (as ``journal``)."""
+    if not actor_id:
+        return None
+    assert len(action) <= 30, action
+    row = StudentAudit(org_id=org_id, student_id=student_id, actor_id=actor_id,
+                       actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=action, changes={"note": text, **extra})
+    db.add(row)
+    return row

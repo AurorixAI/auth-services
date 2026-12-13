@@ -801,7 +801,7 @@ class AuthService:
         return staff_lifecycle.StaffLifecycle(self).remove(org_id, member_id, actor_id=actor_id)
 
     def create_student(
-        self, org_id: str, request: StudentCreateRequest
+        self, org_id: str, request: StudentCreateRequest, created_by: Optional[str] = None, journal_note: Optional[str] = None
     ) -> StudentResponse:
         student = Student(
             org_id=org_id,
@@ -811,8 +811,13 @@ class AuthService:
             student_phone=request.student_phone,
             comment=request.comment,
             status="new",
+            created_by=created_by,
         )
         self.db.add(student)
+        if journal_note:      # 17.2 / 20.9: a student created beside a namesake leaves a line in the journal of his card, in the same transaction
+            from . import student_edit  # lazy
+            self.db.flush()
+            student_edit.note(self.db, org_id, student.id, created_by, self._org_role_of(org_id, created_by), "created_name_match", journal_note)
         self.db.commit()
 
         return self._build_student_response(student)

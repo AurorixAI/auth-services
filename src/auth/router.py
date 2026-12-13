@@ -36,13 +36,13 @@ from .student_archive import (
     actor_role_for_audit,
 )
 from .membership_periods import naive_utc
-from . import business_clock as bc, import_limits, import_ops, import_service, xlsx_style
+from . import business_clock as bc, import_limits, import_ops, import_service, student_matches, xlsx_style
 from .ops_router import router as ops_router
 from .days_off_router import router as days_off_router
 from .centre_policy_router import router as centre_policy_router
 from .closed_period_router import router as closed_period_router
 from .lesson_return_router import router as lesson_return_router
-from .ops_rules import GroupArchivedForEnrolment, OpsError, forbidden
+from .ops_rules import ERROR_CATALOGUE, GroupArchivedForEnrolment, OpsError, forbidden
 from .ops_schemas import (
     AcceptInviteRequestB,
     CreateLessonRequestB,
@@ -817,11 +817,16 @@ def create_student(
     """Добавить ученика (O12: только owner/admin - зачисление запускает начисления, решает администратор)"""
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
-    return _svc(db).create_student(user["org_id"], request)
+    found = student_matches.find_for_create(db, user["org_id"], first_name=request.first_name, last_name=request.last_name, phone=request.student_phone)
+    if found.candidates and not request.confirm_other:      # 17.2: the server holds the rule, not only the screen
+        raise OpsError(409, "STUDENT_NAME_MATCH", ERROR_CATALOGUE["STUDENT_NAME_MATCH"][1],
+                       candidates=[c.model_dump(mode="json") for c in found.candidates], exact=found.exact)
+    note = "Создан при совпадении имени с существующим учеником" if found.candidates else None
+    return _svc(db).create_student(user["org_id"], request, created_by=user["user_id"], journal_note=note)
 
 
 @router.get("/org/students/matches", response_model=StudentMatchesOut)
-def student_matches(
+def get_student_matches(
     full_name: str = Query("", max_length=210),
     phone: str = Query("", max_length=30),
     user: dict = Depends(require_org_member),
@@ -830,7 +835,7 @@ def student_matches(
     """The students of the centre that carry the typed name (and the phone): the page «Новый ученик» asks it before creating (SPEC 17.1)."""
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
-    return StudentMatchesOut()
+    return student_matches.find_typed(db, user["org_id"], full_name=full_name, phone=phone)
 
 
 @router.get("/org/students")
