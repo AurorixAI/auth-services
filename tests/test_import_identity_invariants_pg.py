@@ -1,4 +1,4 @@
-"""ALGO-80 step 5 / SPEC 34.12: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
+"""ALGO-80 step 5 / SPEC 34.12 and 36.9: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
 
 A generator with a fixed seed builds scenarios from a small space: 1-4 rows of the file (a name of {the main one, the main + a patronymic, the main one in Latin, another one, «Семёнов» and «Семенов»}, a phone of {none, P, Q},
 a group of {А, Б, В}), 0-2 students of the centre with the same name (a phone of {none, P, Q}; in А / in Б / in В / no group / archived; two of one name in one group), a lesson that is open in А, group В is full (3 of 3).
@@ -7,31 +7,40 @@ the file is written in a world of its own and the rules are checked.
 
 The test sees ONLY what a person (and the screen) sees: the preview and the write through the same ways as the other import tests, and the database (cards, memberships) - never the internal functions of the parsing.
 What a row of the file may be is decided by the ORACLE of this file (the names of the space are chosen so that the relations are known by construction), not by the code under test.
+The oracle of the DEFAULT is written from SPEC 36.1-36.2 (the matching of the rows to the students already in the group in three steps, the rule «more rows than students - no default for any row», the rule of 36.2 (б)).
 
-Rules (the letters are those of 28.5 and 34.12):
+Rules (the letters are those of 28.5, 34.12 and 36.9):
  (а) no lost row: ``students_total`` = every row of the file = enrolled + unchanged + skipped (+ pending only before the write); no row is in the list of skips twice; the memberships of the database grew by
      ``students_enrolled``, the new cards are as many as ``students_new``;
- (б) no silent decision about a person: a row became a student of the centre only by rule 1 (the same strict key and the same phone), by rule 2 to such a row, by the answer of the person or by the default (the conditions of
-     34.3); a row became a NEW student with a candidate beside it (a student of the centre or a row above) only by the answer;
- (в) no second group without consent: a student who was in a group (or is put in two groups by one file) gains a group only with an explicit ``add:<his id>`` of the row;
+ (б) no silent decision about a person: a row became a student of the centre only by rule 1 (the same strict key and the same phone), by rule 2 to such a row, by the answer of the person or by the default
+     (36.1-36.2 and ONLY them: the default is given to the rows the oracle matches, to the very student the oracle names, and to no other row); a row became a NEW student with a candidate beside it (a student of
+     the centre or a row above) only by the answer; no row is offered as «Тот же, что строка N» when that row holds a default (36.2 (а));
+ (в) no second group without consent: a student who HAD a living group when the file began gains a group only with an explicit ``add:<his id>`` of the row (a student without groups whom the file puts in
+     several groups needs none: ``TWO_GROUPS_IN_FILE``, 36.5);
  (г) the preview with the answers = the write (all the counters, the pairs «row, code»); an option the server OFFERS is never refused by the same server; a write without all the answers writes nothing
      (``QUESTIONS_PENDING``); a changed candidate between the preview and the write is ``QUESTIONS_CHANGED`` (or the same outcome); a changed ``who`` with a consent left for another student is ``QUESTIONS_INVALID``
      and writes nothing; every action of ``situations`` is accepted;
- (д) the same file again after EVERY path: a row written by the first upload (added or already in the group) needs no answer (34.7);
- (е) the order of the rows of the file does not change the SET of the reachable outcomes (every row answered in every way, defaults included);
+ (д) the same file again after EVERY path asks a required question only of the five kinds of 36.3 (the phones of the row and of all similar students in the group differ; more similar rows in the group than students;
+     a row the first upload did not write; «ё» / «е» / «э» differ; the case of 36.2 (б)); the oracle of 36.1 decides every other row, which has to be a default;
+ (д2) the repeat changes nothing (36.4): with the defaults and the answers «as in the centre» the write of the repeat leaves the students, the memberships and the journal as they were;
+ (е) the order of the rows of the file does not change the SET of the reachable outcomes (every row answered in every way, defaults included) while the seats are enough for every row (36.6); the rule
+     «the row above is the main one» is checked on every path: the last free seat goes to the upper row (a lower row is «no seats» only when no row below it took a seat of that group), and for the rows of one person
+     in one group the payment and the debt of the upper row are written and a different payment or debt of a lower row is told by ``PERSON_DATA_DIFFERS`` «Оплата и долг взяты из строки N»; one warning of the file
+     counts the rows «already in the group» that carry a payment or a debt (36.7);
  (ж) the person of a row in the database after the write = the person of the preview (``chosen`` of the row, its ``result``).
 A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT=<file>`` writes the list of violations to the file."""
 import os
 import random
+import re
 import time
-from collections import defaultdict
-from datetime import datetime
+from collections import defaultdict, namedtuple
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, Student, StudentGroup
+from src.models.auth import Group, MembershipOpeningBalance, Student, StudentAudit, StudentGroup
 from tests.import_q_helpers import pairs, preview, send
 from tests.ops_helpers import build_d0, clock, needs_pg, new_student, pg_session  # noqa: F401  (fixtures)
 from tests.test_import_existing_group_pg import book, open_lesson
@@ -71,12 +80,129 @@ def confirms(a: str, pa: Optional[str], b: str, pb: Optional[str]) -> bool:
     return pa is not None and pa == pb and strict_eq(a, b)
 
 
+Stu = namedtuple("Stu", "id name phone groups arch")      # a student of the centre as the oracle sees him: the names of the space, the phone, the LIVE groups (letters), archived or not; the list is in the order of the cards
+
+
+def compatible(name: str, phone: Optional[str], s: Stu) -> bool:
+    """36.1 (а, б, в): the phones do not contradict (one side has none, or they are equal); the strict keys are equal, or the names differ only by extra words with an equal non-empty phone («ё» / «е» is NOT compatible);
+    the row and the student are similar DIRECTLY."""
+    if phone is not None and s.phone is not None and phone != s.phone:
+        return False
+    if not related(name, phone, s.name, s.phone):
+        return False
+    return strict_eq(name, s.name) or SOFT[name] != SOFT[s.name]
+
+
+class Facts:
+    """What the oracle knows about the rows of the file against the students of the centre (the state AT THE START of an upload)."""
+
+    def __init__(self, rows: List[Tuple[int, str, Optional[str], str]], studs: List[Stu]) -> None:
+        self.rows, self.studs = rows, studs
+        n, m = len(rows), len(studs)
+        parent = list(range(n + m))
+
+        def find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for i, (_r, a, pa, _g) in enumerate(rows):
+            for j in range(i + 1, n):
+                if related(a, pa, rows[j][1], rows[j][2]):
+                    parent[find(i)] = find(j)
+            for j, s in enumerate(studs):
+                if related(a, pa, s.name, s.phone):
+                    parent[find(i)] = find(n + j)
+        self.link = {rows[i][0]: find(i) for i in range(n)}
+        self.slink = {s.id: find(n + j) for j, s in enumerate(studs)}
+        self.sure: Dict[int, Optional[Stu]] = {}
+        for r, a, pa, _g in rows:
+            live = [s for s in studs if not s.arch and confirms(a, pa, s.name, s.phone)]
+            dead = [s for s in studs if s.arch and confirms(a, pa, s.name, s.phone)]
+            self.sure[r] = live[0] if len(live) == 1 else (None if live else (dead[0] if dead else None))
+        self.pairs: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        self.default: Dict[int, Stu] = {}
+        self.ncompat: Dict[int, int] = {}      # the number of the students the row is compatible with (36.1) in its pair
+        for L in set(self.link.values()):
+            for g in "ABC":
+                self._pair(L, g)
+
+    def mates(self, r: int) -> List[int]:
+        _r, a, pa, _g = next(x for x in self.rows if x[0] == r)
+        return [q for q, qa, qp, _qg in self.rows if confirms(a, pa, qa, qp)]
+
+    def other_group_row(self, r: int) -> bool:
+        """38.1 (б): the link of the row holds a row in ANOTHER group (the same person by rule 2, or only a similar row)."""
+        grp = {q: g for q, _a, _p, g in self.rows}
+        return any(grp[q] != grp[r] for q in grp if q != r and self.link[q] == self.link[r])
+
+    def _pair(self, L: int, g: str) -> None:
+        rows = [x for x in self.rows if self.link[x[0]] == L and x[3] == g and self.sure[x[0]] is None and min(self.mates(x[0]) or [x[0]]) == x[0]]      # a repeat of a person is one row (rule 2: the first one leads)
+        occupied = {self.sure[x[0]].id for x in self.rows if self.link[x[0]] == L and x[3] == g and self.sure[x[0]] is not None}
+        pool = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and s.id not in occupied]
+        info = {"rows": [x[0] for x in rows], "pool": [s.id for s in pool]}
+        self.pairs[(L, g)] = info
+        if not rows or not pool:
+            return
+        compat = {x[0]: [s for s in pool if compatible(x[1], x[2], s)] for x in rows}
+        self.ncompat.update({r: len(c) for r, c in compat.items()})
+        if sum(1 for r in compat if compat[r]) > len(pool):      # more rows than students: NO default for any row of the pair
+            return
+        free = list(pool)
+        got: Dict[int, Stu] = {}
+
+        def take(r: int, name: str, phone: Optional[str], wanted) -> None:
+            options = [s for s in free if s in compat[r] and wanted(s)]
+            if options:
+                best = sorted(options, key=lambda s: (not strict_eq(name, s.name), self.studs.index(s)))[0]
+                got[r] = best
+                free.remove(best)
+
+        for r, a, pa, _g in rows:      # 1) an equal non-empty phone
+            if pa is not None:
+                take(r, a, pa, lambda s: s.phone == pa)
+        for r, a, pa, _g in rows:      # 2) the rows that have a phone -> the students that have none
+            if r not in got and pa is not None:
+                take(r, a, pa, lambda s: s.phone is None)
+        for r, a, pa, _g in rows:      # 3) the rows without a phone -> any that is left
+            if r not in got and pa is None:
+                take(r, a, pa, lambda s: True)
+        for r, s in got.items():
+            if len(compat[r]) > 1 and self.other_group_row(r):      # 38.1 (б)
+                continue
+            self.default[r] = s
+
+    def kinds(self, r: int) -> List[str]:
+        """The five kinds of 36.3 that make a question of this row right on a repeat (the kind 3, «not written the last time», is judged by the caller)."""
+        _r, a, pa, g = next(x for x in self.rows if x[0] == r)
+        L = self.link[r]
+        info = self.pairs[(L, g)]
+        pool = [s for s in self.studs if s.id in info["pool"]]
+        sims = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and related(a, pa, s.name, s.phone)]
+        out = []
+        if sims and pa is not None and all(s.phone is not None and s.phone != pa for s in sims):
+            out.append("1 phones differ")
+        if pool and len(info["rows"]) > len(pool):
+            out.append("2 more rows than students")
+        if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in sims):
+            out.append("4 yo/e/ae")
+        if sum(1 for s in pool if compatible(a, pa, s)) > 1 and self.other_group_row(r):
+            out.append("5 two students and the person in another group")
+        return out
+
+
+
 class Scenario:
-    def __init__(self, rows: List[Tuple[str, Optional[str], str]], centre: List[Tuple[str, Optional[str], str]], lesson: bool = False) -> None:
+    def __init__(self, rows: List[Tuple[str, Optional[str], str]], centre: List[Tuple[str, Optional[str], str]], lesson: bool = False, seat: bool = False, money: bool = False) -> None:
         self.rows, self.centre, self.lesson = rows, centre, lesson      # rows: (name, phone, group); centre: (name, phone, where) where in A / B / C / none / arch
+        self.seat, self.money = seat, money      # seat: group B has ONE free seat (36.6); money: every row carries its own «paid until» and the file is read by the owner (36.6, 36.7)
 
     def sig(self) -> Tuple:
-        return (tuple(self.rows), tuple(self.centre), self.lesson)
+        return (tuple(self.rows), tuple(self.centre), self.lesson, self.seat, self.money)
+
+    def paid(self, i: int) -> date:
+        return date(2026, 10, 25) + timedelta(days=i)      # the payment of the row i (0-based): every row has its own
 
     def blocked(self, group: str) -> bool:
         return group == "C" or (group == "A" and self.lesson)
@@ -84,10 +210,10 @@ class Scenario:
     def dump(self) -> str:
         rows = "; ".join(f"стр.{i + 2}: {NAMES[n][0]} {NAMES[n][1]} · тел {p or '-'} · {GROUPS[g]}" for i, (n, p, g) in enumerate(self.rows))
         centre = "; ".join(f"{NAMES[n][0]} {NAMES[n][1]} · тел {p or '-'} · {GROUPS.get(wh, 'без группы' if wh == 'none' else 'в архиве')}" for n, p, wh in self.centre) or "никого"
-        return f"файл [{rows}]; в центре [{centre}]{'; в 7-Б идёт урок' if self.lesson else ''}"
+        return f"файл [{rows}]; в центре [{centre}]{'; в 7-Б идёт урок' if self.lesson else ''}{'; в 8-В одно свободное место' if self.seat else ''}{'; в строках оплата' if self.money else ''}"
 
     def reversed(self) -> "Scenario":
-        return Scenario(list(reversed(self.rows)), list(self.centre), self.lesson)
+        return Scenario(list(reversed(self.rows)), list(self.centre), self.lesson, self.seat, self.money)
 
     def links(self) -> List[int]:
         """The link of every row: the component of the rows and the students of the centre joined by «related» (written here from the rule 34.1, not taken from the code)."""
@@ -119,7 +245,25 @@ def generate(rng: random.Random, count: int) -> List[Scenario]:
         Scenario([("M", None, "A"), ("M", None, "A")], [("M", None, "A"), ("M", None, "A")]),      # two students of one name in one group
         Scenario([("E", "P", "A"), ("F", "P", "A")], [("F", "P", "A")]),      # «ё» / «е» with one phone: a candidate, never a confirmation
         Scenario([("M", "P", "B"), ("M", "P", "A")], []),      # one student of the file in two groups, no question
-        Scenario([("M", "P", "B"), ("M", "P", "A")], [("M", "P", "none")]),      # a student of the centre without groups in two groups of the file: the second row is a consent
+        Scenario([("M", "P", "B"), ("M", "P", "A")], [("M", "P", "none")]),      # a student of the centre without groups in two groups of the file: no question (36.5)
+        Scenario([("M", None, "B"), ("M", None, "A")], [("M", None, "none")]),      # the same without the phone: each row asks who he is, then both groups are given
+        Scenario([("M", None, "A"), ("M", None, "A"), ("M", None, "A")], [("M", None, "A"), ("M", None, "A")]),      # 3 rows, 2 students: no default for any row (36.1)
+        Scenario([("M", None, "A"), ("M", None, "A")], [("M", None, "A"), ("M", None, "A")]),      # 2 rows, 2 students: both defaults, each row its own student
+        Scenario([("M", "P", "A"), ("M", "P", "B")], [("M", None, "A"), ("M", None, "A")]),      # THE CRITICAL CASE through rule 2: two students without phone in A, the same person in A and B
+        Scenario([("M", None, "A"), ("M", None, "B")], [("M", None, "A"), ("M", None, "A")]),      # THE CRITICAL CASE through «строка N»: the row of B must not inherit the default of the row of A
+        Scenario([("M", "P", "A"), ("M", "P", "B")], [("M", None, "A"), ("M", None, "B")]),      # two students without phone, one in each group, the same person in both groups of the file
+        Scenario([("E", "P", "A")], [("F", "P", "A")]),      # «ё» / «е» with one phone in the group: a question, never a default
+        Scenario([("E", None, "A"), ("F", "P", "A")], [("F", "P", "A"), ("E", None, "A")]),
+        Scenario([("M", None, "A"), ("O", None, "A")], [("M", None, "none")]),      # a student without groups, one row of his and a stranger
+        Scenario([("M", None, "A"), ("M", None, "B")], [("M", None, "A")]),      # the default of row 2 is switched to «Новый», row 3 of the same child in B refers to row 2: ONE new card, not two (38.1 (а))
+        Scenario([("M", None, "A"), ("M", None, "B"), ("M", None, "A")], [("M", None, "A"), ("M", None, "B")]),
+        Scenario([("M", "P", "A"), ("M", "P", "B")], [("M", None, "A")]),      # a row of the class of rule 2 inherits the default of the first row of the class: ONE compatible student (38.1 (в))
+        Scenario([("M", None, "B"), ("M", None, "B")], [], seat=True),      # ONE seat for two rows (36.6): the upper row gets it
+        Scenario([("M", "P", "B"), ("O", None, "B")], [], seat=True),
+        Scenario([("M", "P", "A"), ("M", "P", "A")], [], money=True),      # a repeat of a person with different payments (36.6): the upper row is written, the warning names it
+        Scenario([("M", "P", "A"), ("M", "P", "B"), ("M", "P", "A")], [], money=True),
+        Scenario([("M", "P", "A"), ("M", "P", "A")], [("M", "P", "A")], money=True),      # already in the group with a payment in the file (36.7): one line for the file
+        Scenario([("M", None, "A"), ("M", None, "A")], [("M", None, "A")], money=True),
     ]
     for sc in fixed:
         seen.add(sc.sig())
@@ -130,7 +274,7 @@ def generate(rng: random.Random, count: int) -> List[Scenario]:
         names = [r[0] for r in rows]
         pool = ["M", "M", "L"] + (["E", "F"] if "E" in names or "F" in names else [])
         centre = [(rng.choice(pool), rng.choice([None, "P", "Q"]), rng.choices(["A", "B", "C", "none", "arch"], weights=[4, 4, 1, 2, 2])[0]) for _ in range(rng.choice([0, 1, 1, 2]))]
-        sc = Scenario(rows, centre, lesson=rng.random() < 0.12)
+        sc = Scenario(rows, centre, lesson=rng.random() < 0.12, seat=rng.random() < 0.08, money=rng.random() < 0.15)
         if sc.sig() in seen:
             continue
         seen.add(sc.sig())
@@ -160,11 +304,12 @@ class Walker:
 
     def __init__(self, w, data: bytes, report) -> None:
         self.w, self.data, self.report = w, data, report
+        self.uploader = "admin"      # the one who uploads: the owner when the rows carry money (only he reads the payment and the debt of a file)
         self.stats: Dict[str, int] = defaultdict(int)
 
     def prev(self, decisions: Dict[str, Any]) -> Dict[str, Any]:
         self.stats["previews"] += 1
-        return preview(self.w, self.data, decisions)
+        return preview(self.w, self.data, decisions, self.uploader)
 
     @staticmethod
     def todo(body: Dict[str, Any], decisions: Dict[str, Any], mode: str) -> Optional[Tuple[Dict[str, Any], str]]:
@@ -201,7 +346,7 @@ class Walker:
         decisions = {**decisions, "plan_token": body["plan_token"]}
         step = self.todo(body, decisions, mode)
         if step is None:
-            if any(i["code"].startswith("QUESTIONS_") for i in body["issues"]) or any(e["required"] for e in body["review"]):
+            if any((i["code"] or "").startswith("QUESTIONS_") for i in body["issues"]) or any(e["required"] for e in body["review"]):
                 self.report("г", f"the preview with all the answers given still has a required row: {[e['row'] for e in body['review'] if e['required']]}", path)
             else:
                 out.append(path)
@@ -238,6 +383,7 @@ class World(Walker):
         self.reported: set = set()
         super().__init__(w, b"", self.report)
         self.stats = stats
+        self.uploader = "owner" if sc.money else "admin"
         for i, (name, phone, where) in enumerate(sc.centre):
             last, first = NAMES[name]
             group = {"A": w.G2, "B": w.G3, "C": w.G1}.get(where)
@@ -246,7 +392,13 @@ class World(Walker):
         db.commit()
         if sc.lesson:
             open_lesson(w, w.G2)
-        self.data = book([], [[NAMES[n][0], NAMES[n][1], i + 1, PHONES[p], GROUPS[g]] for i, (n, p, g) in enumerate(sc.rows)])      # the class of a row is its number: a new card says which row made it
+        if sc.seat:      # 36.6: ONE free seat in 8-В
+            taken = db.query(StudentGroup).filter(StudentGroup.group_id == w.G3.id, StudentGroup.is_active.is_(True)).count()
+            w.G3.max_students = taken + 1
+            db.commit()
+        self.facts0 = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(sc.rows)],
+                            [Stu(str(w.ids(f"c{i}")), name, phone, {where} if where in GROUPS else set(), where == "arch") for i, (name, phone, where) in enumerate(sc.centre)])      # the state at the start of the upload, for the oracle of the default
+        self.data = book([], [[NAMES[n][0], NAMES[n][1], i + 1, PHONES[p], GROUPS[g], None, sc.paid(i) if sc.money else None] for i, (n, p, g) in enumerate(sc.rows)])      # the class of a row is its number: a new card says which row made it
         self.rng = random.Random(f"{SEED}:{salt}")
         self.probes = 0
 
@@ -306,27 +458,12 @@ class World(Walker):
                 return False
         return True
 
-    def default_ok(self, row: int) -> bool:
-        """34.3: the default «Это он» only when exactly one LIVE student of the link is in the group of the row, the phones do not contradict, no other row of the link is in the same group (but the rows of rule 2)."""
-        sc = self.sc
-        comp, n = sc.links(), len(sc.rows)
-        i = row - 2
-        name, phone, group = sc.rows[i]
-        live_in = [j for j in range(len(sc.centre)) if comp[n + j] == comp[i] and sc.centre[j][2] != "arch" and sc.centre[j][2] == group]
-        if len(live_in) != 1:
-            return False
-        sn, sp, _w = sc.centre[live_in[0]]
-        if phone is not None and sp is not None and phone != sp:      # the phones contradict: both are there and they differ (equal phones do not contradict)
-            return False
-        others = [j for j in range(n) if j != i and comp[j] == comp[i] and sc.rows[j][2] == group and not confirms(name, phone, sc.rows[j][0], sc.rows[j][1])]
-        return not others
-
     # ---------------------------------------------------------------------------------------------------------- the rules
     def check(self, decisions: Dict[str, Any], pv: Dict[str, Any], path) -> None:
         sc, n = self.sc, len(self.sc.rows)
         persons = self.persons(pv)
         before = self.snapshot()
-        cm = send(self.w, "commit", self.data, decisions).json()
+        cm = send(self.w, "commit", self.data, decisions, self.uploader).json()
         self.stats["commits"] += 1
         after = self.snapshot()
         if cm["ok"] is not True:
@@ -349,8 +486,10 @@ class World(Walker):
         new_ids = [k for k in after if k not in before]
         if len(new_ids) != c["students_new"]:
             self.report("а", f"the write says {c['students_new']} new students, the database has {len(new_ids)} new cards", path)
+        self.check_defaults(pv, decisions["answers"], self.facts0, "б", path)
         self.who(decisions, pv, cm, persons, before, after, new_ids, path)
-        self.again(cm, path)
+        self.seats_and_money(cm, persons, after, new_ids, path)
+        self.again(cm, decisions, path)
 
     def who(self, decisions, pv, cm, persons, before, after, new_ids, path) -> None:
         sc, n = self.sc, len(self.sc.rows)
@@ -373,8 +512,6 @@ class World(Walker):
                 continue
             if person == ("N", r) and e is None and r not in skipped and not self.silent_new_ok(r):
                 self.report("б", f"row {r} became a NEW student with a candidate beside it (a student of the centre or a row above) and was not asked", path)
-            if e is not None and e["chosen_by"] == "default" and not self.default_ok(r):
-                self.report("б", f"row {r} got the default «{e['chosen']}» but the conditions of 34.3 do not hold", path)
             if r in skipped and skipped[r] == "DUPLICATE_IN_FILE":
                 twin = [q + 2 for q in range(i) if persons.get(q + 2) == person and sc.rows[q][2] == group]
                 if not twin:
@@ -406,62 +543,145 @@ class World(Walker):
             if card is None or set(after[card][2]) != groups:
                 self.report("ж", f"the new person of rows {rows_of} has to be ONE card of {sorted(groups)}; the card of its first row holds {sorted(after[card][2]) if card else 'nothing'}", path)
         for k, groups in gained.items():      # (в) the second group only with an explicit consent for THIS student
-            if groups and (before[k][2] or len(groups) >= 2):
+            if groups and before[k][2]:
                 if not any(a.get("second_group") == f"add:{k}" for a in decisions["answers"].values()):
                     self.report("в", f"a student of the centre who was in {sorted(before[k][2]) or 'no group'} gained {sorted(groups)} and the answers hold no «add:» of his own", path)
 
-    def again(self, cm: Dict[str, Any], path) -> None:
-        """(д) the same file again after the write: a row the first upload wrote (added or already in the group) needs no answer (34.7)."""
-        left = [e for e in preview(self.w, self.data)["review"] if e["required"]]
-        done = {s["row"] for s in cm["skipped"] if s["code"] in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
-        skipped_by_reason = {s["row"] for s in cm["skipped"] if s["code"] not in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
-        reason_groups = {self.sc.rows[r - 2][2] for r in skipped_by_reason}
-        dups = {s["row"] for s in cm["skipped"] if s["code"] == "DUPLICATE_IN_FILE"}
-        for e in left:
-            if e["row"] in skipped_by_reason or (e["row"] in dups and self.sc.rows[e["row"] - 2][2] in reason_groups):
-                continue      # skipped by a choice or a reason (34.7), or a repeat of a row that was: may ask again
-            self.report("д", f"[{self.why_asked(e['row'])}] the same file again asks row {e['row']} ({e['situation_title']}) though the first upload wrote it ({'already in the group' if e['row'] in done else 'added'})", path)
+    def check_defaults(self, body: Dict[str, Any], answers: Dict[str, Any], facts: Facts, rule: str, path) -> None:
+        """36.1-36.2: the rows with ``chosen_by == default`` are EXACTLY those the oracle matches (to the very student it names); no row is offered as «Тот же, что строка N» when it holds a default."""
+        review = {e["row"]: e for e in body["review"]}
+        want = {r: str(s.id) for r, s in facts.default.items()}
+        for r, sid in sorted(want.items()):
+            e = review.get(r)
+            if answers.get(str(r), {}).get("who"):
+                continue
+            if e is None or e["chosen_by"] != "default":
+                self.report(rule, f"row {r}: the oracle of 36.1 matches it to a student already in the group and the server {'does not list the row' if e is None else 'does not give the default'} (chosen_by {e and e['chosen_by']})", path)
+            elif e["chosen"] != f"student:{sid}":
+                self.report(rule, f"row {r}: the default is {e['chosen']}, the oracle of 36.1 says student:{sid}", path)
+        for r, e in sorted(review.items()):
+            if e["chosen_by"] == "default" and r not in want:
+                self.report(rule, f"row {r} got the default «{e['chosen']}» but the matching of 36.1-36.2 gives it none", path)
+            for o in e["options"]:      # 38.1 (а): a row with a default is offered only when it has exactly ONE compatible student, and the label names him
+                if o["key"].startswith("row:"):
+                    n = int(o["key"][4:])
+                    if (n in want or (review.get(n) or {}).get("chosen_by") == "default") and (facts.ncompat.get(n) != 1 or not o["label"].startswith(f"Тот же, что строка {n} — сейчас: ")):
+                        self.report("б", f"row {r} is offered «{o['label']}» but row {n} holds a default with {facts.ncompat.get(n)} compatible students (38.1 (а))", path)
+            if e["view"] == "compare":
+                for n in sorted(want):
+                    if n < r and facts.ncompat.get(n) == 1 and facts.link[n] == facts.link[r] and not any(o["key"] == f"row:{n}" for o in e["options"]):
+                        self.report("б", f"row {r} is not offered «Тот же, что строка {n}» though row {n} holds a default with ONE compatible student (38.1 (а))", path)
 
-    def why_asked(self, row: int) -> str:
-        """The condition of the default (34.3) that does not hold for a row of the repeated file: named so that the corners of the SPEC are counted apart from a fault.  The link is that of the file and the students of the database AFTER
-        the write (the cards the first upload made are in it): the rows are joined with the students by «related», the students of the centre by their names."""
-        sc, n, i = self.sc, len(self.sc.rows), row - 2
-        name, phone, group = sc.rows[i]
-        by_key = {v: k for k, v in NAMES.items()}
+    def state(self) -> List[Stu]:
+        """The students of the database in the order of their cards, as the oracle sees them (a card of a name that is not of the space is not in the list)."""
         self.db.expire_all()
-        cards = []
-        for s in self.db.query(Student).filter(Student.org_id == self.w.org.id).all():
-            key = by_key.get((s.last_name, s.first_name))
+        by_key = {v: k for k, v in NAMES.items()}
+        out = []
+        for st in self.db.query(Student).filter(Student.org_id == self.w.org.id).order_by(Student.created_at, Student.id).all():
+            key = by_key.get((st.last_name, st.first_name))
             if key is None:
                 continue
-            groups = {g for (g,) in self.db.query(Group.name).join(StudentGroup, StudentGroup.group_id == Group.id).filter(StudentGroup.student_id == s.id, StudentGroup.is_active.is_(True)).all()}
-            cards.append((key, PHONES_BACK.get(s.student_phone), GROUPS[group] in groups and s.status != "archived"))      # an archived student joins the link but never counts as «in the group»
-        # the link of the row among the rows of the file and the cards (a small union-find written here)
-        nodes = [(k, p) for k, p, _g in [(r[0], r[1], 0) for r in sc.rows]] + [(k, p) for k, p, _g in cards]
-        parent = list(range(len(nodes)))
+            groups = {BY_NAME[g] for (g,) in self.db.query(Group.name).join(StudentGroup, StudentGroup.group_id == Group.id).filter(StudentGroup.student_id == st.id, StudentGroup.is_active.is_(True)).all()}
+            out.append(Stu(str(st.id), key, PHONES_BACK.get(st.student_phone), groups, st.status == "archived"))
+        return out
 
-        def find(x: int) -> int:
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
+    def totals(self) -> Tuple[Any, ...]:
+        """Everything a repeat must leave as it was (36.4): the students with their groups, every membership ever made, the journal of the cards."""
+        self.db.expire_all()
+        return (self.snapshot(), self.db.query(StudentGroup).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == self.w.org.id).count(),
+                self.db.query(StudentAudit).filter(StudentAudit.org_id == self.w.org.id).count())
 
-        for a in range(len(nodes)):
-            for b in range(a + 1, len(nodes)):
-                if (a < n or b < n) and related(nodes[a][0], nodes[a][1], nodes[b][0], nodes[b][1]):
-                    parent[find(a)] = find(b)
-        mine = find(i)
-        inside = [cards[c][1] for c in range(len(cards)) if find(n + c) == mine and cards[c][2]]
-        twins = [j for j in range(n) if j != i and find(j) == mine and sc.rows[j][2] == group and not confirms(name, phone, sc.rows[j][0], sc.rows[j][1])]
-        if len(inside) >= 2:
-            return "two similar students of the link are in the group (34.3 (1))"
-        if len(inside) == 1 and phone is not None and inside[0] is not None and inside[0] != phone:
-            return "the phones of the row and of the student contradict (34.3 (2))"
-        if twins:
-            return "another similar row of the link is in the same group (34.3 (3))"
-        if not inside:
-            return "no similar student of the link is in the group any more"
-        return "UNEXPLAINED"
+    def seats_and_money(self, cm: Dict[str, Any], persons, after, new_ids, path) -> None:
+        """36.6: the upper row is the main one - the last free seat, the payment and the debt of a person's rows in one group; 36.7: one line for the rows «already in the group» that carry a payment or a debt."""
+        sc, n = self.sc, len(self.sc.rows)
+        skipped = {s["row"]: s["code"] for s in cm["skipped"]}
+        for r, code in skipped.items():
+            if code == "GROUP_FULL" and sc.rows[r - 2][2] == "B":
+                for q in range(r + 1, n + 2):
+                    if sc.rows[q - 2][2] == "B" and q not in skipped:
+                        self.report("е", f"row {r} is «no seats» in 8-В while the lower row {q} got a seat of the same group (the last free seat goes to the upper row)", path)
+        if not sc.money:
+            return
+        issues = [i for i in cm["issues"] if i["code"] == "PERSON_DATA_DIFFERS" and i["message"].startswith("Оплата и долг")]
+        card_of = {after[k][0]: k for k in new_ids}
+        for d, code in skipped.items():
+            if code != "DUPLICATE_IN_FILE" or persons.get(d) is None or persons[d][0] != "N":
+                continue
+            twin = [q for q in range(2, d) if persons.get(q) == persons[d] and sc.rows[q - 2][2] == sc.rows[d - 2][2]]
+            if not twin or min(twin) in skipped:
+                continue
+            f = min(twin)
+            told = [i for i in issues if i["row"] == d]
+            if [i["message"] for i in told] != [f"Оплата и долг взяты из строки {f}"]:
+                self.report("е", f"row {d} repeats row {f} (one person, one group) with another payment: the warning has to be «Оплата и долг взяты из строки {f}», the write says {[i['message'] for i in told]}", path)
+            card = card_of.get(f - 1)
+            if card is None:
+                continue
+            paid = {o.paid_until for o in self.db.query(MembershipOpeningBalance).join(StudentGroup, StudentGroup.id == MembershipOpeningBalance.membership_id)
+                    .filter(StudentGroup.student_id == card, StudentGroup.group_id == {"A": self.w.G2, "B": self.w.G3, "C": self.w.G1}[sc.rows[f - 2][2]].id, MembershipOpeningBalance.voided_at.is_(None)).all()}
+            if paid != {sc.paid(f - 2)}:
+                self.report("е", f"the payment of the person of rows {f}, {d} is {sorted(paid)}, the upper row {f} says {sc.paid(f - 2)}", path)
+        already = [r for r, code in skipped.items() if code == "ALREADY_IN_GROUP"]
+        told = [i["message"] for i in cm["issues"] if re.fullmatch(r"У \d+ (строки|строк), где ученик уже в группе, указаны оплата или долг — они не записываются", i["message"])]
+        if already and [int(re.search(r"\d+", m).group()) for m in told] != [len(already)]:
+            self.report("е", f"{len(already)} rows are «already in the group» with a payment or a debt: ONE warning with that number is expected, the write says {told}", path)
+        if not already and told:
+            self.report("е", f"no row is «already in the group» but the write says {told}", path)
+
+    def again(self, cm: Dict[str, Any], decisions: Dict[str, Any], path) -> None:
+        """(д) the same file again after the write asks a REQUIRED question only of the five kinds of 36.3; (д2) the repeat answered «as in the centre» changes nothing (36.4)."""
+        first = decisions["answers"]
+        repeat = self.prev({"plan_token": "", "answers": {}})
+        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
+        self.check_defaults(repeat, {}, facts, "д", path)
+        not_written = {s["row"] for s in cm["skipped"] if s["code"] not in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
+        reason_groups = {self.sc.rows[r - 2][2] for r in not_written}
+        dups = {s["row"] for s in cm["skipped"] if s["code"] == "DUPLICATE_IN_FILE"}
+        for e in repeat["review"]:
+            r = e["row"]
+            if not e["required"] or r in not_written or (r in dups and self.sc.rows[r - 2][2] in reason_groups) or facts.kinds(r):
+                continue      # the kind 3 (the row was not written), or one of the kinds 1, 2, 4, 5
+            self.report("д", f"the same file again asks row {r} ({e['situation_title']}) and it is none of the five kinds of 36.3 (the first upload: {'already in the group' if r in {s['row'] for s in cm['skipped'] if s['code'] == 'ALREADY_IN_GROUP'} else 'added'})", path)
+        self.repeat_changes_nothing(repeat, first, facts, path)
+
+    def repeat_changes_nothing(self, repeat: Dict[str, Any], first: Dict[str, Any], facts: Facts, path) -> None:
+        """(д2): answer the rows that wait the way the centre already is (the student who is in the group; else the earlier answer), write, compare."""
+        by_id = {s.id: s for s in facts.studs}
+        decisions: Dict[str, Any] = {"plan_token": repeat["plan_token"], "answers": {}}
+        body = repeat
+        for _ in range(8):
+            waiting = [e for e in body["review"] if e["required"]]
+            if not waiting:
+                break
+            for e in waiting:
+                answer = dict(decisions["answers"].get(str(e["row"]), {}))
+                group = self.sc.rows[e["row"] - 2][2]
+                if e["view"] == "compare" and e["chosen"] is None:
+                    keys = [o["key"] for o in e["options"]]
+                    inside = [k for k in keys if k.startswith("student:") and k[8:] in by_id and group in by_id[k[8:]].groups and not by_id[k[8:]].arch]
+                    earlier = first.get(str(e["row"]), {}).get("who")
+                    anyone = [k for k in keys if k.startswith("student:") and k[8:] in by_id and not by_id[k[8:]].arch]
+                    answer["who"] = (inside or ([earlier] if earlier in keys else []) or anyone or ["new"])[0]
+                if e["second"] is not None and e["second"]["chosen"] is None:
+                    options = [o["key"] for o in e["second"]["options"]]
+                    earlier = first.get(str(e["row"]), {}).get("second_group")
+                    answer["second_group"] = earlier if earlier in options else "skip"
+                decisions["answers"][str(e["row"])] = answer
+            body = self.prev(decisions)
+            decisions["plan_token"] = body["plan_token"]
+        else:
+            self.report("д2", "the repeat does not settle with the answers «as in the centre»", path)
+            return
+        if any(e["required"] for e in body["review"]):
+            self.report("д2", "the repeat does not settle with the answers «as in the centre»", path)
+            return
+        before = self.totals()
+        cm = send(self.w, "commit", self.data, decisions, self.uploader).json()
+        if cm["ok"] is not True:
+            self.report("д2", f"the write of the repeat is refused: {[(i['code'], i['message']) for i in cm['issues']][:2]}", path)
+            return
+        if self.totals() != before:
+            self.report("д2", f"the repeat with the defaults and the answers «as in the centre» CHANGED the centre: enrolled {cm['counts']['students_enrolled']}, new {cm['counts']['students_new']}, skipped {pairs(cm['skipped'])}", path)
 
     # ---------------------------------------------------------------------------------------------------------- the probes of the rule (г)
     def probe_pending(self, decisions: Dict[str, Any], path) -> None:
@@ -470,7 +690,7 @@ class World(Walker):
             return
         self.probes += 1
         before = self.snapshot()
-        r = send(self.w, "commit", self.data, decisions).json()
+        r = send(self.w, "commit", self.data, decisions, self.uploader).json()
         if r["ok"] is not False or [i["code"] for i in r["issues"]][:1] != ["QUESTIONS_PENDING"]:
             self.report("г", f"a write without all the answers did not answer QUESTIONS_PENDING: ok={r['ok']} issues={[i['code'] for i in r['issues']]}", path)
         if self.snapshot() != before:
@@ -484,7 +704,7 @@ class World(Walker):
         s.created_at = datetime(2026, 9, 2, 3, 0)
         self.db.commit()
         before = self.snapshot()
-        cm = send(self.w, "commit", self.data, decisions).json()
+        cm = send(self.w, "commit", self.data, decisions, self.uploader).json()
         if cm["ok"] is False:
             if [i["code"] for i in cm["issues"]][:1] != ["QUESTIONS_CHANGED"]:
                 self.report("г", f"a candidate appeared between the preview and the write: the write is refused with {[i['code'] for i in cm['issues']]}, not QUESTIONS_CHANGED", path)
@@ -510,7 +730,7 @@ class World(Walker):
             if row is None or row["second"] is None:
                 return      # the other student needs no consent: the old «add» is not asked about
             before = self.snapshot()
-            cm = send(self.w, "commit", self.data, {**changed, "plan_token": body["plan_token"]}).json()
+            cm = send(self.w, "commit", self.data, {**changed, "plan_token": body["plan_token"]}, self.uploader).json()
             if cm["ok"] is not False or [i["code"] for i in cm["issues"]][:1] not in (["QUESTIONS_INVALID"], ["QUESTIONS_PENDING"]):
                 self.report("г", f"row {e['row']}: «who» changed with a consent left for another student: the write answered {cm['ok']} {[i['code'] for i in cm['issues']]}", path)
             if self.snapshot() != before:
@@ -584,6 +804,7 @@ def run_sweep(pg_session) -> Dict[str, Any]:
         root = {"plan_token": "", "answers": {}}
         walker.walk(root, [], paths, walker.rng, "req", LEAVES_PER_SCENARIO)
         body = walker.prev(root)
+        walker.check_defaults(body, {}, walker.facts0, "б", [])
         walker.probe_actions(body, {**root, "plan_token": body["plan_token"]}, [])
         waiting = [e for e in body["review"] if e["required"]]
         if waiting:
@@ -618,7 +839,7 @@ def run_sweep(pg_session) -> Dict[str, Any]:
             stats["t_probe"] += int((time.time() - t0) * 1000)
         stats["scenarios"] += 1
     # (е) the order of the rows does not change the set of the reachable outcomes
-    small = [sc for sc in scenarios if 2 <= len(sc.rows) <= 3][:PERMUTED]
+    small = [sc for sc in scenarios if 2 <= len(sc.rows) <= 3 and not sc.seat and not sc.money][:PERMUTED]      # a seat for two rows and the payments of the rows are decided by the order on purpose (36.6): they have their own checks
     for index, sc in enumerate(small):
         forward, backward = World(pg_session, sc, f"pf{index}", violations, stats), World(pg_session, sc.reversed(), f"pb{index}", violations, stats)
         a, b = forward.outcomes(PERMUTED_LEAVES), backward.outcomes(PERMUTED_LEAVES)
@@ -662,18 +883,8 @@ def test_sweep_is_big_enough(pg_session, clock):
     assert r["stats"]["permuted"] >= 20 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
 
 
-# The two rules the SPEC itself cannot keep together are NOT weakened and NOT bypassed: the tests stay red on them with the exact description (the lead decides which rule of 29 / 34 changes).
-OPEN_QUESTIONS = {
-    "д": ("34.7 «a row written by the first upload needs no answer on the repeat» against the conditions of the default 34.3: after the first upload the default does not hold for a row when (1) two similar students of the link are "
-          "already in the group, (3) another similar row of the link is in the same group, (2) the phones of the row and of the student are both there and differ.  The repeat then asks a row the first upload wrote."),
-    "е": ("34.4 «a student without groups whom the file puts in two groups: the first row is the enrolment, the second is the consent»: the first row cannot be declined, so the set of outcomes depends on the order of the rows "
-          "(the group of the first row is always given, the group of the second only with the consent)."),
-}
-
-
-@pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "е", "ж"])
+@pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "д2", "е", "ж"])
 def test_no_path_of_answers_breaks_the_rule(rule, pg_session, clock):
     r = swept(pg_session, clock)
     found = [v for v in r["violations"] if v["rule"] == rule]
-    note = f"\nOPEN QUESTION FOR THE LEAD: {OPEN_QUESTIONS[rule]}" if found and rule in OPEN_QUESTIONS else ""
-    assert not found, f"\n{r['summary']}{note}\n" + render(found)
+    assert not found, f"\n{r['summary']}\n" + render(found)

@@ -106,16 +106,32 @@ def test_r2_the_same_person_in_two_groups_is_one_new_student_without_a_question(
     assert [i["code"] for i in pv["issues"] if i["code"] == "TWO_GROUPS_IN_FILE"] == ["TWO_GROUPS_IN_FILE"]
 
 
-def test_r2_a_student_of_the_centre_without_groups_in_two_groups_of_the_file_needs_the_consent_for_the_second(w):
+def test_r2_a_student_of_the_centre_without_groups_in_two_groups_of_the_file_is_no_question_and_the_first_group_is_the_main_one(w):
+    """36.5: the consent is only about the groups the student HAS when the file begins; a student without groups whom the file puts in two groups gets both, ``TWO_GROUPS_IN_FILE`` says so, and the first group of the file is his main one."""
     x = stranger(w, "x", "Рахимов", "Жасур", None, P1)
+    z = stranger(w, "z", "Рахимова", "Мадина", None, P2)
     data = book([], [["Рахимов", "Жасур", 9, "90 555 44 33", "7-Б"], ["Рахимов", "Жасур", 9, "90 555 44 33", "8-В"]])
     pv = preview(w, data)
-    (e,) = pv["review"]      # the first row is the enrolment (no question), the second is the consent (34.4)
-    assert e["row"] == 3 and e["view"] == "short" and e["second"]["question"] == "Он уже ходит в «7-Б». Добавить и в «8-В»? В файле он указан в группах «7-Б», «8-В»." and pv["counts"]["students_pending"] == 1
-    _pv, cm, _d = both_q(w, data, answer_with(second="skip"))
-    assert pairs(cm["skipped"]) == [(3, "SECOND_GROUP_DECLINED")] and live_groups(w, "Рахимов") == ["7-Б"]
-    _pv, cm, _d = both_q(w, data, answer_with(second="add"))
-    assert live_groups(w, "Рахимов") == ["7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 1
+    assert pv["review"] == [] and pv["counts"]["students_pending"] == 0 and pv["counts"]["students_enrolled"] == 2
+    assert [i["message"] for i in pv["issues"] if i["code"] == "TWO_GROUPS_IN_FILE"] == ["Учеников в двух группах: 1 — платить будут за каждую группу"]
+    _pv, cm, _d = both_q(w, data)
+    assert live_groups(w, "Рахимов", "Жасур") == ["7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 2 and w.db.get(Student, x.id).group_id == w.G2.id      # the first row of the file is the main group
+    both_q(w, book([], [["Рахимова", "Мадина", 9, "90 555 44 34", "8-В"], ["Рахимова", "Мадина", 9, "90 555 44 34", "7-Б"]]))
+    w.db.expire_all()
+    assert live_groups(w, "Рахимова") == ["7-Б", "8-В"] and w.db.get(Student, z.id).group_id == w.G3.id      # the order of the file is the order of the groups
+
+
+def test_r5_a_student_who_left_a_group_today_and_comes_back_with_a_second_group_of_the_file_is_no_question_and_the_first_row_is_the_main_group(w, clock):
+    """36.5, the variant «left G1 today»: no living group at the start - no consent; the file gives him 8-В first and 7-Б second (the group he left today)."""
+    clock.set("2026-10-21 14:00")
+    z = stranger(w, "z", "Назаров", "Бекзод", w.G2, P1)
+    assert client(w, "admin").delete(f"/api/v1/auth/org/groups/{w.G2.id}/students/{z.id}").status_code == 200
+    data = book([], [["Назаров", "Бекзод", 9, "90 555 44 33", "8-В"], ["Назаров", "Бекзод", 9, "90 555 44 33", "7-Б"]])
+    pv = preview(w, data)
+    assert pv["review"] == [] and pv["counts"]["students_pending"] == 0
+    _pv, cm, _d = both_q(w, data)
+    w.db.expire_all()
+    assert cm["counts"]["students_enrolled"] == 2 and live_groups(w, "Назаров") == ["7-Б", "8-В"] and w.db.get(Student, z.id).group_id == w.G3.id
 
 
 # ------------------------------------------------------------------------------------------------------------------ rule 3: nobody similar
@@ -237,15 +253,18 @@ def test_d_the_same_file_again_asks_nothing_when_the_first_upload_made_the_card_
     assert [e["required"] for e in again["review"]] == [False] and again["counts"]["students_pending"] == 0 and again["counts"]["students_unchanged"] == 1
 
 
-@pytest.mark.parametrize("why", ["phones_differ", "two_in_the_group", "another_row_in_the_group", "he_is_in_another_group"])
+@pytest.mark.parametrize("why", ["phones_differ", "two_in_the_group_and_a_row_of_another_group", "another_row_in_the_group", "he_is_in_another_group", "yo_and_e"])
 def test_d_no_default_when(w, why):
     if why == "phones_differ":
         stranger(w, "x", "Орлов", "Тимур", w.G2, P1)
         rows = [["Орлов", "Тимур", 7, P2, "7-Б"]]
-    elif why == "two_in_the_group":
+    elif why == "two_in_the_group_and_a_row_of_another_group":      # 38.1 (б): two compatible students and a similar row in ANOTHER group - who is he is asked
         stranger(w, "x", "Орлов", "Тимур", w.G2, None)
         stranger(w, "y", "Орлов", "Тимур", w.G2, None)
-        rows = [["Орлов", "Тимур", 7, None, "7-Б"]]
+        rows = [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "8-В"]]
+    elif why == "yo_and_e":      # 36.1 (б): «ё» / «е» is never compatible, the phones are equal
+        stranger(w, "x", "Семенов", "Петр", w.G2, P1)
+        rows = [["Семёнов", "Пётр", 7, P1, "7-Б"]]
     elif why == "another_row_in_the_group":
         stranger(w, "x", "Орлов", "Тимур", w.G2, None)
         rows = [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "7-Б"]]
@@ -608,3 +627,279 @@ def test_p_the_decisions_field_that_is_not_the_contract_is_refused_and_an_empty_
         r = client(w, "admin").post("/api/v1/auth/org/import/commit", files={"file": ("import.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, data={"decisions": raw})
         assert r.status_code == 200 and r.json()["ok"] is True
         break
+
+
+# ------------------------------------------------------------------------------------------------------------------ SPEC 36 / 38: the default «already in the group» as a matching of the rows to the students
+HINT_PHONES = "Телефоны разные. Если это он — исправьте телефон в карточке или в файле, и вопрос больше не появится."
+HINT_ROWS = "В файле несколько строк с этим именем в одной группе. Если это один человек — удалите лишнюю строку из файла"
+HINT_YO = "Исправьте написание в карточке — и вопрос больше не появится"
+GATE_SIMILAR = "Похожий ученик уже в группе; новых группа сейчас не принимает"
+
+
+def keys_of(e):
+    return [o["key"] for o in e["options"]]
+
+
+def hints_of(e):
+    return [o["hint"] for o in e["options"] if o["key"].startswith("student:")]
+
+
+def test_s1_two_rows_and_two_students_each_row_gets_its_own_student_and_the_row_with_two_students_is_not_offered(w):
+    x, y = stranger(w, "x", "Орлов", "Тимур", w.G2, None), stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "7-Б"]]))
+    assert [(e["row"], e["chosen"], e["chosen_by"], e["required"]) for e in pv["review"]] == [(2, f"student:{x.id}", "default", False), (3, f"student:{y.id}", "default", False)]
+    assert pairs(pv["skipped"]) == [(2, "ALREADY_IN_GROUP"), (3, "ALREADY_IN_GROUP")] and pv["counts"]["students_pending"] == 0
+    assert keys_of(pv["review"][1]) == [f"student:{x.id}", f"student:{y.id}", "new"]      # 36.2 (а): row 2 holds a default with TWO compatible students - it is not offered as «строка 2»
+
+
+def test_s1_more_rows_than_students_no_row_of_the_pair_has_a_default_and_each_one_asks(w):
+    x, y = stranger(w, "x", "Орлов", "Тимур", w.G2, None), stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"]] * 3))
+    assert [(e["row"], e["chosen"], e["required"]) for e in pv["review"]] == [(2, None, True), (3, None, True), (4, None, True)] and pv["counts"]["students_pending"] == 3
+    assert keys_of(pv["review"][0]) == [f"student:{x.id}", f"student:{y.id}", "new"]
+    assert keys_of(pv["review"][2]) == [f"student:{x.id}", f"student:{y.id}", "row:2", "row:3", "new"]
+    assert all(h == HINT_ROWS for e in pv["review"] for h in hints_of(e))      # 36.3 (2)
+
+
+def test_s1_the_match_goes_by_the_phone_first_then_the_row_without_a_phone_takes_what_is_left(w):
+    x = stranger(w, "x", "Орлов", "Тимур", w.G2, P1)      # created first, has the phone
+    y = stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур Рустамович", 7, P1, "7-Б"]]))
+    assert [(e["row"], e["chosen"], e["chosen_by"]) for e in pv["review"]] == [(2, f"student:{y.id}", "default"), (3, f"student:{x.id}", "default")]      # step 1: row 3 (the same phone) - x; step 3: row 2 - what is left
+
+
+def test_s1_a_row_with_a_phone_goes_to_a_student_without_one_before_a_row_without_a_phone_takes_any(w):
+    x = stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    y = stranger(w, "y", "Орлов", "Тимур", w.G2, "+998 90 000 00 01")
+    pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, "+998 90 000 00 02", "7-Б"]]))
+    # row 3 has a phone nobody has: only x (no phone) is compatible; step 2: row 3 - x; step 3: row 2 - y
+    assert [(e["row"], e["chosen"]) for e in pv["review"]] == [(2, f"student:{y.id}"), (3, f"student:{x.id}")]
+
+
+def test_s1_the_phones_of_the_row_and_of_the_student_differ_the_question_has_its_words(w):
+    stranger(w, "x", "Орлов", "Тимур", w.G2, P1)
+    (e,) = preview(w, book([], [["Орлов", "Тимур", 7, P2, "7-Б"]]))["review"]
+    assert e["required"] and e["chosen"] is None and hints_of(e) == [HINT_PHONES]
+
+
+def test_s1_yo_and_e_in_the_group_is_never_a_default_and_the_question_says_how_to_stop_it(w):
+    stranger(w, "x", "Семенов", "Петр", w.G2, P1)
+    (e,) = preview(w, book([], [["Семёнов", "Пётр", 7, P1, "7-Б"]]))["review"]
+    assert e["required"] and e["chosen"] is None and hints_of(e) == [HINT_YO]
+
+
+def test_s2_a_row_with_one_compatible_student_is_offered_to_the_row_of_the_same_child_in_another_group_by_name_and_the_answer_makes_one_card(w):
+    x = stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    data = book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "8-В"]])
+    pv = preview(w, data)
+    r2, r3 = pv["review"]
+    assert (r2["chosen"], r2["chosen_by"]) == (f"student:{x.id}", "default") and r3["chosen"] is None and r3["required"]
+    assert keys_of(r3) == [f"student:{x.id}", "row:2", "new"] and r3["options"][1]["label"] == "Тот же, что строка 2 — сейчас: Орлов Тимур, 7-Б"
+    d = put_answer(put_answer(empty(), 2, who="new"), 3, who="row:2")      # the default is switched to «Новый» and the row of the same child in 8-В refers to it
+    after = preview(w, data, d)
+    assert after["counts"]["students_new"] == 1 and after["counts"]["students_pending"] == 0
+    d["plan_token"] = after["plan_token"]
+    cm = send(w, "commit", data, d).json()
+    cards = people(w, "Орлов")
+    assert cm["ok"] is True and len(cards) == 2 and live_groups(w, "Орлов") == ["7-Б", "7-Б", "8-В"] and sorted(len(live_groups_of(w, c)) for c in cards) == [1, 2]      # x stays in 7-Б, ONE new card in 7-Б and 8-В
+
+
+def live_groups_of(w, student):
+    w.db.expire_all()
+    return sorted(n for (n,) in w.db.query(Group.name).join(StudentGroup, StudentGroup.group_id == Group.id).filter(StudentGroup.student_id == student.id, StudentGroup.is_active.is_(True)).all())
+
+
+def test_s2_two_compatible_students_and_a_similar_row_in_another_group_nobody_inherits_a_default_and_every_row_asks(w):
+    """38.1 (б): the CRITICAL case - two students without a phone in one group, the rows of the same child in two groups; no default, no «строка N» of a row that has two students."""
+    x, y = stranger(w, "x", "Орлов", "Тимур", w.G2, None), stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    pv = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"], ["Орлов", "Тимур", 7, None, "8-В"]]))
+    r2, r3 = pv["review"]
+    assert (r2["chosen"], r2["required"], r3["chosen"], r3["required"]) == (None, True, None, True) and pv["counts"]["students_enrolled"] == 0
+    assert keys_of(r2) == [f"student:{x.id}", f"student:{y.id}", "new"] and keys_of(r3) == [f"student:{x.id}", f"student:{y.id}", "new"]
+
+
+def test_s2_the_same_through_rule_2_one_question_for_the_class_and_the_second_group_asks_the_consent_for_the_chosen_student(w):
+    x, y = stranger(w, "x", "Орлов", "Тимур", w.G2, None), stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    data = book([], [["Орлов", "Тимур", 7, P1, "7-Б"], ["Орлов", "Тимур", 7, P1, "8-В"]])
+    pv = preview(w, data)
+    (e,) = pv["review"]
+    assert e["row"] == 2 and e["chosen"] is None and e["required"] and pv["counts"]["students_enrolled"] == 0
+    _pv, cm, d = both_q(w, data, answer_with("student", "add"))
+    assert d["answers"]["2"]["who"] == f"student:{x.id}" and live_groups_of(w, x) == ["7-Б", "8-В"] and live_groups_of(w, y) == ["7-Б"]
+
+
+def test_s2_a_row_of_the_class_of_rule_2_inherits_the_default_of_the_first_row_when_it_has_one_student_and_says_so(w):
+    x = stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    data = book([], [["Орлов", "Тимур", 7, P1, "7-Б"], ["Орлов", "Тимур", 7, P1, "8-В"]])
+    pv = preview(w, data)
+    r2, r3 = pv["review"]
+    assert (r2["chosen"], r2["chosen_by"], r2["required"]) == (f"student:{x.id}", "default", False)
+    assert r3["view"] == "short" and r3["required"] and r3["note"] == "Это Орлов Тимур — по строке 2 (уже в «7-Б»). Если другой — измените строку 2"
+    assert r2["note"] == ""
+    both_q(w, data, answer_with("student", "add"))
+    assert live_groups_of(w, x) == ["7-Б", "8-В"]
+
+
+def test_s3_the_default_row_that_the_person_switched_to_new_leaves_the_block_already_here(w):
+    stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    data = book([], [["Орлов", "Тимур", 7, None, "7-Б"]])
+    (e,) = preview(w, data)["review"]
+    assert e["situation"] == "already_here"
+    (e,) = preview(w, data, put_answer(empty(), 2, who="new"))["review"]
+    assert (e["chosen_by"], e["situation"], e["situation_title"]) == ("answer", "similar", "Похожий ученик уже есть в центре")
+
+
+def test_s3_the_note_of_the_block_already_here_is_the_words_of_36_1(w):
+    stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    (s,) = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б"]]))["situations"]
+    assert s["key"] == "already_here" and s["note"] == "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»"
+
+
+# ------------------------------------------------------------------------------------------------------------------ the repeat of the file (36.3, 36.4)
+def totals(w):
+    w.db.expire_all()
+    return (sorted((s.last_name, s.first_name, str(s.group_id)) for s in w.db.query(Student).filter_by(org_id=w.org.id)), w.db.query(StudentGroup).count(), w.db.query(StudentAudit).count())
+
+
+def test_t_the_repeat_with_two_rows_of_one_name_asks_only_the_kind_2_and_changes_nothing(w):
+    data = book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])
+    both_q(w, data, answer_with("row"))      # one card, row 3 is a repeat of row 2
+    s = people(w, "Новиков")[0]
+    again = preview(w, data)
+    assert [(e["row"], e["required"]) for e in again["review"]] == [(2, True), (3, True)] and all(h == HINT_ROWS for e in again["review"] for h in hints_of(e))      # kind 2: two rows, one student
+    before = totals(w)
+    d = empty()
+    for row in (2, 3):
+        put_answer(d, row, who=f"student:{s.id}")
+    shown = preview(w, data, d)
+    d["plan_token"] = shown["plan_token"]
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is True and cm["counts"]["students_enrolled"] == 0 and cm["counts"]["students_new"] == 0 and totals(w) == before      # 36.4: nothing is created, nothing is written
+
+
+def test_t_the_repeat_of_a_file_with_a_declined_second_group_asks_again_and_the_same_answer_changes_nothing(w):
+    data = book([], [["Каримов", "Азиз", 8, "+998901112200", "7-Б"]])
+    both_q(w, data, answer_with(second="skip"))      # kind 3: the row was not written
+    before = totals(w)
+    pv, cm, _ = both_q(w, data, answer_with(second="skip"))
+    assert pv["counts"]["students_pending"] == 0 and totals(w) == before and cm["counts"]["students_enrolled"] == 0
+
+
+def test_t_the_repeat_of_a_file_asks_nothing_when_every_row_is_in_the_group_by_the_matching(w):
+    data = book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Петров", "Иван", 7, None, "7-Б"], ["Петров", "Иван", 7, None, "8-В"]])
+    both_q(w, data, answer_with("row"))      # row 4 (Петров in 8-В) refers to the row above: one card in two groups
+    again = preview(w, data)
+    assert [e["required"] for e in again["review"]] == [False, False, False] and again["counts"]["students_pending"] == 0
+    before = totals(w)
+    assert send(w, "commit", data).json()["ok"] is True and totals(w) == before
+
+
+# ------------------------------------------------------------------------------------------------------------------ the order of the rows (36.6)
+@pytest.mark.parametrize("swap", [False, True])
+def test_u_the_last_free_seat_goes_to_the_upper_row_in_both_orders(w, swap):
+    w.G3.max_students = 2      # Каримов Азиз is in 8-В: ONE free seat
+    w.db.commit()
+    one, two = ["Первый", "Один", 7, None, "8-В"], ["Второй", "Два", 7, None, "8-В"]
+    upper, lower = (two, one) if swap else (one, two)
+    pv, cm, _ = both_q(w, book([], [upper, lower]))
+    assert pairs(cm["skipped"]) == [(3, "GROUP_FULL")] and pairs(pv["skipped"]) == [(3, "GROUP_FULL")] and cm["counts"]["students_enrolled"] == 1
+    assert len(people(w, upper[0])) == 1 and people(w, lower[0]) == []
+
+
+def paid_of(w, last):
+    from src.models.auth import MembershipOpeningBalance
+
+    w.db.expire_all()
+    (st,) = people(w, last)
+    return sorted(o.paid_until for o in w.db.query(MembershipOpeningBalance).join(StudentGroup, StudentGroup.id == MembershipOpeningBalance.membership_id).filter(StudentGroup.student_id == st.id, MembershipOpeningBalance.voided_at.is_(None)))
+
+
+@pytest.mark.parametrize("first,second", [(date(2026, 10, 31), date(2026, 11, 15)), (date(2026, 11, 15), date(2026, 10, 31))])
+def test_u_two_rows_of_one_person_in_one_group_write_the_payment_of_the_upper_row_and_say_so(w, first, second):
+    rows = [["Новиков", "Ильдар", 7, P1, "7-Б", None, first], ["Новиков", "Ильдар", 7, "90 555 44 33", "7-Б", None, second]]
+    pv, cm, _ = both_q(w, book([], rows), who="owner")
+    assert pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")] and paid_of(w, "Новиков") == [first]
+    for body in (pv, cm):
+        assert [(i["row"], i["code"], i["message"]) for i in body["issues"] if i["code"] == "PERSON_DATA_DIFFERS"] == [(3, "PERSON_DATA_DIFFERS", "Оплата и долг взяты из строки 2")]
+
+
+def test_u_two_rows_of_one_person_with_the_same_payment_say_nothing(w):
+    rows = [["Новиков", "Ильдар", 7, P1, "7-Б", None, date(2026, 10, 31)], ["Новиков", "Ильдар", 7, "90 555 44 33", "7-Б", None, date(2026, 10, 31)]]
+    pv, _cm, _ = both_q(w, book([], rows), who="owner")
+    assert [i for i in pv["issues"] if i["code"] == "PERSON_DATA_DIFFERS"] == []
+
+
+# ------------------------------------------------------------------------------------------------------------------ the money of a row that is «already in the group» (36.7)
+def test_v_one_warning_counts_the_rows_already_in_the_group_that_carry_a_payment_or_a_debt(w):
+    stranger(w, "x", "Рахимов", "Жасур", w.G2, P1)
+    rows = [["Рахимов", "Жасур", 9, "90 555 44 33", "7-Б", None, date(2026, 10, 31)], ["Ахмедов", "Тимур", 7, None, "7-Б", None, None, 500000], ["Рашидова", "Малика", 7, None, "7-Б"]]
+    pv, cm, _ = both_q(w, book([], rows), who="owner")
+    words = [i["message"] for i in pv["issues"] if i["code"] == "OPENING_NOT_WRITTEN"]
+    assert words == ["У 2 строк, где ученик уже в группе, указаны оплата или долг — они не записываются"] and [i["message"] for i in cm["issues"] if i["code"] == "OPENING_NOT_WRITTEN"] == words
+    one = book([], [["Ахмедов", "Тимур", 7, None, "7-Б", None, date(2026, 10, 31)]])
+    assert [i["message"] for i in preview(w, one, who="owner")["issues"] if i["code"] == "OPENING_NOT_WRITTEN"] == ["У 1 строки, где ученик уже в группе, указаны оплата или долг — они не записываются"]
+
+
+def test_v_the_comparison_card_shows_the_payment_and_the_debt_of_the_row(w):
+    stranger(w, "x", "Орлов", "Тимур", w.G3, None)
+    nb = " "
+    (e,) = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б", None, date(2026, 10, 31)]]), who="owner")["review"]
+    assert e["file_line"] == "телефон не указан · 7 класс · оплачено до 31.10.2026"
+    (e,) = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б", None, date(2026, 10, 31), 500000]]), who="owner")["review"]
+    assert e["file_line"] == f"телефон не указан · 7 класс · оплачено до 31.10.2026 · долг 500{nb}000{nb}сум"
+    (e,) = preview(w, book([], [["Орлов", "Тимур", 7, None, "7-Б", None, date(2026, 10, 31)]]))["review"]      # the admin without the right to money: nothing of it is read
+    assert e["file_line"] == "телефон не указан · 7 класс"
+
+
+# ------------------------------------------------------------------------------------------------------------------ 38.5, 38.6
+def test_w_students_of_one_name_are_told_apart_by_the_number_first_then_the_phone_or_the_day_in_tashkent(w):
+    a = stranger(w, "a", "Юсупов", "Алим", w.G2, None, display_id="AL09-010")
+    b = stranger(w, "b", "Юсупов", "Алим", w.G2, None, display_id="AL09-011")
+    a.created_at, b.created_at = datetime(2026, 8, 31, 21, 0), datetime(2026, 9, 2, 3, 0)      # 21:00 UTC is already 01.09 in Tashkent
+    w.db.commit()
+    (e,) = preview(w, book([], [["Юсупов", "Алим", 9, None, "8-В"]]))["review"]
+    assert [o["label"] for o in e["options"]] == ["Это он — В центре 1 (AL09-010, добавлен 01.09.2026)", "Это он — В центре 2 (AL09-011, добавлен 02.09.2026)", "Новый ученик"]
+    stranger(w, "c", "Алиев", "Азиз", w.G2, "+998 90 000 00 01", display_id="AL09-020")
+    stranger(w, "d", "Алиев", "Азиз", w.G2, "+998 90 000 00 02", display_id="AL09-021")
+    (e,) = preview(w, book([], [["Алиев", "Азиз", 9, None, "8-В"]]))["review"]
+    assert [o["label"] for o in e["options"][:2]] == ["Это он — В центре 1 (AL09-020, +998 90 000 00 01)", "Это он — В центре 2 (AL09-021, +998 90 000 00 02)"]
+
+
+@pytest.mark.parametrize("obstacle", ["full", "lesson"])
+def test_w_a_row_without_a_default_that_has_a_similar_student_in_a_group_that_cannot_take_new_ones_says_so(w, obstacle):
+    if obstacle == "lesson":
+        open_lesson(w, w.G2)
+        rows = [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]]      # 2 rows, 1 student in 7-Б: no default
+        code = "LESSON_IN_PROGRESS"
+    else:
+        rows = [["Каримов", "Алишер", 9, None, "9-А"], ["Каримов", "Алишер", 9, None, "9-А"]]      # 9-А is full
+        code = "GROUP_FULL"
+    pv = preview(w, book([], rows))
+    assert pairs(pv["skipped"]) == [(2, code), (3, code)] and {s["message"] for s in pv["skipped"]} == {GATE_SIMILAR}
+
+
+# ------------------------------------------------------------------------------------------------------------------ the actions of the situations (the lead's addition to S-H)
+def test_x_the_actions_of_the_situations_have_short_scope_texts_and_the_words_of_the_result(w):
+    names = [("Ахмедов", "Тимур"), ("Рашидова", "Малика")]
+    pv = preview(w, book([], [[a, b, 7, None, "8-В"] for a, b in names]))
+    (s,) = pv["situations"]
+    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для всех 2:", "Считаем этих 2 учениками центра"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
+    stranger(w, "x", "Орлов", "Тимур", w.G2, None)
+    stranger(w, "y", "Орлов", "Тимур", w.G2, None)
+    mixed = preview(w, book([], [["Орлов", "Тимур", 7, None, "8-В"], ["Ахмедов", "Тимур", 7, None, "8-В"]]))      # row 2 has two students to choose from, row 3 has one
+    (s,) = mixed["situations"]
+    assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для 1 из 2:", "Считаем этого ученика учеником центра"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
+
+
+def test_x_the_second_group_actions_say_what_they_do(w):
+    stranger(w, "a", "Рахимов", "Азиз", w.G2, P1)
+    stranger(w, "b", "Рашидов", "Тимур", w.G3, P2)
+    pv = preview(w, book([], [["Рахимов", "Азиз", 7, P1, "8-В"], ["Рашидов", "Тимур", 7, P2, "7-Б"]]))
+    (s,) = pv["situations"]
+    assert [(a["label"], a["result_text"]) for a in s["actions"]] == [("Не добавлять никого", "Никого из 2 не добавляем в группы из файла"), ("Добавить всех 2", "Добавим 2 учеников и в группы из файла. Платить будут за каждую группу")]
+
+
+def test_x_the_second_file_of_the_same_rows_says_they_are_repeats(w):
+    pv = preview(w, book([], [["Петров", "Иван", 7, None, "7-Б"], ["Петров", "Иван", 7, None, "8-В"], ["Сидоров", "Олег", 7, None, "7-Б"], ["Сидоров", "Олег", 7, None, "8-В"]]))
+    (s,) = pv["situations"]
+    assert s["key"] == "similar_row" and [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это одни и те же", "Для всех 2:", "Считаем эти 2 строки повторами строк выше"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
