@@ -445,9 +445,8 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
         for moment in (created, voided):
             if moment is not None and (centre is None or moment > centre):
                 centre = moment
-    org_moment = db.query(Organization.updated_at).filter(Organization.id == org_id).scalar()
-    if org_moment is not None and org_moment > oldest and (centre is None or org_moment > centre):
-        centre = org_moment
+    # ALGO-72 Б3: NO «the row of the centre was touched» here (``Organization.updated_at``): the four settings that change money write their own line and explain the centre through ``EXPLAINS_CENTRE`` (the journal, below);
+    # every other write into the row (the days of «заканчивается», the right of the administrator, the divisor of the payroll, a batch of openings) moves no money of a student and used to hide ANY unrecorded shift of the night
     audited = _journal_explains(db, org_id, oldest, by_group, his, ids)      # LEDGER-FREEZE review П2: the journal of money explains by its ADDRESS (the table above), not every line every student
     if audited is not None and (centre is None or audited > centre):
         centre = audited
