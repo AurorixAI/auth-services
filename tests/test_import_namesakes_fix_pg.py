@@ -193,3 +193,37 @@ def test_21_9_the_creation_takes_the_lock_of_the_name_before_it_looks_at_the_can
         event.remove(engine, "before_cursor_execute", spy)
     assert r.status_code == 201, r.text
     assert seen and seen[0] == "lock", seen
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.10: the queries of the preview do not grow with the leaves of today
+def _queries_of_preview_with_leavers_today(w, n):
+    from sqlalchemy import event
+
+    from tests.ops_helpers import client
+
+    names = [("Ушедшев", f"Имя{chr(1040 + i)}") for i in range(n)]
+    for i, (last, first) in enumerate(names):
+        s = stranger(w, f"u{n}-{i}", last, first, None, None)
+        assert client(w, "admin").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{s.id}").status_code == 200, "added"
+        assert client(w, "admin").delete(f"/api/v1/auth/org/groups/{w.G2.id}/students/{s.id}").status_code == 200, "left today"
+    data = book([], [[last, first, 7, None, "7-Б"] for last, first in names])
+    counter = []
+    engine = w.db.get_bind()
+
+    def spy(*_a):
+        counter.append(1)
+
+    event.listen(engine, "before_cursor_execute", spy)
+    try:
+        body = preview(w, data)
+    finally:
+        event.remove(engine, "before_cursor_execute", spy)
+    assert body["counts"]["students_pending"] == n and len(open_questions(body)) == n      # every one of them is a card: the student left 7-Б today and he has no phone
+    return len(counter)
+
+
+def test_21_10_the_queries_of_the_preview_do_not_grow_with_the_students_who_left_today(w):
+    """Before: ~10.7 queries per student (the transfer check and ``would_undo`` were asked again by every card, line and text: 35 for 3, 131 for 12).  Now ``return_kind`` is asked once per (student, group), the
+    transfers of all the stays are ONE query; what is left per student who left today is the 4 reads of ``leave_undo.would_undo`` itself (the rule of the money, not touched here)."""
+    few, many = _queries_of_preview_with_leavers_today(w, 3), _queries_of_preview_with_leavers_today(w, 12)
+    assert many - few <= 4 * (12 - 3), (few, many)
