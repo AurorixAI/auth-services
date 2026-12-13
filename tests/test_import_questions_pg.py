@@ -99,7 +99,7 @@ def test_b3_by_one_adds_the_selected_rows_only_and_zero_selected_is_not_an_answe
     zero = preview(w, data, {"plan_token": body["plan_token"], "answers": {qid: {"choice": "by_one", "selected_rows": []}}, "overrides": {}})
     assert zero["counts"]["students_pending"] == 2 and zero["questions"][0]["answered"] is False
     pv, cm, _ = both_q(w, data, by_kind(second_group_bulk={"choice": "by_one", "selected_rows": [3]}))
-    assert pv["questions"][0]["state_text"] == "Выбран 1 из 2 — он будет ходить в обе группы и платить за обе"
+    assert pv["questions"][0]["state_text"] == "Выбран 1 из 2 — он будет ходить и в группу из файла; платить будет за каждую группу"
     assert pairs(cm["skipped"]) == [(2, "SECOND_GROUP_DECLINED")] and live_groups(w, "Тимуров") == ["7-Б", "8-В"]
 
 
@@ -359,7 +359,7 @@ def test_f1_a_write_without_the_answers_writes_nothing_and_says_what_is_asked(w)
     assert body["ok"] is False and [(i["code"], i["message"]) for i in body["issues"]] == [("QUESTIONS_PENDING", "Ответьте на все вопросы по файлу — ничего не записано")]
     assert body["counts"]["students_pending"] == 1 and [q["kind"] for q in body["questions"]] == ["identity"] and body["plan_token"] == token
     for stop in (send(w, "commit", data).json(), send(w, "commit", data, empty()).json()):      # 21.7: no token at all - the plan has a question: the state is shown, nothing is written
-        assert stop["ok"] is False and [(i["code"], i["message"]) for i in stop["issues"]] == [("QUESTIONS_CHANGED", "Данные в центре изменились — ответьте ещё раз")]
+        assert stop["ok"] is False and [(i["code"], i["message"]) for i in stop["issues"]] == [("QUESTIONS_CHANGED", "Сначала проверьте файл ещё раз: ответы на вопросы не получены")]      # 26.4: its own words, the same code
         assert stop["counts"]["students_pending"] == 1 and [q["kind"] for q in stop["questions"]] == ["identity"] and stop["plan_token"] == token
     assert active_memberships(w) == before and people(w, "Новиков") == []
 

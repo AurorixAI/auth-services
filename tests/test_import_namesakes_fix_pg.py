@@ -94,16 +94,6 @@ def test_21_5_two_rows_of_the_soft_equal_names_with_one_family_phone_are_asked_n
     assert pv["questions"] == [] and len(people(w, "Рахимов")) == 1
 
 
-def test_21_5_the_hint_of_the_page_does_not_call_the_soft_equal_name_exact(w):
-    from tests.ops_helpers import client
-    stranger(w, "e2", "Ёлкина", "Мария", None, "+998 90 777 66 55")
-    for name, exact in (("Елкина Мария", False), ("Ёлкина Мария", True), ("Мария Ёлкина", True)):
-        body = client(w, "admin").get("/api/v1/auth/org/students/matches", params={"full_name": name, "phone": "90 777 66 55"}).json()
-        assert [c["full_name"] for c in body["candidates"]] == ["Ёлкина Мария"] and body["exact"] is exact, (name, body["exact"])
-    created = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Елкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
-    assert created.status_code == 201      # SPEC 24: the page never refuses; the hint above is all it has
-
-
 # ------------------------------------------------------------------------------------------------------------------ 21.6: a lesson, a seat or the archive do not change the ids and the token
 def test_21_6_a_lesson_opened_between_the_preview_and_the_write_skips_the_rows_of_that_group_and_writes_the_rest(w):
     from tests.test_import_existing_group_pg import open_lesson

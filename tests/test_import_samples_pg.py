@@ -167,3 +167,15 @@ def test_s9_a_changed_common_answer_removes_the_dependent_pair_and_the_old_token
     out = stopped.json()
     assert out["ok"] is False and out["issues"][0]["code"] == "QUESTIONS_CHANGED"
     check("c3q_commit_questions_changed_after_answer.json", out, "changed-after-answer", students)
+
+
+def test_s10_one_set_of_a_name_with_the_anchor_of_a_group(w):
+    """26.1: the student of 7-Б (row 2, counted as the same), his second row (3) and a row of 8-В answered «another student» (4): ONE question for the three rows (the anchor included)."""
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
+    students = [("timur", w.s4.id)]
+    first = preview(w, data)
+    (bulk,) = [q for q in first["questions"] if q["kind"] == "identity_bulk"]
+    body = preview(w, data, {"plan_token": first["plan_token"], "answers": {bulk["id"]: {"choice": "other"}}, "overrides": {}})
+    check("c3q_preview_file_triple_anchor.json", body, "triple-anchor", students)
+    _d, answered = settle(w, data, by_kind(identity_bulk={"choice": "other"}, file_pair={"partition": [[2], [3, 4]]}))
+    check("c3q_preview_file_triple_anchor_answered.json", answered, "triple-anchor-answered", students)

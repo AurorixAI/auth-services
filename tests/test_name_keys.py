@@ -123,9 +123,15 @@ def test_k8_another_phone_another_key(a, b):
 
 
 # 21.5: the SOFT key makes a CANDIDATE (ё = е, э = е); only the STRICT key with an equal phone CONFIRMS a person
-STRICT_SAME = [("Karimov Aziz", "Каримов Азиз"), ("Yodgor Karimov", "Ёдгор Каримов"), ("Ёлкина Мария", "Ёлкина Мария"), ("Ali Aliyev", "Алиев Али"), ("Erkin Karimov", "Еркин Каримов"),
-               ("Abdullayev Aziz", "Абдуллаев Азиз"), ("Эркин Каримов", "Каримов Эркин"), ("Yo'ldosh Rahmonov", "Йўлдош Рахмонов")]
-SOFT_ONLY = [("Ёрқин Каримов", "Эркин Каримов"), ("Ёлкина Мария", "Елкина Мария"), ("Ёркин Каримов", "Еркин Каримов"), ("Эркин Каримов", "Еркин Каримов"), ("Yodgor Karimov", "Едгор Каримов")]
+STRICT_SAME = [("Karimov Aziz", "Каримов Азиз"), ("Yodgor Karimov", "Ёдгор Каримов"), ("Ёлкина Мария", "Ёлкина Мария"), ("Ali Aliyev", "Алиев Али"),
+               ("Abdullayev Aziz", "Абдуллаев Азиз"), ("Эркин Каримов", "Каримов Эркин"), ("Yo'ldosh Rahmonov", "Йўлдош Рахмонов"),
+               # 26.3: a Latin «e» at the start of a word is «э» in the strict key
+               ("Erkin", "Эркин"), ("Elyor", "Элёр"), ("Eshmatov", "Эшматов"), ("Erkin Karimov", "Каримов Эркин"), ("Eshmatov Elyor", "Эшматов Элёр"), ("Ergash", "Эргаш"), ("Zebo", "Зебо"), ("Yevgeniy", "Евгений"),
+               # accepted and written in the key: the strict key does not tell «й» before a vowel apart (21.4)
+               ("Майер", "Маер")]
+SOFT_ONLY = [("Ёрқин Каримов", "Эркин Каримов"), ("Ёлкина Мария", "Елкина Мария"), ("Ёркин Каримов", "Еркин Каримов"), ("Эркин Каримов", "Еркин Каримов"), ("Yodgor Karimov", "Едгор Каримов"),
+             # 26.3: «Erkin» is «Эркин», not «Еркин» - a candidate with a question; «Elena» / «Елена» likewise (accepted)
+             ("Erkin", "Еркин"), ("Erkin Karimov", "Еркин Каримов"), ("Elena", "Елена")]
 
 
 @pytest.mark.parametrize("a,b", STRICT_SAME)
