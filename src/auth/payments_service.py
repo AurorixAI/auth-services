@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, literal, select, text
+from sqlalchemy import func, insert, literal, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.orm.attributes import flag_modified
@@ -1257,19 +1257,20 @@ class PaymentService:
         try:
             options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True} if session.get_bind().dialect.name == "postgresql" else {}
             session.connection(execution_options=options)      # the FIRST command: the level is set before the first query
-            session.execute(text("select 1"))                   # the snapshot of PostgreSQL is taken by the first QUERY, not by BEGIN: the moment of the calculation is here
-            at("after_snapshot")
-            return PaymentService(session)._centre_result(org_id)
+            return PaymentService(session)._centre_result(org_id, at)      # (the snapshot of PostgreSQL is taken by the first QUERY, not by BEGIN: the read of the settings of the centre by the loader)
         finally:
             try:
                 session.rollback()
             finally:
                 session.close()
 
-    def _centre_result(self, org_id: str) -> pi.CentreResult:
-        """ONE calculation of the whole centre: the summary and the finished rows of every participation (``scope="all"``).  Nothing of the loader, the session or the ORM is kept in the result."""
+    def _centre_result(self, org_id: str, at: Any = None) -> pi.CentreResult:
+        """ONE calculation of the whole centre: the summary and the finished rows of every participation (``scope="all"``).  Nothing of the loader, the session or the ORM is kept in the result.
+        ``at`` (the points of the leader, tests only) is called when the snapshot is open: the loader's first query - the settings of the centre - has taken it."""
         today = ps.business_today()
         loader = self._loader(org_id, today)
+        if at is not None:
+            at("after_snapshot")
         entries = loader.run(loader.select(scope="all"))
         summary = self._summary_of(entries, loader, org_id)
         return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=self._index_rows(entries), settings=loader.settings)
