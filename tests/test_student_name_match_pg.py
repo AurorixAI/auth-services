@@ -41,7 +41,7 @@ def test_n1_a_name_without_a_phone_is_a_candidate_not_an_exact_match(w):
     r = matches(w, full_name="Джамшид Каримов", phone="")
     assert r.status_code == 200
     body = r.json()
-    assert names(body) == ["Джамшид Каримов"] and body["exact"] is False and body["phone_shared"] == []
+    assert names(body) == ["Каримов Джамшид"] and body["exact"] is False and body["phone_shared"] == []
     c = body["candidates"][0]
     assert (c["groups"], c["class_level"], c["archived"], c["phone_match"], c["created_on"]) == (["Математика 8"], 8, False, False, c["created_on"]) and len(c["created_on"]) == 10
 
@@ -50,12 +50,12 @@ def test_n2_the_name_in_latin_or_another_order_and_the_same_phone_is_exact_howev
     for name in ("Karimov Jamshid", "Каримов Джамшид", "ДЖАМШИД каримов"):
         for phone in ("+998901234567", "90 123 45 67", "8 90 123 45 67"):
             body = matches(w, full_name=name, phone=phone).json()
-            assert names(body) == ["Джамшид Каримов"] and body["exact"] is True and body["candidates"][0]["phone_match"] is True, (name, phone)
+            assert names(body) == ["Каримов Джамшид"] and body["exact"] is True and body["candidates"][0]["phone_match"] is True, (name, phone)
 
 
 def test_n3_another_phone_with_the_same_name_stays_a_candidate_without_exact(w):
     body = matches(w, full_name="Джамшид Каримов", phone="+998 99 000 00 00").json()
-    assert names(body) == ["Джамшид Каримов"] and body["exact"] is False
+    assert names(body) == ["Каримов Джамшид"] and body["exact"] is False
 
 
 def test_n4_two_students_with_one_name_are_two_candidates_with_all_their_live_groups_by_the_alphabet(w):
@@ -67,13 +67,13 @@ def test_n4_two_students_with_one_name_are_two_candidates_with_all_their_live_gr
 def test_n5_extra_words_make_a_candidate_only_with_the_same_phone(w):
     assert matches(w, full_name="Каримов Джамшид Рустам угли", phone="").json()["candidates"] == []
     body = matches(w, full_name="Karimov Jamshid o'g'li", phone="90 123 45 67").json()
-    assert names(body) == ["Джамшид Каримов"] and body["exact"] is True
+    assert names(body) == ["Каримов Джамшид"] and body["exact"] is False and body["candidates"][0]["phone_match"] is True      # 21.8: extra words + the same phone is a candidate, never exact
 
 
 def test_n6_a_phone_of_another_name_is_a_calm_line(w):
     body = matches(w, full_name="Мадина Каримова", phone="+998 90 123 45 67").json()
     assert body["candidates"] == [] and body["exact"] is False
-    assert body["phone_shared"] == [{"full_name": "Джамшид Каримов", "groups": ["Математика 8"]}]
+    assert body["phone_shared"] == [{"full_name": "Каримов Джамшид", "groups": ["Математика 8"]}]
 
 
 def test_n7_a_student_without_a_group_and_an_archived_one_are_shown_as_they_are(w):
@@ -122,7 +122,7 @@ def test_n11_a_name_that_is_there_is_refused_without_the_confirmation_and_nothin
     assert r.status_code == 409
     detail = r.json()["detail"]
     assert detail["code"] == "STUDENT_NAME_MATCH" and detail["exact"] is False
-    assert [c["full_name"] for c in detail["candidates"]] == ["Джамшид Каримов"] and detail["candidates"][0]["groups"] == ["Математика 8"]
+    assert [c["full_name"] for c in detail["candidates"]] == ["Каримов Джамшид"] and detail["candidates"][0]["groups"] == ["Математика 8"]
     assert count(w) == before
     latin = create(w, first_name="Jamshid", last_name="Karimov")      # the same name in Latin: the same refusal
     assert latin.status_code == 409 and count(w) == before

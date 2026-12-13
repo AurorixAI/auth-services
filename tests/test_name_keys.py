@@ -43,6 +43,20 @@ SAME = [
     ("Aliya Karimova", "Алия Каримова"),
     ("Yevgeniy Aliyev", "Евгений Алиев"),
     ("Dmitriy Sidorov", "Дмитрий Сидоров"),
+    ("Abdullayev Aziz", "Абдуллаев Азиз"),                   # 21.4: a vowel + «yev» (the surnames of the type -ayev / -oyev / -uyev / -eyev)
+    ("Musayev Ali", "Мусаев Али"),
+    ("Isayev Sardor", "Исаев Сардор"),
+    ("Boboyev Jasur", "Бобоев Жасур"),
+    ("Mirzayeva Dilnoza", "Мирзаева Дилноза"),
+    ("Rajabboyev Aziz", "Раджаббоев Азиз"),
+    ("Kamayev Timur", "Камаев Тимур"),
+    ("Tuyev Bobur", "Туев Бобур"),
+    ("Nazarayev Said", "Назараев Саид"),
+    ("Abdullayeva Madina", "Абдуллаева Мадина"),
+    ("Zaripoyev Anvar", "Зарипоев Анвар"),
+    ("Soliyev Akbar", "Солиев Акбар"),
+    ("Gʻulomboyev Sher", "Гуломбоев Шер"),
+    ("Mayer Anna", "Майер Анна"),
 ]
 DIFFERENT = [
     ("Karimov Aziz", "Karimov Azim"),
@@ -53,6 +67,9 @@ DIFFERENT = [
     ("Aliyev Ali", "Алиева Али"),                             # the surname of a man is not the surname of a woman
     ("Aliyev Ali", "Алиев Алия"),
     ("Mariya Karimova", "Марий Каримова"),
+    ("Musayev Ali", "Мусаева Али"),                           # 21.4 does not make the surnames of a man and of a woman one
+    ("Boboyev Jasur", "Бобаев Жасур"),
+    ("Isayev Sardor", "Исаев Сардар"),
 ]
 
 
@@ -103,3 +120,25 @@ def test_k7_one_phone_one_key(a, b):
 @pytest.mark.parametrize("a,b", [("+7 990 123-45-67", "90 123 45 67"), ("901234568", "901234567"), ("8 371 234 56 78", "+998 71 234 56 78")])
 def test_k8_another_phone_another_key(a, b):
     assert nk.phone_key(a) != nk.phone_key(b)
+
+
+# 21.5: the SOFT key makes a CANDIDATE (ё = е, э = е); only the STRICT key with an equal phone CONFIRMS a person
+STRICT_SAME = [("Karimov Aziz", "Каримов Азиз"), ("Yodgor Karimov", "Ёдгор Каримов"), ("Ёлкина Мария", "Ёлкина Мария"), ("Ali Aliyev", "Алиев Али"), ("Erkin Karimov", "Еркин Каримов"),
+               ("Abdullayev Aziz", "Абдуллаев Азиз"), ("Эркин Каримов", "Каримов Эркин"), ("Yo'ldosh Rahmonov", "Йўлдош Рахмонов")]
+SOFT_ONLY = [("Ёрқин Каримов", "Эркин Каримов"), ("Ёлкина Мария", "Елкина Мария"), ("Ёркин Каримов", "Еркин Каримов"), ("Эркин Каримов", "Еркин Каримов"), ("Yodgor Karimov", "Едгор Каримов")]
+
+
+@pytest.mark.parametrize("a,b", STRICT_SAME)
+def test_k9_the_strict_key_is_equal_where_the_person_is_the_same(a, b):
+    assert nk.name_key_strict_of(a) == nk.name_key_strict_of(b) != "" and nk.name_key_of(a) == nk.name_key_of(b)
+
+
+@pytest.mark.parametrize("a,b", SOFT_ONLY)
+def test_k10_the_soft_key_is_equal_and_the_strict_key_differs_so_the_pair_is_a_question(a, b):
+    assert nk.name_key_of(a) == nk.name_key_of(b) and nk.name_key_strict_of(a) != nk.name_key_strict_of(b)
+    phone = nk.phone_key("+998901234567")
+    assert not nk.same_person(nk.name_key_strict_of(a), phone, nk.name_key_strict_of(b), phone)
+
+
+def test_k11_the_parts_and_the_one_string_give_the_same_strict_key():
+    assert nk.name_key_strict("Ёлкина", "Мария") == nk.name_key_strict_of("Мария Ёлкина") != nk.name_key_strict_of("Мария Елкина")
