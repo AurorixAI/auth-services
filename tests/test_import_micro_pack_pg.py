@@ -42,3 +42,63 @@ def test_27_1_with_a_student_of_the_centre_of_the_short_name_and_another_phone_t
     data = book([], [["Саидов", "Бобур", 7, PHONE, "7-Б"], ["Саидов", "Бобур Рустамович", 7, PHONE, "8-В"]])
     decisions, pv = settle(w, data, by_kind(identity=OTHER, file_pair={"choice": "same"}))
     assert [q["rows"] for q in pv["questions"] if q["kind"] == "file_pair"] == [[2, 3]] and pv["counts"]["students_pending"] == 0
+
+
+# ------------------------------------------------------------------------------------------------------------------ 27.2: a chain of answers that the rule forbids
+def chain_world(w):
+    """Row 2 holds the student of 7-Б (the anchor), row 3 is a second row of 7-Б, row 4 is a row of 8-В: row 4 may be «the same as 3» when asked about alone, never in a chain through the anchor."""
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
+    decisions, pv = settle(w, data, by_kind(identity_bulk=OTHER, file_pair=lambda q: {"partition": [[r] for r in q["rows"]]}))
+    (q,) = [q for q in pv["questions"] if q["kind"] == "file_pair"]
+    return data, decisions, q["id"]
+
+
+def row_keys(body, row):
+    (q,) = [q for q in body["questions"] if q["kind"] == "file_pair"]
+    return [o["key"] for c in q["row_choices"] if c["row"] == row for o in c["options"]]
+
+
+def with_answer(decisions, qid, partition):
+    return {**decisions, "answers": {**decisions["answers"], qid: {"partition": partition}}}
+
+
+def test_27_2_a_row_is_not_offered_a_variant_that_makes_a_forbidden_student_with_the_answers_already_given(w):
+    data, decisions, qid = chain_world(w)
+    assert row_keys(preview(w, data, with_answer(decisions, qid, [])), 4) == ["same_as:3", "other"]      # nothing answered: as in 26.1
+    draft = preview(w, data, with_answer(decisions, qid, [[2, 3]]))      # row 3 is answered «the same as 2»
+    assert row_keys(draft, 4) == ["other"] and not any(i["code"].startswith("QUESTIONS_") for i in draft["issues"])
+    assert [q["answered"] for q in draft["questions"] if q["kind"] == "file_pair"] == [False] and draft["counts"]["students_pending"] == 2
+
+
+def test_27_2_the_rows_that_follow_a_row_travel_with_it(w):
+    data, decisions, qid = chain_world(w)
+    body = preview(w, data, with_answer(decisions, qid, [[3, 4]]))      # rows 3 and 4 are one student: row 3 cannot be «the same as 2» (row 4 would join the anchor)
+    assert row_keys(body, 3) == ["other"] and "same_as:3" in row_keys(body, 4)
+
+
+def test_27_2_the_answered_question_keeps_the_chosen_variants(w):
+    data, decisions, qid = chain_world(w)
+    body = preview(w, data, with_answer(decisions, qid, [[2, 3], [4]]))
+    assert row_keys(body, 3) == ["same_as:2", "other"] and row_keys(body, 4) == ["other"]
+
+
+@pytest.mark.parametrize("partition,rows", [([[2, 3, 4]], (2, 4)), ([[2, 4], [3]], (2, 4))])
+def test_27_2_a_whole_answer_with_a_forbidden_student_is_questions_invalid_and_writes_nothing(w, partition, rows):
+    data, decisions, qid = chain_world(w)
+    bad = with_answer(decisions, qid, partition)
+    shown = preview(w, data, bad)
+    assert [(i["code"], i["level"]) for i in shown["issues"] if i["code"].startswith("QUESTIONS_")] == [("QUESTIONS_INVALID", "warning")]
+    before, cards = active_memberships(w), len(people(w, "Ахмедов"))
+    r = send(w, "commit", data, bad).json()
+    assert r["ok"] is False and [(i["code"], i["message"]) for i in r["issues"]] == [("QUESTIONS_INVALID", f"Строки {rows[0]} и {rows[1]} не могут быть одним учеником. Выберите другой вариант")]
+    assert active_memberships(w) == before and len(people(w, "Ахмедов")) == cards and r["counts"]["students_pending"] == 2
+    assert any(q["kind"] == "file_pair" for q in r["questions"])      # the questions come back, the person answers again
+
+
+def test_27_2_two_anchors_in_one_student_name_both_rows(w):
+    stranger(w, "t2", "Ахмедов", "Тимур", w.G3, None)
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
+    body = preview(w, data)
+    (q,) = body["questions"]
+    r = send(w, "commit", data, {"plan_token": body["plan_token"], "answers": {q["id"]: {"partition": [[2, 4], [3, 5]]}}, "overrides": {}}).json()
+    assert [(i["code"], i["message"]) for i in r["issues"]][0][0] == "QUESTIONS_INVALID" and "Строки 2 и 4" in r["issues"][0]["message"]

@@ -57,7 +57,7 @@ def test_26_1_two_anchors_each_second_row_is_the_repeat_of_its_own_student(w):
 
 
 def test_26_1_a_student_of_the_centre_of_one_group_is_never_the_same_as_a_row_of_another_group(w):
-    """Row 4 (8-В) said «another student» about the student of 7-Б; the question does not offer him as «the same» to it, and an answer that joins them is a changed question, nothing is written."""
+    """Row 4 (8-В) said «another student» about the student of 7-Б; the question does not offer him as «the same» to it, and an answer that joins them is QUESTIONS_INVALID (27.2), nothing is written."""
     data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
     decisions, pv = settle(w, data, by_kind(identity_bulk=OTHER, file_pair=apart))
     (q,) = [q for q in pv["questions"] if q["kind"] == "file_pair"]
@@ -65,7 +65,7 @@ def test_26_1_a_student_of_the_centre_of_one_group_is_never_the_same_as_a_row_of
     before = active_memberships(w)
     bad = {**decisions, "answers": {**decisions["answers"], q["id"]: {"partition": [[2, 4], [3]]}}}
     r = send(w, "commit", data, bad).json()
-    assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and active_memberships(w) == before
+    assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_INVALID" and r["issues"][0]["message"] == "Строки 2 и 4 не могут быть одним учеником. Выберите другой вариант" and active_memberships(w) == before
 
 
 # ------------------------------------------------------------------------------------------------------------------ 26.2: a cancelled switch does not make the write loop
