@@ -24,12 +24,12 @@ from src.auth.payments_service import PaymentService
 from src.core import ledger_generation as lg
 from src.models.auth import Group, OrgDayOff, StudentPaymentFile, User
 
-from tests.ledger_redis_helpers import BrokenRedis, FakeRedis, generations, shared_redis  # noqa: F401  (fixtures)
+from tests.ledger_redis_helpers import BrokenRedis, FakeRedis, generations, old_way, shared_redis  # noqa: F401  (fixtures)
 from tests.pg_world import give_group_price, make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, D, membership, owner, settings_block, stay
 from tests.test_pay2_perf_concurrency_pg import count_statements
 
-pytestmark = [needs_pg, pytest.mark.time_limit(300)]
+pytestmark = [needs_pg, pytest.mark.time_limit(300), pytest.mark.usefixtures("old_way")]      # ALGO-79 C1a: this file is about the cache of the old way (the shared calculation keeps nothing: ``test_payments_index_pg``)
 SUMMARY = f"{API}/org/payments/summary"
 
 

@@ -320,5 +320,31 @@
  "limit": 50,
  "offset": 0,
  "students": 3,
+ "tab_counts": {
+  "active": {
+   "rows": 1,
+   "students": 1
+  },
+  "advance": {
+   "rows": 3,
+   "students": 3
+  },
+  "debtors": {
+   "rows": 1,
+   "students": 1
+  },
+  "expiring": {
+   "rows": 0,
+   "students": 0
+  },
+  "paused": {
+   "rows": 0,
+   "students": 0
+  },
+  "to_pay": {
+   "rows": 0,
+   "students": 0
+  }
+ },
  "total": 3
 }

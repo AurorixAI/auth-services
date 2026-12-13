@@ -6402,6 +6402,20 @@
             "title": "Students",
             "type": "integer"
           },
+          "tab_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/TabCount"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tab Counts"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -11719,6 +11733,24 @@
         "title": "StatementSummary",
         "type": "object"
       },
+      "TabCount": {
+        "properties": {
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "students",
+          "rows"
+        ],
+        "title": "TabCount",
+        "type": "object"
+      },
       "TransferExplainedOut": {
         "description": "TRANSFER-PRORATION А8: how the sum of a transfer is made (one function with the sum: ``LedgerLoader.explain_transfer``).  ``carried_amount`` = ``paid_amount - kept_amount`` when above 0 and always equals the sum of the transfer; the\nshare of the cut period is lessons (``lessons_in_part`` / ``lessons_in_period``) or, for a group with no schedule, days.",
         "properties": {
@@ -13964,7 +13996,7 @@
     },
     "/org/payments/status": {
       "get": {
-        "description": "Членства со статусом оплаты (по вкладкам), с точным ``total`` (строки). PAY-DUE: вкладки ``debtors`` Должники (есть ``debt_amount``; ``debt`` — старое имя) / ``to_pay`` К оплате (есть ``due_amount``,\nв том числе у должников) / ``expiring`` Заканчивается оплата / ``active`` Без долга / ``paused`` На паузе; обе вкладки неоплаты читают и закрытые участия. ``students`` — число разных учеников фильтра,\n``amount_total`` — сумма части вкладки по всем строкам фильтра. ``sort=debt`` — по убыванию ``debt_amount`` (``to_pay`` — по ближайшему сроку).\nPAY-TAILS: ``advance`` — все участия центра с авансом (открытые, ушедшие, из архива), закрытые первыми; ``left_only=true`` — только закрытые; ``left_students`` — сколько разных учеников с авансом на закрытом участии.\n``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число.",
+        "description": "Членства со статусом оплаты (по вкладкам), с точным ``total`` (строки). PAY-DUE: вкладки ``debtors`` Должники (есть ``debt_amount``; ``debt`` — старое имя) / ``to_pay`` К оплате (есть ``due_amount``,\nв том числе у должников) / ``expiring`` Заканчивается оплата / ``active`` Без долга / ``paused`` На паузе; обе вкладки неоплаты читают и закрытые участия. ``students`` — число разных учеников фильтра,\n``amount_total`` — сумма части вкладки по всем строкам фильтра. ``sort=debt`` — по убыванию ``debt_amount`` (``to_pay`` — по ближайшему сроку).\nPAY-TAILS: ``advance`` — все участия центра с авансом (открытые, ушедшие, из архива), закрытые первыми; ``left_only=true`` — только закрытые; ``left_students`` — сколько разных учеников с авансом на закрытом участии.\n``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число.\nALGO-79: ``tab_counts`` — ``{вкладка: {students, rows}}`` шести вкладок для фильтра «группа» / «преподаватель» из того же расчёта (поиск, ``age``, ``left_only`` на них не влияют); без такого фильтра — ``null``.",
         "parameters": [
           {
             "in": "query",

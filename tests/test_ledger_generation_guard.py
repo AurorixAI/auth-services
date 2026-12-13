@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 pytestmark = pytest.mark.time_limit(120)
 ROOT = Path(__file__).resolve().parents[1]
 READ_CALLS = {"query", "select", "join", "outerjoin", "add_columns", "with_entities", "exists"}
-SCANNED = ("ledger_service", "billing_ledger", "pricing", "recalc_issued", "membership_periods", "payments_files", "payments_views")      # READY1-FIX-B 12.4: + the views of the rows
+SCANNED = ("ledger_service", "billing_ledger", "pricing", "recalc_issued", "membership_periods", "payments_files", "payments_views", "payments_index")      # READY1-FIX-B 12.4: + the views of the rows
 SCANNED_FUNCTIONS = (("payments_service", "_counted_lesson_dates"), ("openings_service", "_table"))      # READY1-FIX-B 12.4: the counted lessons and the table of the openings read the journal too
 
 

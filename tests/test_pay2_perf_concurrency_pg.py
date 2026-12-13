@@ -12,7 +12,7 @@ from src.auth.payments_schemas import PaymentCreate
 from src.auth.payments_service import PaymentError, PaymentService
 from src.models.auth import GroupAudit, StudentGroup, StudentPayment, StudentRefund
 
-from tests.ledger_redis_helpers import shared_redis  # noqa: F401  (fixture)
+from tests.ledger_redis_helpers import old_way, shared_redis  # noqa: F401  (fixtures)
 from tests.pg_world import (  # noqa: F401  (fixtures)
     business_today, give_group_price, make_client, make_group, make_student, needs_pg, pg_session, world,
 )
@@ -95,7 +95,7 @@ def test_every_list_and_report_has_a_fixed_budget_of_queries(world, monkeypatch)
     assert c.get(f"{API}/org/payments/summary").json()["tracked_total"] >= 200
 
 
-def test_summary_cache_is_short_and_dropped_by_a_write(world, shared_redis, monkeypatch):
+def test_summary_cache_is_short_and_dropped_by_a_write(world, shared_redis, old_way, monkeypatch):      # ALGO-79 C1a: the cache of the OLD way (flag off)
     import src.auth.payments_service as svc
 
     monkeypatch.setattr(svc, "SUMMARY_TTL_SECONDS", 30.0)
