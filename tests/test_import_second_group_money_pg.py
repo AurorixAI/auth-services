@@ -236,3 +236,38 @@ def test_r3_the_same_for_a_student_whose_name_alone_is_known(world, fixed_today)
     body = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": json.dumps(d)}).json()
     (e,) = body["review"]
     assert e["view"] == "compare" and e["second"]["question"] == f"Он уже ходит в «{b.name}». Сегодня его перевели из «{a.name}» в «{b.name}». Добавить и в «{a.name}»?"
+
+
+# ------------------------------------------------------------------------------------------------------------------ 41.2: «Добавить всех N» of the second step is the same adding as the answer of the row
+def import_by_actions(w, rows):
+    """The file without phones: the row is a comparison row; the person presses the actions of the preview - «Это они», then «Добавить всех N» - and writes."""
+    data = book(rows)
+    c = owner(w)
+    files = {"file": ("import.xlsx", data, MIME)}
+    decisions = empty()
+    for label in ("Это они", "Добавить всех 1"):
+        body = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
+        decisions["plan_token"] = body["plan_token"]
+        (sit,) = body["situations"]
+        action = next(a for a in sit["actions"] if a["label"] == label)
+        for row, ans in action["answers"].items():
+            put_answer(decisions, int(row), **{k: v for k, v in ans.items() if v is not None})
+    body = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
+    assert not required_rows(body)
+    r = c.post(f"{API}/org/import/commit", files=files, data={"decisions": json.dumps({**decisions, "plan_token": body["plan_token"]})})
+    assert r.status_code == 200 and r.json()["ok"] is True, r.text
+
+
+@pytest.mark.parametrize("mode,expected", [("common_month", [("period", D(2026, 10, 1), D(2026, 10, 31), 115_000)]), ("personal_period", [("period", D(2026, 10, 21), D(2026, 11, 20), 300_000)])])
+def test_d_the_mass_add_of_the_second_step_is_charged_as_by_hand(world, fixed_today, mode, expected):
+    w = world
+    second, imported, by_hand = the_world(w, fixed_today, mode)
+    imported.student_phone = by_hand.student_phone = None      # no phones: the row of the file is only like the student, the person says «Это они» and «Добавить всех»
+    w.db.commit()
+    before = segments(w, membership(w, imported, w.group))
+    with clock_at("09:00"):
+        import_by_actions(w, [["Импортов", "Икс", 9, None, second.name]])
+    add(w, by_hand, mode="add", group=second, at="09:00")
+    mi, mh = membership(w, imported, second), membership(w, by_hand, second)
+    assert segments(w, mi) == segments(w, mh) == expected and mi.periods[-1].billing_from == mh.periods[-1].billing_from
+    assert segments(w, membership(w, imported, w.group)) == before

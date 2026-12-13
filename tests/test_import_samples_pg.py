@@ -86,6 +86,19 @@ def test_s1_s6_the_frames_of_the_mock(w):
     check("c3v_preview_s6_default_changed.json", preview(w, again, put_answer(empty(), 3, who="new")), "s6", students)
 
 
+def test_s8_after_this_is_he_the_second_step_waits(w):
+    """41.2: the comparison rows answered «Это они» (the mass action of the first step): the consent of the second group is not given, and the situation offers «Добавить всех N» / «Не добавлять никого»."""
+    students = world(w)
+    data = book([], FILE)
+    d = empty()
+    (sit,) = [s for s in preview(w, data)["situations"] if s["key"] == "similar"]
+    for row, ans in next(a for a in sit["actions"] if a["label"] == "Это они")["answers"].items():
+        put_answer(d, int(row), **{k: v for k, v in ans.items() if v is not None})
+    body = preview(w, data, d)
+    assert any(a["label"].startswith("Добавить всех") for s in body["situations"] for a in s["actions"] if s["key"] == "similar")
+    check("c3v_preview_s7_second_pending.json", body, "s7sp", students)
+
+
 def test_s7_the_refusals_of_the_write(w):
     students = world(w)
     data = book([], FILE)

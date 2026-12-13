@@ -331,6 +331,7 @@ class Walker:
         self.w, self.data, self.report = w, data, report
         self.uploader = "admin"      # the one who uploads: the owner when the rows carry money (only he reads the payment and the debt of a file)
         self.stats: Dict[str, int] = defaultdict(int)
+        self.bulk_seen: set = set()      # 41.2: the kinds of the actions of the second step already walked in this scenario
 
     def prev(self, decisions: Dict[str, Any]) -> Dict[str, Any]:
         self.stats["previews"] += 1
@@ -379,11 +380,50 @@ class Walker:
         if len(path) >= MAX_DEPTH:
             self.report("г", "the rows never settle: an option that was offered does not answer its row", path)
             return
+        if mode == "req":
+            self.bulk_branches(body, decisions, path, out, rng, mode)
         e, part = step
         options = self.choices(e, part)
         rng.shuffle(options)
         for label, key in options:
             self.walk(self.put(decisions, e["row"], part, key), path + [(e["row"], part, label)], out, rng, mode, cap)
+
+    def bulk_branches(self, body: Dict[str, Any], decisions: Dict[str, Any], path, out, rng, mode: str) -> None:
+        """41.2: the actions of the SECOND step («Добавить всех N» / «Не добавлять никого») are pressed once of each kind in a scenario.  The map has to hold only rows with «Это он» chosen and the consent not given, the consent has to be
+        for the student of the SAME row (в), the rows have to take it with no «Ответ ... не подходит» (г), the token does not move; then the walk goes on from there to one complete path (replayed and written by the ordinary checks)."""
+        for situation in body["situations"]:
+            for action in situation["actions"]:
+                kind = "add" if action["label"].startswith("Добавить всех") else "skip" if action["label"] == "Не добавлять никого" else None
+                if kind is None or "с ответом" not in action["scope_text"] or kind in self.bulk_seen:
+                    continue
+                self.bulk_seen.add(kind)
+                review = {e["row"]: e for e in body["review"]}
+                steps, answers = [], {k: dict(v) for k, v in decisions["answers"].items()}
+                if action["scope_text"] != f"Для {len(action['answers'])} с ответом «Это он»:":
+                    self.report("г", f"the scope of «{action['label']}» does not count its map: «{action['scope_text']}» for {len(action['answers'])} rows", path)
+                for row, a in action["answers"].items():
+                    e = review[int(row)]
+                    given = decisions["answers"].get(row, {})
+                    if not (e["chosen"] or "").startswith("student:") or e["second"] is None or e["second"]["chosen"] is not None or given.get("second_group"):
+                        self.report("г", f"the action «{action['label']}» holds row {row} that has no chosen student or has the consent already (chosen {e['chosen']})", path)
+                    if a.get("who") != e["chosen"]:
+                        self.report("в", f"the action «{action['label']}»: row {row} keeps «{a.get('who')}», the row holds «{e['chosen']}»", path)
+                    if kind == "add" and a.get("second_group") != "add:" + (a.get("who") or "").split(":")[-1]:
+                        self.report("в", f"the action «{action['label']}»: the consent of row {row} «{a.get('second_group')}» is not for the student of the row «{a.get('who')}»", path)
+                    if kind == "skip" and a.get("second_group") != "skip":
+                        self.report("г", f"the action «{action['label']}»: row {row} has «{a.get('second_group')}»", path)
+                    answers.setdefault(row, {}).update({k: v for k, v in a.items() if v is not None})
+                    if e["chosen_by"] != "default" and not given.get("who"):
+                        steps.append((int(row), "who", option_label(e, a["who"])))
+                    steps.append((int(row), "second", kind))
+                after = self.prev({**decisions, "answers": answers})
+                if after["plan_token"] != body["plan_token"]:
+                    self.report("г", f"the token moved after the answers of «{action['label']}»", path)
+                for row, a in action["answers"].items():
+                    e = next((x for x in after["review"] if x["row"] == int(row)), None)
+                    if e is None or e["chosen"] != a["who"] or e["second"] is None or e["second"]["chosen"] != a["second_group"] or e["result"].startswith("Ответ на строку"):
+                        self.report("г", f"the action «{action['label']}»: row {row} did not take its answer (chosen {e and e['chosen']}, second {e and e['second'] and e['second']['chosen']})", path)
+                self.walk({**decisions, "answers": answers}, path + steps, out, rng, mode, len(out) + 1)
 
     def replay(self, path: List[Tuple[int, str, str]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         decisions: Dict[str, Any] = {"plan_token": "", "answers": {}}

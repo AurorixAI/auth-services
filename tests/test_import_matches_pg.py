@@ -369,7 +369,7 @@ def test_f_the_centre_changed_between_the_preview_and_the_write(w):
     stranger(w, "late", "Ахмедов", "Тимур", w.G1, None)      # another student of the name appeared
     before = active_memberships(w)
     cm = send(w, "commit", data, d).json()
-    assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Данные в центре изменились — ответьте ещё раз" and active_memberships(w) == before
+    assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз." and active_memberships(w) == before
     assert len(cm["review"][0]["options"]) == 3      # the list as it is now: two students and «new»
 
 
@@ -377,7 +377,7 @@ def test_f_a_token_of_another_file_and_an_empty_token_have_their_words(w):
     data = book([], [["Каримов", "Азиз", 8, "+998901112200", "7-Б"]])
     other = preview(w, book([], [["Новиков", "Ильдар", 7, None, "8-В"]]))
     cm = send(w, "commit", data, {"plan_token": other["plan_token"], "answers": {}}).json()
-    assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Данные в центре изменились — ответьте ещё раз"
+    assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз."
     cm = send(w, "commit", data, {"plan_token": "", "answers": {}}).json()
     assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Сначала проверьте файл ещё раз: ответы на вопросы не получены"
     plain = send(w, "commit", book([], [["Новиков", "Ильдар", 7, None, "8-В"]])).json()
@@ -924,3 +924,83 @@ def test_w_two_students_without_groups_added_on_the_same_day_are_told_apart_by_t
     w.db.commit()
     (e,) = preview(w, book([], [["Юсупов", "Алим", 9, None, "8-В"]]))["review"]
     assert [o["label"] for o in e["options"]] == ["Это он — В центре 1 (добавлен 01.09.2026 08:00)", "Это он — В центре 2 (добавлен 01.09.2026 10:30)", "Новый ученик"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 41.2: the actions of the second step
+def three_in_the_other_group(w):
+    """Three students of 8-В without a phone and a file that puts the same names into 7-Б: three comparison rows (rows 2-4)."""
+    kids = [stranger(w, k, last, first, w.G3, None) for k, last, first in (("a", "Орлов", "Тимур"), ("b", "Орлова", "Лола"), ("c", "Орлов", "Жасур"))]
+    return kids, book([], [[k.last_name, k.first_name, 7, None, "7-Б"] for k in kids])
+
+
+def clean(answers):
+    return {row: {k: v for k, v in a.items() if v is not None} for row, a in answers.items()}
+
+
+def apply_action(decisions, action):
+    for row, ans in action["answers"].items():
+        put_answer(decisions, int(row), **{k: v for k, v in ans.items() if v is not None})
+
+
+def test_x_after_this_is_he_for_three_rows_the_second_step_has_two_actions_with_the_maps_of_the_rows(w):
+    kids, data = three_in_the_other_group(w)
+    first = preview(w, data)
+    (s0,) = first["situations"]
+    assert [a["label"] for a in s0["actions"]] == ["Это они", "Новые ученики"]      # nobody is chosen yet: no second step
+    d = empty()
+    apply_action(d, s0["actions"][0])
+    after = preview(w, data, d)
+    (s,) = after["situations"]
+    assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики", "Добавить всех 3", "Не добавлять никого"]
+    add_all, add_none = s["actions"][2], s["actions"][3]
+    assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3 с ответом «Это он»:", "Добавим 3 учеников и в группы из файла. Платить будут за каждую группу")
+    assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3 с ответом «Это он»:", "Никого из 3 не добавляем в группы из файла")
+    assert clean(add_all["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": f"add:{k.id}"} for i, k in enumerate(kids)}
+    assert clean(add_none["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": "skip"} for i, k in enumerate(kids)}
+    assert after["plan_token"] == first["plan_token"]      # the actions are not in the token: the answers do not change it
+
+
+def test_x_add_all_writes_three_memberships_with_the_consent_and_add_none_writes_nothing(w):
+    kids, data = three_in_the_other_group(w)
+    d = empty()
+    apply_action(d, preview(w, data)["situations"][0]["actions"][0])
+    (s,) = preview(w, data, d)["situations"]
+    before = active_memberships(w)
+    none_d = empty()
+    apply_action(none_d, s["actions"][3])
+    pv = preview(w, data, none_d)
+    assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_enrolled"] == 0
+    cm = send(w, "commit", data, {**none_d, "plan_token": pv["plan_token"]}).json()
+    assert cm["ok"] is True and cm["counts"]["students_enrolled"] == 0 and pairs(cm["skipped"]) == [(2, "SECOND_GROUP_DECLINED"), (3, "SECOND_GROUP_DECLINED"), (4, "SECOND_GROUP_DECLINED")]
+    assert active_memberships(w) == before and all(live_groups(w, k.last_name, k.first_name) == ["8-В"] for k in kids)
+    all_d = empty()
+    apply_action(all_d, s["actions"][2])
+    pv = preview(w, data, all_d)
+    assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_enrolled"] == 3
+    cm = send(w, "commit", data, {**all_d, "plan_token": pv["plan_token"]}).json()
+    assert cm["ok"] is True and cm["counts"]["students_enrolled"] == 3 and cm["counts"]["students_new"] == 0
+    assert active_memberships(w) == before + 3 and all(live_groups(w, k.last_name, k.first_name) == ["7-Б", "8-В"] for k in kids)
+
+
+def test_x_a_row_answered_new_and_a_row_with_the_consent_are_not_in_the_map(w):
+    kids, _data = three_in_the_other_group(w)
+    extra = stranger(w, "d", "Орлов", "Азиз", w.G3, None)
+    data = book([], [[k.last_name, k.first_name, 7, None, "7-Б"] for k in kids + [extra]])
+    d = put_answer(empty(), 2, who=f"student:{kids[0].id}", second_group=f"add:{kids[0].id}")      # the consent is given already
+    put_answer(d, 3, who="new")
+    put_answer(d, 4, who=f"student:{kids[2].id}")
+    put_answer(d, 5, who=f"student:{extra.id}")
+    (s,) = preview(w, data, d)["situations"]
+    add_all = next(a for a in s["actions"] if a["label"].startswith("Добавить всех"))
+    assert add_all["label"] == "Добавить всех 2" and add_all["scope_text"] == "Для 2 с ответом «Это он»:" and add_all["result_text"].startswith("Добавим 2 учеников")
+    assert clean(add_all["answers"]) == {"4": {"who": f"student:{kids[2].id}", "second_group": f"add:{kids[2].id}"}, "5": {"who": f"student:{extra.id}", "second_group": f"add:{extra.id}"}}
+    assert next(a for a in s["actions"] if a["label"] == "Не добавлять никого")["result_text"] == "Никого из 2 не добавляем в группы из файла"
+
+
+def test_x_the_second_step_is_not_offered_when_every_second_question_is_answered(w):
+    kids, data = three_in_the_other_group(w)
+    d = empty()
+    for i, k in enumerate(kids):
+        put_answer(d, i + 2, who=f"student:{k.id}", second_group=f"add:{k.id}")
+    (s,) = preview(w, data, d)["situations"]
+    assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики"]
