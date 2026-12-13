@@ -4,6 +4,7 @@ two rows of one name in a group, the anchors in ``file_pair``.
 World D0 as in ``test_import_questions_pg.py`` (today Wed 21.10.2026 14:00): 7-Б holds Ахмедов Тимур and Рашидова Малика with no phones, 8-В holds Каримов Азиз with +998 90 111 22 00."""
 import pytest
 
+from tests.ops_helpers import new_group
 from tests.import_q_helpers import OTHER, active_memberships, both_q, by_kind, preview, send, settle
 from tests.test_import_existing_group_pg import book, needs_pg, pg_session, w, clock  # noqa: F401
 from tests.test_import_questions_pg import people, stranger
@@ -138,3 +139,40 @@ def test_27_3_as_many_rows_as_students_of_the_name_in_the_group_ask_nothing_a_re
     twins(w)
     body = preview(w, book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]]))
     assert body["questions"] == [] and [p["row"] for p in body["presumed"]] == [2, 3] and body["counts"]["students_pending"] == 0
+
+
+# ------------------------------------------------------------------------------------------------------------------ 27.4: the common question never takes a second row of one name of one group
+def bulk_world(w):
+    return stranger(w, "yu", "Юсупов", "Алишер", w.G3, None)      # in 8-В, no phone
+
+
+def test_27_4_a_second_row_of_the_name_of_a_group_is_a_card_of_its_own_not_a_member_of_the_common_question(w):
+    bulk_world(w)
+    data = book([], [["Юсупов", "Алишер", 7, None, "7-Б"], ["Юсупов", "Алишер", 7, None, "7-Б"]])
+    body = preview(w, data)
+    kinds = sorted((q["kind"], tuple(q["rows"])) for q in body["questions"])
+    assert kinds == [("identity", (3,)), ("identity_bulk", (2,))] and body["counts"]["students_pending"] == 2
+
+
+def test_27_4_the_answer_yes_these_are_they_does_not_turn_the_second_row_into_a_silent_duplicate(w):
+    bulk_world(w)
+    data = book([], [["Юсупов", "Алишер", 7, None, "7-Б"], ["Юсупов", "Алишер", 7, None, "7-Б"]])
+    first = preview(w, data)
+    (bulk,) = [q for q in first["questions"] if q["kind"] == "identity_bulk"]
+    decisions = {"plan_token": first["plan_token"], "answers": {bulk["id"]: {"choice": "add"}}, "overrides": {}}
+    pv = preview(w, data, decisions)
+    assert pv["counts"]["students_pending"] == 1      # the card of row 3 still waits: the common answer did not decide it
+    before = active_memberships(w)
+    r = send(w, "commit", data, decisions).json()
+    assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_PENDING" and active_memberships(w) == before
+    cards = len(people(w, "Юсупов"))
+    pv, cm, _ = both_q(w, data, by_kind(identity_bulk={"choice": "add"}, identity=OTHER))      # the person says row 3 is another student: a new card, nothing lost
+    assert cm["counts"]["students_new"] == 1 and cm["counts"]["students_enrolled"] == 2 and len(people(w, "Юсупов")) == cards + 1
+
+
+def test_27_4_rows_of_one_name_in_different_groups_stay_in_the_common_question(w):
+    bulk_world(w)
+    new_group(w.db, w.org, w.ids, "g10", "10-Г", w.A, [])
+    w.db.commit()
+    body = preview(w, book([], [["Юсупов", "Алишер", 7, None, "7-Б"], ["Юсупов", "Алишер", 7, None, "10-Г"]]))
+    assert [(q["kind"], q["rows"]) for q in body["questions"]] == [("identity_bulk", [2, 3])]
