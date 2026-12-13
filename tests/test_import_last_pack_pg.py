@@ -82,9 +82,10 @@ def test_26_2_giving_a_row_back_does_not_make_the_switch_of_the_neighbour_a_chan
 
 def test_26_2_a_switch_of_a_row_that_is_not_in_the_file_or_has_no_candidate_is_still_a_changed_question(w):
     data = book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]])
+    token = preview(w, data)["plan_token"]      # the REAL token of the preview: only the switch is what stops the write
     for key in ("9", "2"):      # row 9 is not in the file; row 2 is a name nobody of the centre has
         before = active_memberships(w)
-        r = send(w, "commit", data, {"plan_token": "x", "answers": {}, "overrides": {key: "other"}}).json()
+        r = send(w, "commit", data, {"plan_token": token, "answers": {}, "overrides": {key: "other"}}).json()
         assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and active_memberships(w) == before, key
 
 

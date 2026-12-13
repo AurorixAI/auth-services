@@ -5,6 +5,14 @@ import pytest
 from src.auth import name_keys as nk
 from src.auth.student_identity import normalize_name
 
+
+def key_of(full_name):      # one string typed in one field (the helper that was in the module and had no caller but these tests)
+    return nk.name_key(full_name, None)
+
+
+def key_strict_of(full_name):
+    return nk.name_key_strict(full_name, None)
+
 SAME = [
     ("Karimov Aziz", "Каримов Азиз"),
     ("Aziz Karimov", "Каримов Азиз"),                        # the order of the words does not matter
@@ -75,28 +83,28 @@ DIFFERENT = [
 
 @pytest.mark.parametrize("a,b", SAME)
 def test_k1_the_same_name_in_another_script_order_or_spelling_has_one_key(a, b):
-    first, second = nk.name_key_of(a), nk.name_key_of(b)
+    first, second = key_of(a), key_of(b)
     assert first == second != "", (first, second)
 
 
 @pytest.mark.parametrize("a,b", DIFFERENT)
 def test_k2_another_person_is_another_key(a, b):
-    assert nk.name_key_of(a) != nk.name_key_of(b)
+    assert key_of(a) != key_of(b)
 
 
 def test_k3_a_patronymic_is_an_extra_word_never_the_same_key_but_a_pair_with_a_question():
     """20.8: «Karimov Aziz o'g'li» is NOT a candidate by the name alone; with the phone equal it is a candidate WITH a question."""
-    long_, short = nk.name_key_of("Karimov Aziz o'g'li"), nk.name_key_of("Каримов Азиз")
+    long_, short = key_of("Karimov Aziz o'g'li"), key_of("Каримов Азиз")
     assert long_ != short and nk.extra_words_only(long_, short) and nk.extra_words_only(short, long_)
-    assert nk.extra_words_only(nk.name_key_of("Каримов Азиз Рустамович угли"), short)           # two extra words: the limit of the exam entry
-    assert not nk.extra_words_only(nk.name_key_of("Каримов Азиз а б в"), short)                  # three: no
+    assert nk.extra_words_only(key_of("Каримов Азиз Рустамович угли"), short)           # two extra words: the limit of the exam entry
+    assert not nk.extra_words_only(key_of("Каримов Азиз а б в"), short)                  # three: no
     assert not nk.extra_words_only(short, short)
-    assert not nk.extra_words_only(nk.name_key_of("Азиз"), nk.name_key_of("Азиз Каримов"))      # one word is not a name
+    assert not nk.extra_words_only(key_of("Азиз"), key_of("Азиз Каримов"))      # one word is not a name
 
 
 def test_k4_the_key_is_built_from_the_parts_of_a_card_and_from_one_string_alike():
-    assert nk.name_key("Karimov", "Aziz") == nk.name_key_of("Aziz Karimov") == nk.name_key("Азиз", "Каримов")
-    assert nk.name_key(None, None) == "" == nk.name_key_of("")
+    assert nk.name_key("Karimov", "Aziz") == key_of("Aziz Karimov") == nk.name_key("Азиз", "Каримов")
+    assert nk.name_key(None, None) == "" == key_of("")
 
 
 def test_k5_the_exam_entry_is_not_changed_by_the_key():
@@ -104,8 +112,8 @@ def test_k5_the_exam_entry_is_not_changed_by_the_key():
 
 
 def test_k6_the_person_is_confirmed_by_the_name_and_a_phone_that_is_not_empty():
-    a = nk.name_key_of("Karimov Aziz")
-    assert nk.same_person(a, nk.phone_key("+998901234567"), nk.name_key_of("Азиз Каримов"), nk.phone_key("90 123 45 67"))
+    a = key_of("Karimov Aziz")
+    assert nk.same_person(a, nk.phone_key("+998901234567"), key_of("Азиз Каримов"), nk.phone_key("90 123 45 67"))
     assert not nk.same_person(a, None, a, None)                                                       # no phone on both sides: not confirmed
     assert not nk.same_person(a, nk.phone_key("+998901234567"), a, nk.phone_key("+998901234568"))
     assert not nk.same_person("", "1", "", "1")
@@ -131,20 +139,22 @@ STRICT_SAME = [("Karimov Aziz", "Каримов Азиз"), ("Yodgor Karimov", "
                ("Майер", "Маер")]
 SOFT_ONLY = [("Ёрқин Каримов", "Эркин Каримов"), ("Ёлкина Мария", "Елкина Мария"), ("Ёркин Каримов", "Еркин Каримов"), ("Эркин Каримов", "Еркин Каримов"), ("Yodgor Karimov", "Едгор Каримов"),
              # 26.3: «Erkin» is «Эркин», not «Еркин» - a candidate with a question; «Elena» / «Елена» likewise (accepted)
-             ("Erkin", "Еркин"), ("Erkin Karimov", "Еркин Каримов"), ("Elena", "Елена")]
+             ("Erkin", "Еркин"), ("Erkin Karimov", "Еркин Каримов"), ("Elena", "Елена"),
+             # 27.6: the same for «Evgeniy» / «Ekaterina» / «Egor» (a question, not a confirmation)
+             ("Evgeniy", "Евгений"), ("Ekaterina", "Екатерина"), ("Egor", "Егор")]
 
 
 @pytest.mark.parametrize("a,b", STRICT_SAME)
 def test_k9_the_strict_key_is_equal_where_the_person_is_the_same(a, b):
-    assert nk.name_key_strict_of(a) == nk.name_key_strict_of(b) != "" and nk.name_key_of(a) == nk.name_key_of(b)
+    assert key_strict_of(a) == key_strict_of(b) != "" and key_of(a) == key_of(b)
 
 
 @pytest.mark.parametrize("a,b", SOFT_ONLY)
 def test_k10_the_soft_key_is_equal_and_the_strict_key_differs_so_the_pair_is_a_question(a, b):
-    assert nk.name_key_of(a) == nk.name_key_of(b) and nk.name_key_strict_of(a) != nk.name_key_strict_of(b)
+    assert key_of(a) == key_of(b) and key_strict_of(a) != key_strict_of(b)
     phone = nk.phone_key("+998901234567")
-    assert not nk.same_person(nk.name_key_strict_of(a), phone, nk.name_key_strict_of(b), phone)
+    assert not nk.same_person(key_strict_of(a), phone, key_strict_of(b), phone)
 
 
 def test_k11_the_parts_and_the_one_string_give_the_same_strict_key():
-    assert nk.name_key_strict("Ёлкина", "Мария") == nk.name_key_strict_of("Мария Ёлкина") != nk.name_key_strict_of("Мария Елкина")
+    assert nk.name_key_strict("Ёлкина", "Мария") == key_strict_of("Мария Ёлкина") != key_strict_of("Мария Елкина")
