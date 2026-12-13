@@ -48,9 +48,9 @@ class Settings(BaseSettings):
     db_lock_timeout_ms: int = 60_000              # READY-1: a request waits for a lock of a row / an advisory lock at most this long; 0 = off. Both are above the 30 s of nginx: whoever reaches them is lost for the human already
     thread_pool_size: int = 40                    # places of the thread pool every sync step of a request runs in (anyio's default)
     http_concurrency_limit: int = 16              # requests in work at the same time; 0 = the fuse is off (the quick rollback)
-    http_heavy_read_limit: int = 10               # ALGO-79 C2: the reads that calculate the whole centre («Оплаты»: summary, status) take at most this many of the places above; the rest is for writes and light reads (must be <= http_concurrency_limit - 4)
-    http_heavy_queue_wait_seconds: float = 12.0   # how long such a read waits in its OWN queue (outside the general one: it holds no place, no thread, no connection) before the fast 503
-    payments_index: bool = True                   # ALGO-79 C1a: the summary and the tabs of «Оплаты» (the routes only) share ONE calculation of the centre among the readers who came before it started; False = every reader works the centre out himself, as before
+    http_heavy_read_limit: int = 10               # ALGO-79 C2: the reads that calculate the whole centre («Оплаты»: summary, status, income, balances) take at most this many of the places above; the rest is for writes and light reads (clamped to http_concurrency_limit - 4)
+    http_heavy_queue_wait_seconds: float = 8.0    # how long such a read waits in its OWN queue (outside the general one: it holds no place, no thread, no connection) before the fast 503
+    payments_index: bool = True                   # ALGO-79: the summary and the tabs of «Оплаты» (the routes only) share ONE calculation of the centre among the readers who came before it started; False = every reader works the centre out himself, as before
     http_queue_wait_seconds: float = 3.0          # how long a request waits for a place before the fast 503 (the exam and diagnostic services wait 5)
 
     # ── Redis ─────────────────────────────────────────────────────────────────

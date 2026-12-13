@@ -48,7 +48,11 @@ POOL_LOG_SECONDS = 1.0
 # Outside the fuse: the probes of the container and of the balancer must answer while the fuse is full.
 EXEMPT_PATHS = frozenset({"/health/live", "/health/ready", "/health"})
 # ALGO-79 C2: the reads that calculate the whole centre (mounted at /api/v1/auth: ``payments_router`` under the prefix of ``main_v2``).
-HEAVY_READ_PATHS = frozenset({"/api/v1/auth/org/payments/summary", "/api/v1/auth/org/payments/status"})
+HEAVY_READ_PATHS = frozenset({
+    "/api/v1/auth/org/payments/summary", "/api/v1/auth/org/payments/status",       # the summary and the tabs (``payments_index`` shares their calculation)
+    "/api/v1/auth/org/payments/income", "/api/v1/auth/org/payments/balances",      # ALGO-79 stage 2: the page «Поступления» and the balances are a whole-centre calculation too (``payments_income.py``, ``payments_reports.py``)
+})
+ARRIVED_KEY = "arrived_at"                               # ``scope["state"][ARRIVED_KEY]``: ``time.monotonic()`` at which the request came to the application (the shared calculation counts its wait from it)
 HEAVY_MARGIN = 4                                         # the places the heavy reads never take: ``heavy <= L - 4`` (writes and light reads always find room)
 
 
@@ -61,9 +65,10 @@ def fuse_settings() -> Tuple[int, float]:
 def heavy_settings() -> Tuple[int, float]:
     """``(H, W_heavy)``: the places of the heavy reads and how long one waits for a place; ``H <= 0`` is off - also when the whole fuse is off."""
     s = get_settings()
-    if int(s.http_concurrency_limit) <= 0:
+    limit = int(s.http_concurrency_limit)
+    if limit <= 0:
         return 0, float(s.http_heavy_queue_wait_seconds)
-    return int(s.http_heavy_read_limit), float(s.http_heavy_queue_wait_seconds)
+    return min(int(s.http_heavy_read_limit), limit - HEAVY_MARGIN), float(s.http_heavy_queue_wait_seconds)      # the rule ``H <= L - 4`` is kept, not only warned about (<= 0: off)
 
 
 def rule_violation(limit: int, threads: int, connections: int, heavy: int = 0) -> Optional[str]:
@@ -238,6 +243,7 @@ class ConcurrencyFuse:
         heavy_gate: Optional[_Gate] = None
         waited = False
         if scope.get("method") == "GET" and scope.get("path") in HEAVY_READ_PATHS:
+            scope.setdefault("state", {})[ARRIVED_KEY] = time.monotonic()      # BEFORE any waiting: the total wait of the shared calculation (stage 2: 25 s, nginx 30 s) counts from here
             heavy_limit, heavy_wait = self._heavy_settings()
             if heavy_limit > 0:                          # ALGO-79 C2: the queue of the heavy reads, BEFORE the general one; nothing of the general gate is held while we wait here
                 heavy_gate = self._heavy_gate_for(heavy_limit)
@@ -247,27 +253,25 @@ class ConcurrencyFuse:
                     if outcome != "taken":
                         await self._refuse(send, hung_up=outcome == "hung_up")
                         return
-        try:
+        general_held = False
+        try:                                             # ONE place of exit: the heavy place (taken above) and the general one go back here, once each, in whatever way this block ends (a cancel included)
             if not gate.try_take():
                 waited = True
                 outcome = await self._wait_for_place(gate, receive, wait, buffered, _request_id_of(scope))
                 if outcome != "taken":
-                    if heavy_gate is not None:
-                        heavy_gate.release()
                     await self._refuse(send, hung_up=outcome == "hung_up")
                     return
-        except BaseException:                            # a cancel while we wait for the general place: the heavy place goes back
-            if heavy_gate is not None:
-                heavy_gate.release()
-            raise
-        entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
-        marker = _COMMITS.set([])
-        try:
-            await self.app(scope, _replaying(buffered, receive, waited), send)
+            general_held = True
+            entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
+            marker = _COMMITS.set([])
+            try:
+                await self.app(scope, _replaying(buffered, receive, waited), send)
+            finally:
+                _COMMITS.reset(marker)
+                request_watch.end(entry)
         finally:
-            _COMMITS.reset(marker)
-            request_watch.end(entry)
-            gate.release()
+            if general_held:
+                gate.release()
             if heavy_gate is not None:
                 heavy_gate.release()
 
