@@ -1,0 +1,58 @@
+"""ALGO-80 step 4, SPEC 21 (the fixes after the code check): no silent double, no silent merge of two people, no row of the file lost.
+
+World D0 as in ``test_import_questions_pg.py`` (today Wed 21.10.2026 14:00): 8-В holds Каримов Азиз with +998 90 111 22 00; 7-Б holds Ахмедов Тимур and Рашидова Малика with no phones."""
+import pytest
+
+from tests.import_q_helpers import both_q, by_kind, open_questions, preview, settle
+from tests.test_import_existing_group_pg import book, needs_pg, pairs, pg_session, w, clock  # noqa: F401
+from tests.test_import_questions_pg import live_groups, people
+
+
+def azizes(w):
+    return [s for s in people(w, "Каримов") if s.first_name == "Азиз"]
+
+pytestmark = needs_pg
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.1: the same name, different phones
+@pytest.mark.parametrize("groups", [("7-Б", "7-Б"), ("7-Б", "8-В")])
+def test_21_1_one_name_two_different_phones_is_asked_not_two_students_in_silence(w, groups):
+    data = book([], [["Новиков", "Ильдар", 7, "+998 90 123 45 67", groups[0]], ["Новиков", "Ильдар", 7, "+998 93 000 00 11", groups[1]]])
+    body = preview(w, data)
+    (q,) = body["questions"]
+    assert q["kind"] == "file_pair" and q["rows"] == [2, 3] and body["counts"]["students_pending"] == 2 and body["counts"]["students_new"] == 0
+    assert [c["text"] for c in q["compare"]] == [f"{groups[0]} · +998\u00a090\u00a0123\u00a045\u00a067", f"{groups[1]} · +998\u00a093\u00a0000\u00a000\u00a011"]
+    assert preview(w, data)["plan_token"] == body["plan_token"]
+    pv, cm, _ = both_q(w, data, by_kind(file_pair={"choice": "different"}))
+    assert len(people(w, "Новиков")) == 2 and cm["counts"]["students_new"] == 2
+    pv, cm, _ = both_q(w, book([], [["Орлов", "Руслан", 7, "+998 90 123 45 68", groups[0]], ["Орлов", "Руслан", 7, "+998 93 000 00 22", groups[1]]]), by_kind(file_pair={"choice": "same"}))
+    assert len(people(w, "Орлов")) == 1 and cm["counts"]["students_new"] == 1
+    if groups[0] == groups[1]:
+        assert pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")] and live_groups(w, "Орлов") == ["7-Б"]
+    else:
+        assert live_groups(w, "Орлов") == ["7-Б", "8-В"]
+
+
+def test_21_1_equal_phones_stay_one_student_without_a_question(w):
+    data = book([], [["Новиков", "Ильдар", 7, "+998 90 123 45 67", "7-Б"], ["Новиков", "Ильдар", 7, "90 123 45 67", "8-В"]])
+    pv, cm, _ = both_q(w, data, by_kind())
+    assert pv["questions"] == [] and len(people(w, "Новиков")) == 1 and live_groups(w, "Новиков") == ["7-Б", "8-В"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.2: the row without a phone BEFORE the confirmed row
+def test_21_2_a_row_without_a_phone_above_the_confirmed_row_of_the_same_group_is_asked_not_a_silent_new_student(w):
+    data = book([], [["Каримов", "Азиз", 8, None, "8-В"], ["Каримов", "Азиз", 8, "90 111 22 00", "8-В"]])
+    body = preview(w, data)
+    (q,) = body["questions"]
+    assert q["kind"] == "file_pair" and q["rows"] == [2, 3] and body["counts"]["students_new"] == 0 and body["counts"]["students_pending"] == 1
+    assert len(azizes(w)) == 1
+    pv, cm, _ = both_q(w, data, by_kind(file_pair={"choice": "same"}))      # the same student: the row without a phone is a repeat
+    assert len(azizes(w)) == 1 and (2, "DUPLICATE_IN_FILE") in pairs(cm["skipped"]) and cm["counts"]["students_new"] == 0
+    pv, cm, _ = both_q(w, data, by_kind(file_pair={"choice": "different"}))      # another student of the same name: a card of his own
+    assert len(azizes(w)) == 2 and cm["counts"]["students_new"] == 1
+
+
+def test_21_2_the_same_in_the_other_order_is_asked_the_same(w):
+    data = book([], [["Каримов", "Азиз", 8, "90 111 22 00", "8-В"], ["Каримов", "Азиз", 8, None, "8-В"]])
+    (q,) = preview(w, data)["questions"]
+    assert q["kind"] == "file_pair" and q["rows"] == [2, 3]
