@@ -116,15 +116,27 @@ def count(w):
     return w.db.query(Student).filter_by(org_id=w.org.id).count()
 
 
-def test_n11_a_name_that_is_there_is_refused_without_the_confirmation_and_nothing_is_created(w):
+def test_n11_a_name_alone_does_not_stop_the_creation_and_leaves_no_line_in_the_journal(w):
+    """23.1: a new student comes to the centre and the flow is not slowed down: the same name with another phone (or Latin, or no phone) is created at once."""
     before = count(w)
     r = create(w)
+    assert r.status_code == 201 and count(w) == before + 1
+    w.db.expire_all()
+    assert w.db.query(StudentAudit).filter_by(student_id=r.json()["id"]).count() == 0
+    latin = create(w, first_name="Jamshid", last_name="Karimov", student_phone="+998 91 000 00 01")
+    assert latin.status_code == 201 and count(w) == before + 2 and w.db.query(StudentAudit).filter_by(student_id=latin.json()["id"]).count() == 0
+    assert matches(w, full_name="Джамшид Каримов", phone="").json()["candidates"] != []      # the hint of the page still sees them
+
+
+def test_n11_the_full_match_is_refused_without_the_confirmation_and_nothing_is_created(w):
+    before = count(w)
+    r = create(w, student_phone="90 123 45 67")
     assert r.status_code == 409
     detail = r.json()["detail"]
-    assert detail["code"] == "STUDENT_NAME_MATCH" and detail["exact"] is False
+    assert detail["code"] == "STUDENT_NAME_MATCH" and detail["exact"] is True
     assert [c["full_name"] for c in detail["candidates"]] == ["Каримов Джамшид"] and detail["candidates"][0]["groups"] == ["Математика 8"]
     assert count(w) == before
-    latin = create(w, first_name="Jamshid", last_name="Karimov")      # the same name in Latin: the same refusal
+    latin = create(w, first_name="Jamshid", last_name="Karimov", student_phone="+998 90 123 45 67")      # the same name in Latin and the same phone: the same refusal
     assert latin.status_code == 409 and count(w) == before
 
 
@@ -135,14 +147,14 @@ def test_n12_the_exact_match_says_so(w):
 
 def test_n13_the_confirmation_creates_the_student_with_the_author_and_a_line_in_the_journal(w):
     before = count(w)
-    r = create(w, confirm_other=True)
+    r = create(w, student_phone="90 123 45 67", confirm_other=True)
     assert r.status_code == 201 and count(w) == before + 1
     w.db.expire_all()
     student = w.db.get(Student, r.json()["id"])
     assert student.created_by == w.admin.id
     (row,) = w.db.query(StudentAudit).filter_by(student_id=student.id).all()
     assert (row.action, row.changes, row.actor_id, row.actor_role) == ("created_name_match", {"note": NOTE}, w.admin.id, "admin")
-    again = create(w, who="owner", confirm_other=True)      # a second namesake: the owner is the author, the owner's role in the journal
+    again = create(w, who="owner", student_phone="90 123 45 67", confirm_other=True)      # a second namesake: the owner is the author, the owner's role in the journal
     assert again.status_code == 201
     assert w.db.query(StudentAudit).filter_by(student_id=again.json()["id"]).one().actor_role == "owner"
 

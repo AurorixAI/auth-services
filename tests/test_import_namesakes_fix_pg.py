@@ -101,7 +101,9 @@ def test_21_5_the_page_new_student_does_not_call_the_soft_equal_name_exact(w):
         body = client(w, "admin").get("/api/v1/auth/org/students/matches", params={"full_name": name, "phone": "90 777 66 55"}).json()
         assert [c["full_name"] for c in body["candidates"]] == ["Ёлкина Мария"] and body["exact"] is exact, (name, body["exact"])
     created = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Елкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
-    assert created.status_code == 409 and created.json()["detail"]["exact"] is False
+    assert created.status_code == 201      # 23.1: the soft-equal name with the same phone is not a full match - the page does not stop
+    again = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Ёлкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
+    assert again.status_code == 409 and again.json()["detail"]["exact"] is True      # the same letters and the same phone: stopped
 
 
 # ------------------------------------------------------------------------------------------------------------------ 21.6: a lesson, a seat or the archive do not change the ids and the token
