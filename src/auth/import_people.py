@@ -483,30 +483,49 @@ class Resolver:
 
     # ------------------------------------------------------------------------------------------------------------------ phase 2: the same name inside the file
     def _pools(self) -> None:
-        """SPEC 16.3 Г and 20.5 в/г: rows that became a NEW student and carry the same name are one person when their phones are equal and not empty; a row without a phone cannot be told from them -
-        one question for the whole set (the answer is a partition of the rows into students).  A second row of a name in the group where an earlier row is already an existing student asks the same question."""
+        """SPEC 16.3 Г, 20.5 в/г, 26.1: ONE set per SOFT key of the name - every row that became a NEW student, whatever its group - and the ANCHORS: one per group, the row that already holds the student of the centre
+        in the group of a second row of the name (that second row is a repeat of him or another student).  Rows with equal non-empty phones (and the same strict name) are ONE student without a question; anything else
+        that may be one person - two rows without phones, different phones, a second row against its anchor - is asked in ONE ``file_pair`` question that holds all of the set, anchors included (the answer is a partition).
+        An anchor and a row can be one person only when the row is a second row of THE group of the anchor (a row of another group answered «another student» about the same student of the centre, 26.1)."""
         self.pairs: List[Dict[str, Any]] = []
-        pools: Dict[Tuple[str, str], List[Row]] = defaultdict(list)
-        anchored = {(st.fio, st.gkey) for st in self.rows if st.kind == Kind.NEW and st.leftover}      # a name with a second row in a group of the file: its rows are asked with the row that holds the student
+        pools: Dict[str, List[Row]] = defaultdict(list)
         for st in self.rows:
             if st.kind == Kind.NEW:
-                pools[(st.fio, st.gkey) if (st.fio, st.gkey) in anchored else (st.fio, "")].append(st)
-        for (fio, _gkey), rows in pools.items():
-            anchor = next((st.anchor_hint for st in rows if st.leftover and st.anchor_hint is not None and st.anchor_hint.student is not None and st.anchor_hint.kind != Kind.NEW), None)
-            entities: List[List[Row]] = [[anchor]] if anchor is not None else []
-            by_pk: Dict[Tuple[str, str], List[Row]] = {(anchor.pk, anchor.fio_strict): entities[0]} if anchor is not None and anchor.pk is not None else {}      # 21.5: one phone joins rows of ONE strict name only
+                pools[st.fio].append(st)
+        for fio, rows in pools.items():
+            anchors: Dict[str, Row] = {}
             for st in rows:
+                hint = st.anchor_hint
+                if st.leftover and hint is not None and hint.student is not None and hint.kind != Kind.NEW:
+                    anchors.setdefault(st.gkey, hint)
+            anchor_entity: Dict[str, List[Row]] = {gkey: [a] for gkey, a in anchors.items()}
+            by_anchor_pk: Dict[Tuple[str, str, str], List[Row]] = {(gkey, a.pk, a.fio_strict): anchor_entity[gkey] for gkey, a in anchors.items() if a.pk is not None}      # the equal phone of a second row of the group of an anchor
+            free: List[List[Row]] = []
+            by_pk: Dict[Tuple[str, str], List[Row]] = {}      # 21.5: one phone joins rows of ONE strict name only
+            for st in rows:
+                if st.leftover and st.pk is not None and (st.gkey, st.pk, st.fio_strict) in by_anchor_pk:
+                    by_anchor_pk[(st.gkey, st.pk, st.fio_strict)].append(st)
+                    continue
                 if st.pk is not None and (st.pk, st.fio_strict) in by_pk:
                     by_pk[(st.pk, st.fio_strict)].append(st)
                     continue
-                entities.append([st])
+                free.append([st])
                 if st.pk is not None:
-                    by_pk[(st.pk, st.fio_strict)] = entities[-1]
-            if len(entities) >= 2:      # 21.1: two students of one name in the file are never told apart or joined in silence - equal phones are ONE student, anything else is asked
-                self._pair_question(fio, entities, anchor)
+                    by_pk[(st.pk, st.fio_strict)] = free[-1]
+            attached = [gkey for gkey in anchors if any(self._joins_anchor(e, gkey) for e in free)]      # an anchor with no row that may be him is not part of the question
+            if len(free) >= 2 or attached:      # 21.1: two students of one name in the file are never told apart or joined in silence
+                self._pair_question(fio, [anchor_entity[g] for g in attached] + free, {anchors[g].row for g in attached})
             else:
-                for e in entities:
-                    self._person(e, anchor if anchor is not None and e[0] is anchor else None)
+                for e in free:
+                    self._person(e, None)
+            for gkey, e in anchor_entity.items():
+                if gkey not in attached and len(e) > 1:      # rows of the same name and the same phone as an anchor that is not asked about: his repeats
+                    self._person(e, anchors[gkey])
+
+    @staticmethod
+    def _joins_anchor(entity: List[Row], gkey: str) -> bool:
+        """The rows of an entity may be the student held by the anchor of the group ``gkey`` only when each is a second row of the name in THAT group."""
+        return all(r.leftover and r.gkey == gkey for r in entity)
 
     @staticmethod
     def _person(entity: List[Row], anchor: Optional[Row]) -> None:
@@ -518,10 +537,11 @@ class Resolver:
             r.person = f"p{rows[0].row}"
             r.anchor = anchor
 
-    def _pair_question(self, fio: str, entities: List[List[Row]], anchor: Optional[Row]) -> None:
+    def _pair_question(self, fio: str, entities: List[List[Row]], anchors: Set[int]) -> None:
         reps = [e[0] for e in entities]
         qrows = sorted(r.row for r in reps)
-        qid = hid(self.file_hash, FILE_PAIR, fio, [[r.row, r.gkey, r.pk or "", str(r.student.id) if r is anchor and r.student is not None else ""] for r in reps], self.today.isoformat())
+        qid = hid(self.file_hash, FILE_PAIR, fio, [[r.row, r.gkey, r.pk or "", str(r.student.id) if r.row in anchors and r.student is not None else ""] for r in reps], self.today.isoformat())
+        by_row = {e[0].row: e for e in entities}
         ans = self.answer(qid)
         partition = None
         if ans is not None:
@@ -529,20 +549,29 @@ class Resolver:
             if partition is None and ans.choice in ("same", "different") and len(qrows) == 2:
                 partition = [qrows] if ans.choice == "same" else [[r] for r in qrows]
             flat = sorted(r for part in (partition or []) for r in part)
-            if partition is None or flat != qrows or any(not part for part in partition):
+            if partition is None or flat != qrows or any(not part for part in partition) or not all(self._part_holds(part, by_row, anchors) for part in partition):
                 self.out.stale = self.out.stale or partition is not None or bool(ans.choice)
                 partition = None
-        self.pairs.append({"id": qid, "reps": reps, "partition": partition, "anchor": anchor})
+        self.pairs.append({"id": qid, "reps": reps, "partition": partition, "anchors": anchors, "by_row": by_row})
         if partition is None:
             for e in entities:
                 for r in e:
-                    if r is not anchor:
+                    if r.row not in anchors:
                         r.kind = Kind.PERSON_PENDING
             return
-        by_row = {e[0].row: e for e in entities}
         for part in partition:
-            entity = [r for row in part for r in by_row[row]]
-            self._person(entity, anchor if anchor is not None and anchor.row in part else None)
+            held = next((by_row[row][0] for row in part if row in anchors), None)
+            self._person([r for row in part for r in by_row[row]], held)
+
+    def _part_holds(self, part: List[int], by_row: Dict[int, List[Row]], anchors: Set[int]) -> bool:
+        """26.1: a student of the centre is one person with at most ONE anchor, and only with the second rows of the name of THE group of that anchor."""
+        held = [row for row in part if row in anchors]
+        if len(held) > 1:
+            return False
+        if held:
+            gkey = by_row[held[0]][0].gkey
+            return all(self._joins_anchor(by_row[row], gkey) for row in part if row != held[0])
+        return True
 
     # ------------------------------------------------------------------------------------------------------------------ phase 3: what happens to each row
     def _skip(self, st: Row, code: str, **ctx: Any) -> None:
@@ -812,8 +841,9 @@ class Resolver:
         else:
             choices = []
             for i, r in enumerate(reps[1:], start=1):
-                options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]]
-                options.insert(1, QuestionRowOption(key="other", label="Другой ученик", joins_row=None))
+                options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]
+                           if self._part_holds(sorted((p.row, r.row)), info["by_row"], info["anchors"])]      # 26.1: a student of the centre of one group is not offered as «the same» to a row of another group
+                options.insert(min(1, len(options)), QuestionRowOption(key="other", label="Другой ученик", joins_row=None))
                 choices.append(QuestionRowChoice(row=r.row, label=f"Строка {r.row}", options=options))
             q = Question(id=info["id"], kind=FILE_PAIR, rows=[r.row for r in reps], title=title, question="Это один и тот же ученик?", compare=compare, options=[], row_choices=choices,
                          summary={"partition": f"{full} — {qt.partition_text(partition)}" if partition else f"{full} — разбейте строки на учеников"})
