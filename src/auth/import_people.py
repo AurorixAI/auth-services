@@ -305,6 +305,11 @@ class Resolver:
             if st.group is not None:
                 eligible = [c for c in live if self.in_group(c, st) and (st.pk is None or phone_key(c.student_phone) is None)]
             free = [c for c in eligible if c.id not in consumed[st.group.id]] if eligible else []
+            rivals = sum(1 for o in unsure if o.group is st.group and o.fio == st.fio)      # the rows of the file that compete for the students of this name in this group
+            if len(free) >= 2 and rivals < len(free):      # 27.3: more students of the centre of this name in the group than rows, nothing tells them apart: the person chooses (never «the first by date»); with as many rows as students each row answers ONE of them and the outcome does not depend on who is who (a repeat of the same file asks nothing)
+                st.card_cands = live
+                self._card(st)
+                continue
             if free:
                 pick = free[0]
                 consumed[st.group.id].add(pick.id)
