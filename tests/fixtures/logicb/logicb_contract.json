@@ -3631,27 +3631,6 @@
         "title": "OrgStatsOut",
         "type": "object"
       },
-      "PhoneSharedStudent": {
-        "properties": {
-          "full_name": {
-            "title": "Full Name",
-            "type": "string"
-          },
-          "groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Groups",
-            "type": "array"
-          }
-        },
-        "required": [
-          "full_name",
-          "groups"
-        ],
-        "title": "PhoneSharedStudent",
-        "type": "object"
-      },
       "Presumed": {
         "description": "A row «counted as the same student» without a question: the student is already in the group of the row and a phone is missing on a side.",
         "properties": {
@@ -5310,106 +5289,6 @@
           "student_phone"
         ],
         "title": "StudentCreateRequest",
-        "type": "object"
-      },
-      "StudentMatchCandidate": {
-        "properties": {
-          "archived": {
-            "default": false,
-            "title": "Archived",
-            "type": "boolean"
-          },
-          "archived_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived Group"
-          },
-          "class_level": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Class Level"
-          },
-          "created_on": {
-            "title": "Created On",
-            "type": "string"
-          },
-          "full_name": {
-            "title": "Full Name",
-            "type": "string"
-          },
-          "groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Groups",
-            "type": "array"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "phone_match": {
-            "default": false,
-            "title": "Phone Match",
-            "type": "boolean"
-          },
-          "student_id": {
-            "title": "Student Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "student_id",
-          "full_name",
-          "groups",
-          "created_on"
-        ],
-        "title": "StudentMatchCandidate",
-        "type": "object"
-      },
-      "StudentMatchesOut": {
-        "description": "``GET /org/students/matches?full_name=&phone=`` (17.1): the candidates by the key of the name; ``exact`` = a candidate whose name AND phone match; ``phone_shared`` = students with ANOTHER name and the same phone.",
-        "properties": {
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/StudentMatchCandidate"
-            },
-            "title": "Candidates",
-            "type": "array"
-          },
-          "exact": {
-            "default": false,
-            "title": "Exact",
-            "type": "boolean"
-          },
-          "phone_shared": {
-            "items": {
-              "$ref": "#/components/schemas/PhoneSharedStudent"
-            },
-            "title": "Phone Shared",
-            "type": "array"
-          }
-        },
-        "title": "StudentMatchesOut",
         "type": "object"
       },
       "StudentResponseB": {
@@ -7819,66 +7698,6 @@
           }
         ],
         "summary": "Create Student",
-        "tags": [
-          "Authentication"
-        ]
-      }
-    },
-    "/org/students/matches": {
-      "get": {
-        "description": "The students of the centre that carry the typed name (and the phone): the page «Новый ученик» asks it before creating (SPEC 17.1).",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "full_name",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 210,
-              "title": "Full Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "phone",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 30,
-              "title": "Phone",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudentMatchesOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Student Matches",
         "tags": [
           "Authentication"
         ]
