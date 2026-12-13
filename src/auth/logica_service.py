@@ -495,51 +495,51 @@ class PauseService(_Base):
                 raise PauseLessonInProgress("Сейчас идёт урок группы: поставить паузу можно после его завершения или отмены")
             raise PauseLessonInProgress(f"Урок группы {date.fromisoformat(going[0]).strftime('%d.%m')} начат и не завершён: сначала завершите или отмените его, потом ставьте паузу")
 
-    def _assert_days_open(self, org_id: str, membership: StudentGroup, days: Set[date], today: date) -> None:
-        """Money-1 A1 (was: «not older than 30 days»): the days of a pause that were / will be changed must not lie in a month of a teacher of this group that a saved sheet has closed
-        (``closed_period.py``) - a pause takes the lessons of those days off the pay of the teacher.  Days that have not come yet touch no sheet."""
-        past = sorted(d for d in days if d <= today)
-        if not past:
-            return
-        group = self.db.get(Group, membership.group_id)
-        if group is None:
-            return
-        periods = ClosedPeriods.of(self.db, org_id)
-        if not periods.months_with_closed():
-            return
-        try:
-            periods.assert_range_open(group_teacher_ids(self.db, group, past[0], past[-1]), past[0], past[-1], "паузу")
-        except OpsError as exc:
-            raise PauseLocked(exc.message, **exc.extra) from exc
-
-    def _assert_moved_open(self, org_id: str, moved: "_Moved", own_group: UUID, days: Set[date], today: date) -> None:
-        """ALGO-77 В9: a pause of one participation moves the sums of the OTHER participations of the student (in the mode «Пакеты» the lesson of the day he left Б becomes the lesson of А).  With the payroll basis «за оплаченные
-        уроки» whether that lesson is PAID is the pay of the teacher of А: a month of that teacher that a saved sheet has closed must not change under it, so the closed months of the groups whose sums MOVED are judged like the ones of the
-        group of the pause.  With «за все проведённые» the pay does not read the money of the student: no refusal (it would be false).  Days that have not come yet touch no sheet."""
-        groups = {UUID(str(x["group_id"])) for x in (*moved.new_debts, *moved.advance_drops, *moved.gains)} - {own_group}
-        past = sorted(d for d in days if d <= today)
-        if not groups or not past:
-            return
-        periods = ClosedPeriods.of(self.db, org_id)
-        if not periods.months_with_closed():
-            return
-        from .payroll_service import PayrollService
-
-        payroll = PayrollService(self.db)
-        by_month: Dict[date, List[date]] = {}
-        for d in past:
-            by_month.setdefault(date(d.year, d.month, 1), []).append(d)
-        for month, in_month in by_month.items():
-            if payroll.basis_at(org_id, month) != BASIS_PAID:
+    def _assert_groups_open(self, org_id: str, days_by_group: Dict[UUID, Set[date]], today: date, *, moved: bool) -> None:
+        """ONE check of the closed months for a pause (Money-1 A1, ALGO-77 В9, ALGO-72 Д1): ``{group: the days}`` - the months of the teachers of that group that a saved sheet has closed (``closed_period.py``) must not be touched
+        on those days; days that have not come yet touch no sheet.  The group of the pause: the days of the pause that were / will be changed (a pause takes the lessons of those days off the pay of its teachers), every basis.
+        ``moved`` (the OTHER groups of the student): the days where their counted days really CHANGED (in the mode «Пакеты» the lesson of the day he left Б becomes the lesson of А), and only in the months whose payroll basis is
+        «за оплаченные уроки» (whether that lesson is PAID is the pay of the teacher of А; with «за все проведённые» the pay does not read the money of the student: a refusal would be false).  The sentence of the refusal names the lesson
+        that goes to the group."""
+        periods, payroll = None, None
+        for group_id in sorted(days_by_group, key=str):
+            past = sorted(d for d in days_by_group[group_id] if d <= today)
+            if not past:
                 continue
-            for group_id in sorted(groups, key=str):
-                group = self.db.get(Group, group_id)
-                if group is None:
-                    continue
+            if periods is None:
+                periods = ClosedPeriods.of(self.db, org_id)
+            if not periods.months_with_closed():
+                return
+            group = self.db.get(Group, group_id)
+            if group is None:
+                continue
+            if not moved:
+                spans = [past]
+            else:
+                if payroll is None:
+                    from .payroll_service import PayrollService
+
+                    payroll = PayrollService(self.db)
+                by_month: Dict[date, List[date]] = {}
+                for d in past:
+                    by_month.setdefault(date(d.year, d.month, 1), []).append(d)
+                spans = [in_month for month, in_month in by_month.items() if payroll.basis_at(org_id, month) == BASIS_PAID]
+            for span in spans:
                 try:
-                    periods.assert_range_open(group_teacher_ids(self.db, group, in_month[0], in_month[-1]), in_month[0], in_month[-1], "паузу")
+                    periods.assert_range_open(group_teacher_ids(self.db, group, span[0], span[-1]), span[0], span[-1], "паузу")
                 except OpsError as exc:
-                    raise PauseLocked(exc.message, **exc.extra) from exc
+                    message = exc.message
+                    if moved:
+                        message = f"{message} Урок {', '.join(d.strftime('%d.%m') for d in span)} переходит в группу «{group.name}»."
+                    raise PauseLocked(message, **exc.extra) from exc
+
+    def _assert_days_open(self, org_id: str, membership: StudentGroup, days: Set[date], today: date) -> None:
+        """The days of a pause that were / will be changed, in the group of the pause (see ``_assert_groups_open``)."""
+        self._assert_groups_open(org_id, {membership.group_id: days}, today, moved=False)
+
+    def _assert_moved_open(self, org_id: str, moved: "_Moved", today: date) -> None:
+        """ALGO-77 В9 / ALGO-72 Д1: the OTHER groups whose counted days a pause changed, judged on those days (``moved.days_changed``, see ``_assert_groups_open``)."""
+        self._assert_groups_open(org_id, moved.days_changed, today, moved=True)
 
     def _lessons(self, membership: StudentGroup, first: date, last: date) -> Tuple[List[Tuple[date, Optional[str]]], List[Tuple[date, str]]]:
         """``(excluded, attended)``: the lessons of the group inside the pause where the student has a mark."""
@@ -583,6 +583,12 @@ class PauseService(_Base):
                 name = self.db.get(Group, entry.membership.group_id).name
                 raise PauseBreaksRefund(f"Из группы «{name}» уже возвращены деньги: без этого изменения паузы их стало бы меньше. Сначала отмените возврат в группе «{name}»")
         moved = self.pay._moved_by_correction(was, now, own)
+        for m, entry in now.items():          # ALGO-77 Д1: the days where the account of another group COUNTS something else than before - the days a closed month of its teacher is judged by (not the days of the pause)
+            if m != own and m in was:
+                counted = lambda e: {d for s in e.ledger.segments for d in s.days}      # noqa: E731
+                changed = counted(was[m]) ^ counted(entry)
+                if changed:
+                    moved.days_changed.setdefault(entry.membership.group_id, set()).update(changed)
         text = "; ".join(t for t in (payments_texts.new_debts_text(moved.new_debts, done=done, advance_drops=moved.advance_drops), payments_texts.other_gains_text(moved.gains, done=done)) if t)
         return moved, text
 
@@ -643,7 +649,7 @@ class PauseService(_Base):
             self.db.flush()
             self._close_excuses(membership, row.first_day, row.last_day, actor_id)
             others = self._others(org_id, family, was, membership.id, done=not dry_run)
-            self._assert_moved_open(org_id, others[0], membership.group_id, _days(body.first_day, body.last_day), today)
+            self._assert_moved_open(org_id, others[0], today)
             after = self.pay._entry_of(org_id, membership_id, today).ledger
             if not dry_run:
                 self._audit(org_id, membership, actor_id, actor_role, AUDIT_PAUSE_SET, {
@@ -780,7 +786,7 @@ class PauseService(_Base):
             self.db.flush()
             self._close_excuses(membership, first, last, actor_id)       # newly covered days only change anything; closed ones stay closed
             others = self._others(org_id, family, was, membership.id, done=not dry_run)
-            self._assert_moved_open(org_id, others[0], membership.group_id, _days(first, last) ^ _days(old[0], old[1]), today)
+            self._assert_moved_open(org_id, others[0], today)
             after = self.pay._entry_of(org_id, row.membership_id, today).ledger
             self.pay._family_check(org_id, [row.membership_id])
             if after.charged > before.charged and bl.F_OUTFLOW_EXCEEDS in after.flags:
@@ -816,7 +822,7 @@ class PauseService(_Base):
             row.voided_at, row.voided_by, row.void_reason = _utcnow(), UUID(str(actor_id)), reason
             self.db.flush()
             moved, text = self._others(org_id, family, was, membership.id, done=not dry_run)
-            self._assert_moved_open(org_id, moved, membership.group_id, _days(row.first_day, row.last_day), today)
+            self._assert_moved_open(org_id, moved, today)
             after = self.pay._entry_of(org_id, row.membership_id, today).ledger
             self.pay._family_check(org_id, [row.membership_id])
             rows, later = pv.pause_charge_rows(before, after, today, _days(row.first_day, row.last_day), money=money, membership_id=membership.id, regimes=was[membership.id].inp.regimes)

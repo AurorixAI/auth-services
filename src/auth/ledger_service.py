@@ -1233,6 +1233,8 @@ class LedgerLoader:
     def pause_days_of(self, mid: UUID) -> Set[date]:
         """THE one answer «which days of this participation are days of its live pause», for a participation loaded as facts (``pauses``) and for one that is only the OTHER participation of a student (``other_pauses``).  ``_holds_day`` and
         ``load_marks`` ask it: the day he left a group that was on a pause that day belongs to nobody, and every reader (the list, the window, the record, the night portions) must say the same."""
+        if mid not in self._loaded:
+            self._load_other_pauses([mid])          # ALGO-72 Д3: a participation nobody read is READ, not answered «no pauses» (a no-op for one that was read)
         pauses = self.pauses.get(mid, []) if mid in self._loaded else self.other_pauses.get(mid, [])
         return {d for p in pauses for d in _days(p.first_day, p.last_day)}
 
@@ -1340,6 +1342,7 @@ class LedgerLoader:
             return
         members = [(m, None, g) for m, g in pairs if m.id in wanted]
         days = [d for ds in wanted.values() for d in ds]
+        self._load_other_pauses(list(wanted))          # ALGO-72 Д3: the pauses of a participation that is neither loaded as facts nor read yet (the table of openings loads marks alone) are read here, ONE query for all of them
         skip = {mid: paused for mid in wanted if (paused := self.pause_days_of(mid))}
         detail: Dict[UUID, List[tuple]] = {}
         PaymentService(self.db)._counted_lesson_dates(self.org_id, members, since=min(days), until=max(days), detail_out=detail, exclude_days=skip, only_days=set(days))

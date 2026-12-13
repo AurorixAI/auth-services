@@ -488,6 +488,7 @@ class _Moved:
     debt_after: int
     advance_before: int
     advance_after: int
+    days_changed: Dict[Any, set] = field(default_factory=dict)  # ALGO-77 Д1 (a pause, ``LogicaService._others``): {group id: the days the counted days of that group's account CHANGED on} - the days a closed month is judged by
     gains: List[Dict[str, Any]] = field(default_factory=list)  # Money-2 T7: the OTHER groups whose account GROWS (a restored payment brings a transferred sum back): [{membership_id, group_id, group_name, debt_fell, debt, advance_grew, advance}]
 
     def audit_fields(self) -> Dict[str, Any]:
@@ -545,6 +546,7 @@ class PaymentService:
         before = self.get_settings(org_id)
         return self._regime_differs(self._regime_fields(before), self._regime_fields(self._wanted_settings(before, changes)))
 
+    @deadlock_guard          # ALGO-72 А15: the branch without the check of the money handed out had no answer for a deadlock (the centre row FOR UPDATE meets a batch of openings): 409 «повторите», never 500
     def update_settings(
         self, org_id: str, actor_id: str, patch: PaymentSettingsUpdate, *, dry_run: bool = False
     ) -> PaymentSettingsChanged:
@@ -1184,8 +1186,7 @@ class PaymentService:
         fake = [SimpleNamespace(membership=SimpleNamespace(id=r[0]), student=SimpleNamespace(id=r[1], last_name=r[2], first_name=r[3]), group=SimpleNamespace(name=r[4])) for r in rows]
         fake.sort(key=self._sort_key(ps.BUCKET_ALL, False))
         page = [e.membership.id for e in fake[offset : offset + limit]]
-        students = {e.student.id for e in fake[offset : offset + limit]}
-        entries = loader.run(page, also=[e.membership.id for e in fake if e.student.id in students])      # READY1-FIX-B 12.1: the pauses of the OTHER participations of the student (``_load_left_days`` -> ``_holds_day``) are read as the full way reads them, in one call
+        entries = loader.run(page)          # the pauses of the OTHER participations of the student are read by the loader itself (``_load_other_pauses``, ALGO-77): no second list of ids (ALGO-72 Д3)
         if loader.chain_cut:
             return None
         return PaymentStatusPage(

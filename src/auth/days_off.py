@@ -544,7 +544,17 @@ class DaysOffService:
         duplicated).  Each lesson is its own (usual) cancellation and commit: a lesson that was started a second ago, or one an exam is attached to, lands in ``blocked``
         and the others go on; when exam-service does not answer the loop stops and the rest waits in ``blocked`` for ``apply``."""
         self._check_range(req)
-        row = self._live_row(org_id, actor_id, req)
+        from sqlalchemy.exc import OperationalError
+
+        from .payments_service import CONCURRENT_EDIT_MESSAGE, is_deadlock
+
+        try:
+            row = self._live_row(org_id, actor_id, req)
+        except OperationalError as exc:          # ALGO-72 А15: the lock of the centre met a deadlock (a batch of openings, a change of the settings): 409 «повторите», never 500; any other failure goes on as before
+            if not is_deadlock(exc):
+                raise
+            self.db.rollback()
+            raise conflict("CONCURRENT_EDIT", CONCURRENT_EDIT_MESSAGE) from exc
         return self._apply(org_id, actor_id, row.id)
 
     def _live_row(self, org_id: str, actor_id: str, req: DayOffRequest) -> OrgDayOff:
