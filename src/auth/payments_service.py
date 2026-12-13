@@ -24,6 +24,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import sys
 import time
 from types import SimpleNamespace
 from dataclasses import dataclass, field, replace
@@ -1043,12 +1044,13 @@ class PaymentService:
 
     # -------------------------------------------------------------- reading
 
-    def summary(self, org_id: str, *, use_cache: bool = False, use_index: bool = False) -> PaymentsSummary:
+    def summary(self, org_id: str, *, use_cache: bool = False, use_index: bool = False, fresh: bool = False, arrived_at: Optional[float] = None) -> PaymentsSummary:
         """The counters of the menu and of the banner.  ``use_cache=True`` is for the GET of the summary ONLY (the router): a stored answer is served while the generations (Redis) and the
         business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3).
-        ``use_index=True`` (ALGO-79 C1a, the router only, flag ``PAYMENTS_INDEX``): the readers who come before a calculation starts share ONE calculation of the centre (``payments_index``); no cache then."""
+        ``use_index=True`` (ALGO-79, the router only, flag ``PAYMENTS_INDEX``): the readers who come before a calculation starts share ONE calculation of the centre, and its result is kept while nothing is
+        written (``payments_index``); no old cache then.  ``fresh=True``: the reader has just written himself - never a kept result.  ``arrived_at``: ``time.monotonic()`` of the arrival of the request."""
         if use_index:
-            return self._indexed(org_id).summary.model_copy()
+            return self._indexed(org_id, fresh, arrived_at).summary.model_copy()
         today = ps.business_today()      # ONE call of the clock: the day of the key and the ``today`` of the calculation
         token = lg.read_token(org_id, today.isoformat()) if use_cache and SUMMARY_TTL_SECONDS > 0 else None      # BEFORE the calculation: a write that lands meanwhile moves the counters past this token
         if token is not None:
@@ -1204,11 +1206,14 @@ class PaymentService:
         age: Optional[str],
         left_only: bool = False,
         use_index: bool = False,
+        fresh: bool = False,
+        arrived_at: Optional[float] = None,
     ) -> PaymentStatusPage:
         """``use_index=True`` (ALGO-79 C1a, the router only, flag ``PAYMENTS_INDEX``): the list is a slice of the ONE calculation of the centre the readers share (``payments_index``); a request of one group reads the
         group alone (one load of the scope ``all``: the tab and the six counters of the group come from the same load).  The default is the old way, unchanged (the reference of the tests)."""
         if use_index:
-            return self._status_page_indexed(org_id, bucket=bucket, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only)
+            return self._status_page_indexed(org_id, bucket=bucket, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
+                                             fresh=fresh, arrived_at=arrived_at)
         if LIGHT_STATUS_PAGE and bucket == ps.BUCKET_ALL and sort != "debt" and age is None and not left_only:
             light = self._status_page_light(org_id, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset)
             if light is not None:
@@ -1239,10 +1244,11 @@ class PaymentService:
 
     # ---------------------------------------------------- the index (ALGO-79 C1a)
 
-    def _indexed(self, org_id: str) -> pi.CentreResult:
-        """The result of a calculation of the centre that starts after THIS call (``pi.COALESCER``: one calculation for all the readers who came before it started)."""
+    def _indexed(self, org_id: str, fresh: bool = False, arrived_at: Optional[float] = None) -> pi.CentreResult:
+        """The kept result of the centre when nothing was written since (never for ``fresh``), else the result of a calculation that starts after THIS call (``pi.COALESCER``: one calculation for all the
+        readers who came before it started)."""
         bind = self.db.get_bind()
-        return pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at))
+        return pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at), fresh=fresh, arrived_at=arrived_at)
 
     @staticmethod
     def _lead(bind: Any, org_id: str, at: Any) -> pi.CentreResult:
@@ -1268,20 +1274,34 @@ class PaymentService:
         summary = self._summary_of(entries, loader, org_id)
         return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=self._index_rows(entries), settings=loader.settings)
 
+    INDEX_CHUNK = 400      # rows worked into their pydantic form at once (whole groups: the forecast of a package reads the schedule of a group once per run)
+
     def _index_rows(self, entries: Sequence[ls.MembershipLedger]) -> Tuple[pi.IndexRow, ...]:
-        rows = self._rows(entries)
-        keys = self._sort_keys()
-        return tuple(
-            pi.IndexRow(
-                row=row, membership_id=row.membership_id, student_id=row.student_id, teacher_id=row.teacher_id, tracked=self._is_tracked_entry(e), status=e.ledger.status.status,
-                tabs=frozenset(tab for tab in pi.ROW_TABS if pv.in_tab(e, tab)), closed=pv.is_closed(e), debt=e.due.debt_amount, due=e.due.due_amount, advance=e.ledger.advance,
-                advance_words=pv.tab_words(e, pv.BUCKET_ADVANCE), keys={kind: key(e) for kind, key in keys.items()},
-            )
-            for e, row in zip(entries, rows)
-        )
+        """The compact rows of ``entries``: the pydantic rows are made a chunk at a time and turned into their JSON bytes at once, so the full set of them never lives together with the calculation."""
+        count = len(entries)
+        ranks = pi.ranks_of(count, {kind: (lambda i, key=key: key(entries[i])) for kind, key in self._sort_keys().items()})
+        order = sorted(range(count), key=lambda i: str(entries[i].group.id))      # a chunk is made of whole groups
+        out: List[Optional[pi.IndexRow]] = [None] * count
+        at = 0
+        while at < count:
+            stop = min(at + self.INDEX_CHUNK, count)
+            while stop < count and entries[order[stop]].group.id == entries[order[stop - 1]].group.id:
+                stop += 1
+            chunk = order[at:stop]
+            rows = self._rows([entries[i] for i in chunk])
+            for i, row in zip(chunk, rows):
+                e = entries[i]
+                out[i] = pi.IndexRow(
+                    payload=row.model_dump_json(by_alias=True).encode("utf-8"), membership_id=row.membership_id, student_id=row.student_id,
+                    teacher_id=sys.intern(row.teacher_id) if row.teacher_id else None, tracked=self._is_tracked_entry(e), status=sys.intern(e.ledger.status.status),
+                    tabs=pi.tabs_mask([tab for tab in pi.ROW_TABS if pv.in_tab(e, tab)]), closed=pv.is_closed(e), debt=e.due.debt_amount, due=e.due.due_amount, advance=e.ledger.advance,
+                    age_bucket=row.debt_age_bucket, advance_words=pv.tab_words(e, pv.BUCKET_ADVANCE), ranks=ranks[i],
+                )
+            at = stop
+        return tuple(out)  # type: ignore[arg-type]
 
     def _status_page_indexed(self, org_id: str, *, bucket: str, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int, sort: Optional[str],
-                             age: Optional[str], left_only: bool) -> PaymentStatusPage:
+                             age: Optional[str], left_only: bool, fresh: bool = False, arrived_at: Optional[float] = None) -> PaymentStatusPage:
         if bucket == pv.BUCKET_DEBT_ALIAS:                   # the old name of the debtors tab
             bucket = pv.BUCKET_DEBTORS
         counts = group_id is not None or teacher_id is not None
@@ -1292,7 +1312,7 @@ class PaymentService:
             wanted = {str(i) for i in loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="all")} if search else None
             as_of = loader.today.isoformat()
         else:
-            result = self._indexed(org_id)
+            result = self._indexed(org_id, fresh, arrived_at)
             rows, as_of = result.rows, result.as_of
             wanted = {str(i) for i in ls.LedgerLoader(self.db, str(org_id), result.day, result.settings).select(search=search, scope="all")} if search else None      # the SAME SQL of the search as the old path; the settings are given: no query to build the loader
         return pi.page_of(rows, as_of=as_of, bucket=bucket, teacher_id=teacher_id, wanted=wanted, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only, counts=counts)

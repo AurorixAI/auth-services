@@ -24,6 +24,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from src.core.config import get_settings
 from src.core.database import get_db
+from src.core.overload import ARRIVED_KEY
 
 from . import issued_check, payments_group_prices, payments_index, pricing
 from .dependencies import require_payments_access, require_payments_settings
@@ -153,9 +154,9 @@ def payment_settings_history(limit: int = Query(50, ge=1, le=200), user: dict = 
 # ---- status -----------------------------------------------------------------
 
 
-def _shared_calculation(db: Session) -> bool:
-    """ALGO-79 C1a, the flag ``PAYMENTS_INDEX``: the two heavy reads below share one calculation of the centre among the readers who came before it started (``payments_index``).  A reader waits
-    for it without a transaction of his own (the connection goes back to the pool): the session is rolled back first - but only when it holds nothing unsaved."""
+def _release_for_waiting(db: Session) -> bool:
+    """ALGO-79, the flag ``PAYMENTS_INDEX``: ``True`` = the two heavy reads below take the shared calculation of the centre (``payments_index``: the readers who came before it started share one, and its result
+    is kept while nothing is written).  A reader waits for it without a transaction of his own (the connection goes back to the pool): the session is rolled back first - but only when it holds nothing unsaved."""
     if not get_settings().payments_index:
         return False
     if not (db.new or db.dirty or db.deleted):
@@ -163,21 +164,32 @@ def _shared_calculation(db: Session) -> bool:
     return True
 
 
+def _arrived_at(request: Request) -> Optional[float]:
+    """When the request came to the application (``core/overload`` writes it BEFORE the queues): the wait of the shared calculation is counted from there."""
+    state = request.scope.get("state")
+    return state.get(ARRIVED_KEY) if isinstance(state, dict) else None
+
+
 def _busy() -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": payments_index.BUSY_TEXT, "code": payments_index.BUSY_CODE}, headers={"Retry-After": payments_index.RETRY_AFTER})
 
 
 @router.get("/org/payments/summary", response_model=PaymentsSummary)
-def payments_summary(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
+def payments_summary(
+    request: Request,
+    fresh: bool = Query(False, description="ALGO-79: 1 — запрос сразу после СВОЕЙ записи: без готового результата, расчёт начат после прихода запроса"),
+    user: dict = Depends(require_payments_access), db: Session = Depends(get_db),
+):
     """Счётчики для меню и баннера."""
     try:
-        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_shared_calculation(db))
+        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_release_for_waiting(db), fresh=fresh, arrived_at=_arrived_at(request))
     except payments_index.PaymentsBusy:
         return _busy()
 
 
 @router.get("/org/payments/status", response_model=PaymentStatusPage)
 def payments_status(
+    request: Request,
     bucket: Literal["debtors", "debt", "to_pay", "expiring", "active", "paused", "advance", "left_open", "all", "none"] = "all",
     group_id: Optional[UUID] = None,
     teacher_id: Optional[UUID] = None,
@@ -187,6 +199,7 @@ def payments_status(
     sort: Optional[Literal["debt"]] = Query(None, description="debt — по убыванию долга (PAY-2)"),
     age: Optional[Literal["to_30", "31_60", "61_90", "over_90"]] = Query(None, description="Деньги-2 Т18: корзина возраста долга в днях (до 30 / 31–60 / 61–90 / старше 90)"),
     left_only: bool = Query(False, description="PAY-TAILS: вкладка advance — только закрытые участия (ушли, архив)"),
+    fresh: bool = Query(False, description="ALGO-79: 1 — запрос сразу после СВОЕЙ записи: без готового результата, расчёт начат после прихода запроса"),
     user: dict = Depends(require_payments_access),
     db: Session = Depends(get_db),
 ):
@@ -195,11 +208,12 @@ def payments_status(
     ``amount_total`` — сумма части вкладки по всем строкам фильтра. ``sort=debt`` — по убыванию ``debt_amount`` (``to_pay`` — по ближайшему сроку).
     PAY-TAILS: ``advance`` — все участия центра с авансом (открытые, ушедшие, из архива), закрытые первыми; ``left_only=true`` — только закрытые; ``left_students`` — сколько разных учеников с авансом на закрытом участии.
     ``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число.
-    ALGO-79: ``tab_counts`` — ``{вкладка: {students, rows}}`` шести вкладок для фильтра «группа» / «преподаватель» из того же расчёта (поиск, ``age``, ``left_only`` на них не влияют); без такого фильтра — ``null``."""
+    ALGO-79: ``fresh=1`` — чтение сразу после своей записи (экран шлёт его): готовый результат не берётся, расчёт начат после прихода запроса.  ``tab_counts`` — ``{вкладка: {students, rows}}`` шести вкладок для фильтра «группа» / «преподаватель» из того же расчёта (поиск, ``age``, ``left_only`` на них не влияют); без такого фильтра — ``null``."""
     try:
         return PaymentService(db).status_page(
             user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
-            search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only, use_index=_shared_calculation(db),
+            search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
+            use_index=_release_for_waiting(db), fresh=fresh, arrived_at=_arrived_at(request),
         )
     except payments_index.PaymentsBusy:
         return _busy()

@@ -132,6 +132,7 @@ def on_after_commit(session: Session) -> None:
         return
     marks = session.info.pop(_KEY, None)
     if marks:
+        lg.local_bump(marks["orgs"], marks["general"])      # ALGO-79 C1b: the counter of THIS process first - a failed raise in Redis below does not hide the write from the stored results of this process
         lg.bump(marks["orgs"], marks["general"])
 
 
