@@ -3,6 +3,7 @@
 The key of a name: the words of the surname and the first name, Latin letters read as Cyrillic (Uzbek and Russian Latin), then the normaliser of the exam entry
 (``student_identity.normalize_name``: apostrophes, dashes, Uzbek Cyrillic, ``ё`` = ``е``), the order of the words does not matter.  Two names are candidates for «the same person» only when
 the SETS of words are equal; a phone is the other half of the proof (``same_person``).  ``normalize_name`` itself and the exam entry are not touched.
+«ий» + «е» is read as «ие» in both scripts (Aliyev = Алиев, Valiyev, Gʻaniyev); «Mariya» = «Мария», «Yevgeniy» = «Евгений», «Aliya» = «Алия» do not change.
 Not covered (accepted): a double name written together or apart (Abdulaziz / Abdul Aziz).
 """
 from __future__ import annotations
@@ -56,7 +57,7 @@ def name_words(*parts: Optional[str]) -> Tuple[str, ...]:
     """The distinct words of the name parts, comparable across scripts, sorted (so the order of the words and of the parts never matters)."""
     words = set()
     for part in parts:
-        text = normalize_name(latin_to_cyrillic(part)).replace("дж", "ж").translate(_REMOVED_AFTER)
+        text = normalize_name(latin_to_cyrillic(part)).replace("дж", "ж").translate(_REMOVED_AFTER).replace("ийе", "ие")      # the surnames of the type Aliyev / Valiyev: «iy» + «e» = «ие» on BOTH sides (Алиев)
         words.update(text.split())
     return tuple(sorted(words))
 
