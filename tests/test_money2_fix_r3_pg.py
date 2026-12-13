@@ -1,4 +1,5 @@
 """Money-2, the round after the independent review of the server (R3, 16.11): П1-П4 and the small things (PostgreSQL).  The numbers of every money test are worked by hand in its comment."""
+from collections import defaultdict
 from datetime import date, timedelta
 
 import pytest
@@ -167,7 +168,7 @@ def test_p2_an_import_row_that_meets_the_missing_source_is_its_own_line_and_does
     s0 = world.students[0]
     monkeypatch.setattr(import_ops, "_live_groups_of", lambda *args, **kw: {})
     item = {"existing": s0, "row": 2, "group_name": b.name, "first": "x", "last": "y", "class_level": None, "phone": None, "comment": None}
-    out = import_ops._enrol(world.db, AuthService(world.db), world.org.id, world.owner.id, item, b.id)
+    out = import_ops._enrol(world.db, AuthService(world.db), world.org.id, world.owner.id, "owner", item, b.id, {"created": {}, "added": defaultdict(set)}, True)
     assert out[:2] == ("skipped", "IN_OTHER_GROUP")
     assert membership(world, s0, a).is_active is True
 

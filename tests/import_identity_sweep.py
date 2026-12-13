@@ -37,9 +37,10 @@ WHICH CHECKS ARE INDEPENDENT OF THE CODE (the expectation is made by the rules o
 write, the database after a repeat, the outcome of the rows of the other groups.  WHICH ONES REPEAT ITS LOGIC (the oracle is a second writing of the same rule of the owner, so a wrong rule is in both): the default in (б) (the matching
 of 36.1-36.2) and the kinds of the questions of a repeat in (д) (36.3).  After SPEC 43.1 the oracle knows no «hidden» row: a lesson or a full group does not take a row out of the list or out of the options of the rows below.
 (и) the obstacle that is GONE (51.3, 49 (3)): between the preview with all the answers and the write the lesson of a group of the file ends / a seat of a full group is freed (a student of it is moved out by the route of the transfer).  The token does not move; if a row
-     of that group needs an answer now (nobody answered it: it was folded as optional) the write is ``QUESTIONS_PENDING`` for the whole file, nothing is written, and only rows of THAT group are newly required; otherwise the write goes on, equals the preview made after the
+     of that group needs an answer now (nobody answered it: it was folded as optional) the write is ``QUESTIONS_PENDING`` for the whole file, nothing is written, and only rows of THAT group and the rows they refer to are newly required; otherwise the write goes on, equals the preview made after the
      change, the rows of the other groups keep their outcome and the memberships grew by what the write says it enrolled.
-(к) every preview, on every path: a row that an answer of another row refers to («Тот же, что строка N») and that has no answer is required (48.10); an optional row without an answer is folded with a summary (48.10).
+(к) every preview, on every path: a row that WAITS for the row it refers to («Тот же, что строка N», its result says «Зависит от строки N») makes the end of the chain required while it has no answer (48.10); a referring row that its own group cannot take now waits for nothing
+     (the reference is read when the obstacle is gone, 49 (3) - the rule (и)); an optional row without an answer is folded with a summary (48.10).
 A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT_DIR=<folder>`` makes each part write its numbers and violations there (``part<n>.json``)."""
 import json
 import os
@@ -357,10 +358,12 @@ class Walker:
         """(к) 48.10 on EVERY preview: the row an answer refers to and that has no answer is required; an optional row without an answer is folded (it has a summary, it is not asked)."""
         shown = {e["row"]: e for e in body["review"]}
         for e in body["review"]:
-            if (e["chosen"] or "").startswith("row:"):
-                target = shown.get(int(e["chosen"][4:]))
-                if target is not None and target["chosen"] is None and not target["required"]:
-                    self.report("к", f"row {e['row']} refers to row {target['row']} that has no answer and is not required", [])
+            if e["result"].startswith("Зависит от"):      # the row WAITS for the row it refers to (a referring row that its own group cannot take now waits for nothing: the reference is read when the obstacle is gone, 49 (3))
+                end = e
+                while (end["chosen"] or "").startswith("row:") and int(end["chosen"][4:]) in shown:
+                    end = shown[int(end["chosen"][4:])]
+                if end["chosen"] is None and not end["required"]:
+                    self.report("к", f"row {e['row']} waits for row {end['row']} that has no answer and is not required", [])
             if e["view"] == "compare" and e["chosen"] is None and not e["required"] and not e["summary"]:
                 self.report("к", f"row {e['row']} is optional without an answer and has no summary to fold by", [])
 
@@ -974,9 +977,16 @@ class World(Walker):
                 self.report("и", f"gone {kind}: a row waits for its answer now but the write answered ok={cm['ok']} {codes[:2]}, not QUESTIONS_PENDING", path)
             if after != before:
                 self.report("и", f"gone {kind}: the write that asks for an answer CHANGED the database", path)
+            shown = {e["row"]: e for e in cm["review"]}
+            allowed = {e["row"] for e in cm["review"] if e["group"] == GROUPS[hit]}      # the rows of the changed group and the rows they refer to («Тот же, что строка N», up to the end of the chain)
             for e in cm["review"]:
-                if e["required"] and not was_required.get(e["row"]) and e["group"] != GROUPS[hit]:
-                    self.report("и", f"gone {kind}: row {e['row']} of {e['group']} is newly required - only rows of {GROUPS[hit]} may be", path)
+                end = e
+                while e["group"] == GROUPS[hit] and (end["chosen"] or "").startswith("row:") and int(end["chosen"][4:]) in shown:
+                    end = shown[int(end["chosen"][4:])]
+                    allowed.add(end["row"])
+            for e in cm["review"]:
+                if e["required"] and not was_required.get(e["row"]) and e["row"] not in allowed:
+                    self.report("и", f"gone {kind}: row {e['row']} of {e['group']} is newly required - only rows of {GROUPS[hit]} and the rows they refer to may be", path)
             if not any(e["required"] and not was_required.get(e["row"]) for e in cm["review"]) and not any(e["second"] is not None and e["second"]["chosen"] is None for e in cm["review"]):
                 self.report("и", f"gone {kind}: the write is QUESTIONS_PENDING and no row of the list says what it waits for", path)
             return
