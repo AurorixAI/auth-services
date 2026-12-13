@@ -295,6 +295,10 @@ class GroupBook:
         i = bisect_right(self._days, day) - 1
         return None if i < 0 else (self._days[i], self._amounts[i])
 
+    def has_rows(self) -> bool:
+        """The history has at least one row (a row that starts in the future counts)."""
+        return bool(self._days)
+
     def starts_after(self, day: date) -> List[date]:
         """The days after ``day`` on which a row of the history begins."""
         return self._days[bisect_right(self._days, day):]
@@ -421,8 +425,8 @@ class PriceBooks:
 
 def group_has_no_price(books: PriceBooks, group_id: Any) -> bool:
     """The ONE rule of «the group has no price»: there is not a single row of its price history (a free group, price 0, and a price that starts in the future are NOT «no price»).
-    Read from loaded books: the import asks it for every group of a file at once.  (``openings_service`` asks another question - «is there a price on the first day of THIS row» - and keeps its own.)"""
-    return books.group_price(group_id, date.max) is None
+    Read from loaded books: the import asks it for every group of a file at once.  (``money_effects.teacher_share_text`` asks the same by one query for one group and ``openings_service`` another question - «is there a price on the first day of THIS row» - both keep their own.)"""
+    return not books.group_book(group_id).has_rows()
 
 
 def load_books(db: Session, group_ids: Iterable[Any], membership_ids: Iterable[Any]) -> PriceBooks:

@@ -392,7 +392,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
 
 def _group_warnings(db: Session, plan: _Plan, added_to: Dict[Any, Group], group_by_key: Dict[str, Dict[str, Any]]) -> None:
     """9.4: ONE warning per EXISTING group this file adds somebody to (the groups the file creates have their own line).  The prices of all these groups are read by ONE call of
-    ``pricing.load_books`` (two copies of the rule «a group has no price» exist already: ``money_effects.teacher_share_text`` and ``openings_service`` ``NO_PRICE``; this is the one that reads in bulk)."""
+    ``pricing.load_books``; the rule «the group has no price» is ``pricing.group_has_no_price`` (the same answer as the one query of ``money_effects.teacher_share_text``; ``openings_service`` asks another question and keeps its own)."""
     from .pricing import group_has_no_price, load_books
 
     if not added_to:
@@ -507,7 +507,8 @@ def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: boo
         svc._billing_cache = {}      # 9.7 / 12.9: the first lesson of a group and the accounting start are read ONCE for the whole file, as in a bulk adding (``add_students_to_group``); taken off in ``finally``.
         # Accepted risk (as in the bulk adding): a lesson cancelled or a schedule changed WHILE this long import runs is not seen by it until it ends.
         try:
-            return _write(db, svc, plan, org_id, creator_id, money_right=money or opening_closed)
+            has_money_right = money or opening_closed      # the router splits «has the right» into these two flags (``_import_money_flags``): open now / closed for this role; together they ARE the right
+            return _write(db, svc, plan, org_id, creator_id, money_right=has_money_right)
         finally:
             svc._billing_cache = None
 

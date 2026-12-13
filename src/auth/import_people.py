@@ -13,12 +13,14 @@ import hashlib
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from enum import Enum
 from datetime import date
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session
 
 from . import leave_undo
+from .import_service import SHEET_STUDENTS
 from .models import Group, Student, StudentGroup
 from .name_keys import extra_words_only, name_key, name_key_strict, phone_key
 from .ops_schemas import (
@@ -33,19 +35,10 @@ from .ops_schemas import (
     QuestionRowOption,
     QuestionSecondStep,
 )
-from .payments_texts import plural
+from . import import_question_texts as qt
+from .import_question_texts import ADD_BOTH, ADD_MANY, FILE_PAIR, IDENTITY, IDENTITY_BULK, ORDINALS, SECOND_GROUP_BULK
 
 NBSP = " "
-PERSON_NOTE = "В группе будет два ученика с одинаковым именем. На экзамене они вводят свой ID ученика"
-OPENING_NOTE = "Оплата и долг из файла для уже существующего ученика не записываются. Внесите их в его карточке"
-PRESUMED_NOTE = ("Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; "
-                 "на экзамене они вводят свой ID ученика")
-ADD_BOTH = "Да — будет ходить в обе группы и платить за обе"
-ORDINALS = ("первый", "второй", "третий", "четвёртый", "пятый", "шестой", "седьмой", "восьмой", "девятый", "десятый")
-TWO_GROUPS_TEXT = "Учеников в двух группах: {n} — платить будут за каждую группу"
-RETURN_TODAY = "ушёл из группы сегодня — уход отменим, вернётся как был"
-RETURN_EARLIER = "возвращается в группу — оплата с ближайшего занятия"
-RETURN_TODAY_KEPT = "ушёл из группы сегодня, но уход не отменяется (после ухода был возврат аванса, прощение долга или перевод) — оплата с ближайшего занятия"
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
 OTHER_PERSON_ACTION = "import_other_student"
 
@@ -72,6 +65,18 @@ def student_name(student: Student) -> str:
     return f"{student.last_name} {student.first_name}"
 
 
+class Kind(str, Enum):
+    """What a row of the file is at this step of the plan."""
+
+    NEW = "new"      # a new student (the first row of him creates the card)
+    EXISTING = "existing"      # a student of the centre: confirmed, or recognised by an answer
+    PRESUMED = "presumed"      # «counted as the same»: he is already in the group of the row
+    PENDING = "pending"      # waits for the answer to a required question of its own
+    BULK = "bulk"      # waits for the answer to a common question
+    GATED = "gated"      # the group cannot take him now: the planned skip with the reason
+    PERSON_PENDING = "person_pending"      # waits for the answer to a question about the rows of one name in the file
+
+
 @dataclass
 class Row:
     """One student row of the file with what the plan knows about it."""
@@ -87,7 +92,7 @@ class Row:
     group: Optional[Group]
     target: Optional[Dict[str, Any]]
     cands: List[Student] = field(default_factory=list)
-    kind: str = ""      # new | existing | presumed | pending | dup | gated | person_pending
+    kind: Kind = Kind.NEW
     student: Optional[Student] = None
     consent: Optional[bool] = None      # the second group of an existing student: True add, False declined, None waits
     same_note: bool = False
@@ -137,7 +142,7 @@ class Resolver:
         self.student_groups: Dict[Any, Set[str]] = defaultdict(set)      # student id -> keys of the groups of the rows PLANNED to enrol him
         self.rows_of_student: Dict[Any, Set[str]] = defaultdict(set)      # student id -> keys of the groups of every row about him
         self.multi: Set[Any] = set()
-        self.bulk_rows: Dict[str, List[Row]] = {"second_group_bulk": [], "identity_bulk": []}
+        self.bulk_rows: Dict[str, List[Row]] = {SECOND_GROUP_BULK: [], IDENTITY_BULK: []}
 
     # ------------------------------------------------------------------------------------------------------------------ the directory
     def _row(self, item: Dict[str, Any]) -> Row:
@@ -280,14 +285,14 @@ class Resolver:
         unsure: List[Row] = []
         for st in self.rows:
             if not st.cands:
-                st.kind = "new"
+                st.kind = Kind.NEW
                 continue
             sure = self._confirmed(st)
             if len(sure) >= 2:      # 20.5 д: two confirmed in the centre (a double already) - between them
                 st.card_cands = sure
                 self._card(st)
             elif sure:
-                st.student, st.kind = sure[0], "existing"
+                st.student, st.kind = sure[0], Kind.EXISTING
                 if st.group is not None:
                     consumed[st.group.id].add(sure[0].id)
                     owner.setdefault((st.group.id, sure[0].id), st)
@@ -304,14 +309,14 @@ class Resolver:
                 pick = free[0]
                 consumed[st.group.id].add(pick.id)
                 owner[(st.group.id, pick.id)] = st
-                st.student, st.kind, st.presumed_student = pick, "presumed", pick
+                st.student, st.kind, st.presumed_student = pick, Kind.PRESUMED, pick
                 if self.overrides.get(str(st.row)) == "other":
-                    st.kind, st.override, st.other_note, st.student = "new", True, True, None
+                    st.kind, st.override, st.other_note, st.student = Kind.NEW, True, True, None
                     consumed[st.group.id].discard(pick.id)      # 21.3: «another student» does not hold the candidate - the next row of the name is asked about him
                     owner.pop((st.group.id, pick.id), None)
                 continue
             if eligible:      # every such student answers another row: this is the second row of the name in the group (16.3 Г, 20.5 в)
-                st.kind, st.leftover = "new", True
+                st.kind, st.leftover = Kind.NEW, True
                 st.anchor_hint = next((owner[(st.group.id, c.id)] for c in eligible if (st.group.id, c.id) in owner), None)      # 21.2: the row that took him, ABOVE or below this one
                 continue
             if st.pk is None and len(st.cands) == 1 and live and phone_key(live[0].student_phone) is None and self.others_of(live[0], st) \
@@ -332,7 +337,7 @@ class Resolver:
         for c in cands:
             kind, undone = self.return_kind(c, st)
             undo.append([str(c.id), kind in ("today", "transferred_today"), undone])
-        return hid(self.file_hash, "identity", st.row, st.fio, [[str(c.id), c.status == "archived", [str(i) for i in self.live_ids(c)]] for c in cands], st.gkey,
+        return hid(self.file_hash, IDENTITY, st.row, st.fio, [[str(c.id), c.status == "archived", [str(i) for i in self.live_ids(c)]] for c in cands], st.gkey,
                    str(st.group.id) if st.group else "", undo, self.today.isoformat())
 
     def _card(self, st: Row) -> None:
@@ -340,17 +345,17 @@ class Resolver:
         gate = self.static_gate(st)
         st.card_id = self._card_id(st, st.card_cands)
         if gate is not None and not any(self.in_group(c, st) for c in st.card_cands):      # nothing can be done in this group: no question on the screen, the reason of the skip at the outcome (21.6)
-            st.kind, st.gate = "gated", gate
+            st.kind, st.gate = Kind.GATED, gate
             self.hidden_ids.add(st.card_id)
             return
         st.card_listed = True
         ans = self.answer(st.card_id)
-        st.kind = "pending"
+        st.kind = Kind.PENDING
         if ans is None or not ans.choice:
             return
         by_key = {"same" if len(st.card_cands) == 1 else str(c.id): c for c in st.card_cands}
         if ans.choice == "other":
-            st.kind, st.other_note = "new", True
+            st.kind, st.other_note = Kind.NEW, True
             return
         chosen = by_key.get(ans.choice)
         if chosen is None:
@@ -364,44 +369,44 @@ class Resolver:
         student = st.student
         assert student is not None
         if student.status == "archived" or self.in_group(student, st) or not self.others_of(student, st):
-            st.kind = "existing"
+            st.kind = Kind.EXISTING
             return
         kind, _undone = self.return_kind(student, st)
         if st.card_id:      # a card: its own second step
             if step in ("add", "skip"):
-                st.kind, st.consent = "existing", step == "add"
+                st.kind, st.consent = Kind.EXISTING, step == "add"
             else:
-                st.kind = "pending"
+                st.kind = Kind.PENDING
             return
         if kind == "transferred_today":      # 20.5 з: moved OUT of this group today - a card of its own
             st.card_cands, st.special = [student], True
             st.card_id = self._card_id(st, [student])
             gate = self.static_gate(st)
             if gate is not None:
-                st.kind, st.gate = "gated", gate
+                st.kind, st.gate = Kind.GATED, gate
                 self.hidden_ids.add(st.card_id)
                 return
             st.card_listed = True
             ans = self.answer(st.card_id)
-            st.kind = "pending"
+            st.kind = Kind.PENDING
             if ans is not None and ans.choice in ("add", "skip"):
-                st.kind, st.consent = "existing", ans.choice == "add"
+                st.kind, st.consent = Kind.EXISTING, ans.choice == "add"
             elif ans is not None and ans.choice:
                 self.out.stale = True
             return
         st.gate = self.static_gate(st)      # 21.6: a row of a group that cannot take him stays in the common question (its id), and is skipped with the reason at the outcome
-        st.kind = "bulk"
-        self.bulk_rows["second_group_bulk"].append(st)
+        st.kind = Kind.BULK
+        self.bulk_rows[SECOND_GROUP_BULK].append(st)
 
     def _identity_bulk_member(self, st: Row) -> None:
         st.card_id = self._card_id(st, st.card_cands)      # the card of the row: it appears when the person chooses «по одному»
         st.gate = self.static_gate(st)
-        st.kind = "bulk"
-        self.bulk_rows["identity_bulk"].append(st)
+        st.kind = Kind.BULK
+        self.bulk_rows[IDENTITY_BULK].append(st)
 
     # ------------------------------------------------------------------------------------------------------------------ the common questions
     def _bulk_id(self, kind: str, members: List[Row]) -> str:
-        return hid(self.file_hash, kind, [[m.row, str(m.cands[0].id) if kind == "identity_bulk" else str(m.student.id), [str(i) for i in self.live_ids(m.student or m.cands[0])], m.gkey,
+        return hid(self.file_hash, kind, [[m.row, str(m.cands[0].id) if kind == IDENTITY_BULK else str(m.student.id), [str(i) for i in self.live_ids(m.student or m.cands[0])], m.gkey,
                                            self.return_kind(m.student or m.cands[0], m)[0]] for m in members], self.today.isoformat())
 
     def _bulk_answers(self) -> None:
@@ -415,7 +420,7 @@ class Resolver:
             visible = [m for m in members if m.gate is None]
             for m in members:
                 if m.gate is not None:
-                    m.kind = "gated"
+                    m.kind = Kind.GATED
             if not visible:
                 self.hidden_ids.add(qid)
                 continue
@@ -424,52 +429,52 @@ class Resolver:
             self.bulk_info[kind] = info
             if ans is None or not ans.choice:
                 for m in visible:
-                    m.kind = "pending"
+                    m.kind = Kind.PENDING
                 continue
             choice = ans.choice
-            if choice not in (("all", "none", "by_one") if kind == "second_group_bulk" else ("add", "skip", "other", "by_one")):
+            if choice not in (("all", "none", "by_one") if kind == SECOND_GROUP_BULK else ("add", "skip", "other", "by_one")):
                 self.out.stale = True
                 for m in visible:
-                    m.kind = "pending"
+                    m.kind = Kind.PENDING
                 continue
             info["choice"] = choice
             if choice == "by_one":
                 selected = sorted({int(r) for r in (ans.selected_rows or [])})
-                if kind == "second_group_bulk":
+                if kind == SECOND_GROUP_BULK:
                     allowed = {m.row for m in members}
                     if not selected or any(r not in allowed for r in selected):
                         self.out.stale = self.out.stale or bool(selected)
                         for m in visible:
-                            m.kind = "pending"
+                            m.kind = Kind.PENDING
                         info["selected"] = []
                         continue
                     shown = {m.row for m in visible}
                     info["selected"] = [r for r in selected if r in shown]
                     for m in visible:
-                        m.consent, m.kind = m.row in selected, "existing"
+                        m.consent, m.kind = m.row in selected, Kind.EXISTING
                 else:      # identity_bulk: the rows become ordinary cards
                     info["selected"] = selected
                     for m in visible:
                         self._bulk_to_card(m)
                 continue
-            if kind == "second_group_bulk":
+            if kind == SECOND_GROUP_BULK:
                 for m in visible:
-                    m.consent, m.kind = choice == "all", "existing"
+                    m.consent, m.kind = choice == "all", Kind.EXISTING
             else:
                 for m in visible:
                     if choice == "other":
-                        m.kind, m.other_note, m.student = "new", True, None
+                        m.kind, m.other_note, m.student = Kind.NEW, True, None
                     else:      # add / skip: «Да, это они»
-                        m.student, m.same_note, m.consent, m.kind = m.cands[0], True, choice == "add", "existing"
+                        m.student, m.same_note, m.consent, m.kind = m.cands[0], True, choice == "add", Kind.EXISTING
 
     def _bulk_to_card(self, st: Row) -> None:
         st.card_listed = True
         ans = self.answer(st.card_id)
-        st.kind = "pending"
+        st.kind = Kind.PENDING
         if ans is None or not ans.choice:
             return
         if ans.choice == "other":
-            st.kind, st.other_note = "new", True
+            st.kind, st.other_note = Kind.NEW, True
         elif ans.choice == "same":
             st.student, st.same_note = st.cands[0], True
             self._existing_second_group(st, step=ans.second_step)
@@ -482,12 +487,12 @@ class Resolver:
         one question for the whole set (the answer is a partition of the rows into students).  A second row of a name in the group where an earlier row is already an existing student asks the same question."""
         self.pairs: List[Dict[str, Any]] = []
         pools: Dict[Tuple[str, str], List[Row]] = defaultdict(list)
-        anchored = {(st.fio, st.gkey) for st in self.rows if st.kind == "new" and st.leftover}      # a name with a second row in a group of the file: its rows are asked with the row that holds the student
+        anchored = {(st.fio, st.gkey) for st in self.rows if st.kind == Kind.NEW and st.leftover}      # a name with a second row in a group of the file: its rows are asked with the row that holds the student
         for st in self.rows:
-            if st.kind == "new":
+            if st.kind == Kind.NEW:
                 pools[(st.fio, st.gkey) if (st.fio, st.gkey) in anchored else (st.fio, "")].append(st)
         for (fio, _gkey), rows in pools.items():
-            anchor = next((st.anchor_hint for st in rows if st.leftover and st.anchor_hint is not None and st.anchor_hint.student is not None and st.anchor_hint.kind != "new"), None)
+            anchor = next((st.anchor_hint for st in rows if st.leftover and st.anchor_hint is not None and st.anchor_hint.student is not None and st.anchor_hint.kind != Kind.NEW), None)
             entities: List[List[Row]] = [[anchor]] if anchor is not None else []
             by_pk: Dict[Tuple[str, str], List[Row]] = {(anchor.pk, anchor.fio_strict): entities[0]} if anchor is not None and anchor.pk is not None else {}      # 21.5: one phone joins rows of ONE strict name only
             for st in rows:
@@ -506,7 +511,7 @@ class Resolver:
     @staticmethod
     def _person(entity: List[Row], anchor: Optional[Row]) -> None:
         """A set of rows that is ONE student: the first of them creates him, the rest are his other groups or a repeat; with an anchor the student is the existing one."""
-        rows = [r for r in sorted(entity, key=lambda r: r.row) if r.kind in ("new", "person_pending")]
+        rows = [r for r in sorted(entity, key=lambda r: r.row) if r.kind in (Kind.NEW, Kind.PERSON_PENDING)]
         if not rows:
             return
         for r in rows:
@@ -516,7 +521,7 @@ class Resolver:
     def _pair_question(self, fio: str, entities: List[List[Row]], anchor: Optional[Row]) -> None:
         reps = [e[0] for e in entities]
         qrows = sorted(r.row for r in reps)
-        qid = hid(self.file_hash, "file_pair", fio, [[r.row, r.gkey, r.pk or "", str(r.student.id) if r is anchor and r.student is not None else ""] for r in reps], self.today.isoformat())
+        qid = hid(self.file_hash, FILE_PAIR, fio, [[r.row, r.gkey, r.pk or "", str(r.student.id) if r is anchor and r.student is not None else ""] for r in reps], self.today.isoformat())
         ans = self.answer(qid)
         partition = None
         if ans is not None:
@@ -532,7 +537,7 @@ class Resolver:
             for e in entities:
                 for r in e:
                     if r is not anchor:
-                        r.kind = "person_pending"
+                        r.kind = Kind.PERSON_PENDING
             return
         by_row = {e[0].row: e for e in entities}
         for part in partition:
@@ -571,16 +576,16 @@ class Resolver:
                 if st.student is not None:
                     counts.students_existing += 1
                 continue
-            if st.kind == "gated":
+            if st.kind == Kind.GATED:
                 self._skip(st, st.gate[0], **st.gate[1])
                 continue
-            if st.kind in ("pending", "bulk", "person_pending"):
+            if st.kind in (Kind.PENDING, Kind.BULK, Kind.PERSON_PENDING):
                 counts.students_pending += 1
                 counts.students_existing += 1 if st.student is not None else 0      # the student of the centre is known (a confirmed one in other groups)
                 continue
             if st.presumed_student is not None:
                 self.out.presumed.append(Presumed(row=st.row, full_name=st.full, group=st.gname, student_id=str(st.presumed_student.id), state_text="— создадим новую карточку" if st.override else ""))
-            if st.kind == "presumed":
+            if st.kind == Kind.PRESUMED:
                 counts.students_existing += 1
                 self._skip(st, "ALREADY_IN_GROUP")
             elif st.student is not None:
@@ -604,7 +609,7 @@ class Resolver:
         if st.pk is not None:      # 16.6: the same phone at a student with ANOTHER name: a calm line, never a question
             names = [student_name(s) for s in self.by_phone.get(st.pk, []) if self.skey[s.id] != st.fio and s not in st.cands]
             if names:
-                self.plan.warn("Ученики", st.row, "Телефон", f"Этот телефон уже указан у {'ученика' if len(names) == 1 else 'учеников'} {quoted(names[:3])}", "PHONE_SHARED")
+                self.plan.warn(SHEET_STUDENTS, st.row, "Телефон", f"Этот телефон уже указан у {'ученика' if len(names) == 1 else 'учеников'} {quoted(names[:3])}", "PHONE_SHARED")
         return item
 
     def _existing_row(self, st: Row) -> None:
@@ -636,11 +641,11 @@ class Resolver:
             self.multi.add(student.id)
         prior.add(st.gkey)
         if item.get("opening") is not None:
-            plan.warn("Ученики", st.row, "Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке")
+            plan.warn(SHEET_STUDENTS, st.row, "Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке")
             item["opening"] = None
         kind, undone = self.return_kind(student, st)
         if kind is not None:
-            plan.warn("Ученики", st.row, "Группа", RETURN_EARLIER if kind == "earlier" else (RETURN_TODAY if undone else RETURN_TODAY_KEPT), "RETURN_TO_GROUP")
+            plan.warn(SHEET_STUDENTS, st.row, "Группа", qt.RETURN_EARLIER if kind == "earlier" else (qt.RETURN_TODAY if undone else qt.RETURN_TODAY_KEPT), "RETURN_TO_GROUP")
 
     def _new_row(self, st: Row) -> None:
         plan = self.plan
@@ -659,7 +664,7 @@ class Resolver:
             self.multi.add(person)
             first = self.person_first[person]
             if (first.item["class_level"], first.item["comment"]) != (st.item["class_level"], st.item["comment"]):      # 16.4: the class and the comment are the first row's
-                plan.warn("Ученики", st.row, "Класс", f"Класс и комментарий взяты из строки {first.row} — в этой строке они другие", "PERSON_DATA_DIFFERS")
+                plan.warn(SHEET_STUDENTS, st.row, "Класс", f"Класс и комментарий взяты из строки {first.row} — в этой строке они другие", "PERSON_DATA_DIFFERS")
         else:
             plan.counts.students_new += 1
             self.person_first[person] = st
@@ -671,14 +676,14 @@ class Resolver:
     def _finish(self) -> None:
         out, plan = self.out, self.plan
         if self.multi:
-            plan.warn("Ученики", 0, "Группа", TWO_GROUPS_TEXT.format(n=len(self.multi)), "TWO_GROUPS_IN_FILE")
+            plan.warn(SHEET_STUDENTS, 0, "Группа", qt.TWO_GROUPS_TEXT.format(n=len(self.multi)), "TWO_GROUPS_IN_FILE")
         questions = [self._card_question(st) for st in self.rows if st.card_listed]
         questions += [self._bulk_question(kind, info) for kind, info in self.bulk_info.items()]
         questions += [self._pair_out(info) for info in self.pairs]
         questions.sort(key=lambda q: (min(q.rows), q.kind))
         out.questions = questions
         if out.presumed:
-            out.presumed_texts = PresumedTexts(title=f"Считаем теми же учениками: {len(out.presumed)}", caption="совпало имя, они уже в этой группе", note=PRESUMED_NOTE)
+            out.presumed_texts = PresumedTexts(title=qt.presumed_title(len(out.presumed)), caption=qt.PRESUMED_CAPTION, note=qt.PRESUMED_NOTE)
         out.plan_token = hid(self.file_hash, sorted({q.id for q in questions} | self.hidden_ids), [[p.row, p.student_id] for p in out.presumed])
 
     # --- the cards
@@ -720,12 +725,12 @@ class Resolver:
         if st.special:
             other = self.others_of(cands[0], st)[0].name
             return Question(
-                id=st.card_id, kind="identity", rows=[st.row], title=title, subtitle=f"строка {st.row}",
+                id=st.card_id, kind=IDENTITY, rows=[st.row], title=title, subtitle=f"строка {st.row}",
                 question=f"Сегодня его перевели из «{st.gname}» в «{other}». Добавить снова в «{st.gname}»?", compare=self._compare(st, cands),
                 options=[QuestionOption(key="add", label=ADD_BOTH), QuestionOption(key="skip", label=f"Нет — оставить только в «{other}»")],
                 result_lines={"add": f"Добавим его снова в «{st.gname}». В «{other}» он остаётся, оплата пойдёт в обеих группах", "skip": f"Оставим его только в «{other}». Строку пропустим"},
                 summary={"add": f"{title} — добавим снова в «{st.gname}», оплата в обеих группах", "skip": f"{title} — оставим только в «{other}»"},
-                answered=st.kind != "pending")
+                answered=st.kind != Kind.PENDING)
         opts: List[QuestionOption] = []
         steps: List[QuestionSecondStep] = []
         result: Dict[str, str] = {}
@@ -749,27 +754,27 @@ class Resolver:
                 result[key] = f"Добавим его в «{st.gname}». Новая карточка не создаётся" + ("." + phrase if phrase else "")
                 summary[key] = f"{title} — это он, добавим в «{st.gname}»"
                 if has_opening:
-                    notes[key] = OPENING_NOTE
+                    notes[key] = qt.OPENING_NOTE
             else:
                 where, one = quoted([g.name for g in others]), len(others) == 1
                 steps.append(QuestionSecondStep(
                     after=[key], question=(f"Сегодня его перевели из «{st.gname}» в {where}. Добавить снова в «{st.gname}»?" if self.return_kind(c, st)[0] == "transferred_today"
                                            else f"Он уже ходит в {where}. Добавить его и в «{st.gname}»?"),
-                    options=[QuestionOption(key="add", label=ADD_BOTH if one else "Да — будет ходить во все эти группы и платить за каждую"),
-                             QuestionOption(key="skip", label=f"Нет — оставить только в {where}" if one else "Нет — оставить как есть")]))
+                    options=[QuestionOption(key="add", label=ADD_BOTH if one else ADD_MANY.format(group=st.gname)),
+                             QuestionOption(key="skip", label=f"Нет — оставить только в {where}" if one else qt.SKIP_ADD_ONE_STEP)]))
                 result[f"{key}:add"] = (f"Добавим его и в «{st.gname}». В {where} он остаётся, оплата пойдёт в обеих группах" if one
                                         else f"Добавим его и в «{st.gname}». В остальных группах он остаётся, оплата пойдёт в каждой") + ("." + phrase if phrase else "")
                 result[f"{key}:skip"] = f"Оставим его только в {where}. Строку пропустим" if one else "Оставим его как есть. Строку пропустим"
                 summary[f"{key}:add"] = f"{title} — это он, будет ходить в обе группы" if one else f"{title} — это он, будет ходить и в «{st.gname}»"
                 summary[f"{key}:skip"] = f"{title} — это он, оставим только в {where}" if one else f"{title} — это он, оставим как есть"
                 if has_opening:
-                    notes[f"{key}:add"] = OPENING_NOTE
+                    notes[f"{key}:add"] = qt.OPENING_NOTE
         opts.append(QuestionOption(key="other", label="Нет, это другой ученик", hint="Создадим для него новую карточку"))
         result["other"], summary["other"] = "Создадим новую карточку", f"{title} — другой ученик, создадим новую карточку"
         if any(self.in_group(c, st) for c in st.cands):
-            notes["other"] = PERSON_NOTE
-        return Question(id=st.card_id, kind="identity", rows=[st.row], title=title, subtitle=f"строка {st.row}", question="Это один и тот же ученик?" if single else "Это кто-то из них?",
-                        compare=self._compare(st, cands), options=opts, second_steps=steps, result_lines=result, note_lines=notes, summary=summary, answered=st.kind != "pending" and ans is not None)
+            notes["other"] = qt.PERSON_NOTE
+        return Question(id=st.card_id, kind=IDENTITY, rows=[st.row], title=title, subtitle=f"строка {st.row}", question="Это один и тот же ученик?" if single else "Это кто-то из них?",
+                        compare=self._compare(st, cands), options=opts, second_steps=steps, result_lines=result, note_lines=notes, summary=summary, answered=st.kind != Kind.PENDING and ans is not None)
 
     # --- the common questions
     def _bulk_question(self, kind: str, info: Dict[str, Any]) -> Question:
@@ -777,50 +782,30 @@ class Resolver:
         n = len(members)
         items = [QuestionItem(row=m.row, full_name=m.full, from_groups=self.live_names(m.student or m.cands[0]), to_group=m.gname) for m in members]
         choice, selected = info["choice"], info["selected"] or []
-        if kind == "second_group_bulk":
-            who = plural(n, "ученик из файла уже ходит", "ученика из файла уже ходят", "учеников из файла уже ходят")
+        if kind == SECOND_GROUP_BULK:
             k = len(selected)
-            opts = [QuestionOption(key="all", label="Да, всех — каждый будет ходить в обе группы и платить за обе" if n > 1 else ADD_BOTH),
-                    QuestionOption(key="none", label="Нет, никого не добавлять" if n > 1 else "Нет, не добавлять")]
+            t = qt.second_group_bulk(n, k)
+            opts = [QuestionOption(key="all", label=t["all"]), QuestionOption(key="none", label=t["none"])]
             if n > 1:
-                opts.append(QuestionOption(key="by_one", label="Выбрать по одному"))
-            summary = {"all": f"Добавим всех {n} учеников и в группы из файла — оплата в каждой группе" if n > 1 else "Добавим его и в группу из файла — оплата в каждой группе",
-                       "none": f"Никого не добавляем — {n} {plural(n, 'строку', 'строки', 'строк')} пропустим" if n > 1 else "Не добавляем — строку пропустим",
-                       "by_one": f"Добавим {k} из {n} учеников и в группы из файла; остальные {n - k} пропустим" if k else f"Решили по одному: добавим 0 из {n}"}
-            return Question(id=info["id"], kind="second_group_bulk", rows=[m.row for m in members], title=f"{n} {who} в {'другую группу' if n == 1 else 'другие группы'}",
-                            question="Добавить их и в группы из файла?" if n > 1 else "Добавить его и в группу из файла?", options=opts, items=items, summary=summary,
-                            state_text=self._selected_text(k, n) if choice == "by_one" else "", answered=choice in ("all", "none") or (choice == "by_one" and bool(selected)))
-        title = (f"{n} {plural(n, 'ученик', 'ученика', 'учеников')} из файла {plural(n, 'совпал', 'совпали', 'совпали')} по имени с {'учеником' if n == 1 else 'учениками'} центра "
-                 f"из {'другой группы' if n == 1 else 'других групп'}")
+                opts.append(QuestionOption(key="by_one", label=t["by_one"]))
+            return Question(id=info["id"], kind=SECOND_GROUP_BULK, rows=[m.row for m in members], title=t["title"], question=t["question"], options=opts, items=items, summary=t["summary"],
+                            state_text=qt.selected_text(k, n) if choice == "by_one" else "", answered=choice in ("all", "none") or (choice == "by_one" and bool(selected)))
+        t = qt.identity_bulk(n)
         return Question(
-            id=info["id"], kind="identity_bulk", rows=[m.row for m in members], title=title, question="Это одни и те же ученики?" if n > 1 else "Это один и тот же ученик?",
-            options=[QuestionOption(key="add", label="Да, это они — будут ходить в обе группы и платить за обе"), QuestionOption(key="skip", label="Да, это они — в группы из файла не добавлять"),
-                     QuestionOption(key="other", label="Нет, это другие ученики — создадим новые карточки"), QuestionOption(key="by_one", label="Решить по одному")],
-            items=items, answered=choice is not None,
-            summary={"add": f"Это они — добавим {n} {plural(n, 'ученика', 'ученика', 'учеников')} и в группы из файла", "skip": "Это они — в группы из файла не добавляем",
-                     "other": f"Другие ученики — создадим {n} {plural(n, 'новую карточку', 'новые карточки', 'новых карточек')}", "by_one": "Решим по одному"})
-
-    @staticmethod
-    def _selected_text(k: int, n: int) -> str:
-        tail = "будут ходить в обе группы и платить за обе"
-        if k == 0:
-            return f"Выбрано 0 из {n}"
-        if k == 1:
-            return f"Выбран 1 из {n} — он будет ходить в обе группы и платить за обе"
-        who = {2: "двое", 3: "трое", 4: "четверо"}.get(k, f"{k} {plural(k, 'ученик', 'ученика', 'учеников')}")
-        return f"Выбрано {k} из {n} — {who} {tail}"
+            id=info["id"], kind=IDENTITY_BULK, rows=[m.row for m in members], title=t["title"], question=t["question"],
+            options=[QuestionOption(key=key, label=t[key]) for key in ("add", "skip", "other", "by_one")], items=items, answered=choice is not None, summary=t["summary"])
 
     # --- the pairs
     def _pair_out(self, info: Dict[str, Any]) -> Question:
         reps: List[Row] = sorted(info["reps"], key=lambda r: r.row)
         n, full, partition = len(reps), reps[0].full, info["partition"]
-        title = f"{full} указан в файле " + ("дважды" if n == 2 else f"{n} {plural(n, 'раз', 'раза', 'раз')}")
+        title = qt.pair_title(full, n)
         compare = [QuestionCompareLine(label=f"Строка {r.row}", text=f"{r.gname} · {show_phone(r.item['phone']) if r.pk is not None else 'телефона нет'}") for r in reps]
         if n == 2:
             a, b = reps[0].row, reps[1].row
             same_group = reps[0].gkey == reps[1].gkey
             q = Question(
-                id=info["id"], kind="file_pair", rows=[a, b], title=title, question="Это один и тот же ученик?", compare=compare,
+                id=info["id"], kind=FILE_PAIR, rows=[a, b], title=title, question="Это один и тот же ученик?", compare=compare,
                 options=[QuestionOption(key="same", label="Да, один ученик", partition=[[a, b]]), QuestionOption(key="different", label="Нет, это разные ученики", hint="Создадим обоих", partition=[[a], [b]])],
                 result_lines={"same": "Вторую строку не учитываем" if same_group else "Запишем его в обе группы", "different": "Создадим обоих"},
                 summary={"same": f"{full} — один ученик, " + ("вторую строку не учитываем" if same_group else "запишем в обе группы"), "different": f"{full} — разные ученики, создадим обоих"})
@@ -830,21 +815,13 @@ class Resolver:
                 options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]]
                 options.insert(1, QuestionRowOption(key="other", label="Другой ученик", joins_row=None))
                 choices.append(QuestionRowChoice(row=r.row, label=f"Строка {r.row}", options=options))
-            q = Question(id=info["id"], kind="file_pair", rows=[r.row for r in reps], title=title, question="Это один и тот же ученик?", compare=compare, options=[], row_choices=choices,
-                         summary={"partition": f"{full} — {self._partition_text(partition)}" if partition else f"{full} — разбейте строки на учеников"})
+            q = Question(id=info["id"], kind=FILE_PAIR, rows=[r.row for r in reps], title=title, question="Это один и тот же ученик?", compare=compare, options=[], row_choices=choices,
+                         summary={"partition": f"{full} — {qt.partition_text(partition)}" if partition else f"{full} — разбейте строки на учеников"})
         if partition:
             q.answered = True
             if n > 2:
-                q.state_text = f"{self._partition_text(partition).capitalize()}: создадим {len(partition)} {plural(len(partition), 'ученика', 'ученика', 'учеников')}"
+                q.state_text = qt.partition_state(partition)
         return q
-
-    @staticmethod
-    def _partition_text(partition: List[List[int]]) -> str:
-        parts = []
-        for i, part in enumerate(sorted(partition, key=min)):
-            rows = sorted(part)
-            parts.append(f"строка {rows[0]} — {'другой' if i else 'один'} ученик" if len(rows) == 1 else f"строки {' и '.join(str(r) for r in rows) if len(rows) == 2 else ', '.join(str(r) for r in rows)} — один ученик")
-        return ", ".join(parts)
 
 
 def _ops():

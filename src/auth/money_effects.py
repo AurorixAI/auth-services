@@ -772,12 +772,12 @@ def teacher_share_text(db, org_id: Any, group_id: Any = None) -> str:
     """The window of an individual price (ALGO-64 С6): ONE phrase, no sums (LESSONS 151), about the RULE in force today (it does not guess in which month the pay moves).  A group with no price of its own: the percent is taken from the
     price of the student whatever the rule says; a rule that is about to change: the phrase of the change."""
     from . import centre_policy
-    from .pricing import group_has_no_price, load_books
+    from src.models.auth import GroupPrice
 
     now, pending = _price_base_rule(db, org_id)
     if pending is not None:
         return _pending_share_text(now, pending)
-    has_price = group_id is None or not group_has_no_price(load_books(db, [group_id], []), group_id)
+    has_price = group_id is None or db.query(GroupPrice.id).filter(GroupPrice.group_id == group_id).first() is not None
     if now == centre_policy.PRICE_BASE_GROUP and has_price:
         return f"Зарплата преподавателя считается от цены группы{NBSP}— индивидуальная цена её не меняет."
     return f"Зарплата преподавателя считается от цены ученика{NBSP}— за этого ученика она изменится."
