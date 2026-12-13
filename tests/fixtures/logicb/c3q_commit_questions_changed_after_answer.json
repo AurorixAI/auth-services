@@ -3,12 +3,12 @@
     "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 1,
+    "students_enrolled": 2,
     "students_existing": 2,
     "students_failed": 0,
     "students_new": 0,
     "students_pending": 0,
-    "students_skipped": 1,
+    "students_skipped": 0,
     "students_total": 2,
     "students_unchanged": 0,
     "teachers_existing": 0,
@@ -50,7 +50,7 @@
           ],
           "full_name": "Назаров Шохрух",
           "row": 3,
-          "to_group": "7-Б"
+          "to_group": "8-В"
         }
       ],
       "kind": "identity_bulk",
@@ -100,16 +100,5 @@
       "title": "2 ученика из файла совпали по имени с учениками центра из других групп"
     }
   ],
-  "skipped": [
-    {
-      "code": "DUPLICATE_IN_FILE",
-      "group": "7-Б",
-      "kind": "refused",
-      "message": "Строка повторяется в файле",
-      "reason": "строка повторяется в файле",
-      "row": 3,
-      "sheet": "Ученики",
-      "student": "Назаров Шохрух"
-    }
-  ]
+  "skipped": []
 }

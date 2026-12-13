@@ -149,7 +149,7 @@ def test_s9_a_changed_common_answer_removes_the_dependent_pair_and_the_old_token
     from tests.test_import_questions_pg import stranger
 
     nash = stranger(w, "n", "Назаров", "Шохрух", w.G1, None)
-    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "7-Б"]])
+    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "8-В"]])      # 27.4: two rows of ONE group are not both in the common question, so the two rows go to two groups
     students = [("nashokh", nash.id)]
     decisions = empty()
     bulk = preview(w, data, decisions)["questions"][0]

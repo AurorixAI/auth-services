@@ -176,3 +176,20 @@ def test_27_4_rows_of_one_name_in_different_groups_stay_in_the_common_question(w
     w.db.commit()
     body = preview(w, book([], [["Юсупов", "Алишер", 7, None, "7-Б"], ["Юсупов", "Алишер", 7, None, "10-Г"]]))
     assert [(q["kind"], q["rows"]) for q in body["questions"]] == [("identity_bulk", [2, 3])]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 27.5: the anchors of a file_pair
+def test_27_5_an_anchor_has_no_row_to_choose_and_is_named_by_the_centre_not_by_a_row_of_the_file(w):
+    stranger(w, "t2", "Ахмедов", "Тимур", w.G3, None)
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
+    (q,) = preview(w, data)["questions"]
+    assert q["rows"] == [2, 3, 4, 5] and [c["row"] for c in q["row_choices"]] == [3, 5]      # the anchors (rows 2 and 4) are not asked about, only the rows of the file that may be them
+    lines = {(c["label"], c["text"].split(" · ")[0]) for c in q["compare"]}
+    assert lines == {("В центре", "7-Б"), ("В центре", "8-В"), ("Строка 3", "7-Б"), ("Строка 5", "8-В")}
+    assert [o["label"] for o in q["row_choices"][0]["options"]] == ["Тот же, что ученик центра — 7-Б", "Другой ученик"]
+    assert [o["joins_row"] for o in q["row_choices"][0]["options"]] == [2, None]      # the row of the anchor is still what the answer names
+
+
+def test_27_5_a_pair_without_an_anchor_keeps_its_lines_by_rows(w):
+    (q,) = preview(w, book([], [["Новиков", "Ильдар", 7, "+998 90 123 45 67", "7-Б"], ["Новиков", "Ильдар", 7, None, "8-В"]]))["questions"]
+    assert [c["label"] for c in q["compare"]] == ["Строка 2", "Строка 3"]
