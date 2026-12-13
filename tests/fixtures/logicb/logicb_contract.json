@@ -7915,7 +7915,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Student Matches",
+        "summary": "Get Student Matches",
         "tags": [
           "Authentication"
         ]

@@ -19,10 +19,11 @@ def w(pg_session, clock):
 
 
 def test_o12_r1_r2_r8_only_managers_create_students(w):
-    """[O12.R1] [O12.R2] [O12.R8] [INV-O12-1] owner / admin create (twice = two students, as before); a teacher gets 403 STAFF_ROLE_REQUIRED and nothing is created."""
+    """[O12.R1] [O12.R2] [O12.R8] [INV-O12-1] owner / admin create (the same name twice = two students ONLY with the confirmation ``confirm_other`` - ALGO-80 17.2, tests/test_student_name_match_pg.py);
+    a teacher gets 403 STAFF_ROLE_REQUIRED and nothing is created."""
     before = w.db.query(Student).filter_by(org_id=w.org.id).count()
     assert client(w, "admin").post(f"{API}/students", json=NEW).status_code == 201
-    assert client(w, "owner").post(f"{API}/students", json=NEW).status_code == 201
+    assert client(w, "owner").post(f"{API}/students", json={**NEW, "confirm_other": True}).status_code == 201
     denied = client(w, "A").post(f"{API}/students", json=NEW)
     assert denied.status_code == 403 and denied.json()["detail"] == {"code": "STAFF_ROLE_REQUIRED", "message": "Добавлять учеников может администратор центра"}
     assert w.db.query(Student).filter_by(org_id=w.org.id).count() == before + 2
