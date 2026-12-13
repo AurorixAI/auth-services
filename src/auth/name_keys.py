@@ -36,8 +36,10 @@ _VOWELS_BEFORE_YE = "аеиоуыюяѳэ"
 _VOWEL_YE = re.compile("([" + _VOWELS_BEFORE_YE + "])йе")
 
 
-def latin_to_cyrillic(raw: Optional[str]) -> str:
-    """Latin letters of ``raw`` read as Cyrillic (20.7); everything else stays.  ``ye`` at the start of a word is ``е``, elsewhere ``й`` + ``е``."""
+def latin_to_cyrillic(raw: Optional[str], strict: bool = False) -> str:
+    """Latin letters of ``raw`` read as Cyrillic (20.7); everything else stays.  ``ye`` at the start of a word is ``е``, elsewhere ``й`` + ``е``.
+    ``strict`` (26.3): a Latin «e» at the START of a word is «э» (the Uzbek Latin writes the Russian «э» so: Erkin = Эркин, Elyor = Элёр, Eshmatov = Эшматов); the soft key folds «э» into «е» anyway, so
+    «Erkin» / «Еркин» are a candidate with a question.  Known and accepted: «Майер» / «Маер» are strictly equal (the soft key and the strict key both read a Cyrillic «й» before a vowel as it is, 21.4), «Elena» / «Елена» are a question."""
     text = (raw or "").lower()
     for pattern, cyrillic in _UZ_UNITS:
         text = pattern.sub(cyrillic, text)
@@ -53,6 +55,9 @@ def latin_to_cyrillic(raw: Optional[str]) -> str:
             if text.startswith("ye", i) and (i == 0 or not text[i - 1].isalpha()):
                 out.append("е")
                 i += 2
+            elif strict and text[i] == "e" and (i == 0 or not text[i - 1].isalpha()):
+                out.append("э")
+                i += 1
             else:
                 out.append(_LETTERS.get(text[i], text[i]))
                 i += 1
@@ -60,7 +65,7 @@ def latin_to_cyrillic(raw: Optional[str]) -> str:
 
 
 def _words(part: Optional[str], strict: bool) -> list:
-    text = latin_to_cyrillic(part)
+    text = latin_to_cyrillic(part, strict)
     if strict:
         text = normalize_name(text.replace("ё", _KEPT_YO)).replace("дж", "ж").translate(_REMOVED_STRICT)
     else:
