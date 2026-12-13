@@ -56,3 +56,16 @@ def test_21_2_the_same_in_the_other_order_is_asked_the_same(w):
     data = book([], [["Каримов", "Азиз", 8, "90 111 22 00", "8-В"], ["Каримов", "Азиз", 8, None, "8-В"]])
     (q,) = preview(w, data)["questions"]
     assert q["kind"] == "file_pair" and q["rows"] == [2, 3]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.3: «another student» does not hold the candidate
+def test_21_3_a_row_switched_to_another_student_leaves_the_candidate_to_the_next_row_of_the_name(w):
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]])
+    first = preview(w, data)
+    assert [p["row"] for p in first["presumed"]] == [2] and [q["kind"] for q in first["questions"]] == ["file_pair"]      # row 2 holds him, row 3 is asked about the pair
+    body = preview(w, data, {"plan_token": "", "answers": {}, "overrides": {"2": "other"}})
+    assert [p["row"] for p in body["presumed"]] == [2, 3] and body["questions"] == []      # row 3 is counted as the student of the group (and can be switched in its turn)
+    assert [p["state_text"] for p in body["presumed"]] == ["— создадим новую карточку", ""]
+    assert body["counts"]["students_new"] == 1 and body["counts"]["students_unchanged"] == 1 and body["counts"]["students_pending"] == 0
+    pv, cm, _ = both_q(w, data, by_kind(), overrides={"2": "other"})
+    assert [s.first_name for s in people(w, "Ахмедов")].count("Тимур") == 2 and pairs(cm["skipped"]) == [(3, "ALREADY_IN_GROUP")]
