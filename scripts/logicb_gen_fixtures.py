@@ -262,20 +262,20 @@ for day in ("2026-10-26", "2026-11-02"):
 assert utc(datetime(2026, 11, 9, 10, 0)) > RESTORE_UTC
 
 # ================================================================================================ chain 3
-def skipped(row, code, message, student, group):
-    return {"sheet": "Ученики", "row": row, "code": code, "message": message, "student": student, "group": group}
+def skipped(row, code, message, student, group, kind, reason):
+    return {"sheet": "Ученики", "row": row, "code": code, "message": message, "student": student, "group": group, "kind": kind, "reason": reason}
 
 
 SKIPS = [
-    skipped(2, "GROUP_FULL", "В группе «9-А» нет мест: лимит 3, занято 3", "Бобоев Али", "9-А"),
-    skipped(5, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Султанова Нодира", "6-Д"),
-    skipped(6, "IN_OTHER_GROUP", "Ученик уже есть в системе и состоит в группе «9-А». Перевод выполните вручную — при переводе переносятся оплаты", "Иванов Иван", "6-Д"),
-    skipped(7, "GROUP_ARCHIVED", "Группа «5-В» в архиве. Верните её из архива или выберите другую", "Юсупов Тимур", "5-В"),
-    skipped(8, "DUPLICATE_IN_FILE", "Строка повторяется в файле", "Каримова Лола", "6-Д"),
+    skipped(2, "GROUP_FULL", "В группе «9-А» нет мест: лимит 3, занято 3", "Бобоев Али", "9-А", "refused", "нет мест (лимит 3, занято 3)"),
+    skipped(5, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Султанова Нодира", "6-Д", "refused", "нет мест (лимит 2, занято 2)"),
+    skipped(6, "IN_OTHER_GROUP", "Ученик уже есть в системе и состоит в группе «9-А». Перевод выполните вручную — при переводе переносятся оплаты", "Иванов Иван", "6-Д", "refused", "ученик уже состоит в группе «9-А»; перевод выполните вручную — при переводе переносятся оплаты"),
+    skipped(7, "GROUP_ARCHIVED", "Группа «5-В» в архиве. Верните её из архива или выберите другую", "Юсупов Тимур", "5-В", "refused", "группа в архиве"),
+    skipped(8, "DUPLICATE_IN_FILE", "Строка повторяется в файле", "Каримова Лола", "6-Д", "refused", "строка повторяется в файле"),
 ]
 base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "groups_existing": 2, "students_new": 2,
                "students_existing": 1, "students_enrolled": 2, "students_unchanged": 0, "students_skipped": 5,
-               "openings": 0}   # openings: LOGIC-A (opening balances written by the import; additive, 0 without columns G-I)
+               "openings": 0, "students_total": 7, "students_failed": 0}   # students_total: the rows of the sheet «Ученики» (= enrolled + unchanged + skipped); openings: LOGIC-A (opening balances written by the import; additive, 0 without columns G-I)
 # students_existing = 1 (Иванов Иван, found in the system); the two new ones are r3, r4
 put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
     "ok": False, "counts": {**base_counts, "students_new": 0, "students_enrolled": 0, "students_skipped": 0, "students_existing": 0, "groups_new": 0},
@@ -285,8 +285,10 @@ put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"}],
 })
+BARE_GROUP_LINE = {"sheet": "Группы", "row": 0, "field": "Название", "level": "warning", "code": "GROUPS_CREATED_BARE",
+                   "message": "Группы «6-Д» создаются без цены и расписания. Задайте их в карточках групп — оплата не считается, пока цена не задана"}
 put("c3_preview_ok.json", "ImportPreviewResponseB", {
-    "ok": True, "counts": base_counts, "issues": [], "teachers_preview": [],
+    "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "teachers_preview": [],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"},
                        {"name": "6-Д", "class_level": 6, "teacher_email": "TEACHER_EMAIL", "action": "create"}],
@@ -295,7 +297,7 @@ put("c3_preview_ok.json", "ImportPreviewResponseB", {
     "skipped": SKIPS,
 })
 put("c3_commit_ok.json", "ImportCommitResponseB", {
-    "ok": True, "counts": base_counts, "issues": [], "credentials": [], "skipped": SKIPS,
+    "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "credentials": [], "skipped": SKIPS,
     "created_groups": [{"id": uid("group-6D"), "name": "6-Д"}],
 })
 put("c3_commit_repeat.json", "ImportCommitResponseB", {
@@ -304,9 +306,9 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
     "issues": [], "credentials": [], "created_groups": [],
     "skipped": sorted(
         [{"sheet": "Ученики", "row": 3, "code": "ALREADY_IN_GROUP", "message": "Уже в этой группе",
-          "student": "Каримова Лола", "group": "6-Д"},
+          "student": "Каримова Лола", "group": "6-Д", "kind": "info", "reason": "уже в этой группе"},
          {"sheet": "Ученики", "row": 4, "code": "ALREADY_IN_GROUP", "message": "Уже в этой группе",
-          "student": "Рахимов Жасур", "group": "6-Д"}] + [dict(s) for s in SKIPS],
+          "student": "Рахимов Жасур", "group": "6-Д", "kind": "info", "reason": "уже в этой группе"}] + [dict(s) for s in SKIPS],
         key=lambda item: item["row"]),
 })
 FILES["c3_commit_repeat.json"]["counts"]["students_skipped"] = 5

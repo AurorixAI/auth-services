@@ -2000,6 +2000,7 @@
         "type": "object"
       },
       "ImportCountsB": {
+        "description": "``students_existing`` of the answer of the WRITE is a copy of the plan's (the students of the centre the file named), not a count of what was written.",
         "properties": {
           "groups_existing": {
             "default": 0,
@@ -2026,6 +2027,11 @@
             "title": "Students Existing",
             "type": "integer"
           },
+          "students_failed": {
+            "default": 0,
+            "title": "Students Failed",
+            "type": "integer"
+          },
           "students_new": {
             "default": 0,
             "title": "Students New",
@@ -2034,6 +2040,11 @@
           "students_skipped": {
             "default": 0,
             "title": "Students Skipped",
+            "type": "integer"
+          },
+          "students_total": {
+            "default": 0,
+            "title": "Students Total",
             "type": "integer"
           },
           "students_unchanged": {
@@ -2181,8 +2192,23 @@
             ],
             "title": "Group"
           },
+          "kind": {
+            "default": "refused",
+            "enum": [
+              "info",
+              "failed",
+              "refused"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "message": {
             "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
             "type": "string"
           },
           "row": {

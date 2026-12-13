@@ -5,8 +5,10 @@
     "openings": 0,
     "students_enrolled": 0,
     "students_existing": 0,
+    "students_failed": 0,
     "students_new": 0,
     "students_skipped": 0,
+    "students_total": 7,
     "students_unchanged": 0,
     "teachers_existing": 0,
     "teachers_new": 0

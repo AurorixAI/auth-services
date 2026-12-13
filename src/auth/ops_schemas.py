@@ -673,9 +673,15 @@ class ImportSkipped(BaseModel):
     message: str
     student: Optional[str] = None
     group: Optional[str] = None
+    kind: Literal["info", "failed", "refused"] = "refused"      # info = already in the group; failed = a fault of the row (repeat the file); refused = a rule said no
+    reason: str = ""      # the short words for the line «{group} — {reason} · N» of the screen: no name of the student, none of the row's group (``message`` stays whole, for the CSV report)
 
 
 class ImportCountsB(ImportCounts):
+    """``students_existing`` of the answer of the WRITE is a copy of the plan's (the students of the centre the file named), not a count of what was written."""
+
+    students_total: int = 0      # the rows of the sheet «Ученики» that carry data; with ``ok`` = students_enrolled + students_unchanged + students_skipped, in the preview and in the write
+    students_failed: int = 0     # of ``students_skipped``: the rows that failed (ROW_ERROR, ROW_LOCKED); the write counts them, the preview cannot know
     students_enrolled: int = 0
     students_unchanged: int = 0
     students_skipped: int = 0
