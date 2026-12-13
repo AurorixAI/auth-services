@@ -142,6 +142,11 @@ class Facts:
                 return m
         return mates[0]
 
+    def first_in_group(self, r: int) -> int:
+        """The rows of one class of rule 2 in ONE group are one row of that group (the first of them)."""
+        grp = {q: g for q, _a, _p, g in self.rows}
+        return min(m for m in (self.mates(r) or [r]) if grp[m] == grp[r])
+
     def other_group_row(self, r: int) -> bool:
         """38.1 (б): the link of the row holds a row in ANOTHER group (the same person by rule 2, or only a similar row)."""
         grp = {q: g for q, _a, _p, g in self.rows}
@@ -202,7 +207,7 @@ class Facts:
         out = []
         if simil and pa is not None and all(s.phone is not None and s.phone != pa for s in simil):
             out.append("1 phones differ")
-        group_rows = [q for q, qa, qp, qg in self.rows if qg == g and self.link[q] == L and (q == r or related(a, pa, qa, qp)) and self.lead(q) == q]
+        group_rows = [q for q, qa, qp, qg in self.rows if qg == g and self.link[q] == L and (q == r or related(a, pa, qa, qp)) and self.first_in_group(q) == q]
         if (L, g) in self.overflow or (sims and len(group_rows) > len(sims)):      # 36.3 (2): more rows than students (in the pair, or among the rows similar to this one and the students it can be - the ones that rule 1 took count too)
             out.append("2 more rows than students")
         if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in simil):
@@ -468,8 +473,9 @@ class World(Walker):
                 out[r] = ("S", live[0])
             elif not live and arch:
                 out[r] = ("S", arch[0])
-            elif len(live) >= 2:
-                out[r] = None
+            elif len(live) >= 2:      # two live students of one name and phone: the person of the first row of the class is asked; the rows of the class below follow it (rule 2)
+                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not self.hidden(q)]
+                out[r] = out.get(mates[0]) if mates else None
             else:
                 mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not self.hidden(q)]      # the class is led by its first row that is not hidden (a row that is asked and cannot be taken by its group, with no default)
                 out[r] = out.get(mates[0]) if mates else ("N", r)
