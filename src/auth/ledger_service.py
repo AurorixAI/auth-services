@@ -556,6 +556,8 @@ class LedgerLoader:
         self.refunds: Dict[UUID, List[StudentRefund]] = {}
         self.pauses: Dict[UUID, List[MembershipPause]] = {}
         self.past_pauses: Dict[UUID, List[MembershipPause]] = {}       # Б11.30: the pauses that are not live - taken off by a leaving or by a human: history for the worlds (only their forms and cuts count)
+        self.other_pauses: Dict[UUID, List[MembershipPause]] = {}       # ALGO-77: the LIVE pauses of the participations of a student that are NOT loaded as facts (they decide which day a participation holds, ``pause_days_of``); never mixed into ``pauses`` (a later ``_load_batch`` of the same participation would double them and ``entry.pauses`` would lie)
+        self._other_pauses_read: Set[UUID] = set()
         self._chained: List[StudentPayment] = []                      # the payments read, waiting for the moments of their chains (``_load_chains``)
         self.first_moment: Dict[Any, datetime] = {}                   # payment id -> the moment of the FIRST record of its chain of corrections / restorations (Б11.1)
         self.pause_lines: Dict[str, List[Tuple[datetime, str, Dict[str, Any]]]] = {}       # pause id -> the lines of the journal of the pause (entered / edited / voided / cut), in time (Б7.7 п. 5)
@@ -1216,12 +1218,31 @@ class LedgerLoader:
 
     # ---------------------------------------------------------------- inputs
 
+    def _load_other_pauses(self, ids: Sequence[UUID]) -> None:
+        """ALGO-77: the live pauses of the participations of the student that are not loaded as facts - ONE query, only when the student has such participations (a centre where every student has one group pays nothing).  Whatever the
+        participation is (open, closed, of an archived group or student): its pause decides the same day of leaving in the list of the centre, so it decides it in every single read."""
+        wanted = [i for i in ids if i not in self._loaded and i not in self._other_pauses_read]
+        if not wanted:
+            return
+        self._other_pauses_read.update(wanted)
+        for mid in wanted:
+            self.other_pauses.setdefault(mid, [])
+        for pause in self.db.query(MembershipPause).filter(MembershipPause.org_id == self.org_id, MembershipPause.membership_id.in_(wanted), MembershipPause.voided_at.is_(None)):
+            self.other_pauses[pause.membership_id].append(pause)
+
+    def pause_days_of(self, mid: UUID) -> Set[date]:
+        """THE one answer «which days of this participation are days of its live pause», for a participation loaded as facts (``pauses``) and for one that is only the OTHER participation of a student (``other_pauses``).  ``_holds_day`` and
+        ``load_marks`` ask it: the day he left a group that was on a pause that day belongs to nobody, and every reader (the list, the window, the record, the night portions) must say the same."""
+        pauses = self.pauses.get(mid, []) if mid in self._loaded else self.other_pauses.get(mid, [])
+        return {d for p in pauses for d in _days(p.first_day, p.last_day)}
+
     def _load_left_days(self, found: List[UUID], periods: Dict[UUID, list]) -> None:
         """Money-1 G-8: the days a student left a group of the centre, for EVERY group of his (the other memberships are not loaded as facts, one query for their periods)."""
         students = {self.members[mid][1].id for mid in found}
         rows = self.db.query(StudentGroup, Group).join(Group, Group.id == StudentGroup.group_id).filter(StudentGroup.student_id.in_(students), Group.org_id == self.org_id).all()      # Р-10: the groups come with the memberships, and only the groups of THIS centre
         self.other_groups.update({g.id: g for _, g in rows})          # their lessons are loaded together with the lessons of the loaded groups (``_occurrences``, ``_moved_copies``)
         periods = {**periods, **membership_periods.periods_by_membership(self.db, [m.id for m, _ in rows if m.id not in periods])}
+        self._load_other_pauses([m.id for m, _ in rows])          # BEFORE ``load_marks``: it keeps the first result of a participation (``self.marks``)
         self.load_marks([(m, g) for m, g in rows], periods)
         if self._needs_lessons():
             self._load_counted([(m, None, g) for m, g in rows if m.id not in self.counted])
@@ -1319,7 +1340,7 @@ class LedgerLoader:
             return
         members = [(m, None, g) for m, g in pairs if m.id in wanted]
         days = [d for ds in wanted.values() for d in ds]
-        skip = {mid: {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)} for mid in wanted if self.pauses.get(mid)}
+        skip = {mid: paused for mid in wanted if (paused := self.pause_days_of(mid))}
         detail: Dict[UUID, List[tuple]] = {}
         PaymentService(self.db)._counted_lesson_dates(self.org_id, members, since=min(days), until=max(days), detail_out=detail, exclude_days=skip, only_days=set(days))
         for mid, ds in wanted.items():
@@ -1332,7 +1353,7 @@ class LedgerLoader:
         belongs to the old group» for a transfer and for a manual removal + add: a day the old group does not charge is charged by the new one, so it is neither paid twice nor lost."""
         regime = bl.regime_at(self.settings.regimes, day)
         if regime.mode == ps.LESSONS:
-            paused = {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)}
+            paused = self.pause_days_of(mid)
             return any(c.day == day for c in self.counted.get(mid, ()) if c.day not in paused)
         stays = self.stays.get(mid, []) if stays is None else stays
         if self.by_moments(group, day, stays):      # TRANSFER-PRORATION А3 (the rule above is for a package and for a group with no schedule): a calendar mode of a group with a schedule does not hand a DAY over - the stay of the old group ends at the moment of the leaving, the new one begins at its first lesson from that moment (``by_moments``)
