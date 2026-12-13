@@ -1,0 +1,47 @@
+{
+  "counts": {
+    "groups_existing": 3,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 19,
+    "students_existing": 0,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 0,
+    "students_skipped": 2,
+    "students_total": 24,
+    "students_unchanged": 3,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "created_groups": [],
+  "credentials": [],
+  "issues": [],
+  "ok": true,
+  "plan_token": "",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [],
+  "skipped": [
+    {
+      "code": "SECOND_GROUP_DECLINED",
+      "group": "Английский 9",
+      "kind": "refused",
+      "message": "Ученик уже ходит в «Физика 9» — вы решили не добавлять его в «Английский 9»",
+      "reason": "вы решили не добавлять: уже ходит в «Физика 9»",
+      "row": 7,
+      "sheet": "Ученики",
+      "student": "Саид Назаров"
+    },
+    {
+      "code": "ROW_REFUSED",
+      "group": "Математика 7",
+      "kind": "refused",
+      "message": "Долг на начало: укажите и сумму, и дату долга",
+      "reason": "Долг на начало: укажите и сумму, и дату долга",
+      "row": 9,
+      "sheet": "Ученики",
+      "student": "Дильшод Азимов"
+    }
+  ]
+}

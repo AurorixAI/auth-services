@@ -64,6 +64,7 @@ OPERATIONS = [
     ("post", "/org/import/commit"),
     # students (O12, O15)
     ("post", "/org/students"),
+    ("get", "/org/students/matches"),
     ("get", "/org/students/{student_id}"),
     ("put", "/org/students/{student_id}"),
     ("get", "/org/stats"),
@@ -87,6 +88,7 @@ ERROR_MODELS = {
     "TEACHER_INACTIVE": "TeacherInactiveDetail",
     "LESSON_TEACHER_CHANGED": "LessonTeacherChangedDetail",
     "MEMBER_HAS_ASSIGNMENTS": "MemberHasAssignmentsDetail",
+    "STUDENT_NAME_MATCH": "StudentNameMatchDetail",
 }
 
 

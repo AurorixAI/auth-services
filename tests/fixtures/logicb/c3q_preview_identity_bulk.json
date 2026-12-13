@@ -1,0 +1,200 @@
+{
+  "counts": {
+    "groups_existing": 3,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 8,
+    "students_existing": 0,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 12,
+    "students_skipped": 0,
+    "students_total": 22,
+    "students_unchanged": 2,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "groups_preview": [
+    {
+      "action": "existing",
+      "class_level": 7,
+      "name": "Математика 7",
+      "teacher_email": ""
+    },
+    {
+      "action": "existing",
+      "class_level": 8,
+      "name": "Математика 8",
+      "teacher_email": ""
+    },
+    {
+      "action": "existing",
+      "class_level": 9,
+      "name": "Физика 9",
+      "teacher_email": ""
+    }
+  ],
+  "issues": [],
+  "ok": true,
+  "plan_token": "ef0fe95a75ec4aaec828fb118a7a74c3cfea61796ef88df489378365718ece5f",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [
+    {
+      "answered": false,
+      "compare": [],
+      "id": "c23cc226f6c088c18cc5cf0a30d681411126988210dcaf086ade09c3ee9fdbc7",
+      "items": [
+        {
+          "from_groups": [
+            "Физика 9"
+          ],
+          "full_name": "Азиз Рахимов",
+          "row": 5,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Математика 8"
+          ],
+          "full_name": "Лола Юсупова",
+          "row": 6,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Алгебра 7"
+          ],
+          "full_name": "Тимур Рашидов",
+          "row": 7,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Физика 9"
+          ],
+          "full_name": "Саид Назаров",
+          "row": 8,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Химия 8"
+          ],
+          "full_name": "Мадина Хасанова",
+          "row": 9,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Алгебра 7"
+          ],
+          "full_name": "Фаррух Назаров",
+          "row": 10,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Физика 9"
+          ],
+          "full_name": "Нодира Рахимова",
+          "row": 11,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Математика 8"
+          ],
+          "full_name": "Бахтиёр Абдуллаев",
+          "row": 12,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Химия 8"
+          ],
+          "full_name": "Севинч Орипова",
+          "row": 13,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Алгебра 7"
+          ],
+          "full_name": "Жамшид Султонов",
+          "row": 14,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Физика 9"
+          ],
+          "full_name": "Гулнора Эшмуродова",
+          "row": 15,
+          "to_group": "Математика 7"
+        },
+        {
+          "from_groups": [
+            "Математика 8"
+          ],
+          "full_name": "Али Каримов",
+          "row": 16,
+          "to_group": "Математика 7"
+        }
+      ],
+      "kind": "identity_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "add",
+          "label": "Да, это они — будут ходить в обе группы и платить за обе"
+        },
+        {
+          "hint": "",
+          "key": "skip",
+          "label": "Да, это они — в группы из файла не добавлять"
+        },
+        {
+          "hint": "",
+          "key": "other",
+          "label": "Нет, это другие ученики — создадим новые карточки"
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Решить по одному"
+        }
+      ],
+      "question": "Это одни и те же ученики?",
+      "result_lines": {},
+      "rows": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "add": "Это они — добавим 12 учеников и в группы из файла",
+        "by_one": "Решим по одному",
+        "other": "Другие ученики — создадим 12 новых карточек",
+        "skip": "Это они — в группы из файла не добавляем"
+      },
+      "title": "12 учеников из файла совпали по имени с учениками центра из других групп"
+    }
+  ],
+  "skipped": [],
+  "students_preview": [],
+  "teachers_preview": []
+}

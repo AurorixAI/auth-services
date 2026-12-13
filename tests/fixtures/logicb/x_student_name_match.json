@@ -1,0 +1,25 @@
+{
+  "body": {
+    "detail": {
+      "candidates": [
+        {
+          "archived": false,
+          "archived_group": null,
+          "class_level": 8,
+          "created_on": "2026-09-12",
+          "full_name": "Джамшид Каримов",
+          "groups": [
+            "Математика 8"
+          ],
+          "phone": null,
+          "phone_match": false,
+          "student_id": "b98f4a38-b8c9-5a0f-a015-16ed5ab1d37c"
+        }
+      ],
+      "code": "STUDENT_NAME_MATCH",
+      "exact": false,
+      "message": "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик"
+    }
+  },
+  "status": 409
+}

@@ -555,6 +555,17 @@
       },
       "Body_import_commit_api_v1_auth_org_import_commit_post": {
         "properties": {
+          "decisions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
@@ -569,6 +580,17 @@
       },
       "Body_import_preview_api_v1_auth_org_import_preview_post": {
         "properties": {
+          "decisions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
@@ -1983,6 +2005,35 @@
             "title": "Ok",
             "type": "boolean"
           },
+          "plan_token": {
+            "default": "",
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "presumed": {
+            "items": {
+              "$ref": "#/components/schemas/Presumed"
+            },
+            "title": "Presumed",
+            "type": "array"
+          },
+          "presumed_texts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresumedTexts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/ImportSkipped"
@@ -2035,6 +2086,11 @@
           "students_new": {
             "default": 0,
             "title": "Students New",
+            "type": "integer"
+          },
+          "students_pending": {
+            "default": 0,
+            "title": "Students Pending",
             "type": "integer"
           },
           "students_skipped": {
@@ -2140,6 +2196,35 @@
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "plan_token": {
+            "default": "",
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "presumed": {
+            "items": {
+              "$ref": "#/components/schemas/Presumed"
+            },
+            "title": "Presumed",
+            "type": "array"
+          },
+          "presumed_texts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresumedTexts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Questions",
+            "type": "array"
           },
           "skipped": {
             "items": {
@@ -3546,6 +3631,295 @@
         "title": "OrgStatsOut",
         "type": "object"
       },
+      "PhoneSharedStudent": {
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "full_name",
+          "groups"
+        ],
+        "title": "PhoneSharedStudent",
+        "type": "object"
+      },
+      "Presumed": {
+        "description": "A row «counted as the same student» without a question: the student is already in the group of the row and a phone is missing on a side.",
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "state_text": {
+            "default": "",
+            "title": "State Text",
+            "type": "string"
+          },
+          "student_id": {
+            "title": "Student Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "full_name",
+          "group",
+          "student_id"
+        ],
+        "title": "Presumed",
+        "type": "object"
+      },
+      "PresumedTexts": {
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "caption",
+          "note"
+        ],
+        "title": "PresumedTexts",
+        "type": "object"
+      },
+      "Question": {
+        "description": "One question of the plan.  The keys of ``result_lines`` / ``note_lines`` / ``summary`` are the ANSWER: the key of the option, and ``{option}:{second step}`` (``same:add``) after a second step.\n``id`` = a hash of the file, the rows, the key of the name, the candidates (with the archive flag and the sorted live groups), the group of the row, «the leave of today would be undone» and the working day (SPEC 16.8 / 20.4).",
+        "properties": {
+          "answered": {
+            "default": false,
+            "title": "Answered",
+            "type": "boolean"
+          },
+          "compare": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompareLine"
+            },
+            "title": "Compare",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "identity",
+              "identity_bulk",
+              "second_group_bulk",
+              "file_pair"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note_lines": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Note Lines",
+            "type": "object"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "result_lines": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Result Lines",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "second_steps": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionSecondStep"
+            },
+            "title": "Second Steps",
+            "type": "array"
+          },
+          "state_text": {
+            "default": "",
+            "title": "State Text",
+            "type": "string"
+          },
+          "subtitle": {
+            "default": "",
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summary",
+            "type": "object"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "rows",
+          "title",
+          "question",
+          "options"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
+      "QuestionCompareLine": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "QuestionCompareLine",
+        "type": "object"
+      },
+      "QuestionItem": {
+        "description": "One row of a bulk question (``second_group_bulk`` / ``identity_bulk``).",
+        "properties": {
+          "from_groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "From Groups",
+            "type": "array"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "to_group": {
+            "title": "To Group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "full_name",
+          "from_groups",
+          "to_group"
+        ],
+        "title": "QuestionItem",
+        "type": "object"
+      },
+      "QuestionOption": {
+        "properties": {
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "QuestionOption",
+        "type": "object"
+      },
+      "QuestionSecondStep": {
+        "description": "The step after the first answer (the student is in other groups: add him to this one too?).  A list in ``Question.second_steps``: one step per candidate, each names its own groups.",
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "after",
+          "question",
+          "options"
+        ],
+        "title": "QuestionSecondStep",
+        "type": "object"
+      },
       "ReconcileCancelOut": {
         "properties": {
           "cancelled": {
@@ -4789,8 +5163,8 @@
         "title": "StudentAttendanceStatus",
         "type": "string"
       },
-      "StudentCreateRequest": {
-        "description": "Добавить ученика",
+      "StudentCreateRequestB": {
+        "description": "``confirm_other``: «I know the centre has a student with this name - create another one» (17.2); without it a name that matches answers 409 ``STUDENT_NAME_MATCH``.",
         "properties": {
           "class_level": {
             "maximum": 11.0,
@@ -4808,6 +5182,11 @@
               }
             ],
             "title": "Comment"
+          },
+          "confirm_other": {
+            "default": false,
+            "title": "Confirm Other",
+            "type": "boolean"
           },
           "first_name": {
             "maxLength": 100,
@@ -4833,7 +5212,139 @@
           "class_level",
           "student_phone"
         ],
-        "title": "StudentCreateRequest",
+        "title": "StudentCreateRequestB",
+        "type": "object"
+      },
+      "StudentMatchCandidate": {
+        "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "archived_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Group"
+          },
+          "class_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Level"
+          },
+          "created_on": {
+            "title": "Created On",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_match": {
+            "default": false,
+            "title": "Phone Match",
+            "type": "boolean"
+          },
+          "student_id": {
+            "title": "Student Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "student_id",
+          "full_name",
+          "groups",
+          "created_on"
+        ],
+        "title": "StudentMatchCandidate",
+        "type": "object"
+      },
+      "StudentMatchesOut": {
+        "description": "``GET /org/students/matches?full_name=&phone=`` (17.1): the candidates by the key of the name; ``exact`` = a candidate whose name AND phone match; ``phone_shared`` = students with ANOTHER name and the same phone.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/StudentMatchCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "exact": {
+            "default": false,
+            "title": "Exact",
+            "type": "boolean"
+          },
+          "phone_shared": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneSharedStudent"
+            },
+            "title": "Phone Shared",
+            "type": "array"
+          }
+        },
+        "title": "StudentMatchesOut",
+        "type": "object"
+      },
+      "StudentNameMatchDetail": {
+        "additionalProperties": true,
+        "description": "409 ``STUDENT_NAME_MATCH`` of ``POST /org/students`` without ``confirm_other``.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/StudentMatchCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "exact": {
+            "default": false,
+            "title": "Exact",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "StudentNameMatchDetail",
         "type": "object"
       },
       "StudentResponseB": {
@@ -7209,7 +7720,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StudentCreateRequest"
+                "$ref": "#/components/schemas/StudentCreateRequestB"
               }
             }
           },
@@ -7243,6 +7754,66 @@
           }
         ],
         "summary": "Create Student",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/org/students/matches": {
+      "get": {
+        "description": "The students of the centre that carry the typed name (and the phone): the page «Новый ученик» asks it before creating (SPEC 17.1).",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "full_name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 210,
+              "title": "Full Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phone",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 30,
+              "title": "Phone",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentMatchesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Student Matches",
         "tags": [
           "Authentication"
         ]
@@ -7617,6 +8188,11 @@
       "message": "Используйте «В архив» / «Вернуть из архива» у группы",
       "model": "OpsErrorResponse",
       "status": 422
+    },
+    "STUDENT_NAME_MATCH": {
+      "message": "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик",
+      "model": "StudentNameMatchDetail",
+      "status": 409
     },
     "TARGET_NOT_TEACHER": {
       "message": "Выберите преподавателя центра",

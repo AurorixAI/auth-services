@@ -31,6 +31,7 @@ from .schemas import (
     ScheduleOccurrenceResponse,
     SaveAttendanceRequest,
     StartAttendanceRequest,
+    StudentCreateRequest,
     StudentResponse,
     TeacherDashboardSummaryResponse,
     AcceptInviteRequest,
@@ -685,6 +686,7 @@ class ImportCountsB(ImportCounts):
     students_enrolled: int = 0
     students_unchanged: int = 0
     students_skipped: int = 0
+    students_pending: int = 0      # the rows that wait for a REQUIRED answer; ``students_total`` = enrolled + unchanged + skipped + pending (the counters never include an unanswered question)
 
 
 class CreatedGroup(BaseModel):
@@ -692,13 +694,106 @@ class CreatedGroup(BaseModel):
     name: str
 
 
-class ImportPreviewResponseB(ImportPreviewResponse):
+# The questions of the import («is it the same student?», a second group, a pair in the file) - ALGO-80 step 4, SPEC 16.7 / 20.  EVERY text is the server's (LESSONS 143);
+# the screen shows the words and repeats the preview with the answers in ``decisions`` (it adds nothing up).
+QuestionKind = Literal["identity", "identity_bulk", "second_group_bulk", "file_pair"]
+ISSUE_QUESTIONS_PENDING = "QUESTIONS_PENDING"      # a write without an answer to a REQUIRED question: ``ok = false``, nothing written; the current questions are in the answer
+ISSUE_QUESTIONS_CHANGED = "QUESTIONS_CHANGED"      # an answer to an unknown / changed question, another ``plan_token``, an override of a row that is not in the list: the same
+
+
+class QuestionCompareLine(BaseModel):
+    label: str      # «В файле» / «В центре» / «В центре 1» / «Строка 2»
+    text: str       # «Математика 7 · +998 90 123 45 67 · 7 класс»
+
+
+class QuestionOption(BaseModel):
+    key: str       # the answer: ``same`` / ``other`` / the id of a candidate (``identity``); ``add`` / ``skip`` (second step); ``all`` / ``none`` / ``by_one`` (bulk); ``same`` / ``different`` (``file_pair``)
+    label: str
+    hint: str = ""      # the grey line under the label («Создадим для него новую карточку»)
+
+
+class QuestionSecondStep(BaseModel):
+    """The step after the first answer (the student is in other groups: add him to this one too?).  A list in ``Question.second_steps``: one step per candidate, each names its own groups."""
+
+    after: List[str]      # the keys of ``options`` after which this step is shown
+    question: str
+    options: List[QuestionOption]
+
+
+class QuestionItem(BaseModel):
+    """One row of a bulk question (``second_group_bulk`` / ``identity_bulk``)."""
+
+    row: int
+    full_name: str
+    from_groups: List[str]      # the live groups of the student in the centre, by the alphabet
+    to_group: str      # the group of the row
+
+
+class Question(BaseModel):
+    """One question of the plan.  The keys of ``result_lines`` / ``note_lines`` / ``summary`` are the ANSWER: the key of the option, and ``{option}:{second step}`` (``same:add``) after a second step.
+    ``id`` = a hash of the file, the rows, the key of the name, the candidates (with the archive flag and the sorted live groups), the group of the row, «the leave of today would be undone» and the working day (SPEC 16.8 / 20.4)."""
+
+    id: str
+    kind: QuestionKind
+    rows: List[int]
+    title: str      # «Джамшид Каримов» / «18 учеников из файла уже ходят в другие группы»
+    subtitle: str = ""      # «строка 7»
+    question: str      # «Это один и тот же ученик?» / «Это кто-то из них?» / «Добавить их и в группы из файла?» / «Это одни и те же ученики?»
+    compare: List[QuestionCompareLine] = Field(default_factory=list)
+    options: List[QuestionOption]
+    second_steps: List[QuestionSecondStep] = Field(default_factory=list)
+    result_lines: Dict[str, str] = Field(default_factory=dict)      # the line under the answered card («Добавим его в «Физика 9». Новая карточка не создаётся»)
+    note_lines: Dict[str, str] = Field(default_factory=dict)      # the grey notes under it (two students with one name and ID; the payment and debt of the file)
+    items: List[QuestionItem] = Field(default_factory=list)      # bulk questions: the rows
+    state_text: str = ""      # a bulk question: the words for the CURRENT choice («Выбрано 3 из 18 — трое будут ходить в обе группы и платить за обе»); empty before an answer
+    summary: Dict[str, str] = Field(default_factory=dict)      # the folded line of an answered question, per answer; for ``by_one`` it is the line for the CURRENT selection
+    answered: bool = False      # the decisions of this request answer it completely (the second step too, when the answer needs one)
+
+
+class Presumed(BaseModel):
+    """A row «counted as the same student» without a question: the student is already in the group of the row and a phone is missing on a side."""
+
+    row: int
+    full_name: str
+    group: str
+    student_id: str
+    state_text: str = ""      # «— создадим новую карточку» when the person switched the row to «other student» (``overrides``); empty otherwise
+
+
+class PresumedTexts(BaseModel):
+    title: str      # «Считаем теми же учениками: 297»
+    caption: str      # «совпало имя, они уже в этой группе»
+    note: str      # «Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика»
+
+
+class ImportAnswerIn(BaseModel):
+    choice: str      # the key of an option of the question
+    second_step: Optional[str] = None      # the key of an option of the second step
+    selected_rows: Optional[List[int]] = None      # ``by_one`` of a bulk question: the rows the person switched on
+
+
+class ImportDecisions(BaseModel):
+    """The form field ``decisions`` of the preview and the write: JSON next to the file (SPEC 20.1).  ``answers``: question id -> answer; ``overrides``: row (as text) -> ``other``."""
+
+    plan_token: str = ""
+    answers: Dict[str, ImportAnswerIn] = Field(default_factory=dict)
+    overrides: Dict[str, Literal["other"]] = Field(default_factory=dict)
+
+
+class ImportQuestionsMixin(BaseModel):
+    plan_token: str = ""      # a hash of the file and the sorted ids of the questions; the write refuses another one (QUESTIONS_CHANGED)
+    questions: List[Question] = Field(default_factory=list)
+    presumed: List[Presumed] = Field(default_factory=list)
+    presumed_texts: Optional[PresumedTexts] = None      # None when ``presumed`` is empty
+
+
+class ImportPreviewResponseB(ImportQuestionsMixin, ImportPreviewResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
 
 
-class ImportCommitResponseB(ImportCommitResponse):
+class ImportCommitResponseB(ImportQuestionsMixin, ImportCommitResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
@@ -713,6 +808,44 @@ StudentStatusView = Literal["new", "diagnosed", "active", "no_group", "archived"
 class StudentResponseB(StudentResponse):
     has_group: bool = False
     status_view: StudentStatusView = "new"
+
+
+class StudentCreateRequestB(StudentCreateRequest):
+    """``confirm_other``: «I know the centre has a student with this name - create another one» (17.2); without it a name that matches answers 409 ``STUDENT_NAME_MATCH``."""
+
+    confirm_other: bool = False
+
+
+class StudentMatchCandidate(BaseModel):
+    student_id: str
+    full_name: str
+    groups: List[str]      # the live groups, by the alphabet
+    archived_group: Optional[str] = None      # the last group he was in, when he has no live one and left an archived group
+    phone: Optional[str] = None
+    class_level: Optional[int] = None
+    created_on: str      # YYYY-MM-DD (the screen writes it as a date)
+    archived: bool = False      # the student is in the archive
+    phone_match: bool = False      # the key of the phone equals the key of the typed one
+
+
+class PhoneSharedStudent(BaseModel):
+    full_name: str
+    groups: List[str]
+
+
+class StudentMatchesOut(BaseModel):
+    """``GET /org/students/matches?full_name=&phone=`` (17.1): the candidates by the key of the name; ``exact`` = a candidate whose name AND phone match; ``phone_shared`` = students with ANOTHER name and the same phone."""
+
+    candidates: List[StudentMatchCandidate] = Field(default_factory=list)
+    exact: bool = False
+    phone_shared: List[PhoneSharedStudent] = Field(default_factory=list)
+
+
+class StudentNameMatchDetail(OpsErrorDetail):
+    """409 ``STUDENT_NAME_MATCH`` of ``POST /org/students`` without ``confirm_other``."""
+
+    candidates: List[StudentMatchCandidate] = Field(default_factory=list)
+    exact: bool = False
 
 
 class OrgStatsOut(BaseModel):

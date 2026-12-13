@@ -7,6 +7,7 @@
     "students_existing": 1,
     "students_failed": 0,
     "students_new": 2,
+    "students_pending": 0,
     "students_skipped": 5,
     "students_total": 7,
     "students_unchanged": 0,
@@ -31,6 +32,10 @@
     }
   ],
   "ok": true,
+  "plan_token": "",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [],
   "skipped": [
     {
       "code": "GROUP_FULL",

@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, status, Query, UploadFile, File
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
@@ -50,6 +50,7 @@ from .ops_schemas import (
     GroupAttendanceResponseB,
     GroupResponseB,
     ImportCommitResponseB,
+    ImportDecisions,
     ImportPreviewResponseB,
     InvitationOut,
     InvitationSentOut,
@@ -71,6 +72,8 @@ from .ops_schemas import (
     ScheduleLessonResponseB,
     ScheduleOccurrenceResponseB,
     StartAttendanceOut,
+    StudentCreateRequestB,
+    StudentMatchesOut,
     StudentResponseB,
     TeacherDashboardSummaryResponseB,
 )
@@ -95,7 +98,6 @@ from .schemas import (
     SessionResponse,
     ChangePasswordRequest,
     UpdateProfileRequest,
-    StudentCreateRequest,
     StudentUpdateRequest,
     DiagnosticCreateRequest,
     DiagnosticQuickRequest,
@@ -808,7 +810,7 @@ def remove_member(
 
 @router.post("/org/students", response_model=StudentResponseB, status_code=201)
 def create_student(
-    request: StudentCreateRequest,
+    request: StudentCreateRequestB,
     user: dict = Depends(require_org_member),
     db: Session = Depends(get_db),
 ):
@@ -816,6 +818,19 @@ def create_student(
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
     return _svc(db).create_student(user["org_id"], request)
+
+
+@router.get("/org/students/matches", response_model=StudentMatchesOut)
+def student_matches(
+    full_name: str = Query("", max_length=210),
+    phone: str = Query("", max_length=30),
+    user: dict = Depends(require_org_member),
+    db: Session = Depends(get_db),
+):
+    """The students of the centre that carry the typed name (and the phone): the page «Новый ученик» asks it before creating (SPEC 17.1)."""
+    if not is_org_manager(user):
+        raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
+    return StudentMatchesOut()
 
 
 @router.get("/org/students")
@@ -1409,22 +1424,26 @@ def _import_money_flags(user: dict, db: Session, has_right: bool) -> dict:
 @router.post("/org/import/preview", response_model=ImportPreviewResponseB)
 async def import_preview(
     file: UploadFile = File(...),
+    decisions: Optional[str] = Form(None),
     user: dict = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ):
     """Разобрать и проверить файл (dry-run) — ничего не записывается."""
     data = await _read_import_upload(file)
+    _read_import_decisions(decisions)      # the answers to the questions: read and checked, not used yet
     return await run_in_threadpool(_import_preview_work, user, data, db)  # AUTH-GATE: the flags, the parse and the database work in the thread pool, not in the event loop
 
 
 @router.post("/org/import/commit", response_model=ImportCommitResponseB)
 async def import_commit(
     file: UploadFile = File(...),
+    decisions: Optional[str] = Form(None),
     user: dict = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ):
     """Записать данные из файла в базу транзакционно (всё или ничего)."""
     data = await _read_import_upload(file)
+    _read_import_decisions(decisions)
     return await run_in_threadpool(_import_commit_work, user, data, db)
 
 
@@ -1440,6 +1459,16 @@ def _import_commit_work(user: dict, data: bytes, db: Session):
         return import_ops.commit(user["org_id"], user["user_id"], data, db, **_import_money_flags(user, db, has_payments_access(user, db)))
     except import_limits.ImportFileRejected as e:
         raise HTTPException(422, str(e))
+
+
+def _read_import_decisions(raw: Optional[str]) -> Optional[ImportDecisions]:
+    """The form field ``decisions`` (JSON next to the file, SPEC 20.1): ``None`` without it; a text that is not the contract is 422, never a silent default."""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return ImportDecisions.model_validate_json(raw)
+    except ValueError:
+        raise HTTPException(422, "Ответы на вопросы не удалось прочитать. Проверьте файл ещё раз")
 
 
 async def _read_import_upload(file: UploadFile) -> bytes:

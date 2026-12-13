@@ -127,7 +127,13 @@ FILES: Dict[str, Any] = {}   # file name -> content
 MODEL: Dict[str, str] = {}   # file name -> response model of ops_schemas ("-" = not a model, a plain expectation)
 
 
+IMPORT_MODELS = {"ImportPreviewResponseB", "ImportCommitResponseB"}
+QUESTIONS_DEFAULT = {"plan_token": "", "questions": [], "presumed": [], "presumed_texts": None}   # ALGO-80 step 4: additive, empty without questions
+
+
 def put(name: str, model: str, content: Any) -> None:
+    if model in IMPORT_MODELS:
+        content = {**QUESTIONS_DEFAULT, **content}
     FILES[name] = content
     MODEL[name] = model
 
@@ -275,7 +281,7 @@ SKIPS = [
 ]
 base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "groups_existing": 2, "students_new": 2,
                "students_existing": 1, "students_enrolled": 2, "students_unchanged": 0, "students_skipped": 5,
-               "openings": 0, "students_total": 7, "students_failed": 0}   # students_total: the rows of the sheet «Ученики» (= enrolled + unchanged + skipped); openings: LOGIC-A (opening balances written by the import; additive, 0 without columns G-I)
+               "openings": 0, "students_total": 7, "students_failed": 0, "students_pending": 0}   # students_total: the rows of the sheet «Ученики» (= enrolled + unchanged + skipped); openings: LOGIC-A (opening balances written by the import; additive, 0 without columns G-I)
 # students_existing = 1 (Иванов Иван, found in the system); the two new ones are r3, r4
 put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
     "ok": False, "counts": {**base_counts, "students_new": 0, "students_enrolled": 0, "students_skipped": 0, "students_existing": 0, "groups_new": 0},
@@ -312,6 +318,180 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
         key=lambda item: item["row"]),
 })
 FILES["c3_commit_repeat.json"]["counts"]["students_skipped"] = 5
+
+# ================================================================================================ chain 3q (ALGO-80 step 4: the questions of the import)
+# Hand-built from the mock v7 (artifacts/design-import/index.html, frames T1, T1b, T2, T5, T6, T6b, T6c, T7b): the words are the mock's, kept whole.  One sample per kind of a
+# question, and the states «answered».  The ids are sha256 of a label (a real id is a hash of the file, the rows, the key of the name, the candidates and the day).
+import hashlib
+
+
+def hid(label: str) -> str:
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def line(label, text):
+    return {"label": label, "text": text}
+
+
+def opt(key, label, hint=""):
+    return {"key": key, "label": label, "hint": hint}
+
+
+def question(qid, kind, rows, title, question_text, options, **kw):
+    base = {"id": hid(qid), "kind": kind, "rows": rows, "title": title, "subtitle": "", "question": question_text, "compare": [], "options": options,
+            "second_steps": [], "result_lines": {}, "note_lines": {}, "items": [], "state_text": "", "summary": {}, "answered": False}
+    base.update(kw)
+    return base
+
+
+Q_SAME_NAME_NOTE = "В группе будет два ученика с одинаковым именем. На экзамене они вводят свой ID ученика"
+STUDENT_MAD_1, STUDENT_MAD_2 = uid("sample-student-mad-1"), uid("sample-student-mad-2")
+Q_DJAMSHID = question(
+    "dj", "identity", [7], "Джамшид Каримов", "Это один и тот же ученик?",
+    [opt("same", "Да, это он"), opt("other", "Нет, это другой ученик", "Создадим для него новую карточку")],
+    subtitle="строка 7",
+    compare=[line("В файле", "Математика 7 · +998 90 123 45 67 · 7 класс"), line("В центре", "Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026")],
+    second_steps=[{"after": ["same"], "question": "Он уже ходит в «Математика 8». Добавить его и в «Математика 7»?",
+                   "options": [opt("add", "Да — будет ходить в обе группы и платить за обе"), opt("skip", "Нет — оставить только в «Математика 8»")]}],
+    result_lines={"same:add": "Добавим его и в «Математика 7». В «Математика 8» он остаётся, оплата пойдёт в обеих группах",
+                  "same:skip": "Оставим его только в «Математика 8». Строку пропустим", "other": "Создадим новую карточку"},
+    note_lines={"same:add": "Оплата и долг из файла для уже существующего ученика не записываются. Внесите их в его карточке"},
+    summary={"same:add": "Джамшид Каримов — это он, будет ходить в обе группы", "same:skip": "Джамшид Каримов — это он, оставим только в «Математика 8»",
+             "other": "Джамшид Каримов — другой ученик, создадим новую карточку"},
+)
+Q_MADINA = question(
+    "mad", "identity", [15], "Мадина Юсупова", "Это кто-то из них?",
+    [opt(STUDENT_MAD_1, "Да, первый — Математика 7, +998 90 555 66 77"), opt(STUDENT_MAD_2, "Да, второй — Химия 8, телефон не указан"),
+     opt("other", "Нет, это другой ученик", "Создадим для него новую карточку")],
+    subtitle="строка 15",
+    compare=[line("В файле", "Математика 7 · +998 93 111 22 33 · 7 класс"), line("В центре 1", "Математика 7 · +998 90 555 66 77 · 7 класс · добавлен 03.09.2026"),
+             line("В центре 2", "Химия 8 · телефон не указан · 7 класс · добавлен 28.08.2026")],
+    second_steps=[{"after": [STUDENT_MAD_2], "question": "Он уже ходит в «Химия 8». Добавить его и в «Математика 7»?",
+                   "options": [opt("add", "Да — будет ходить в обе группы и платить за обе"), opt("skip", "Нет — оставить только в «Химия 8»")]}],
+    result_lines={STUDENT_MAD_1: "Он уже в этой группе — ничего не меняем", f"{STUDENT_MAD_2}:add": "Добавим его и в «Математика 7». В «Химия 8» он остаётся, оплата пойдёт в обеих группах",
+                  f"{STUDENT_MAD_2}:skip": "Оставим его только в «Химия 8». Строку пропустим", "other": "Создадим новую карточку"},
+    note_lines={"other": Q_SAME_NAME_NOTE},
+    summary={STUDENT_MAD_1: "Мадина Юсупова — это он, он уже в этой группе", f"{STUDENT_MAD_2}:add": "Мадина Юсупова — это она, будет ходить в обе группы",
+             f"{STUDENT_MAD_2}:skip": "Мадина Юсупова — это она, оставим только в «Химия 8»", "other": "Мадина Юсупова — другой ученик, создадим новую карточку"},
+)
+LESSON_SKIPS = [
+    {"sheet": "Ученики", "row": 2, "code": "LESSON_IN_PROGRESS", "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.", "student": "Анвар Каримов",
+     "group": "Физика 9", "kind": "refused", "reason": "идёт урок, загрузите файл после урока"},
+    {"sheet": "Ученики", "row": 3, "code": "LESSON_IN_PROGRESS", "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.", "student": "Лола Юсупова",
+     "group": "Физика 9", "kind": "refused", "reason": "идёт урок, загрузите файл после урока"},
+]
+NO_PRICE_LINE = {"sheet": "Группы", "row": 0, "field": "Название", "level": "warning", "code": "GROUP_NO_PRICE",
+                 "message": "Математика 7: у группы нет цены — оплата не считается, пока цена не задана"}
+Q_GROUPS_PREVIEW = [{"name": "Математика 7", "class_level": 7, "teacher_email": "", "action": "existing"},
+                    {"name": "Математика 8", "class_level": 8, "teacher_email": "", "action": "existing"},
+                    {"name": "Физика 9", "class_level": 9, "teacher_email": "", "action": "existing"}]
+
+
+def q_counts(*, enrolled, unchanged, skipped, pending, total):
+    assert enrolled + unchanged + skipped + pending == total      # SPEC 20.2
+    return {**base_counts, "groups_new": 0, "groups_existing": 3, "students_new": 0, "students_existing": 0, "students_enrolled": enrolled,
+            "students_unchanged": unchanged, "students_skipped": skipped, "students_pending": pending, "students_total": total}
+
+
+def q_preview(counts, questions, skips, issues=(), presumed=(), presumed_texts=None, token="sample"):
+    return {"ok": True, "counts": counts, "issues": list(issues), "teachers_preview": [], "groups_preview": Q_GROUPS_PREVIEW, "students_preview": [],
+            "skipped": skips, "plan_token": hid("plan-" + token), "questions": questions, "presumed": list(presumed), "presumed_texts": presumed_texts}
+
+
+def answered(q):
+    return {**q, "answered": True}
+
+
+# T1: two cards, nothing answered; the same file after the answers (Джамшид: «Да, это он» + «Да»; Мадина: «Нет, это другой ученик»)
+put("c3q_preview_identity.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=16, unchanged=4, skipped=2, pending=2, total=24), [Q_DJAMSHID, Q_MADINA], LESSON_SKIPS, [NO_PRICE_LINE], token="identity"))
+put("c3q_preview_identity_answered.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=18, unchanged=4, skipped=2, pending=0, total=24), [answered(Q_DJAMSHID), answered(Q_MADINA)], LESSON_SKIPS, [NO_PRICE_LINE], token="identity-answered"))
+
+# T6 / T6b / T6c: the second group of students the centre already has (the same name and phone), one question for all
+BULK_PEOPLE = [("Азиз Рахимов", "Физика 9", "Английский 9"), ("Лола Юсупова", "Математика 8", "Английский 8"), ("Тимур Рашидов", "Алгебра 7", "Английский 7"),
+               ("Саид Назаров", "Физика 9", "Английский 9"), ("Мадина Хасанова", "Химия 8", "Английский 8"), ("Фаррух Назаров", "Алгебра 7", "Английский 7"),
+               ("Нодира Рахимова", "Физика 9", "Английский 9"), ("Бахтиёр Абдуллаев", "Математика 8", "Английский 8"), ("Севинч Орипова", "Химия 8", "Английский 8"),
+               ("Жамшид Султонов", "Алгебра 7", "Английский 7"), ("Гулнора Эшмуродова", "Физика 9", "Английский 9"), ("Али Каримов", "Математика 8", "Английский 8"),
+               ("Дильшод Азимов", "Химия 8", "Английский 8"), ("Камила Иброхимова", "Алгебра 7", "Английский 7"), ("Руслан Турсунов", "Физика 9", "Английский 9"),
+               ("Зарина Хамидова", "Математика 8", "Английский 8"), ("Отабек Ёкубов", "Химия 8", "Английский 8"), ("Шахло Мирзаева", "Алгебра 7", "Английский 7")]
+assert len(BULK_PEOPLE) == 18
+BULK_ITEMS = [{"row": 4 + i, "full_name": n, "from_groups": [g_from], "to_group": g_to} for i, (n, g_from, g_to) in enumerate(BULK_PEOPLE)]
+Q_SECOND_BULK = question(
+    "second-bulk", "second_group_bulk", [it["row"] for it in BULK_ITEMS], "18 учеников из файла уже ходят в другие группы", "Добавить их и в группы из файла?",
+    [opt("all", "Да, всех — каждый будет ходить в обе группы и платить за обе"), opt("none", "Нет, никого не добавлять"), opt("by_one", "Выбрать по одному")],
+    items=BULK_ITEMS,
+    summary={"all": "Добавим всех 18 учеников и в группы из файла — оплата в каждой группе", "none": "Никого не добавляем — 18 строк пропустим",
+             "by_one": "Решили по одному: добавим 0 из 18"},
+)
+put("c3q_preview_second_group_bulk.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=3, unchanged=0, skipped=1, pending=18, total=22), [Q_SECOND_BULK], LESSON_SKIPS[:1], token="second-bulk"))
+PICKED = [0, 1, 2]      # T6c: three switches on
+DECLINED = lambda it: {"sheet": "Ученики", "row": it["row"], "code": "SECOND_GROUP_DECLINED",
+                       "message": f"Ученик уже ходит в «{it['from_groups'][0]}» — вы решили не добавлять его в «{it['to_group']}»", "student": it["full_name"], "group": it["to_group"],
+                       "kind": "refused", "reason": f"вы решили не добавлять: уже ходит в «{it['from_groups'][0]}»"}
+Q_SECOND_BULK_PICKED = {**answered(Q_SECOND_BULK), "state_text": "Выбрано 3 из 18 — трое будут ходить в обе группы и платить за обе",
+                        "summary": {**Q_SECOND_BULK["summary"], "by_one": "Добавим 3 из 18 учеников и в группы из файла; остальные 15 пропустим"}}
+put("c3q_preview_second_group_bulk_by_one.json", "ImportPreviewResponseB", q_preview(
+    q_counts(enrolled=6, unchanged=0, skipped=16, pending=0, total=22), [Q_SECOND_BULK_PICKED],
+    sorted(LESSON_SKIPS[:1] + [DECLINED(it) for i, it in enumerate(BULK_ITEMS) if i not in PICKED], key=lambda r: r["row"]), token="second-bulk-picked"))
+
+# 20.5(b): the students of other groups with NO phone anywhere, one candidate each: one question
+BARE_ITEMS = [{"row": 5 + i, "full_name": n, "from_groups": [g_from], "to_group": "Математика 7"} for i, (n, g_from, _g) in enumerate(BULK_PEOPLE[:12])]
+Q_IDENTITY_BULK = question(
+    "identity-bulk", "identity_bulk", [it["row"] for it in BARE_ITEMS], "12 учеников из файла совпали по имени с учениками центра из других групп", "Это одни и те же ученики?",
+    [opt("add", "Да, это они — будут ходить в обе группы и платить за обе"), opt("skip", "Да, это они — в группы из файла не добавлять"),
+     opt("other", "Нет, это другие ученики — создадим новые карточки"), opt("by_one", "Решить по одному")],
+    items=BARE_ITEMS,
+    summary={"add": "Это они — добавим 12 учеников и в группы из файла", "skip": "Это они — в группы из файла не добавляем",
+             "other": "Другие ученики — создадим 12 новых карточек", "by_one": "Решим по одному"},
+)
+put("c3q_preview_identity_bulk.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=8, unchanged=2, skipped=0, pending=12, total=22), [Q_IDENTITY_BULK], [], token="identity-bulk"))
+
+# T5: one student in the file twice, the phone does not confirm it
+Q_FILE_PAIR = question(
+    "pair", "file_pair", [2, 3], "Иванов Иван указан в файле дважды", "Это один и тот же ученик?",
+    [opt("same", "Да, один ученик"), opt("different", "Нет, это разные ученики", "Создадим обоих")],
+    compare=[line("Строка 2", "7-Б · +998 90 123 45 67"), line("Строка 3", "7-Б · телефона нет")],
+    result_lines={"same": "Вторую строку не учитываем", "different": "Создадим обоих"},
+    summary={"same": "Иванов Иван — один ученик, вторую строку не учитываем", "different": "Иванов Иван — разные ученики, создадим обоих"},
+)
+put("c3q_preview_file_pair.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=17, unchanged=4, skipped=1, pending=2, total=24), [Q_FILE_PAIR], LESSON_SKIPS[:1], token="pair"))
+
+# T7 / T7b: «counted as the same students» (the name is in this very group, a phone is missing on a side); the row 13 is switched to «other student»
+PRESUMED_NOTE = "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика"
+PRESUMED_TEXTS = {"title": "Считаем теми же учениками: 6", "caption": "совпало имя, они уже в этой группе", "note": PRESUMED_NOTE}
+PRESUMED_NAMES = [(12, "Али Каримов"), (13, "Лола Юсупова"), (14, "Тимур Рашидов"), (15, "Саид Назаров"), (16, "Мадина Хасанова"), (17, "Нодира Рахимова")]
+PRESUMED = [{"row": row, "full_name": name, "group": "Математика 7", "student_id": uid(f"sample-presumed-{row}"),
+             "state_text": "— создадим новую карточку" if row == 13 else ""} for row, name in PRESUMED_NAMES]
+put("c3q_preview_presumed.json", "ImportPreviewResponseB", q_preview(
+    q_counts(enrolled=4, unchanged=5, skipped=1, pending=0, total=10), [], LESSON_SKIPS[:1], presumed=PRESUMED, presumed_texts=PRESUMED_TEXTS, token="presumed"))
+
+# the answer of the WRITE: the kinds of the refusals (a rule's word, the person's «no»), and the two refusals to write at all
+ROW_REFUSED_SKIP = {"sheet": "Ученики", "row": 9, "code": "ROW_REFUSED", "message": "Долг на начало: укажите и сумму, и дату долга", "student": "Дильшод Азимов",
+                    "group": "Математика 7", "kind": "refused", "reason": "Долг на начало: укажите и сумму, и дату долга"}
+put("c3q_commit_refused.json", "ImportCommitResponseB", {
+    "ok": True, "counts": q_counts(enrolled=19, unchanged=3, skipped=2, pending=0, total=24), "issues": [], "credentials": [],
+    "skipped": sorted([ROW_REFUSED_SKIP, DECLINED(BULK_ITEMS[3])], key=lambda r: r["row"]), "created_groups": [],
+})
+QUESTIONS_PENDING_LINE = {"sheet": "-", "row": 0, "field": None, "level": "error", "code": "QUESTIONS_PENDING", "message": "Ответьте на все вопросы по файлу — ничего не записано"}
+QUESTIONS_CHANGED_LINE = {"sheet": "-", "row": 0, "field": None, "level": "error", "code": "QUESTIONS_CHANGED", "message": "Данные в центре изменились — ответьте ещё раз"}
+put("c3q_commit_questions_pending.json", "ImportCommitResponseB", {
+    "ok": False, "counts": q_counts(enrolled=16, unchanged=4, skipped=2, pending=2, total=24), "issues": [QUESTIONS_PENDING_LINE], "credentials": [], "skipped": LESSON_SKIPS,
+    "plan_token": hid("plan-identity"), "questions": [Q_DJAMSHID, Q_MADINA], "created_groups": [],
+})
+put("c3q_commit_questions_changed.json", "ImportCommitResponseB", {
+    "ok": False, "counts": q_counts(enrolled=16, unchanged=4, skipped=2, pending=2, total=24), "issues": [QUESTIONS_CHANGED_LINE], "credentials": [], "skipped": LESSON_SKIPS,
+    "plan_token": hid("plan-identity"), "questions": [Q_DJAMSHID, Q_MADINA], "created_groups": [],
+})
+
+# ================================================================================================ chain 3r (ALGO-80 step 4: «Новый ученик», SPEC 17)
+MATCH_ONE = {"student_id": uid("sample-match-1"), "full_name": "Джамшид Каримов", "groups": ["Математика 8"], "archived_group": None, "phone": None, "class_level": 8,
+             "created_on": "2026-09-12", "archived": False, "phone_match": False}
+MATCH_EXACT = {**MATCH_ONE, "phone": "+998 90 123 45 67", "phone_match": True}
+put("c3r_matches_name_only.json", "StudentMatchesOut", {"candidates": [MATCH_ONE], "exact": False, "phone_shared": []})                                          # frame r1a
+put("c3r_matches_exact.json", "StudentMatchesOut", {"candidates": [MATCH_EXACT], "exact": True, "phone_shared": []})                                              # frame r1b
+put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Лола Каримова", "groups": ["Математика 5"]}]})   # frame r1c
+put("c3r_matches_none.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": []})
+put("x_student_name_match.json", "-", error(409, "STUDENT_NAME_MATCH", "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик",
+                                            candidates=[MATCH_ONE], exact=False))
 
 # ================================================================================================ chain 4
 put("c4_schedule_lesson_created.json", "ScheduleLessonResponseB", {

@@ -7,6 +7,7 @@
     "students_existing": 0,
     "students_failed": 0,
     "students_new": 0,
+    "students_pending": 0,
     "students_skipped": 0,
     "students_total": 7,
     "students_unchanged": 0,
@@ -38,6 +39,10 @@
     }
   ],
   "ok": false,
+  "plan_token": "",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [],
   "skipped": [],
   "students_preview": [],
   "teachers_preview": []
