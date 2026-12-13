@@ -240,10 +240,9 @@ class Resolver:
             return None, False
         if not leave_undo.left_today(info["left_at"], self.today):
             return "earlier", False
-        moved = info["membership"].id in self.moved_out
-        undone = leave_undo.would_undo(self.db, info["membership"], info["left_at"], self.today, [], False)
-        if moved:
+        if info["membership"].id in self.moved_out:      # 26.5: moved OUT today - the answer of ``would_undo`` is not needed (and not asked)
             return "transferred_today", False
+        undone = leave_undo.would_undo(self.db, info["membership"], info["left_at"], self.today, [], False)
         return ("today", True) if undone else ("today_kept", False)
 
     # ------------------------------------------------------------------------------------------------------------------ the answers
@@ -752,13 +751,16 @@ class Resolver:
         single = len(cands) == 1
         ans = self.answers.get(st.card_id)
         if st.special:
-            other = self.others_of(cands[0], st)[0].name
+            others = self.others_of(cands[0], st)      # 26.4: ALL the current groups of the student, not the first
+            where, one = quoted([g.name for g in others]), len(others) == 1
             return Question(
                 id=st.card_id, kind=IDENTITY, rows=[st.row], title=title, subtitle=f"строка {st.row}",
-                question=f"Сегодня его перевели из «{st.gname}» в «{other}». Добавить снова в «{st.gname}»?", compare=self._compare(st, cands),
-                options=[QuestionOption(key="add", label=ADD_BOTH), QuestionOption(key="skip", label=f"Нет — оставить только в «{other}»")],
-                result_lines={"add": f"Добавим его снова в «{st.gname}». В «{other}» он остаётся, оплата пойдёт в обеих группах", "skip": f"Оставим его только в «{other}». Строку пропустим"},
-                summary={"add": f"{title} — добавим снова в «{st.gname}», оплата в обеих группах", "skip": f"{title} — оставим только в «{other}»"},
+                question=f"Сегодня его перевели из «{st.gname}» в {where}. Добавить снова в «{st.gname}»?", compare=self._compare(st, cands),
+                options=[QuestionOption(key="add", label=ADD_BOTH if one else ADD_MANY.format(group=st.gname)), QuestionOption(key="skip", label=qt.SKIP_KEEP_AS_IS)],
+                result_lines={"add": (f"Добавим его снова в «{st.gname}». В {where} он остаётся, оплата пойдёт в обеих группах" if one
+                                      else f"Добавим его снова в «{st.gname}». В остальных группах он остаётся, оплата пойдёт в каждой"), "skip": "Оставим его как есть. Строку пропустим"},
+                summary={"add": f"{title} — добавим снова в «{st.gname}», оплата в обеих группах" if one else f"{title} — добавим снова в «{st.gname}», оплата в каждой группе",
+                         "skip": f"{title} — оставим как есть"},
                 answered=st.kind != Kind.PENDING)
         opts: List[QuestionOption] = []
         steps: List[QuestionSecondStep] = []

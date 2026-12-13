@@ -30,6 +30,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from . import import_question_texts as qt
 from . import import_service as legacy
 from .models import Group, GroupAudit, OrganizationMember, Student, StudentGroup, User
 from .lesson_teachers import can_lead
@@ -476,7 +477,8 @@ def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Option
         code = ISSUE_QUESTIONS_PENDING
     else:
         return None
-    return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=QUESTION_ISSUE_TEXT[code], code=code)],
+    message = qt.EMPTY_TOKEN_TEXT if (code == ISSUE_QUESTIONS_CHANGED and not token) else QUESTION_ISSUE_TEXT[code]      # 26.4: no token at all is «check the file first», not «the data changed»
+    return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=message, code=code)],
                                  skipped=plan.skipped, **_questions_part(plan))
 
 
