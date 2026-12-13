@@ -45,6 +45,7 @@ from .ops_schemas import (
     ImportPreviewResponseB,
     ImportSkipped,
     ISSUE_QUESTIONS_CHANGED,
+    ISSUE_QUESTIONS_INVALID,
     ISSUE_QUESTIONS_PENDING,
 )
 
@@ -107,6 +108,7 @@ class _Plan:
         self.presumed_texts: Any = None
         self.plan_token = ""
         self.stale = False
+        self.invalid: Optional[Tuple[int, int]] = None      # 27.2: the two rows of a forbidden student of an answer
 
     @property
     def has_errors(self) -> bool:
@@ -378,8 +380,8 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
     resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
                        file_hash=file_hash, today=enrol_day, decisions=decisions)
-    plan.students, plan.questions, plan.presumed, plan.presumed_texts, plan.plan_token, plan.stale = (
-        resolved.students, resolved.questions, resolved.presumed, resolved.presumed_texts, resolved.plan_token, resolved.stale)
+    plan.students, plan.questions, plan.presumed, plan.presumed_texts, plan.plan_token, plan.stale, plan.invalid = (
+        resolved.students, resolved.questions, resolved.presumed, resolved.presumed_texts, resolved.plan_token, resolved.stale, resolved.invalid)
     _group_warnings(db, plan, resolved.added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
@@ -433,6 +435,8 @@ def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, openin
     issues = list(plan.issues)
     if plan.stale and not plan.has_errors:      # an answer the file does not ask any more (the centre changed): the preview shows the questions as they are now
         issues.append(ImportIssueB(sheet="-", row=0, level="warning", message=QUESTION_ISSUE_TEXT["QUESTIONS_CHANGED"], code=ISSUE_QUESTIONS_CHANGED))
+    if plan.invalid is not None and not plan.has_errors:      # 27.2: the answer joins two rows that cannot be one student: the questions stay open, the person is told which rows
+        issues.append(ImportIssueB(sheet="-", row=0, level="warning", message=qt.questions_invalid(*plan.invalid), code=ISSUE_QUESTIONS_INVALID))
     return ImportPreviewResponseB(
         ok=not plan.has_errors,
         counts=plan.counts,
@@ -473,11 +477,13 @@ def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Option
     token = decisions.plan_token if decisions is not None else ""
     if plan.stale or (token != plan.plan_token and (token or plan.questions or plan.presumed)):      # 21.7: no token is a stop when the plan has questions or rows «counted as the same»
         code = ISSUE_QUESTIONS_CHANGED
+    elif plan.invalid is not None:      # 27.2: the answer is whole but forbidden
+        code = ISSUE_QUESTIONS_INVALID
     elif plan.counts.students_pending > 0:
         code = ISSUE_QUESTIONS_PENDING
     else:
         return None
-    message = qt.EMPTY_TOKEN_TEXT if (code == ISSUE_QUESTIONS_CHANGED and not token) else QUESTION_ISSUE_TEXT[code]      # 26.4: no token at all is «check the file first», not «the data changed»
+    message = qt.questions_invalid(*plan.invalid) if code == ISSUE_QUESTIONS_INVALID else qt.EMPTY_TOKEN_TEXT if (code == ISSUE_QUESTIONS_CHANGED and not token) else QUESTION_ISSUE_TEXT[code]      # 26.4: no token at all is «check the file first», not «the data changed»
     return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=message, code=code)],
                                  skipped=plan.skipped, **_questions_part(plan))
 

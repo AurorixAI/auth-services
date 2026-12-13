@@ -22,6 +22,10 @@ ADD_MANY = "Да — будет ходить и в «{group}»; платить �
 ADD_ALSO_FILE_GROUP = "Да — будет ходить и в группу из файла; платить будет за каждую группу"      # 26.4: a student of the common question may have more than one earlier group - no «обе»
 SKIP_KEEP_AS_IS = "Нет — оставить как есть"
 EMPTY_TOKEN_TEXT = "Сначала проверьте файл ещё раз: ответы на вопросы не получены"      # 26.4: a write with no ``plan_token`` (the code stays ``QUESTIONS_CHANGED``)
+def questions_invalid(a: int, b: int) -> str:
+    return f"Строки {a} и {b} не могут быть одним учеником. Выберите другой вариант"
+
+
 IDENTITY_BULK_ADD = "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу"      # 21.11
 ORDINALS = ("первый", "второй", "третий", "четвёртый", "пятый", "шестой", "седьмой", "восьмой", "девятый", "десятый")
 TWO_GROUPS_TEXT = "Учеников в двух группах: {n} — платить будут за каждую группу"

@@ -119,6 +119,7 @@ class Resolved:
     plan_token: str = ""
     stale: bool = False      # the decisions name an id, a row or a partition this file does not have now (the data changed)
     added_to: Dict[Any, Group] = field(default_factory=dict)
+    invalid: Optional[Tuple[int, int]] = None      # 27.2: an answer of a ``file_pair`` makes one student of two rows that cannot be one (the first such pair)
 
 
 class Resolver:
@@ -569,16 +570,23 @@ class Resolver:
         qid = hid(self.file_hash, FILE_PAIR, fio, [[r.row, r.gkey, r.pk or "", str(r.student.id) if r.row in anchors and r.student is not None else ""] for r in reps], self.today.isoformat())
         by_row = {e[0].row: e for e in entities}
         ans = self.answer(qid)
-        partition = None
+        partition, draft = None, None
         if ans is not None:
             partition = ans.partition
             if partition is None and ans.choice in ("same", "different") and len(qrows) == 2:
                 partition = [qrows] if ans.choice == "same" else [[r] for r in qrows]
-            flat = sorted(r for part in (partition or []) for r in part)
-            if partition is None or flat != qrows or any(not part for part in partition) or not all(self._part_holds(part, by_row, anchors) for part in partition):
-                self.out.stale = self.out.stale or partition is not None or bool(ans.choice)
+            flat = [r for part in (partition or []) for r in part]
+            if partition is None or any(not part for part in partition) or len(flat) != len(set(flat)) or not set(flat) <= set(qrows):
+                self.out.stale = self.out.stale or partition is not None or bool(ans.choice)      # a row the question does not have, a row twice, an empty student, an answer of another shape
                 partition = None
-        self.pairs.append({"id": qid, "reps": reps, "partition": partition, "anchors": anchors, "by_row": by_row})
+            elif sorted(flat) != qrows:      # 27.2 а: the rows answered so far (the person is on his way): NOT an error - the options of the rest are worked out from them, the question stays open
+                partition, draft = None, partition
+            else:
+                conflict = self._conflict(partition, by_row, anchors)
+                if conflict is not None:      # 27.2 б: the whole answer is there, but one student of it is forbidden: nothing is written, the person is told which two rows cannot be one student
+                    self.out.invalid = self.out.invalid or conflict
+                    partition = None
+        self.pairs.append({"id": qid, "reps": reps, "partition": partition, "draft": draft, "anchors": anchors, "by_row": by_row})
         if partition is None:
             for e in entities:
                 for r in e:
@@ -589,15 +597,28 @@ class Resolver:
             held = next((by_row[row][0] for row in part if row in anchors), None)
             self._person([r for row in part for r in by_row[row]], held)
 
-    def _part_holds(self, part: List[int], by_row: Dict[int, List[Row]], anchors: Set[int]) -> bool:
-        """26.1: a student of the centre is one person with at most ONE anchor, and only with the second rows of the name of THE group of that anchor."""
-        held = [row for row in part if row in anchors]
+    def _conflict(self, partition: List[List[int]], by_row: Dict[int, List[Row]], anchors: Set[int]) -> Optional[Tuple[int, int]]:
+        """The first two rows that cannot be ONE student in the answer, or ``None`` (27.2): the ONE rule, ``_part_holds``, for every student of the answer."""
+        for part in partition:
+            pair = self._broken(part, by_row, anchors)
+            if pair is not None:
+                return pair
+        return None
+
+    def _broken(self, part: List[int], by_row: Dict[int, List[Row]], anchors: Set[int]) -> Optional[Tuple[int, int]]:
+        """26.1: a student of the centre is one person with at most ONE anchor, and only with the second rows of the name of THE group of that anchor; the pair of rows that breaks it, or ``None``."""
+        held = [row for row in sorted(part) if row in anchors]
         if len(held) > 1:
-            return False
+            return held[0], held[1]
         if held:
             gkey = by_row[held[0]][0].gkey
-            return all(self._joins_anchor(by_row[row], gkey) for row in part if row != held[0])
-        return True
+            bad = next((row for row in sorted(part) if row != held[0] and not self._joins_anchor(by_row[row], gkey)), None)
+            if bad is not None:
+                return held[0], bad
+        return None
+
+    def _part_holds(self, part: List[int], by_row: Dict[int, List[Row]], anchors: Set[int]) -> bool:
+        return self._broken(part, by_row, anchors) is None
 
     # ------------------------------------------------------------------------------------------------------------------ phase 3: what happens to each row
     def _skip(self, st: Row, code: str, **ctx: Any) -> None:
@@ -869,9 +890,12 @@ class Resolver:
                 summary={"same": f"{full} — один ученик, " + ("вторую строку не учитываем" if same_group else "запишем в обе группы"), "different": f"{full} — разные ученики, создадим обоих"})
         else:
             choices = []
+            parts = info["draft"] or partition or []      # 27.2 а: what the person has answered so far - the options of a row are worked out against it by the SAME rule as the check of the answer
+            part_of = lambda row: next((set(part) for part in parts if row in part), {row})
             for i, r in enumerate(reps[1:], start=1):
+                mine = {x for x in part_of(r.row) if x >= r.row}      # the row and the later rows that follow it
                 options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]
-                           if self._part_holds(sorted((p.row, r.row)), info["by_row"], info["anchors"])]      # 26.1: a student of the centre of one group is not offered as «the same» to a row of another group
+                           if self._part_holds(sorted(part_of(p.row) | mine), info["by_row"], info["anchors"])]      # 26.1: a student of the centre of one group is not offered as «the same» to a row of another group; 27.2: nor one that makes a forbidden student with the answers given
                 options.insert(min(1, len(options)), QuestionRowOption(key="other", label="Другой ученик", joins_row=None))
                 choices.append(QuestionRowChoice(row=r.row, label=f"Строка {r.row}", options=options))
             q = Question(id=info["id"], kind=FILE_PAIR, rows=[r.row for r in reps], title=title, question="Это один и тот же ученик?", compare=compare, options=[], row_choices=choices,

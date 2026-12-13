@@ -698,6 +698,7 @@ class CreatedGroup(BaseModel):
 # the screen shows the words and repeats the preview with the answers in ``decisions`` (it adds nothing up).
 QuestionKind = Literal["identity", "identity_bulk", "second_group_bulk", "file_pair"]
 ISSUE_QUESTIONS_PENDING = "QUESTIONS_PENDING"      # a write without an answer to a REQUIRED question: ``ok = false``, nothing written; the current questions are in the answer
+ISSUE_QUESTIONS_INVALID = "QUESTIONS_INVALID"      # an answer of a ``file_pair`` joins two rows that cannot be one student (the message names the rows): nothing written, the answer is to be changed
 ISSUE_QUESTIONS_CHANGED = "QUESTIONS_CHANGED"      # an answer to an unknown / changed question, another ``plan_token``, an override of a row that is not in the list: the same
 
 
