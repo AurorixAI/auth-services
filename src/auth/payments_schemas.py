@@ -746,6 +746,8 @@ class PaymentCreate(BaseModel):
     valid_to: Optional[date] = Field(None, json_schema_extra={"deprecated": True})
     lessons_count: Optional[int] = Field(None, ge=1, le=120, json_schema_extra={"deprecated": True})
     note: Optional[str] = Field(None, max_length=500)
+    expected_unpaid: Optional[StrictInt] = Field(None, description="ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.")
+    expected_advance: Optional[StrictInt] = Field(None, description="ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.")
 
     @field_validator("note")
     @classmethod

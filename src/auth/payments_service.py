@@ -1757,6 +1757,8 @@ class PaymentService:
             self._guard_duplicate(org_id, membership, data, idempotency_key)
             before_entry = self._loader(org_id, today).run([membership_id])
             before = before_entry[0].ledger
+            self._check_seen("debt", data.expected_unpaid, before.debt, debt=before.debt, advance=before.advance)      # ALGO-82: the pair the window SHOWED (``due.unpaid``, ``due.advance``); under the lock of the membership, in the real pass of ``run_with_effects``
+            self._check_seen("advance", data.expected_advance, before.advance, advance=before.advance, debt=before.debt)
             if self._is_left(membership):
                 self._check_left_ceiling(data.amount, before.debt)
             payment = self._insert(membership, org_id, actor_id, data, method, idempotency_key, at=_utcnow())
