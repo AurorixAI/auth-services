@@ -4125,6 +4125,11 @@
             "title": "Group",
             "type": "string"
           },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
           "options": {
             "items": {
               "$ref": "#/components/schemas/ReviewOption"
@@ -5039,6 +5044,7 @@
             "type": "integer"
           },
           "key": {
+            "description": "CLOSED list: `similar` (a similar student of the centre), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)",
             "title": "Key",
             "type": "string"
           },
@@ -5072,6 +5078,11 @@
           },
           "label": {
             "title": "Label",
+            "type": "string"
+          },
+          "result_text": {
+            "default": "",
+            "title": "Result Text",
             "type": "string"
           },
           "scope_text": {

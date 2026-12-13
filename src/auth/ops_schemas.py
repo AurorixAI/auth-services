@@ -760,18 +760,20 @@ class ReviewRow(BaseModel):
     situation_title: str
     summary: str = ""
     result: str = ""
+    note: str = ""      # the words of the server under ``file_line`` (SPEC 38.1 (в)): «Это Орлов Тимур — по строке 5 (уже в «7-Б»). Если другой — измените строку 5»; empty = none
 
 
 class SituationAction(BaseModel):
     """«Для всех N» of a group of rows: ready answers by row (the screen only puts them in and keeps the former ones for «Отменить»)."""
 
     label: str      # «Это они» / «Новые ученики» / «Не добавлять никого» / «Добавить всех 18»
-    scope_text: str      # «Для всех 3:» / «Для 2 из 3 (у одного несколько вариантов):»
+    scope_text: str      # short, no brackets: «Для всех 3:» / «Для 2 из 3:»
+    result_text: str = ""      # the line of the result after the mass answer (shown instead of the buttons, «Отменить» beside it): «Добавим 3 новых учеников»
     answers: Dict[str, ReviewAnswer]      # the number of the row (as text) -> the answer
 
 
 class Situation(BaseModel):
-    key: str
+    key: str = Field(description="CLOSED list: `similar` (a similar student of the centre), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)")
     title: str      # «Похожий ученик уже есть в центре»
     note: str = ""      # «Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую»
     count: int

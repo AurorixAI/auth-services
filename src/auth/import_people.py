@@ -4,7 +4,7 @@
  1. LINKS - the connected components of the rows of the file and the students of the centre joined by ``name_keys.similar``; a class of rule 2 = the rows with one strict key of the name and one phone;
  2. the RULES 1-4 and the default, row by row from the top: 1 one live student of the centre with the same strict key and phone (live ones first, then one archived) = he; 2 a row above with the same strict key and phone
     = the same person; 3 nobody similar (no student in the link, no row above) = a new student; 4 otherwise the person is ASKED (``review``): a student of the link, a row of the link ABOVE, «Новый ученик»;
-    the default (34.3) «Это он» is put only when exactly one live student of the link is already in the group, the phones do not contradict and no other row of the link is in the same group;
+    the default «Это он» (36.1, 36.2, 38) is the MATCHING of the rows of a link in one group to the students of the link already in it (three steps, no default for any row when there are more rows than students);
  3. the FINAL PERSON of a row (the chain «тот же, что строка N» is followed up to a student of the centre or a new student);
  4. the OUTCOMES in the order of the file: a repeat of a person in one group, an archived student, «already in the group» (before the obstacles of the group), the obstacles of the group, the rule 5 (a student who has
     another living group by then - also the one an earlier row of this file gives him - needs the consent ``add:<his id>``), the enrolment;
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from . import import_review_texts as rt
 from . import leave_undo
+from .business_clock import utc_to_business_date
 from .import_service import SHEET_STUDENTS
 from .models import Group, Student, StudentGroup
 from .name_keys import name_key, name_key_strict, phone_key, similar
@@ -76,7 +77,12 @@ class Row:
     sure: Optional[Student] = None      # rule 1
     leader: Optional["Row"] = None      # rule 2: the row whose person this row is
     gate: Optional[Tuple[str, Dict[str, Any]]] = None      # the obstacle of the group NOW (an archive, an open lesson, no seat): a row that is asked is hidden by it
-    default: Optional[Student] = None      # 34.3
+    default: Optional[Student] = None      # 36.1: the student the matching gives the row (the person «already in the group»)
+    ncompat: int = 0      # the number of the students the row is compatible with in its pair (38.1: a default with ONE may be offered as «строка N»)
+    over: bool = False      # the pair has more rows than students (the hint of 36.3 (2))
+    similar_in_group: bool = False      # a compatible live student of the link is in the group of the row (the words of 38.6)
+    inherits: Optional["Row"] = None      # 38.1 (в): the first row of the class whose default this row took
+    link: int = -1
     hidden: bool = False
     options: List[Dict[str, Any]] = field(default_factory=list)      # rule 4: {"key", "student" | "row" | None, "label"}
     person: Optional[Person] = None
@@ -120,6 +126,8 @@ class Resolver:
         self.multi: Set[str] = set()
         self.first_enrolled: Dict[str, Row] = {}      # a new person -> the row that made his card
         self.invalid_rows: Set[int] = set()
+        self.enrolled_rows: Set[int] = set()      # the rows that enrolled (36.6: the payment of the upper row of a repeat is written)
+        self.money_unwritten = 0      # 36.7: the rows «already in the group» that carry a payment or a debt
         self.cards: Dict[int, Tuple[Row, Dict[str, Any]]] = {}      # the rows of the list with the outcome of each
 
     # ------------------------------------------------------------------------------------------------------------------ the directory
@@ -136,6 +144,10 @@ class Resolver:
         self.skey = {s.id: name_key(s.last_name, s.first_name) for s in self.students}
         self.sstrict = {s.id: name_key_strict(s.last_name, s.first_name) for s in self.students}
         self.spk = {s.id: phone_key(s.student_phone) for s in self.students}
+        self.by_phone: Dict[str, List[Student]] = defaultdict(list)      # 36.8: the students of one phone, for the calm line PHONE_SHARED
+        for s in self.students:
+            if self.spk[s.id] is not None:
+                self.by_phone[self.spk[s.id]].append(s)
 
     def _load_state(self, students: List[Student]) -> None:
         """Live groups, the history of each (student, group of the file) and the last archived group of those with none: ONE query each for all the candidates of the file."""
@@ -235,6 +247,7 @@ class Resolver:
             comp_students[find(n + j)].append(s)
         for i, st in enumerate(self.rows):
             root = find(i)
+            st.link = root
             st.link_rows = [r for r in comp_rows[root] if r is not st]
             st.link_students = comp_students.get(root, [])
 
@@ -266,21 +279,88 @@ class Resolver:
             return "GROUP_FULL", {"limit": limit, "taken": taken}
         return None
 
-    def _default(self, st: Row) -> Optional[Student]:
-        """34.3: exactly one LIVE student of the link is already in the group of the row; the phones do not contradict (one side has none, or they are equal); no other row of the link is in the same group but the rows of rule 2."""
-        inside = [s for s in st.link_students if s.status != "archived" and self.in_group(s, st)]
-        if len(inside) != 1 or (st.pk is not None and self.spk[inside[0].id] is not None and st.pk != self.spk[inside[0].id]):
-            return None
-        if any(r.gkey == st.gkey and r not in st.mates for r in st.link_rows):
-            return None
-        return inside[0]
+    def compatible(self, st: Row, s: Student) -> bool:
+        """36.1 (а, б, в): the phones do not contradict (one side has none, or they are equal); the strict keys are equal or the names differ only by extra words with an equal phone («ё» / «е» / «э» is NOT compatible: a
+        question, never a default); the row and the student are similar DIRECTLY."""
+        spk = self.spk[s.id]
+        if st.pk is not None and spk is not None and st.pk != spk:
+            return False
+        if not similar(st.fio, st.pk, self.skey[s.id], spk):
+            return False
+        return st.strict == self.sstrict[s.id] or st.fio != self.skey[s.id]
+
+    def _match(self) -> None:
+        """36.1, 36.2, 38.1, 38.2: for every pair (link, group) the rows (the first row of a class of rule 2 only) are matched to the live students of the link who are in the group and not taken by rule 1; no default at all when more rows
+        are compatible with someone than there are students; the order of the match gives the most: (1) an equal non-empty phone, (2) the rows with a phone to the students without one, (3) the rows without a phone to any left;
+        in a step the equal strict key first, then the earlier card; a row with more than one compatible student and a row of its link in ANOTHER group has no default (the person says who)."""
+        pairs: Dict[Tuple[int, Any], List[Row]] = defaultdict(list)
+        for st in self.rows:
+            if st.group is not None and st.sure is None and self.leads(st):
+                pairs[(st.link, st.group.id)].append(st)
+        for (link, gid), rows in pairs.items():
+            first = rows[0]
+            taken = {r.sure.id for r in self.rows if r.link == link and r.group is not None and r.group.id == gid and r.sure is not None}
+            pool = [s for s in first.link_students if s.status != "archived" and self.in_group(s, first) and s.id not in taken]
+            compat = {r.row: [s for s in pool if self.compatible(r, s)] for r in rows}
+            for r in rows:
+                r.ncompat = len(compat[r.row])
+            if sum(1 for c in compat.values() if c) > len(pool):      # more rows than students: every row of the pair asks, and says why (36.3 (2))
+                for r in rows:
+                    r.over = True
+            if not pool or sum(1 for c in compat.values() if c) > len(pool):
+                continue
+            free = list(pool)
+            got: Dict[int, Student] = {}
+
+            def take(r: Row, wanted) -> None:
+                options = [s for s in free if s in compat[r.row] and wanted(s)]
+                if options:
+                    best = min(options, key=lambda s: (r.strict != self.sstrict[s.id], self.order[s.id]))
+                    got[r.row] = best
+                    free.remove(best)
+
+            for r in rows:
+                if r.pk is not None:
+                    take(r, lambda s, r=r: self.spk[s.id] == r.pk)
+            for r in rows:
+                if r.row not in got and r.pk is not None:
+                    take(r, lambda s: self.spk[s.id] is None)
+            for r in rows:
+                if r.row not in got and r.pk is None:
+                    take(r, lambda s: True)
+            for r in rows:
+                if r.row in got and not (r.ncompat > 1 and any(o.gkey != r.gkey for o in r.link_rows)):
+                    r.default = got[r.row]
+
+    def leads(self, st: Row) -> bool:
+        """38.2: the row of a class of rule 2 that takes part in the matching - the first row of the class; when its group cannot take anybody and has no student of the link inside, the next one."""
+        if len(st.mates) <= 1:
+            return True
+        lead = next((m for m in st.mates if not (m.gate is not None and not any(s.status != "archived" and self.in_group(s, m) for s in m.link_students))), st.mates[0])
+        return lead is st
+
+    @staticmethod
+    def offerable(r: Row) -> bool:
+        """38.1 (а): a row that holds a default is offered to the other rows as «Тот же, что строка N» only when it has exactly ONE compatible student."""
+        return r.default is None or r.ncompat == 1
+
+    def _over(self, st: Row) -> bool:
+        """36.3 (2): the similar rows of the group (a class of rule 2 counts once) are more than the living students of the group the row can be (the ones that rule 1 took count too)."""
+        if st.group is None:
+            return False
+        sims = [s for s in st.link_students if s.status != "archived" and self.in_group(s, st) and self.compatible(st, s)]
+        near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or similar(st.fio, st.pk, r.fio, r.pk)) and self.leads(r)]
+        return bool(sims) and len(near) > len(sims)
 
     def _prepare(self) -> None:
         for st in self.rows:
             st.gate = self.static_gate(st)
-            st.default = self._default(st) if st.sure is None else None
+        for st in self.rows:
+            st.over = self._over(st)
+            st.similar_in_group = st.group is not None and any(s.status != "archived" and self.in_group(s, st) and self.compatible(st, s) for s in st.link_students)
+        self._match()
         for st in self.rows:      # from the top: a row is hidden when it would be asked and its group cannot take it (and the default does not settle it); a class is led by its first row that is not hidden
-            above = [r for r in st.link_rows if r.row < st.row and r.sure is None and r.leader is None and not r.hidden]
+            above = [r for r in st.link_rows if r.row < st.row and r.sure is None and r.leader is None and not r.hidden and self.offerable(r)]
             asked = bool(st.link_students or above)
             st.hidden = st.sure is None and st.gate is not None and st.default is None and asked
             if st.sure is None and len(st.mates) > 1:
@@ -295,17 +375,35 @@ class Resolver:
         if len(set(base.values())) == len(base):
             return base
         out = {}
-        for i, s in enumerate(live, 1):
-            same_phone = len({self.spk[x.id] for x in live}) == 1
-            detail = f"добавлен {s.created_at.strftime('%d.%m.%Y')}" if same_phone and s.created_at else show_phone(s.student_phone)
-            out[s.id] = rt.same_numbered(i, detail)
+        same_phone = len({self.spk[x.id] for x in live}) == 1
+        for i, s in enumerate(live, 1):      # 38.5: the number of the student first (when he has one), then the phone, or - when the phones are equal - the day he was added in Tashkent
+            then = self._added(s) if same_phone and s.created_at else show_phone(s.student_phone)
+            out[s.id] = rt.same_numbered(i, ", ".join(x for x in (s.display_id, then) if x))
         return out
+
+    @staticmethod
+    def _added(s: Student) -> str:
+        return f"добавлен {utc_to_business_date(s.created_at).strftime('%d.%m.%Y')}" if s.created_at else ""
+
+    def _hint(self, st: Row, s: Student) -> str:
+        """36.3: why the server cannot settle the row without the person, in words, under «Это он» of a student who is in the group (the phones differ / the spelling differs / more rows than students)."""
+        if st.group is None or s.status == "archived" or not self.in_group(s, st):
+            return ""
+        if st.pk is not None and self.spk[s.id] is not None and st.pk != self.spk[s.id]:
+            return rt.HINT_PHONES
+        if st.fio == self.skey[s.id] and st.strict != self.sstrict[s.id]:
+            return rt.HINT_SPELLING
+        return rt.HINT_ROWS if st.over else ""
+
+    def _groups_text(self, s: Student) -> str:
+        return ", ".join(g.name for g in sorted(self.live.get(s.id, []), key=lambda g: g.name.casefold()))
 
     def _options(self, st: Row) -> List[Dict[str, Any]]:
         labels = self._centre_labels(st)
         out = [{"key": f"student:{s.id}", "student": s, "label": labels[s.id]} for s in st.link_students if s.status != "archived"]
         out += [{"key": f"student:{s.id}", "student": s, "label": rt.ARCHIVED_OPTION} for s in st.link_students if s.status == "archived"]
-        out += [{"key": f"row:{r.row}", "row": r, "label": rt.same_row(r.row)} for r in sorted(st.link_rows, key=lambda r: r.row) if r.row < st.row and r.sure is None and r.leader is None and not r.hidden]
+        out += [{"key": f"row:{r.row}", "row": r, "label": rt.same_row(r.row) if r.default is None else rt.same_row_now(r.row, student_name(r.default), self._groups_text(r.default))}
+                for r in sorted(st.link_rows, key=lambda r: r.row) if r.row < st.row and r.sure is None and r.leader is None and not r.hidden and self.offerable(r)]
         out.append({"key": "new", "label": rt.NEW})
         return out
 
@@ -315,6 +413,7 @@ class Resolver:
             return
         if st.leader is not None:
             st.rule, st.person = 2, st.leader.person
+            st.inherits = st.leader if st.leader.chosen_by == "default" else None      # 38.1 (в): the default of the first row of the class
             return
         if st.hidden:
             st.rule = 4
@@ -342,10 +441,10 @@ class Resolver:
             self.out.invalid = (st.row, rt.invalid_row(st.row))
 
     # ------------------------------------------------------------------------------------------------------------------ 4. the outcomes
-    def _skip(self, st: Row, code: str, **ctx: Any) -> str:
+    def _skip(self, st: Row, code: str, text: Optional[str] = None, **ctx: Any) -> str:
         from . import import_ops
 
-        self.plan.skip(st.row, code, import_ops.SKIP_TEXT[code].format(group=st.gname, **ctx), st.full, st.gname, **ctx)
+        self.plan.skip(st.row, code, text or import_ops.SKIP_TEXT[code].format(group=st.gname, **ctx), st.full, st.gname, **ctx)
         if code == "ALREADY_IN_GROUP":
             self.plan.counts.students_unchanged += 1
         else:
@@ -379,11 +478,12 @@ class Resolver:
         if st.group is not None:
             self.out.added_to[st.group.id] = st.group
         self.plan.counts.students_enrolled += 1
+        self.enrolled_rows.add(st.row)
         item = {**st.item, "existing": existing, "group_id": st.group.id if st.group is not None else None, "mode": mode, "base": base, "person": person,
                 "same_note": existing is not None and st.chosen_by == "answer" and st.chosen is not None and st.chosen != "new", "other_note": False}
         self.out.students.append(item)
         if st.pk is not None:      # the same phone at a student with ANOTHER name: a calm line, never a question
-            names = [student_name(s) for s in self.students if self.spk[s.id] == st.pk and self.skey[s.id] != st.fio and s not in st.link_students]
+            names = [student_name(s) for s in self.by_phone.get(st.pk, []) if self.skey[s.id] != st.fio and s not in st.link_students]
             if names:
                 self.plan.warn(SHEET_STUDENTS, st.row, "Телефон", f"Этот телефон уже указан у {'ученика' if len(names) == 1 else 'учеников'} {rt.quoted(names[:3])}", "PHONE_SHARED")
         return item
@@ -392,8 +492,8 @@ class Resolver:
         """What happens to the row: ``{"code": "pending" | "wait" | "dup" | "enrol" | <the code of a skip>, ...}``; the counters and the lines of the plan are written here."""
         plan, counts = self.plan, self.plan.counts
         person = st.person
-        if st.hidden:
-            return {"code": self._skip(st, st.gate[0], **st.gate[1])}
+        if st.hidden:      # 38.6: a row that has a compatible student in the group (and no default) is not «no seats»: the student is there
+            return {"code": self._skip(st, st.gate[0], rt.GATE_SIMILAR if st.similar_in_group else None, **st.gate[1])}
         if person is None:
             counts.students_pending += 1
             return {"code": "wait"}
@@ -402,7 +502,10 @@ class Resolver:
         if student is not None:
             counts.students_existing += 1
         if st.gkey in self.seen[who]:      # a second row of one person in one group: the later one is a repeat
-            self.duplicates[self.first_row[(who, st.gkey)]].append(st.row)
+            upper = self.by_no[self.first_row[(who, st.gkey)]]
+            self.duplicates[upper.row].append(st.row)
+            if student is None and upper.row in self.enrolled_rows and upper.item["opening"] != st.item["opening"]:      # 36.6: the payment and the debt of the UPPER row are written
+                self.plan.warn(SHEET_STUDENTS, st.row, "Остаток", rt.opening_from(upper.row), "PERSON_DATA_DIFFERS")
             return {"code": self._skip(st, "DUPLICATE_IN_FILE")}
         self.seen[who].add(st.gkey)
         self.first_row[(who, st.gkey)] = st.row
@@ -410,6 +513,7 @@ class Resolver:
             if student.status == "archived":
                 return {"code": self._skip(st, "STUDENT_ARCHIVED")}
             if self.in_group(student, st):      # 34.8: «already in the group» comes before the obstacles of the group
+                self.money_unwritten += st.item["opening"] is not None
                 return {"code": self._skip(st, "ALREADY_IN_GROUP")}
         gate = self._gate(st)
         if gate is not None:
@@ -421,19 +525,20 @@ class Resolver:
             self._new_person(st, who, follower)
             self.planned[who].append(st.gname)
             return {"code": "enrol", "new": True, "twin": self._twin(st)}
-        others = [g.name for g in self.others_of(student, st)]
-        elsewhere = others + self.planned[who]
+        others = [g.name for g in self.others_of(student, st)]      # 36.5: ONLY the groups he has when the file begins; the groups the file itself gives him are no question (TWO_GROUPS_IN_FILE)
         consent: Optional[str] = None
-        if elsewhere:      # rule 5: the student has another living group by now (one that the file gives him included): the consent bound to him
+        if others:      # rule 5: the consent bound to him
             consent, bad = self._consent(st, student)
             if bad:
                 self._invalid(st)
             if consent is None:
                 counts.students_pending += 1
-                return {"code": "second_pending", "others": elsewhere}
+                return {"code": "second_pending", "others": others}
             if consent == "skip":
-                return {"code": self._skip(st, "SECOND_GROUP_DECLINED", other="», «".join(elsewhere)), "consent": "skip", "others": elsewhere}
-        item = self._enrol(st, mode="add" if elsewhere else "transfer", existing=student, person=None, base=self.live_ids(student))
+                return {"code": self._skip(st, "SECOND_GROUP_DECLINED", other="», «".join(others)), "consent": "skip", "others": others}
+        elif self.planned[who]:
+            self.multi.add(who)
+        item = self._enrol(st, mode="add" if (others or self.planned[who]) else "transfer", existing=student, person=None, base=self.live_ids(student))
         self.planned[who].append(st.gname)
         if item.get("opening") is not None:
             plan.warn(SHEET_STUDENTS, st.row, "Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке")
@@ -441,7 +546,7 @@ class Resolver:
         kind, undone = self.return_kind(student, st)
         if kind is not None:
             plan.warn(SHEET_STUDENTS, st.row, "Группа", rt.RETURN_EARLIER if kind == "earlier" else (rt.RETURN_TODAY if undone else rt.RETURN_TODAY_KEPT), "RETURN_TO_GROUP")
-        return {"code": "enrol", "consent": consent, "mode": item["mode"], **({"others": elsewhere} if elsewhere else {})}
+        return {"code": "enrol", "consent": consent, "mode": item["mode"], **({"others": others} if others else {})}
 
     def _twin(self, st: Row) -> bool:
         return any(s.status != "archived" and self.in_group(s, st) for s in st.link_students)
@@ -469,7 +574,7 @@ class Resolver:
 
     def _centre_text(self, c: Student, st: Row) -> str:
         """The line of a student of the centre in a comparison: where he is, the phone, the class, when he was added (and his name when it is not the row's)."""
-        added = f" · добавлен {c.created_at.strftime('%d.%m.%Y')}" if c.created_at else ""
+        added = f" · {self._added(c)}" if c.created_at else ""
         klass = f" · {c.class_level} класс" if c.class_level else ""
         name = f"{student_name(c)} · " if self.sstrict[c.id] != st.strict else ""
         return f"{name}{self._where(c)} · {show_phone(c.student_phone)}{klass}{added}"
@@ -481,8 +586,11 @@ class Resolver:
 
     @staticmethod
     def _file_line(st: Row) -> str:
+        """The row as the file says it: the phone, the class and (36.7) the payment and the debt the row carries, so that the person sees WHICH row he declares a new student."""
         klass = f" · {st.item['class_level']} класс" if st.item.get("class_level") else ""
-        return f"{show_phone(st.item['phone'])}{klass}"
+        opening = st.item.get("opening")
+        money = f" · {rt.file_money(opening[0], opening[1])}" if opening is not None else ""
+        return f"{show_phone(st.item['phone'])}{klass}{money}"
 
     def _result(self, st: Row, res: Dict[str, Any]) -> str:
         from . import import_ops
@@ -549,12 +657,13 @@ class Resolver:
             students = [o for o in st.options if "student" in o]
             lines = [ReviewSimilar(label=rt.centre_n(i, len(students)), text=self._centre_text(o["student"], st)) for i, o in enumerate(students, 1)]
             lines += [ReviewSimilar(label=f"Строка {o['row'].row}", text=self._row_text(o["row"], st)) for o in st.options if "row" in o]
-            situation, title = ("already_here", "") if st.default is not None else (("similar", rt.SIT_SIMILAR) if st.link_students else ("similar_row", rt.SIT_SIMILAR_ROW))
+            situation, title = ("already_here", "") if st.chosen_by == "default" else (("similar", rt.SIT_SIMILAR) if st.link_students else ("similar_row", rt.SIT_SIMILAR_ROW))      # 36.8
             return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=self._file_line(st), view="compare", similar=lines, question=rt.QUESTION_STUDENT if students else rt.QUESTION_ROW,
-                             options=[ReviewOption(key=o["key"], label=o["label"]) for o in st.options], chosen=st.chosen, chosen_by=st.chosen_by, second=second, required=required, situation=situation,
+                             options=[ReviewOption(key=o["key"], label=o["label"], hint=self._hint(st, o["student"]) if "student" in o else "") for o in st.options], chosen=st.chosen, chosen_by=st.chosen_by, second=second, required=required, situation=situation,
                              situation_title=title, summary=self._summary(st, res), result=result)
+        note = rt.inherited_note(student_name(st.person[1]), st.inherits.row, st.inherits.gname) if st.inherits is not None and st.person[0] == "s" else ""
         return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=f"{', '.join(res['others'])} → {st.gname}", view="short", second=second, required=required, situation="second_group",
-                         situation_title=rt.SIT_SECOND, summary=self._summary(st, res) if second.chosen else "", result=result)
+                         situation_title=rt.SIT_SECOND, summary=self._summary(st, res) if second.chosen else "", result=result, note=note)
 
     def _situations(self, review: List[ReviewRow]) -> List[Situation]:
         by: Dict[str, List[ReviewRow]] = defaultdict(list)
@@ -572,12 +681,13 @@ class Resolver:
                 ones = [r for r in rows if len(one[r.row]) == 1]
                 if ones:
                     actions.append(SituationAction(label="Это они" if key == "similar" else "Это одни и те же", scope_text=rt.scope_some(len(ones), n),
+                                                   result_text=rt.result_same_students(len(ones)) if key == "similar" else rt.result_same_rows(len(ones)),
                                                    answers={str(r.row): ReviewAnswer(who=one[r.row][0]) for r in ones}))
-                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), answers={str(r.row): ReviewAnswer(who="new") for r in rows}))
+                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswer(who="new") for r in rows}))
             elif key == "second_group":
                 note = rt.note_second(any(len(self.cards[r.row][1]["others"]) >= 2 for r in rows))
-                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), answers={str(r.row): ReviewAnswer(second_group="skip") for r in rows}),
-                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), answers={str(r.row): ReviewAnswer(second_group=r.second.options[0].key) for r in rows})]
+                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswer(second_group="skip") for r in rows}),
+                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n), answers={str(r.row): ReviewAnswer(second_group=r.second.options[0].key) for r in rows})]
             else:
                 note = rt.NOTE_ALREADY
             title = rt.sit_already(n) if key == "already_here" else rows[0].situation_title
@@ -589,19 +699,21 @@ class Resolver:
     def _descriptor(self, st: Row) -> List[Any]:
         """What the row is BEFORE any answer and any obstacle of the group (34.6)."""
         follower = len(st.mates) > 1 and st.mates[0] is not st and st.sure is None
-        above = [r.row for r in sorted(st.link_rows, key=lambda r: r.row) if r.row < st.row and r.sure is None and not (len(r.mates) > 1 and r.mates[0] is not r)]
+        above = [r.row for r in sorted(st.link_rows, key=lambda r: r.row) if r.row < st.row and r.sure is None and not (len(r.mates) > 1 and r.mates[0] is not r) and self.offerable(r)]
         rule = 1 if st.sure is not None else 2 if follower else 3 if not (st.link_students or above) else 4
         cands = []
         for s in st.link_students:
             kind, undone = self.return_kind(s, st)
             cands.append([str(s.id), s.status == "archived", [str(i) for i in self.live_ids(s)], self.in_group(s, st), kind in ("today", "transferred_today"), undone])
         return [st.row, rule, str(st.sure.id) if st.sure is not None else None, st.mates[0].row if follower else None, above, cands, str(st.default.id) if st.default is not None else None,
-                str(st.group.id) if st.group is not None else st.gkey]
+                str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over]
 
     def _finish(self) -> None:
         out, plan = self.out, self.plan
         if self.multi:
             plan.warn(SHEET_STUDENTS, 0, "Группа", rt.TWO_GROUPS_TEXT.format(n=len(self.multi)), "TWO_GROUPS_IN_FILE")
+        if self.money_unwritten:      # 36.7: ONE line for the file
+            plan.warn(SHEET_STUDENTS, 0, "Остаток", rt.opening_not_written(self.money_unwritten), "OPENING_NOT_WRITTEN")
         file_groups: Dict[str, List[str]] = defaultdict(list)
         for st in self.rows:
             if st.person is not None and st.gname not in file_groups[pid(st.person)]:

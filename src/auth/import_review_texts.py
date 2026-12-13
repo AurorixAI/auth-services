@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from .payments_texts import plural
+from .payments_texts import money, plural
 
 # the three codes that stop a write (the ``code`` of the one issue of the answer)
 PENDING_TEXT = "Ответьте на все вопросы по файлу — ничего не записано"
@@ -21,7 +21,15 @@ RETURN_TODAY_KEPT = "ушёл из группы сегодня, но уход н
 SIT_SIMILAR = "Похожий ученик уже есть в центре"
 SIT_SIMILAR_ROW = "Похожий ученик есть в этом же файле"
 SIT_SECOND = "Уже ходят в другие группы"
-NOTE_ALREADY = "Совпало имя, а телефона в файле или в карточке нет. Если это другой человек — выберите «Новый ученик»"
+NOTE_ALREADY = "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»"
+
+# the hints of the option «Это он» of a row that the server cannot settle without the person (36.3)
+HINT_PHONES = "Телефоны разные. Если это он — исправьте телефон в карточке или в файле, и вопрос больше не появится."
+HINT_ROWS = "В файле несколько строк с этим именем в одной группе. Если это один человек — удалите лишнюю строку из файла"
+HINT_SPELLING = "Исправьте написание в карточке — и вопрос больше не появится"
+
+# the lines of the plan for the money of the rows (36.6, 36.7)
+GATE_SIMILAR = "Похожий ученик уже в группе; новых группа сейчас не принимает"
 
 # the options
 SAME = "Это он"
@@ -65,11 +73,40 @@ def same_from(names: List[str]) -> str:
 
 
 def same_numbered(i: int, detail: str) -> str:
+    """The student of the centre by his number: ``detail`` = the number of the student (``display_id``) and then the phone or the day he was added (Asia/Tashkent)."""
     return f"Это он — В центре {i}" + (f" ({detail})" if detail else "")
 
 
 def same_row(n: int) -> str:
     return f"Тот же, что строка {n}"
+
+
+def same_row_now(n: int, student: str, groups: str) -> str:
+    """38.1 (а): a row that holds a default is offered by the name of its student."""
+    return f"Тот же, что строка {n} — сейчас: {student}, {groups}"
+
+
+def inherited_note(student: str, row: int, group: str) -> str:
+    """38.1 (в): the row of the class of rule 2 took the default of the first row of its class."""
+    return f"Это {student} — по строке {row} (уже в «{group}»). Если другой — измените строку {row}"
+
+
+def opening_from(row: int) -> str:
+    return f"Оплата и долг взяты из строки {row}"
+
+
+def opening_not_written(n: int) -> str:
+    return f"У {n} {'строки' if n % 10 == 1 and n % 100 != 11 else 'строк'}, где ученик уже в группе, указаны оплата или долг — они не записываются"
+
+
+def file_money(paid_until, debt_amount) -> str:
+    """The payment and the debt of the row of the file in the line «В файле»: ``оплачено до 31.10.2026``, ``долг 500 000 сум``."""
+    parts = []
+    if paid_until is not None:
+        parts.append(f"оплачено до {paid_until.strftime('%d.%m.%Y')}")
+    if debt_amount:
+        parts.append(f"долг {money(int(debt_amount))}")
+    return " · ".join(parts)
 
 
 def second_question(other: List[str], group: str, today_moved: str = "", file_groups: List[str] = ()) -> str:
@@ -117,7 +154,32 @@ def scope_all(n: int) -> str:
 
 
 def scope_some(k: int, n: int) -> str:
-    return f"Для {k} из {n} (у одного несколько вариантов):" if k < n else scope_all(n)
+    return f"Для {k} из {n}:" if k < n else scope_all(n)
+
+
+def _acc(n: int, one: str, many: str) -> str:
+    """The animate accusative after a number: 1 ученика / 2 учеников, 21 ученика."""
+    return one if n % 10 == 1 and n % 100 != 11 else many
+
+
+def result_same_students(n: int) -> str:
+    return "Считаем этого ученика учеником центра" if n == 1 else f"Считаем этих {n} учениками центра"
+
+
+def result_same_rows(n: int) -> str:
+    return "Считаем эту строку повтором строки выше" if n == 1 else f"Считаем эти {n} {plural(n, 'строка', 'строки', 'строк')} повторами строк выше"
+
+
+def result_new_students(n: int) -> str:
+    return f"Добавим {n} {_acc(n, 'нового ученика', 'новых учеников')}"
+
+
+def result_add_all(n: int) -> str:
+    return f"Добавим {n} {_acc(n, 'ученика', 'учеников')} и в группы из файла. Платить будут за каждую группу"
+
+
+def result_add_none(n: int) -> str:
+    return f"Никого из {n} не добавляем в группы из файла"
 
 
 def count_students(n: int) -> str:

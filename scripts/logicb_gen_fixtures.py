@@ -284,12 +284,12 @@ C3_ROW = {      # «Иванов Иван» of 9-А (no phone) is in the file wi
     "row": 6, "full_name": "Иванов Иван", "group": "6-Д", "file_line": "телефон не указан · 9 класс", "view": "compare",
     "similar": [{"label": "В центре", "text": "9-А · телефон не указан · 9 класс · добавлен ADDED_ON"}],
     "question": "Это он или новый ученик?", "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}],
-    "chosen": None, "chosen_by": None, "second": None, "required": True, "situation": "similar", "situation_title": "Похожий ученик уже есть в центре", "summary": "", "result": "Выберите, кто это",
+    "chosen": None, "chosen_by": None, "second": None, "required": True, "situation": "similar", "situation_title": "Похожий ученик уже есть в центре", "summary": "", "result": "Выберите, кто это", "note": "",
 }
 C3_SITUATION = {
     "key": "similar", "title": "Похожий ученик уже есть в центре", "note": "", "count": 1,
-    "actions": [{"label": "Это они", "scope_text": "Для всех 1:", "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}},
-                {"label": "Новые ученики", "scope_text": "Для всех 1:", "answers": {"6": {"who": "new", "second_group": None}}}],
+    "actions": [{"label": "Это они", "scope_text": "Для всех 1:", "result_text": "Считаем этого ученика учеником центра", "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}},
+                {"label": "Новые ученики", "scope_text": "Для всех 1:", "result_text": "Добавим 1 нового ученика", "answers": {"6": {"who": "new", "second_group": None}}}],
 }
 base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "groups_existing": 2, "students_new": 2,
                "students_existing": 1, "students_enrolled": 2, "students_unchanged": 0, "students_skipped": 5,
@@ -329,8 +329,8 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
                 "similar": [{"label": "В центре", "text": "6-Д · телефон не указан · 6 класс · добавлен ADDED_ON"}], "question": "Это он или новый ученик?",
                 "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}], "chosen": "student:STUDENT_ID", "chosen_by": "default", "second": None,
                 "required": False, "situation": "already_here", "situation_title": "Уже в этой группе: 1 — повторно не добавляем", "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
-                "result": "Уже в этой группе — повторно не добавляем"}],
-    "situations": [{"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Совпало имя, а телефона в файле или в карточке нет. Если это другой человек — выберите «Новый ученик»", "count": 1, "actions": []}],
+                "result": "Уже в этой группе — повторно не добавляем", "note": ""}],
+    "situations": [{"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»", "count": 1, "actions": []}],
     "skipped": sorted(
         [{"sheet": "Ученики", "row": 3, "code": "ALREADY_IN_GROUP", "message": "Уже в этой группе",
           "student": "Каримова Лола", "group": "6-Д", "kind": "info", "reason": "уже в этой группе"},
