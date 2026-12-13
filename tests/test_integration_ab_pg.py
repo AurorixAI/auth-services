@@ -346,7 +346,7 @@ def test_import_with_an_opening_balance_obeys_the_seat_rule_of_b_and_writes_the_
     data2 = book([["Без прав", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31), None, None]])
     adm = client(w, "admin").post(f"{API}/org/import/commit", files={"file": ("x.xlsx", data2, XLSX)}).json()
     assert adm["ok"] and adm["counts"]["students_enrolled"] == 1 and adm["counts"]["openings"] == 0
-    assert [i["message"].startswith("Остатки из файла не будут внесены: у вас нет права на деньги") for i in adm["issues"] if i["code"] == "OPENINGS_IGNORED"] == [True]
+    assert [i["message"].startswith("Оплата и долг из файла не будут записаны: у вас нет права на деньги") for i in adm["issues"] if i["code"] == "OPENINGS_IGNORED"] == [True]
 
 
 def test_import_row_whose_opening_is_refused_is_skipped_whole(w, clock, monkeypatch):
@@ -362,7 +362,7 @@ def test_import_row_whose_opening_is_refused_is_skipped_whole(w, clock, monkeypa
     data = book([["Отказ", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31), None, None]])
     done = client(w, "owner").post(f"{API}/org/import/commit", files={"file": ("x.xlsx", data, XLSX)}).json()
     assert done["ok"] and done["counts"]["students_enrolled"] == 0
-    assert [s["code"] for s in done["skipped"]] == ["ROW_ERROR"]
+    assert [(s["code"], s["kind"], s["reason"]) for s in done["skipped"]] == [("ROW_REFUSED", "refused", "отказ остатка")]      # 15.2: a refusal of a rule is a refusal in its words, not a fault
     w.db.expire_all()
     assert w.db.query(Student).filter_by(org_id=w.org.id, last_name="Отказ").count() == 0
 

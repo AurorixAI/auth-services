@@ -118,7 +118,7 @@ def test_m3_a_student_of_the_centre_without_a_group_is_enrolled_and_gets_no_open
     w.db.commit()
     pv, cm = both(w, book([], [["Свободов", "Фарид", 9, None, "7-Б", None, date(2026, 10, 31)]]), who="owner")
     assert pv["counts"]["students_enrolled"] == 1 and pv["counts"]["students_new"] == 0 and pv["counts"]["openings"] == 0
-    assert any(i["message"] == "Ученик уже есть в системе — остаток не внесён." for i in pv["issues"])
+    assert any(i["message"] == "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке" for i in pv["issues"])
     assert in_group(w, "Свободов", w.G2) == 1
     w.db.expire_all()
     assert w.db.query(MembershipOpeningBalance).filter_by(org_id=w.org.id).count() == 0

@@ -119,16 +119,16 @@ def test_s0_import_and_add_to_group_use_the_same_floor(world, fixed_today):
     warn = lambda *a: warns.append(a)
     start, enrol = D(2026, 11, 1), D(2026, 10, 21)                       # enrolled today, the accounting starts on 01.11
     d = {imp.K_PAID_UNTIL: "31.10.2026", imp.K_DEBT: "", imp.K_DEBT_ON: ""}
-    ok, paid, debt, on = imp.parse_opening(d, 2, money=True, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
+    ok, paid, debt, on = imp.parse_opening(d, 2, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
     assert (ok, paid, debt, on) == (True, D(2026, 10, 31), None, None) and not warns   # nothing owed at the start: a reviewed row, no warning
     d = {imp.K_PAID_UNTIL: "15.10.2026", imp.K_DEBT: "", imp.K_DEBT_ON: ""}
-    ok, paid, *_ = imp.parse_opening(d, 3, money=True, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
+    ok, paid, *_ = imp.parse_opening(d, 3, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
     assert paid is None and len(warns) == 1
     d = {imp.K_PAID_UNTIL: "30.11.2026", imp.K_DEBT: "250 000", imp.K_DEBT_ON: ""}
-    ok, paid, debt, on = imp.parse_opening(d, 4, money=True, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
+    ok, paid, debt, on = imp.parse_opening(d, 4, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
     assert (paid, debt, on) == (D(2026, 11, 30), 250_000, D(2026, 10, 31))        # the default day of a debt: the day before the start
     d = {imp.K_DEBT: "250 000", imp.K_DEBT_ON: "01.11.2026"}
-    ok, paid, debt, on = imp.parse_opening(d, 5, money=True, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
+    ok, paid, debt, on = imp.parse_opening(d, 5, accounting_start=start, enrol_day=enrol, err=err, warn=warn)
     assert debt is None and len(warns) == 2 and not errs
 
 

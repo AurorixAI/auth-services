@@ -275,7 +275,7 @@ def skipped(row, code, message, student, group, kind, reason):
 SKIPS = [
     skipped(2, "GROUP_FULL", "В группе «9-А» нет мест: лимит 3, занято 3", "Бобоев Али", "9-А", "refused", "нет мест (лимит 3, занято 3)"),
     skipped(5, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Султанова Нодира", "6-Д", "refused", "нет мест (лимит 2, занято 2)"),
-    skipped(6, "IN_OTHER_GROUP", "Ученик уже есть в системе и состоит в группе «9-А». Перевод выполните вручную — при переводе переносятся оплаты", "Иванов Иван", "6-Д", "refused", "ученик уже состоит в группе «9-А»; перевод выполните вручную — при переводе переносятся оплаты"),
+    skipped(6, "IN_OTHER_GROUP", "Ученик уже есть в центре и состоит в группе «9-А». Перевод выполните вручную — при переводе переносятся оплаты", "Иванов Иван", "6-Д", "refused", "ученик уже состоит в группе «9-А»; перевод выполните вручную — при переводе переносятся оплаты"),
     skipped(7, "GROUP_ARCHIVED", "Группа «5-В» в архиве. Верните её из архива или выберите другую", "Юсупов Тимур", "5-В", "refused", "группа в архиве"),
     skipped(8, "DUPLICATE_IN_FILE", "Строка повторяется в файле", "Каримова Лола", "6-Д", "refused", "строка повторяется в файле"),
 ]
@@ -286,13 +286,13 @@ base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "grou
 put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
     "ok": False, "counts": {**base_counts, "students_new": 0, "students_enrolled": 0, "students_skipped": 0, "students_existing": 0, "groups_new": 0},
     "issues": [{"sheet": "Группы", "row": 4, "field": "Почта учителя", "level": "error", "code": "TEACHER_NOT_FOUND",
-                "message": "Преподаватель nobody@algo.test не найден в системе. Добавьте его через интерфейс."}],
+                "message": "Преподаватель nobody@algo.test не найден в центре. Добавьте его через интерфейс."}],
     "teachers_preview": [], "skipped": [], "students_preview": [],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"}],
 })
 BARE_GROUP_LINE = {"sheet": "Группы", "row": 0, "field": "Название", "level": "warning", "code": "GROUPS_CREATED_BARE",
-                   "message": "Группы «6-Д» создаются без цены и расписания. Задайте их в карточках групп — оплата не считается, пока цена не задана"}
+                   "message": "Группа «6-Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана"}
 put("c3_preview_ok.json", "ImportPreviewResponseB", {
     "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "teachers_preview": [],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},

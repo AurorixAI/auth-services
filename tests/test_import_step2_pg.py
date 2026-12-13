@@ -19,7 +19,7 @@ from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and h
 
 pytestmark = needs_pg
 SKIP_CODES = ("GROUP_ARCHIVED", "IN_OTHER_GROUP", "STUDENT_ARCHIVED", "HOMONYM_NO_PHONE", "HOMONYM_PHONE_MISSING", "DUPLICATE_IN_FILE", "DUPLICATE_OTHER_GROUP",
-              "ALREADY_IN_GROUP", "GROUP_FULL", "ROW_ERROR", "LESSON_IN_PROGRESS", "ROW_LOCKED")
+              "ALREADY_IN_GROUP", "GROUP_FULL", "ROW_ERROR", "LESSON_IN_PROGRESS", "ROW_LOCKED", "ROW_REFUSED", "SECOND_GROUP_DECLINED")
 
 
 def both(w, data, who="admin", rows=None):
@@ -185,11 +185,11 @@ def test_g3_the_group_that_gets_nobody_and_the_group_the_file_creates_have_no_li
     for answer in (pv, cm):
         assert lines(answer, "GROUP_NO_PRICE") == [] and lines(answer, "GROUP_SEATS_DIFFER") == []
         assert [c for c, _ in [(i["code"], 0) for i in answer["issues"]]] == ["GROUPS_CREATED_BARE"]
-        assert lines(answer, "GROUPS_CREATED_BARE") == [(0, "Группы «Малая» создаются без цены и расписания. Задайте их в карточках групп — оплата не считается, пока цена не задана")]
+        assert lines(answer, "GROUPS_CREATED_BARE") == [(0, "Группа «Малая» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана")]
 
 
 def test_g4_the_seats_of_the_sheet_differ_from_the_seats_of_the_group(w):
-    for given, expect in ((20, [(2, "7-Б: в группе мест 30, в файле 20 — действует 30")]), (30, []), (None, [])):            # the same / an empty cell: no line
+    for given, expect in ((20, [(0, "7-Б: в группе мест 30, в файле 20 — действует 30")]), (30, []), (None, [])):            # the same / an empty cell: no line
         pv, _cm = both(w, book([["7-Б", 9, None, given]], students_of(1, f"Нов{given}", "7-Б")))
         assert lines(pv, "GROUP_SEATS_DIFFER") == expect, given
 
@@ -198,7 +198,7 @@ def test_g5_a_group_without_a_limit_says_so(w):
     w.G2.max_students = None
     w.db.commit()
     pv, _cm = both(w, book([["7-Б", 9, None, 25]], students_of(1, "Нов", "7-Б")))
-    assert lines(pv, "GROUP_SEATS_DIFFER") == [(2, "7-Б: в группе мест без предела, в файле 25 — действует без предела")]
+    assert lines(pv, "GROUP_SEATS_DIFFER") == [(0, "7-Б: в группе мест без предела, в файле 25 — действует без предела")]
 
 
 def test_g6_the_budget_of_the_preview_does_not_grow_with_the_rows_or_the_groups(w):
@@ -223,8 +223,8 @@ def test_o1_without_the_right_to_money_one_line_for_the_file_and_nothing_is_read
     pv, cm = both(w, book([], rows), who="admin", rows=3)
     for answer in (pv, cm):
         (line,) = opening_lines(answer)
-        assert line["level"] == "warning" and line["message"] == ("Остатки из файла не будут внесены: у вас нет права на деньги. Их может внести владелец — в карточках учеников "
-                                                                  "или в таблице «Остатки на начало»")
+        assert line["level"] == "warning" and line["message"] == ("Оплата и долг из файла не будут записаны: у вас нет права на деньги. Их может внести владелец или администратор с доступом к деньгам — "
+                                                                  "в карточках учеников или в таблице «Остатки на начало». Повторная загрузка файла их не запишет.")
         assert answer["counts"]["openings"] == 0 and answer["counts"]["students_enrolled"] == 3
         assert not [i for i in answer["issues"] if i["level"] == "error" or i["field"] in ("Остаток", "Долг, сум") and i["code"] != "OPENINGS_IGNORED"]
 
@@ -284,7 +284,7 @@ def test_l3_an_individual_group_follows_the_rule_of_the_adding_by_hand(w):
 def test_s1_every_code_of_a_skipped_row_has_a_kind_and_a_reason_without_names():
     expected_kind = {"ALREADY_IN_GROUP": "info", "ROW_ERROR": "failed", "ROW_LOCKED": "failed"}
     for code in SKIP_CODES:
-        s = import_ops.skipped_row(2, code, "m", "Новиков Ильдар", "7-Б", other="8-В", limit=20, taken=20)
+        s = import_ops.skipped_row(2, code, "m", "Новиков Ильдар", "7-Б", other="8-В", limit=20, taken=20, reason="отказ правила")
         assert s.kind == expected_kind.get(code, "refused") and s.reason, code
         assert "Новиков" not in s.reason and "7-Б" not in s.reason, code
     assert set(import_ops.REASON_TEXT) == set(SKIP_CODES)

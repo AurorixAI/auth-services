@@ -33,7 +33,7 @@
       "code": "TEACHER_NOT_FOUND",
       "field": "Почта учителя",
       "level": "error",
-      "message": "Преподаватель nobody@algo.test не найден в системе. Добавьте его через интерфейс.",
+      "message": "Преподаватель nobody@algo.test не найден в центре. Добавьте его через интерфейс.",
       "row": 4,
       "sheet": "Группы"
     }

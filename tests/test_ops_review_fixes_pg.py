@@ -308,7 +308,10 @@ def test_import_row_errors_are_skipped_rows_never_a_500(w, monkeypatch):
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["ok"] is True and out["counts"]["students_enrolled"] == 0 and out["counts"]["students_skipped"] == 3
-    assert sorted(s["code"] for s in out["skipped"]) == ["ROW_ERROR", "ROW_ERROR", "ROW_LOCKED"]
+    assert sorted(s["code"] for s in out["skipped"]) == ["ROW_ERROR", "ROW_LOCKED", "ROW_REFUSED"]      # 15.2: the ValueError is a refusal (its words), the RuntimeError a fault, the lock a fault
+    refused = next(s for s in out["skipped"] if s["code"] == "ROW_REFUSED")
+    assert (refused["kind"], refused["reason"]) == ("refused", "что-то совсем непонятное")
+    assert out["counts"]["students_failed"] == 2 and out["counts"]["students_skipped"] == 3
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ 9

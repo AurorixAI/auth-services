@@ -351,7 +351,7 @@ def test_import_creates_opening_balances_in_one_transaction_and_reports_what_was
     adm = make_client(world, user=world.admin)
     data2 = import_workbook([["Шесть", "Ученик", 7, "", "Импорт-группа", "", date(2026, 10, 31), None, None]])
     pv2 = adm.post(f"{API}/org/import/preview", files={"file": ("x.xlsx", data2)}).json()
-    assert pv2["ok"] and pv2["counts"]["openings"] == 0 and [i["message"].startswith("Остатки из файла не будут внесены: у вас нет права на деньги") for i in pv2["issues"] if i["code"] == "OPENINGS_IGNORED"] == [True]
+    assert pv2["ok"] and pv2["counts"]["openings"] == 0 and [i["message"].startswith("Оплата и долг из файла не будут записаны: у вас нет права на деньги") for i in pv2["issues"] if i["code"] == "OPENINGS_IGNORED"] == [True]
     # a broken cell is an error and nothing is written (all or nothing)
     bad = import_workbook([["Семь", "Ученик", 7, "", "Импорт-группа", "", "не дата", None, None]])
     r = c.post(f"{API}/org/import/commit", files={"file": ("x.xlsx", bad)}).json()

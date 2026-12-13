@@ -38,11 +38,20 @@ def test_the_import_knows_a_full_group_by_its_type(world):
     assert out[:2] == ("skipped", "GROUP_FULL") and "лимит 5, занято 7" in out[2]
 
 
-def test_the_same_words_from_a_plain_value_error_are_a_row_error(world):
-    """On the old code any ValueError with «лимит» in it was GROUP_FULL (the substring rule)."""
+def test_the_same_words_from_a_plain_value_error_are_a_refusal_in_its_words_never_a_typed_code(world):
+    """On the old code any ValueError with «лимит» in it was GROUP_FULL (the substring rule).  Now (15.2) it is a refusal of a rule, ROW_REFUSED, with the words of the refusal - and still never the code of a type."""
     for words in ("В группе достигнут лимит учеников", "лимит чего-то другого", "Нельзя зачислить в архивную группу", "Архивного ученика нельзя перевести"):
         out = enrol_with(world, ValueError(words))
-        assert out[:2] == ("skipped", "ROW_ERROR"), words
+        assert out[:2] == ("skipped", "ROW_REFUSED") and out[2] == words, words
+
+
+def test_a_payment_refusal_is_a_refusal_and_only_an_unknown_exception_is_left_to_the_row_error(world):
+    from src.auth.logica_service import OpeningRange
+
+    out = enrol_with(world, OpeningRange("Долг на начало: укажите и сумму, и дату долга"))
+    assert out[:3] == ("skipped", "ROW_REFUSED", "Долг на начало: укажите и сумму, и дату долга")
+    with pytest.raises(RuntimeError):      # not caught here: ``_write`` makes it ROW_ERROR (tests/test_ops_review_fixes_pg.py)
+        enrol_with(world, RuntimeError("boom"))
 
 
 def test_the_import_knows_an_archived_group_and_student_by_their_types(world):
