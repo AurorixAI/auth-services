@@ -292,6 +292,8 @@ class Resolver:
                 st.student, st.kind, st.presumed_student = pick, "presumed", pick
                 if self.overrides.get(str(st.row)) == "other":
                     st.kind, st.override, st.other_note, st.student = "new", True, True, None
+                    consumed[st.group.id].discard(pick.id)      # 21.3: «another student» does not hold the candidate - the next row of the name is asked about him
+                    owner.pop((st.group.id, pick.id), None)
                 continue
             if eligible:      # every such student answers another row: this is the second row of the name in the group (16.3 Г, 20.5 в)
                 st.kind, st.leftover = "new", True
