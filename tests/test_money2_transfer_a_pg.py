@@ -779,5 +779,5 @@ def test_t9_a_change_that_gives_the_other_group_money_says_so_and_a_pause_made_i
     add(world, s0, group=a, mode="add")
     # a second pause 14-15.11 in A: A charges 02..22 = 21 - 3 - 2 = 16 days = 160 000, the transfer takes 600 000 - 160 000 = 440 000: B gains 20 000
     r = owner(world).post(f"{API}/org/memberships/{membership(world, s0, a).id}/pauses", params={"dry_run": "true"}, json={"first_day": "2026-11-14", "last_day": "2026-11-15", "reason": "Поездка"})
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text          # ALGO-72 А1: the probe is 200
     assert [(g["group_name"], g["advance_grew"]) for g in r.json()["other_gains"]] == [("Бета", 20_000)] and "аванс вырастет на" in r.json()["other_groups_text"]
