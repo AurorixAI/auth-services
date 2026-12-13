@@ -101,6 +101,7 @@ class Row:
     special: bool = False      # the student was moved OUT of this group today: «Добавить снова?»
     person: Optional[str] = None
     anchor: Optional["Row"] = None
+    anchor_hint: Optional["Row"] = None      # a second row of the name: the row of the file that already answers the student of the group
 
 
 @dataclass
@@ -260,6 +261,7 @@ class Resolver:
     # ------------------------------------------------------------------------------------------------------------------ phase 1: who is the row
     def _classify(self) -> None:
         consumed: Dict[Any, Set[Any]] = defaultdict(set)      # group id -> students taken by a row of the file («the same», confirmed)
+        owner: Dict[Tuple[Any, Any], Row] = {}      # (group id, student id) -> the row that took him: the ANCHOR of a later or an earlier row of the same name (21.2)
         unsure: List[Row] = []
         for st in self.rows:
             if not st.cands:
@@ -273,6 +275,7 @@ class Resolver:
                 st.student, st.kind = sure[0], "existing"
                 if st.group is not None:
                     consumed[st.group.id].add(sure[0].id)
+                    owner.setdefault((st.group.id, sure[0].id), st)
                 self._existing_second_group(st)
             else:
                 unsure.append(st)
@@ -285,12 +288,14 @@ class Resolver:
             if free:
                 pick = free[0]
                 consumed[st.group.id].add(pick.id)
+                owner[(st.group.id, pick.id)] = st
                 st.student, st.kind, st.presumed_student = pick, "presumed", pick
                 if self.overrides.get(str(st.row)) == "other":
                     st.kind, st.override, st.other_note, st.student = "new", True, True, None
                 continue
-            if eligible:      # every such student answers an earlier row: this is the second row of the name in the group (16.3 Г, 20.5 в)
+            if eligible:      # every such student answers another row: this is the second row of the name in the group (16.3 Г, 20.5 в)
                 st.kind, st.leftover = "new", True
+                st.anchor_hint = next((owner[(st.group.id, c.id)] for c in eligible if (st.group.id, c.id) in owner), None)      # 21.2: the row that took him, ABOVE or below this one
                 continue
             if st.pk is None and len(st.cands) == 1 and live and phone_key(live[0].student_phone) is None and self.others_of(live[0], st) \
                     and self.return_kind(live[0], st)[0] != "transferred_today":      # 20.5 з: moved out of this group today - a card of his own, not the common question
@@ -453,14 +458,13 @@ class Resolver:
         """SPEC 16.3 Г and 20.5 в/г: rows that became a NEW student and carry the same name are one person when their phones are equal and not empty; a row without a phone cannot be told from them -
         one question for the whole set (the answer is a partition of the rows into students).  A second row of a name in the group where an earlier row is already an existing student asks the same question."""
         self.pairs: List[Dict[str, Any]] = []
-        pools: Dict[str, List[Row]] = defaultdict(list)
+        pools: Dict[Tuple[str, str], List[Row]] = defaultdict(list)
+        anchored = {(st.fio, st.gkey) for st in self.rows if st.kind == "new" and st.leftover}      # a name with a second row in a group of the file: its rows are asked with the row that holds the student
         for st in self.rows:
             if st.kind == "new":
-                pools[st.fio].append(st)
-        for fio, rows in pools.items():
-            anchor = None
-            if len({st.gkey for st in rows}) == 1 and any(st.leftover for st in rows):
-                anchor = next((a for a in self.rows if a.fio == fio and a.kind in ("presumed", "existing") and a.student is not None and a.gkey == rows[0].gkey and a.row < rows[0].row), None)
+                pools[(st.fio, st.gkey) if (st.fio, st.gkey) in anchored else (st.fio, "")].append(st)
+        for (fio, _gkey), rows in pools.items():
+            anchor = next((st.anchor_hint for st in rows if st.leftover and st.anchor_hint is not None and st.anchor_hint.student is not None and st.anchor_hint.kind != "new"), None)
             entities: List[List[Row]] = [[anchor]] if anchor is not None else []
             by_pk: Dict[str, List[Row]] = {anchor.pk: entities[0]} if anchor is not None and anchor.pk is not None else {}
             for st in rows:
@@ -470,7 +474,7 @@ class Resolver:
                 entities.append([st])
                 if st.pk is not None:
                     by_pk[st.pk] = entities[-1]
-            if len(entities) >= 2 and any(e[0].pk is None for e in entities):
+            if len(entities) >= 2:      # 21.1: two students of one name in the file are never told apart or joined in silence - equal phones are ONE student, anything else is asked
                 self._pair_question(fio, entities, anchor)
             else:
                 for e in entities:
