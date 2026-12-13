@@ -817,6 +817,7 @@ def create_student(
     """Добавить ученика (O12: только owner/admin - зачисление запускает начисления, решает администратор)"""
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
+    student_matches.lock_name(db, user["org_id"], first_name=request.first_name, last_name=request.last_name)      # 21.9: before the candidates are looked at
     found = student_matches.find_for_create(db, user["org_id"], first_name=request.first_name, last_name=request.last_name, phone=request.student_phone)
     if found.candidates and not request.confirm_other:      # 17.2: the server holds the rule, not only the screen
         raise OpsError(409, "STUDENT_NAME_MATCH", ERROR_CATALOGUE["STUDENT_NAME_MATCH"][1],
