@@ -153,8 +153,7 @@ def test_a_failed_leader_is_taken_over_once_by_a_waiter():
     assert results[ia][0] == "err" and isinstance(results[ia][1], OperationalError)      # the leader's own client gets his own error
     assert results[ib][0] == "ok" and results[ib][1].version == 1                          # the waiter led the next one and answered
     assert len(calls) == 2 and not co._slots, "a calculation stayed «busy»"
-    assert co._leaders.acquire(blocking=False) and co._leaders.acquire(blocking=False)     # both places are free again
-    co._leaders.release()
+    assert co._leaders.acquire(blocking=False)                                             # the only place is free again
     co._leaders.release()
 
 
@@ -289,10 +288,11 @@ def test_at_most_the_given_number_of_centres_are_calculated_at_once():
     assert peak[0] == 2
 
 
-def test_nothing_is_kept_after_the_answer():
-    world, co = World(), pi.CentreCoalescer()
+def test_nothing_is_kept_without_a_token():
+    """No token (Redis does not answer): nothing is kept, the joining still works (the kept results: ``test_payments_store_unit``)."""
+    world, co = World(), pi.CentreCoalescer(token_reader=lambda org: None)
     for expected in (1, 2):
         thread, results, i = reader(co, world)
         finish(thread)
         assert results[i][1].version == 1 and not co._slots
-    assert world.calculations == 2                                     # the second reader worked the centre out again: a result is not stored (C1b stores it under the generation token)
+    assert world.calculations == 2                                     # the second reader worked the centre out again: without a token a result is not kept

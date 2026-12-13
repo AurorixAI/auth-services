@@ -12,6 +12,7 @@ from src.models.auth import (
     AttendanceExcuse, Group, GroupAttendance, Organization, Student, StudentGroup, StudentPayment,
 )
 
+from tests.ledger_redis_helpers import old_way  # noqa: F401  (fixture)
 from tests.pg_world import (leave_group,   # noqa: F401  (fixtures)
     business_today, give_price, make_client, make_group, make_member, make_student, make_user, needs_pg, pg_session,
     reconcile, save, world,
@@ -372,8 +373,11 @@ def test_more_than_100_rows_page_with_exact_total_and_no_gaps(world):
     assert summary(world)["tracked_total"] == 133
 
 
+@pytest.mark.parametrize("way", ["shared", "old"])
 @pytest.mark.parametrize("mode", ["calendar", "lessons"])
-def test_status_and_summary_use_a_bounded_number_of_queries(world, mode):
+def test_status_and_summary_use_a_bounded_number_of_queries(world, mode, way, request):
+    if way == "old":
+        request.getfixturevalue("old_way")      # the flag PAYMENTS_INDEX is off: the way every reader works the centre out himself
     set_settings(world, period_mode=mode)
 
     def populate(count):
@@ -401,7 +405,8 @@ def test_status_and_summary_use_a_bounded_number_of_queries(world, mode):
     populate(25)
     large = [count_queries(p) for p in paths]
     assert large == small, (small, large)   # no query per row
-    assert max(large) <= 24   # ALGO-79 C1a: 24 = 22 + the shared calculation (the leader's ``select 1`` that opens the snapshot; measured +1 on the empty path, 2 kept as room); the old way stays <= 22 (``PAYMENTS_INDEX=0``).   LEDGER-FREEZE А1: +2 (the journals of the groups: when a slot was written down, the stops as written) per run of the loader;  LOGIC-A: +2 (pauses, opening balances); G-8: +1 (all memberships of the students: the days they left another group, one query for every row of the page); the spec budget is 20
+    # the old way stays <= 22; the shared calculation is 23: the same 22 plus the leader's ``select 1`` that opens the snapshot (measured +1 on the empty path).  LEDGER-FREEZE А1: +2 (the journals of the groups), LOGIC-A: +2 (pauses, opening balances), G-8: +1, ...
+    assert max(large) <= (22 if way == "old" else 23), (way, large)
 
 
 # ---- fee, settings, tenancy -------------------------------------------------------

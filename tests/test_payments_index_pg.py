@@ -1,7 +1,7 @@
 """ALGO-79 C1a (PostgreSQL): the readers of «Оплаты» share ONE calculation of the centre - the races, the snapshot, the rights, the session of the leader, the route.
 
 Every race stops the leader at a named point of ``CentreCoalescer`` (no pause stands for an order of events; LESSONS 144).  The coalescer of the process is replaced by a fresh object in every test (the store of
-the joining is an object, not a global).  Redis is never touched here: the shared calculation reads no generation (nothing is stored after the answer; C1b will)."""
+the joining is an object, not a global).  Redis is never touched here, and nothing is kept: the coalescer of these tests has no token (the kept results and the token: ``test_payments_store_pg``)."""
 from __future__ import annotations
 
 import threading
@@ -15,7 +15,7 @@ from src.auth import payments_index as pi
 from src.auth import payments_router as router_module
 from src.auth import payments_service as ps_module
 from src.auth.payments_service import PaymentService
-from src.core import ledger_generation as lg
+from src.core import overload
 from src.core.config import get_settings
 from tests.pg_world import make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_ledger_generation_pg import SUMMARY, _centre, day  # noqa: F401  (fixtures)
@@ -27,14 +27,9 @@ WAIT = 20.0
 
 @pytest.fixture
 def co(monkeypatch):
-    """A fresh store of the joining for the test; the generations are not read (a test that does would fail loudly)."""
-    fresh = pi.CentreCoalescer()
+    """A fresh store of the joining for the test; it has no token, so it keeps nothing (the joining alone is under test)."""
+    fresh = pi.CentreCoalescer(token_reader=lambda org: None)
     monkeypatch.setattr(pi, "COALESCER", fresh)
-
-    def never(*a, **k):
-        raise AssertionError("the shared calculation read a generation of the ledger (it keeps nothing, it needs no token)")
-
-    monkeypatch.setattr(lg, "read_token", never)
     return fresh
 
 
@@ -238,10 +233,10 @@ def test_the_route_rolls_back_a_clean_session_but_never_an_unsaved_one(world):
 
     clean = world.db
     clean.query(Student).first()                                        # a transaction is open (the check of the rights read something)
-    assert clean.in_transaction() and router_module._shared_calculation(clean) is True and not clean.in_transaction()
+    assert clean.in_transaction() and router_module._release_for_waiting(clean) is True and not clean.in_transaction()
     pending = Student(org_id=world.org.id, first_name="Не", last_name="Сохранён", class_level=9, status="new")
     clean.add(pending)
-    assert router_module._shared_calculation(clean) is True and pending in clean.new, "the rollback of the route lost an unsaved change"
+    assert router_module._release_for_waiting(clean) is True and pending in clean.new, "the rollback of the route lost an unsaved change"
     clean.expunge(pending)
 
 
@@ -249,13 +244,13 @@ def test_flag_off_the_route_does_not_share_anything(world, co, monkeypatch, day)
     _centre(world)
     monkeypatch.setenv("PAYMENTS_INDEX", "0")
     get_settings.cache_clear()
-    assert router_module._shared_calculation(world.db) is False
+    assert router_module._release_for_waiting(world.db) is False
     calls = counting(monkeypatch)
     assert owner(world).get(SUMMARY).status_code == 200 and owner(world).get(f"{API}/org/payments/status").status_code == 200
     assert calls == [] and co.calculations == 0
 
 
-def test_a_calculation_that_does_not_come_in_time_is_a_503_with_retry_after_one(world, co, monkeypatch):
+def test_a_calculation_that_does_not_come_in_time_is_a_503_with_the_retry_after_of_the_queues(world, co, monkeypatch):
     _centre(world)
 
     def busy(self, *a, **k):
@@ -264,7 +259,7 @@ def test_a_calculation_that_does_not_come_in_time_is_a_503_with_retry_after_one(
     monkeypatch.setattr(pi.CentreCoalescer, "get", busy)
     for path in (SUMMARY, f"{API}/org/payments/status"):
         r = owner(world).get(path)
-        assert r.status_code == 503 and r.headers["retry-after"] == "1", r.text
+        assert r.status_code == 503 and r.headers["retry-after"] == overload.RETRY_AFTER_SECONDS, r.text
         assert r.json() == {"detail": "Сервис занят, повторите через несколько секунд", "code": "server_busy"}
 
 
