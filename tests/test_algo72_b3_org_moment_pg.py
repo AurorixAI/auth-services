@@ -8,7 +8,7 @@ of a student and used to hide ANY unrecorded shift for the night.  The world: th
       payer (one I-2 finding, ``membership:<id>``); before Б3 it found nothing (the touched row of the centre «explained» it).
 П1-2  the owner changes the mode of the centre by the route (the line ``billing_regime_changed`` is written): the shift that follows is explained BY THE LINE: no finding.
 П1-3  a batch of openings for two memberships is applied: the shift of the coverage of those two is explained by their own openings, the third student whose payment was changed straight in the table is a finding.
-      MEASURED: the batch only locks the row of the centre and does not write it, so this is a control, green before and after Б3 (the masking writes are the settings: П1-1).
+      MEASURED: the batch writes the row of the centre; a shift of the gross payments is judged by the money records, not by the centre: green before and after Б3 (a control); the masked shift of the coverage is П1-1.
 """
 import pytest
 
@@ -60,9 +60,9 @@ def test_p1_3_a_batch_of_openings_explains_its_own_memberships_not_a_fourth_one_
 
     touched = world.db.query(Organization.updated_at).filter_by(id=world.org.id).scalar()
     apply_batch(world, [it(world, members[0], paid_until="2026-11-30"), it(world, members[1], paid_until="2026-11-30")])
-    # measured: the batch only LOCKS the row of the centre (the ring of the keys, FOR UPDATE) - it does not write it, ``updated_at`` stays: so this scenario is a CONTROL (green before and after Б3); the writes that
-    # masked are the settings of the centre (П1-1)
-    assert world.db.query(Organization.updated_at).filter_by(id=world.org.id).scalar() == touched
+    # measured: the batch DOES write the row of the centre (``updated_at`` moves): before Б3 that «explained» a shift of the COVERAGE of everybody (П1-1).  A shift of the GROSS PAYMENTS (this test: the payment changed in the
+    # table) is judged by the records of money, not by the centre: it was found before Б3 too - so this scenario is a control that Б3 keeps it found and keeps the imported ones explained by their own openings
+    assert world.db.query(Organization.updated_at).filter_by(id=world.org.id).scalar() != touched
     world.db.query(StudentPayment).filter_by(membership_id=paid_member.id).update({"amount": 1_200_000})
     world.db.commit()
     hits = mine(night(world), world, "I-2")
