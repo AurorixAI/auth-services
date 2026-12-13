@@ -11,7 +11,7 @@ role as a teacher, no audit, status "new").  This module plans and writes the sa
   ``TEACHER_NOT_TEACHER`` / ``TEACHER_INACTIVE``, ``max_students`` outside 1..100;
 * refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``,
   ``HOMONYM_NO_PHONE``, ``HOMONYM_PHONE_MISSING``, ``DUPLICATE_IN_FILE``, ``DUPLICATE_OTHER_GROUP`` (information: ``ALREADY_IN_GROUP``); every skipped row carries a ``kind`` and a short ``reason`` for the screen;
-* one key of a phone (``phone_key``) and one key of a name (``match_key`` for a group and a person) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
+* one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
 * one import per centre at a time (advisory lock): a parallel one gets 409 ``IMPORT_IN_PROGRESS``.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from . import import_service as legacy
 from .models import Group, GroupAudit, OrganizationMember, Student, StudentGroup, User
 from .lesson_teachers import can_lead
+from .name_keys import name_key, phone_key  # noqa: F401  (``phone_key`` is read here by the tests and the plan)
 from .ops_rules import ERROR_CATALOGUE, conflict
 from .ops_schemas import (
     CreatedGroup,
@@ -183,22 +184,6 @@ def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], set]:
     return out, ambiguous
 
 
-def phone_key(raw: Optional[str]) -> Optional[str]:
-    """ONE key of a phone for the students of the centre and the rows of the file (12.1): only the digits; 12 digits from 998 -> the last 9; 10 digits from 8 or 0 -> the last 9;
-    9 digits as they are; 11 digits from 7 or 8 -> the last 10; otherwise all the digits.  No digits («-», «нет») = no phone (``None``).  Equal keys = one phone; «one is the end of the other» is NOT a rule (not transitive).
-    (``demo_requests.normalise_phone`` answers another question - «is it a number we can call, in the +998 form» - and is left alone: its tests pin its words.)"""
-    digits = "".join(ch for ch in (raw or "") if ch.isdigit())
-    if not digits:
-        return None
-    if len(digits) == 12 and digits.startswith("998"):
-        return digits[-9:]
-    if len(digits) == 10 and digits[0] in "08":      # 15.3: «0 90 123 45 67» (a national form with the trunk 0) is the same number as «8 90 …»
-        return digits[-9:]
-    if len(digits) == 11 and digits[0] in "78":
-        return digits[-10:]
-    return digits
-
-
 _PHONE_SEPARATORS = re.compile(r"[,;/\r\n]+")
 MAX_NAME_LEN, MAX_GROUP_NAME_LEN, MAX_PHONE_LEN = 100, 200, 30      # the columns of ``students`` / ``groups``: a longer value must stop at the CHECK of the file, not at the write
 
@@ -220,16 +205,11 @@ def phone_unreadable(raw: Optional[str]) -> bool:
     return bool(raw) and _EXPONENT_PHONE.match(raw) is not None
 
 
-def fio_key(last: Optional[str], first: Optional[str]) -> Tuple[str, str]:
-    """The key of a name of a person: the same normaliser as of a group name (spaces, ``casefold``, «ё» is «е»)."""
-    return match_key(last), match_key(first)
-
-
-def _students_by_fio(db: Session, org_id: Any) -> Dict[Tuple[str, str], List[Student]]:
-    """The students of the centre by ``fio_key`` (ONE query, keyed in Python: no SQL ``lower``)."""
-    out: Dict[Tuple[str, str], List[Student]] = {}
+def _students_by_fio(db: Session, org_id: Any) -> Dict[str, List[Student]]:
+    """The students of the centre by ``name_key`` (ONE query, keyed in Python: no SQL ``lower``)."""
+    out: Dict[str, List[Student]] = {}
     for student in db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all():
-        out.setdefault(fio_key(student.last_name, student.first_name), []).append(student)
+        out.setdefault(name_key(student.last_name, student.first_name), []).append(student)
     return out
 
 
@@ -391,13 +371,13 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     # ---- students: what happens to each row (state refusals)
     people = _students_by_fio(db, org_id)
     planned_seats: Dict[str, int] = {}
-    first_rows: Dict[Tuple[Tuple[str, str], Optional[str]], Tuple[int, str]] = {}
+    first_rows: Dict[Tuple[str, Optional[str]], Tuple[int, str]] = {}
     first_group_name: Dict[int, str] = {}
     pending: List[Tuple[Dict[str, Any], Optional[Student], Optional[Student], str]] = []
     for item in rows:
         full = f"{item['last']} {item['first']}"
         pk = phone_key(item["phone"])
-        fio = fio_key(item["last"], item["first"])
+        fio = name_key(item["last"], item["first"])
         dedup = (fio, pk)
         if dedup in first_rows:
             first_row, first_group = first_rows[dedup]
