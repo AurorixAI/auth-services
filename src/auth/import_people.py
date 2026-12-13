@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from . import import_review_texts as rt
 from . import leave_undo
-from .business_clock import utc_to_business_date
+from .business_clock import utc_to_business_wall
 from .import_service import SHEET_STUDENTS
 from .models import Group, Student, StudentGroup
 from .name_keys import name_key, name_key_strict, phone_key, similar
@@ -350,12 +350,16 @@ class Resolver:
         return r.default is None or r.ncompat == 1
 
     def _over(self, st: Row) -> bool:
-        """36.3 (2): the similar rows of the group (a class of rule 2 counts once) are more than the living students of the group the row can be (the ones that rule 1 took count too)."""
+        """36.3 (2), SPEC 40.1: the similar rows of the group (a class of rule 2 counts once) are more than the living students of the group the row can be (the ones that rule 1 took count too), OR the row is like
+        the students of the group only through another row of the file (no student of the group is similar to it directly)."""
         if st.group is None:
             return False
         sims = [s for s in st.link_students if s.status != "archived" and self.in_group(s, st) and self.compatible(st, s)]
         near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or similar(st.fio, st.pk, r.fio, r.pk)) and self.first_in_group(r)]
-        return bool(sims) and len(near) > len(sims)
+        if bool(sims) and len(near) > len(sims):
+            return True
+        inside = [s for s in st.link_students if s.status != "archived" and self.in_group(s, st)]
+        return bool(inside) and not any(similar(st.fio, st.pk, self.skey[s.id], self.spk[s.id]) for s in inside)      # 40.1: the row is like the students of the group only through ANOTHER row of the file
 
     def _prepare(self) -> None:
         for st in self.rows:
@@ -381,14 +385,19 @@ class Resolver:
             return base
         out = {}
         same_phone = len({self.spk[x.id] for x in live}) == 1
-        for i, s in enumerate(live, 1):      # 38.5: the number of the student first (when he has one), then the phone, or - when the phones are equal - the day he was added in Tashkent
-            then = self._added(s) if same_phone and s.created_at else show_phone(s.student_phone)
+        thens = [self._added(s) if same_phone and s.created_at else show_phone(s.student_phone) for s in live]
+        if same_phone and len(set(thens)) < len(thens) and all(s.created_at for s in live):      # 40.2: the same day too - the time (Tashkent) is added
+            thens = [self._added(s, True) for s in live]
+        for i, (s, then) in enumerate(zip(live, thens), 1):      # 38.5: the number of the student first (when he has one), then the phone, or - when the phones are equal - the day he was added in Tashkent
             out[s.id] = rt.same_numbered(i, ", ".join(x for x in (s.display_id, then) if x))
         return out
 
     @staticmethod
-    def _added(s: Student) -> str:
-        return f"добавлен {utc_to_business_date(s.created_at).strftime('%d.%m.%Y')}" if s.created_at else ""
+    def _added(s: Student, with_time: bool = False) -> str:
+        if not s.created_at:
+            return ""
+        wall = utc_to_business_wall(s.created_at)      # Asia/Tashkent
+        return f"добавлен {wall.strftime('%d.%m.%Y')}" + (f" {wall.strftime('%H:%M')}" if with_time else "")
 
     def _hint(self, st: Row, s: Student) -> str:
         """36.3: why the server cannot settle the row without the person, in words, under «Это он» of a student who is in the group (the phones differ / the spelling differs / more rows than students)."""
