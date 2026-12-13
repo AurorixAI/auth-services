@@ -23,6 +23,8 @@
   "c3q_commit_questions_pending.json": "ImportCommitResponseB",
   "c3q_commit_refused.json": "ImportCommitResponseB",
   "c3q_preview_file_pair.json": "ImportPreviewResponseB",
+  "c3q_preview_file_triple.json": "ImportPreviewResponseB",
+  "c3q_preview_file_triple_answered.json": "ImportPreviewResponseB",
   "c3q_preview_identity.json": "ImportPreviewResponseB",
   "c3q_preview_identity_answered.json": "ImportPreviewResponseB",
   "c3q_preview_identity_bulk.json": "ImportPreviewResponseB",

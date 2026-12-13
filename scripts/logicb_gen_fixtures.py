@@ -333,13 +333,17 @@ def line(label, text):
     return {"label": label, "text": text}
 
 
-def opt(key, label, hint=""):
-    return {"key": key, "label": label, "hint": hint}
+def opt(key, label, hint="", partition=None):
+    return {"key": key, "label": label, "hint": hint, "partition": partition}
+
+
+def row_opt(key, label, joins):
+    return {"key": key, "label": label, "hint": "", "partition": None, "joins_row": joins}
 
 
 def question(qid, kind, rows, title, question_text, options, **kw):
     base = {"id": hid(qid), "kind": kind, "rows": rows, "title": title, "subtitle": "", "question": question_text, "compare": [], "options": options,
-            "second_steps": [], "result_lines": {}, "note_lines": {}, "items": [], "state_text": "", "summary": {}, "answered": False}
+            "second_steps": [], "row_choices": [], "result_lines": {}, "note_lines": {}, "items": [], "state_text": "", "summary": {}, "answered": False}
     base.update(kw)
     return base
 
@@ -350,7 +354,7 @@ Q_DJAMSHID = question(
     "dj", "identity", [7], "Джамшид Каримов", "Это один и тот же ученик?",
     [opt("same", "Да, это он"), opt("other", "Нет, это другой ученик", "Создадим для него новую карточку")],
     subtitle="строка 7",
-    compare=[line("В файле", "Математика 7 · +998 90 123 45 67 · 7 класс"), line("В центре", "Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026")],
+    compare=[line("В файле", "Математика 7 · +998\u00a090\u00a0123\u00a045\u00a067 · 7 класс"), line("В центре", "Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026")],
     second_steps=[{"after": ["same"], "question": "Он уже ходит в «Математика 8». Добавить его и в «Математика 7»?",
                    "options": [opt("add", "Да — будет ходить в обе группы и платить за обе"), opt("skip", "Нет — оставить только в «Математика 8»")]}],
     result_lines={"same:add": "Добавим его и в «Математика 7». В «Математика 8» он остаётся, оплата пойдёт в обеих группах",
@@ -361,10 +365,10 @@ Q_DJAMSHID = question(
 )
 Q_MADINA = question(
     "mad", "identity", [15], "Мадина Юсупова", "Это кто-то из них?",
-    [opt(STUDENT_MAD_1, "Да, первый — Математика 7, +998 90 555 66 77"), opt(STUDENT_MAD_2, "Да, второй — Химия 8, телефон не указан"),
+    [opt(STUDENT_MAD_1, "Да, первый — Математика 7, +998\u00a090\u00a0555\u00a066\u00a077"), opt(STUDENT_MAD_2, "Да, второй — Химия 8, телефон не указан"),
      opt("other", "Нет, это другой ученик", "Создадим для него новую карточку")],
     subtitle="строка 15",
-    compare=[line("В файле", "Математика 7 · +998 93 111 22 33 · 7 класс"), line("В центре 1", "Математика 7 · +998 90 555 66 77 · 7 класс · добавлен 03.09.2026"),
+    compare=[line("В файле", "Математика 7 · +998\u00a093\u00a0111\u00a022\u00a033 · 7 класс"), line("В центре 1", "Математика 7 · +998\u00a090\u00a0555\u00a066\u00a077 · 7 класс · добавлен 03.09.2026"),
              line("В центре 2", "Химия 8 · телефон не указан · 7 класс · добавлен 28.08.2026")],
     second_steps=[{"after": [STUDENT_MAD_2], "question": "Он уже ходит в «Химия 8». Добавить его и в «Математика 7»?",
                    "options": [opt("add", "Да — будет ходить в обе группы и платить за обе"), opt("skip", "Нет — оставить только в «Химия 8»")]}],
@@ -448,12 +452,27 @@ put("c3q_preview_identity_bulk.json", "ImportPreviewResponseB", q_preview(q_coun
 # T5: one student in the file twice, the phone does not confirm it
 Q_FILE_PAIR = question(
     "pair", "file_pair", [2, 3], "Иванов Иван указан в файле дважды", "Это один и тот же ученик?",
-    [opt("same", "Да, один ученик"), opt("different", "Нет, это разные ученики", "Создадим обоих")],
-    compare=[line("Строка 2", "7-Б · +998 90 123 45 67"), line("Строка 3", "7-Б · телефона нет")],
+    [opt("same", "Да, один ученик", partition=[[2, 3]]), opt("different", "Нет, это разные ученики", "Создадим обоих", partition=[[2], [3]])],
+    compare=[line("Строка 2", "7-Б · +998\u00a090\u00a0123\u00a045\u00a067"), line("Строка 3", "7-Б · телефона нет")],
     result_lines={"same": "Вторую строку не учитываем", "different": "Создадим обоих"},
     summary={"same": "Иванов Иван — один ученик, вторую строку не учитываем", "different": "Иванов Иван — разные ученики, создадим обоих"},
 )
 put("c3q_preview_file_pair.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=17, unchanged=4, skipped=1, pending=2, total=24), [Q_FILE_PAIR], LESSON_SKIPS[:1], token="pair"))
+
+# T5 for THREE rows (20.5 g): the first row is student 1; the rows 5 and 9 each say «the same as the row N» or «another student»
+TRIPLE_COMPARE = [line("Строка 2", "7-Б · +998\u00a090\u00a0123\u00a045\u00a067"), line("Строка 5", "7-Б · телефона нет"), line("Строка 9", "8-А · +998\u00a093\u00a0111\u00a022\u00a033")]
+Q_FILE_TRIPLE = question(
+    "triple", "file_pair", [2, 5, 9], "Иванов Иван указан в файле 3 раза", "Это один и тот же ученик?", [],
+    compare=TRIPLE_COMPARE,
+    row_choices=[{"row": 5, "label": "Строка 5", "options": [row_opt("same_as:2", "Тот же, что в строке 2", 2), row_opt("other", "Другой ученик", None)]},
+                 {"row": 9, "label": "Строка 9", "options": [row_opt("same_as:2", "Тот же, что в строке 2", 2), row_opt("other", "Другой ученик", None), row_opt("same_as:5", "Тот же, что в строке 5", 5)]}],
+    summary={"partition": "Иванов Иван — строки 2 и 5 — один ученик, строка 9 — другой"},
+)
+put("c3q_preview_file_triple.json", "ImportPreviewResponseB", q_preview(q_counts(enrolled=16, unchanged=4, skipped=1, pending=3, total=24), [Q_FILE_TRIPLE], LESSON_SKIPS[:1], token="triple"))
+put("c3q_preview_file_triple_answered.json", "ImportPreviewResponseB", q_preview(
+    q_counts(enrolled=18, unchanged=4, skipped=2, pending=0, total=24), [{**answered(Q_FILE_TRIPLE), "state_text": "Строки 2 и 5 — один ученик, строка 9 — другой: создадим двух учеников"}],
+    LESSON_SKIPS[:1] + [{"sheet": "Ученики", "row": 5, "code": "DUPLICATE_IN_FILE", "message": "Строка повторяется в файле", "student": "Иванов Иван", "group": "7-Б",
+                         "kind": "refused", "reason": "строка повторяется в файле"}], token="triple-answered"))
 
 # T7 / T7b: «counted as the same students» (the name is in this very group, a phone is missing on a side); the row 13 is switched to «other student»
 PRESUMED_NOTE = "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика"
@@ -485,7 +504,7 @@ put("c3q_commit_questions_changed.json", "ImportCommitResponseB", {
 # ================================================================================================ chain 3r (ALGO-80 step 4: «Новый ученик», SPEC 17)
 MATCH_ONE = {"student_id": uid("sample-match-1"), "full_name": "Джамшид Каримов", "groups": ["Математика 8"], "archived_group": None, "phone": None, "class_level": 8,
              "created_on": "2026-09-12", "archived": False, "phone_match": False}
-MATCH_EXACT = {**MATCH_ONE, "phone": "+998 90 123 45 67", "phone_match": True}
+MATCH_EXACT = {**MATCH_ONE, "phone": "+998\u00a090\u00a0123\u00a045\u00a067", "phone_match": True}
 put("c3r_matches_name_only.json", "StudentMatchesOut", {"candidates": [MATCH_ONE], "exact": False, "phone_shared": []})                                          # frame r1a
 put("c3r_matches_exact.json", "StudentMatchesOut", {"candidates": [MATCH_EXACT], "exact": True, "phone_shared": []})                                              # frame r1b
 put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Лола Каримова", "groups": ["Математика 5"]}]})   # frame r1c

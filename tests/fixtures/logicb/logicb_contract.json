@@ -3770,6 +3770,13 @@
             "title": "Result Lines",
             "type": "object"
           },
+          "row_choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionRowChoice"
+            },
+            "title": "Row Choices",
+            "type": "array"
+          },
           "rows": {
             "items": {
               "type": "integer"
@@ -3881,6 +3888,23 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "partition": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partition"
           }
         },
         "required": [
@@ -3888,6 +3912,84 @@
           "label"
         ],
         "title": "QuestionOption",
+        "type": "object"
+      },
+      "QuestionRowChoice": {
+        "description": "``file_pair`` of THREE rows or more (SPEC 20.5 г): the first row is student 1; every next row says «the same as the row N» (one option per student already defined) or «another student».\nThe screen turns the choices into ``partition`` (rows that join each other = one student; the order of the students is the order of their first rows).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionRowOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "label",
+          "options"
+        ],
+        "title": "QuestionRowChoice",
+        "type": "object"
+      },
+      "QuestionRowOption": {
+        "properties": {
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "joins_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joins Row"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "partition": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partition"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "QuestionRowOption",
         "type": "object"
       },
       "QuestionSecondStep": {

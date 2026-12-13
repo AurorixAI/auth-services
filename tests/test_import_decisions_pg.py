@@ -11,7 +11,7 @@ from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and h
 
 pytestmark = needs_pg
 FILE = [["Новиков", "Ильдар", 7, None, "7-Б"]]
-DECISIONS = {"plan_token": "x" * 64, "answers": {"a" * 64: {"choice": "same", "second_step": "add"}, "b" * 64: {"choice": "by_one", "selected_rows": [4, 5]}}, "overrides": {"12": "other"}}
+DECISIONS = {"plan_token": "x" * 64, "answers": {"a" * 64: {"choice": "same", "second_step": "add"}, "b" * 64: {"choice": "by_one", "selected_rows": [4, 5]}, "c" * 64: {"partition": [[2, 5], [9]]}}, "overrides": {"12": "other"}}
 
 
 def post_decisions(w, kind, data, raw):
@@ -37,7 +37,7 @@ def test_c2_an_empty_decisions_field_is_no_decisions(w, raw):
     assert r.status_code == 200 and r.json()["counts"]["students_enrolled"] == 1
 
 
-@pytest.mark.parametrize("raw", ["not json", "[]", json.dumps({"answers": {"q": "same"}}), json.dumps({"overrides": {"3": "same"}}), json.dumps({"answers": {"q": {}}})])
+@pytest.mark.parametrize("raw", ["not json", "[]", json.dumps({"answers": {"q": "same"}}), json.dumps({"overrides": {"3": "same"}}), json.dumps({"answers": {"q": {"partition": "2,3"}}})])
 def test_c3_decisions_that_are_not_the_contract_are_refused_and_nothing_is_written(w, raw):
     before = active_memberships(w)
     for kind in ("preview", "commit"):

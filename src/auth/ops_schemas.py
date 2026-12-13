@@ -710,6 +710,20 @@ class QuestionOption(BaseModel):
     key: str       # the answer: ``same`` / ``other`` / the id of a candidate (``identity``); ``add`` / ``skip`` (second step); ``all`` / ``none`` / ``by_one`` (bulk); ``same`` / ``different`` (``file_pair``)
     label: str
     hint: str = ""      # the grey line under the label («Создадим для него новую карточку»)
+    partition: Optional[List[List[int]]] = None      # ``file_pair`` of two rows: the partition of the rows this option means ([[2, 3]] = one student, [[2], [3]] = two); the screen sends it as ``partition``
+
+
+class QuestionRowOption(QuestionOption):
+    joins_row: Optional[int] = None      # «Тот же, что в строке N» = N; «Другой ученик» = None (a new student of the set)
+
+
+class QuestionRowChoice(BaseModel):
+    """``file_pair`` of THREE rows or more (SPEC 20.5 г): the first row is student 1; every next row says «the same as the row N» (one option per student already defined) or «another student».
+    The screen turns the choices into ``partition`` (rows that join each other = one student; the order of the students is the order of their first rows)."""
+
+    row: int
+    label: str      # «Строка 5» + what it holds, as the server words it
+    options: List[QuestionRowOption]
 
 
 class QuestionSecondStep(BaseModel):
@@ -742,6 +756,7 @@ class Question(BaseModel):
     compare: List[QuestionCompareLine] = Field(default_factory=list)
     options: List[QuestionOption]
     second_steps: List[QuestionSecondStep] = Field(default_factory=list)
+    row_choices: List[QuestionRowChoice] = Field(default_factory=list)      # ``file_pair`` of three rows or more: a choice per row from the second; empty for two rows (``options`` carry ``partition``)
     result_lines: Dict[str, str] = Field(default_factory=dict)      # the line under the answered card («Добавим его в «Физика 9». Новая карточка не создаётся»)
     note_lines: Dict[str, str] = Field(default_factory=dict)      # the grey notes under it (two students with one name and ID; the payment and debt of the file)
     items: List[QuestionItem] = Field(default_factory=list)      # bulk questions: the rows
@@ -767,9 +782,10 @@ class PresumedTexts(BaseModel):
 
 
 class ImportAnswerIn(BaseModel):
-    choice: str      # the key of an option of the question
+    choice: Optional[str] = None      # the key of an option of the question (not for ``file_pair``: it is answered by ``partition``)
     second_step: Optional[str] = None      # the key of an option of the second step
     selected_rows: Optional[List[int]] = None      # ``by_one`` of a bulk question: the rows the person switched on
+    partition: Optional[List[List[int]]] = None      # ``file_pair``: the rows of the question split into students, [[2, 5], [9]]; the write refuses (QUESTIONS_CHANGED) one that does not cover exactly the rows of the question
 
 
 class ImportDecisions(BaseModel):
