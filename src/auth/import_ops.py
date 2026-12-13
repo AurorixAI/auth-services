@@ -1,24 +1,27 @@
-"""Excel import by the rules of the interface (LOGIC-B O9, SPEC 1 "O9" and 4.7).
+"""Excel import by the rules of the interface (LOGIC-B O9, SPEC 1 "O9" and 4.7; ALGO-80).
 
 The legacy ``import_service.preview / commit`` wrote groups and students straight into the tables (no seat limit, archived groups accepted, any
 role as a teacher, no audit, status "new").  This module plans and writes the same workbook through the SAME service methods the interface uses:
 
-* a new group = ``AuthService.create_group`` (audit ``created`` with ``source: "import"``); a student is enrolled by
-  ``AuthService.add_student_to_group(mode="transfer")`` (seat limit under the group lock, archived group refused, membership period, ``status = active``,
-  ``display_id``).  A new student is created without commit and enrolled in the same transaction: a refusal rolls the row back, no orphan stays;
+* a new group = ``AuthService.create_group`` (audit ``created`` with ``source: "import"``); a student is enrolled by ``AuthService.add_student_to_group`` (seat limit under the group lock, archived group refused,
+  membership period, ``status = active``, ``display_id``): ``transfer`` for a student who has no group (an import never moves paid days), ``add`` for a SECOND group the person agreed to and for the second row of one
+  student of the file.  A new student is created without commit and enrolled in the same transaction: a refusal rolls the row back, no orphan stays;
 * row by row, one transaction each; a second run changes nothing (existing groups / students are recognised);
-* blocking errors (structure and teachers) refuse the whole file: a wrong class, an empty name, an unknown group, ``TEACHER_NOT_FOUND`` /
-  ``TEACHER_NOT_TEACHER`` / ``TEACHER_INACTIVE``, ``max_students`` outside 1..100;
-* refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``,
-  ``HOMONYM_NO_PHONE``, ``HOMONYM_PHONE_MISSING``, ``DUPLICATE_IN_FILE``, ``DUPLICATE_OTHER_GROUP`` (information: ``ALREADY_IN_GROUP``); every skipped row carries a ``kind`` and a short ``reason`` for the screen;
+* blocking errors (structure and teachers) refuse the whole file: a wrong class, an empty name, an unknown group, ``TEACHER_NOT_FOUND`` / ``TEACHER_NOT_TEACHER`` / ``TEACHER_INACTIVE``, ``max_students`` outside 1..100;
+* WHO a row is (a new student / one of the centre / «counted as the same») and the questions the person must answer first live in ``import_people`` (one path ``build_plan(decisions)`` for the preview and the write);
+  a write without all the answers, or with answers the centre no longer matches, writes nothing (``QUESTIONS_PENDING`` / ``QUESTIONS_CHANGED``);
+* refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``, ``DUPLICATE_IN_FILE``, ``SECOND_GROUP_DECLINED``
+  (information: ``ALREADY_IN_GROUP``); a rule that says no is ``ROW_REFUSED``; every skipped row carries a ``kind`` and a short ``reason`` for the screen;
 * one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
+* a row with a payment or a debt of the file goes through the check of the money handed out (``issued_check.IssuedWatch``), as the same adding by hand does;
 * one import per centre at a time (advisory lock): a parallel one gets 409 ``IMPORT_IN_PROGRESS``.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
-from datetime import date
+from collections import defaultdict
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
@@ -30,15 +33,18 @@ from sqlalchemy.orm import Session
 from . import import_service as legacy
 from .models import Group, GroupAudit, OrganizationMember, Student, StudentGroup, User
 from .lesson_teachers import can_lead
-from .name_keys import name_key, phone_key  # noqa: F401  (``phone_key`` is read here by the tests and the plan)
+from .name_keys import phone_key
 from .ops_rules import ERROR_CATALOGUE, conflict
 from .ops_schemas import (
     CreatedGroup,
     ImportCommitResponseB,
     ImportCountsB,
+    ImportDecisions,
     ImportIssueB,
     ImportPreviewResponseB,
     ImportSkipped,
+    ISSUE_QUESTIONS_CHANGED,
+    ISSUE_QUESTIONS_PENDING,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,12 +52,9 @@ logger = logging.getLogger(__name__)
 ROLE_RU = {"owner": "владелец", "admin": "администратор", "teacher": "преподаватель"}
 SKIP_TEXT = {
     "GROUP_ARCHIVED": "Группа «{group}» в архиве. Верните её из архива или выберите другую",
-    "IN_OTHER_GROUP": "Ученик уже есть в центре и состоит в группе «{other}». Перевод выполните вручную — при переводе переносятся оплаты",
+    "IN_OTHER_GROUP": "Ученик уже есть в центре и состоит в {other}. Перевод выполните вручную — при переводе переносятся оплаты",
     "STUDENT_ARCHIVED": "Ученик в архиве. Верните его из архива в карточке",
-    "HOMONYM_NO_PHONE": "В центре уже есть ученик с таким ФИО без телефона. Если это тёзка, добавьте вручную",
-    "HOMONYM_PHONE_MISSING": "В центре уже есть ученик с таким ФИО без телефона. Если это он — добавьте телефон в его карточке и загрузите файл снова; если тёзка — добавьте вручную",
     "DUPLICATE_IN_FILE": "Строка повторяется в файле",
-    "DUPLICATE_OTHER_GROUP": "Ученик уже указан в строке {row} (группа «{group}»). В файле — одна строка на ученика",
     "ALREADY_IN_GROUP": "Уже в этой группе",
     "GROUP_FULL": "В группе «{group}» нет мест: лимит {limit}, занято {taken}",
     "ROW_ERROR": "Строку не удалось обработать: {reason}",
@@ -64,12 +67,9 @@ SKIP_TEXT = {
 # 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
 REASON_TEXT = {
     "GROUP_ARCHIVED": "группа в архиве",
-    "IN_OTHER_GROUP": "ученик уже состоит в группе «{other}»; перевод выполните вручную — при переводе переносятся оплаты",
+    "IN_OTHER_GROUP": "ученик уже состоит в {other}; перевод выполните вручную — при переводе переносятся оплаты",
     "STUDENT_ARCHIVED": "ученик в архиве, верните его из архива в карточке",
-    "HOMONYM_NO_PHONE": "в файле нет телефона, а в центре есть ученик с таким ФИО",
-    "HOMONYM_PHONE_MISSING": "в центре есть ученик с таким ФИО без телефона",
     "DUPLICATE_IN_FILE": "строка повторяется в файле",
-    "DUPLICATE_OTHER_GROUP": "ученик уже указан в файле в другой группе",
     "ALREADY_IN_GROUP": "уже в этой группе",
     "GROUP_FULL": "нет мест (лимит {limit}, занято {taken})",
     "ROW_ERROR": "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся",
@@ -101,6 +101,11 @@ class _Plan:
         self.students: List[Dict[str, Any]] = []      # {row, last, first, class_level, phone, comment, group_name, parsed}
         self.skipped: List[ImportSkipped] = []
         self.counts = ImportCountsB()
+        self.questions: List[Any] = []
+        self.presumed: List[Any] = []
+        self.presumed_texts: Any = None
+        self.plan_token = ""
+        self.stale = False
 
     @property
     def has_errors(self) -> bool:
@@ -205,14 +210,6 @@ def phone_unreadable(raw: Optional[str]) -> bool:
     return bool(raw) and _EXPONENT_PHONE.match(raw) is not None
 
 
-def _students_by_fio(db: Session, org_id: Any) -> Dict[str, List[Student]]:
-    """The students of the centre by ``name_key`` (ONE query, keyed in Python: no SQL ``lower``)."""
-    out: Dict[str, List[Student]] = {}
-    for student in db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all():
-        out.setdefault(name_key(student.last_name, student.first_name), []).append(student)
-    return out
-
-
 OPENINGS_IGNORED_TEXT = {      # the name of the screen is the title of the openings page of the front (``OPENINGS_TITLE``, lib/openings.ts:429)
     "no_right": "Оплата и долг из файла не будут записаны: у вас нет права на деньги. Их может внести владелец или администратор с доступом к деньгам — в карточках учеников "
                 "или в таблице «Остатки на начало». Повторная загрузка файла их не запишет.",
@@ -221,7 +218,8 @@ OPENINGS_IGNORED_TEXT = {      # the name of the screen is the title of the open
 }
 
 
-def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, money: bool = True, opening_closed: bool = False) -> _Plan:
+def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, money: bool = True, opening_closed: bool = False, file_hash: str = "",
+               decisions: Optional[ImportDecisions] = None) -> _Plan:
     """``money``: the caller may enter money (owner / an admin with the switch).  LOGIC-A: without it the opening-balance columns G-I are
     ignored with a warning."""
     from .payments_service import PaymentService
@@ -368,129 +366,20 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     if openings_ignored:      # 9.5 / 12.7: ONE line for the file, the reason is the one the caller can read in the screen of the openings
         plan.warn(legacy.SHEET_STUDENTS, 0, "Остаток", OPENINGS_IGNORED_TEXT["closed" if opening_closed else "no_right"], "OPENINGS_IGNORED")
 
-    # ---- students: what happens to each row (state refusals)
-    people = _students_by_fio(db, org_id)
-    planned_seats: Dict[str, int] = {}
-    first_rows: Dict[Tuple[str, Optional[str]], Tuple[int, str]] = {}
-    first_group_name: Dict[int, str] = {}
-    pending: List[Tuple[Dict[str, Any], Optional[Student], Optional[Student], str]] = []
-    for item in rows:
-        full = f"{item['last']} {item['first']}"
-        pk = phone_key(item["phone"])
-        fio = name_key(item["last"], item["first"])
-        dedup = (fio, pk)
-        if dedup in first_rows:
-            first_row, first_group = first_rows[dedup]
-            if first_group == item["key"]:
-                plan.skip(item["row"], "DUPLICATE_IN_FILE", SKIP_TEXT["DUPLICATE_IN_FILE"], full, item["group_name"])
-            else:
-                plan.skip(item["row"], "DUPLICATE_OTHER_GROUP", SKIP_TEXT["DUPLICATE_OTHER_GROUP"].format(row=first_row, group=first_group_name[first_row]), full, item["group_name"])
-            plan.counts.students_skipped += 1
-            continue
-        first_rows[dedup] = (item["row"], item["key"])
-        first_group_name[item["row"]] = item["group_name"].strip()
-        matches = people.get(fio, [])
-        found: Optional[Student] = None
-        proxy: Optional[Student] = None      # 12.2: the one namesake who may be this very person (no phone on one side): decided by his group below
-        proxy_code = ""
-        if pk is not None:
-            found = next((s for s in matches if phone_key(s.student_phone) == pk), None)
-            if found is None:
-                bare = [s for s in matches if phone_key(s.student_phone) is None]
-                if len(bare) == 1:
-                    proxy, proxy_code = bare[0], "HOMONYM_PHONE_MISSING"
-                elif bare:
-                    plan.skip(item["row"], "HOMONYM_PHONE_MISSING", SKIP_TEXT["HOMONYM_PHONE_MISSING"], full, item["group_name"])
-                    plan.counts.students_skipped += 1
-                    continue
-        else:
-            found = next((s for s in matches if phone_key(s.student_phone) is None), None)
-            if found is None and matches:
-                if len(matches) == 1:
-                    proxy, proxy_code = matches[0], "HOMONYM_NO_PHONE"
-                else:
-                    plan.skip(item["row"], "HOMONYM_NO_PHONE", SKIP_TEXT["HOMONYM_NO_PHONE"], full, item["group_name"])
-                    plan.counts.students_skipped += 1
-                    continue
-        pending.append((item, found, proxy, proxy_code))
-    live = _live_groups_of(db, org_id, [s.id for _i, f, p, _c in pending for s in (f, p) if s is not None])
+    # ---- students: who each row is and what happens to it (ONE path for the preview and the write: ``import_people.resolve``)
+    from .import_people import resolve
+
+    group_rows = [org_groups.get(item["key"]) for item in rows]
+    file_group_ids = list({g.id for g in group_rows if g is not None})
+    occupancy = _occupancy(db, file_group_ids)
     from .service import AuthService
 
-    file_group_ids: set = set()
-    for item, _found, _proxy, _code in pending:
-        target = group_by_key.get(item["key"])
-        known = target["group"] if target else org_groups.get(item["key"])
-        if known is not None:
-            file_group_ids.add(known.id)
-    occupancy = _occupancy(db, list(file_group_ids))
-    busy_groups = AuthService(db).open_lesson_group_ids(org_id, list(file_group_ids))      # ONE query for every group of the file: a lesson is open there now
-    added_to: Dict[Any, Group] = {}      # the EXISTING groups this file adds somebody to (the warnings of the group level)
-    for item, found, proxy, proxy_code in pending:
-        full = f"{item['last']} {item['first']}"
-        target = group_by_key.get(item["key"])
-        group = target["group"] if target else org_groups.get(item["key"])
-        name = group.name if group is not None else item["group_name"]
-        if group is not None and group.status != "active":
-            plan.skip(item["row"], "GROUP_ARCHIVED", SKIP_TEXT["GROUP_ARCHIVED"].format(group=name), full, name)
-            plan.counts.students_skipped += 1
-            if found is not None:
-                plan.counts.students_existing += 1
-            continue
-        if found is None and proxy is not None:      # 12.2: the group says whether the namesake is he
-            groups_now = live.get(proxy.id, [])
-            if group is not None and any(g.id == group.id for g in groups_now):
-                plan.skip(item["row"], "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], full, name)
-                plan.counts.students_unchanged += 1
-                plan.counts.students_existing += 1
-            elif groups_now:
-                plan.skip(item["row"], "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=groups_now[0].name), full, name, other=groups_now[0].name)
-                plan.counts.students_skipped += 1
-                plan.counts.students_existing += 1
-            else:
-                plan.skip(item["row"], proxy_code, SKIP_TEXT[proxy_code], full, name)
-                plan.counts.students_skipped += 1
-            continue
-        if found is not None:
-            plan.counts.students_existing += 1
-            if found.status == "archived":
-                plan.skip(item["row"], "STUDENT_ARCHIVED", SKIP_TEXT["STUDENT_ARCHIVED"], full, name)
-                plan.counts.students_skipped += 1
-                continue
-            groups_now = live.get(found.id, [])
-            if group is not None and any(g.id == group.id for g in groups_now):
-                plan.skip(item["row"], "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], full, name)
-                plan.counts.students_unchanged += 1
-                continue
-            if groups_now:
-                plan.skip(item["row"], "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=groups_now[0].name), full, name, other=groups_now[0].name)
-                plan.counts.students_skipped += 1
-                continue
-        if group is not None and group.id in busy_groups:      # the roster is frozen while a lesson is open: the row is not written (after the refusals above, which name the real reason)
-            plan.skip(item["row"], "LESSON_IN_PROGRESS", SKIP_TEXT["LESSON_IN_PROGRESS"].format(group=name), full, name)
-            plan.counts.students_skipped += 1
-            continue
-        # an existing group has its own limit and ``max_students is None`` = no limit (as ``add_student_to_group``, service.py:2854); the file's "max" only applies to a group the file creates
-        limit = group.max_students if group is not None else (target["max"] if target else 30)
-        taken = 0
-        if limit is not None:
-            taken = (occupancy.get(group.id, 0) if group is not None else 0) + planned_seats.get(item["key"], 0)
-        if limit is not None and taken >= limit:
-            plan.skip(item["row"], "GROUP_FULL", SKIP_TEXT["GROUP_FULL"].format(group=name, limit=limit, taken=taken), full, name, limit=limit, taken=taken)
-            plan.counts.students_skipped += 1
-            continue
-        planned_seats[item["key"]] = planned_seats.get(item["key"], 0) + 1
-        if group is not None:
-            added_to[group.id] = group
-        plan.counts.students_enrolled += 1
-        if found is None:
-            plan.counts.students_new += 1
-            if item["opening"] is not None:
-                plan.counts.openings += 1
-        elif item["opening"] is not None:
-            plan.warn(legacy.SHEET_STUDENTS, item["row"], "Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке")
-            item = {**item, "opening": None}
-        plan.students.append({**item, "existing": found, "group_id": group.id if group is not None else None})
-    _group_warnings(db, plan, added_to, group_by_key)
+    busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
+    resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
+                       file_hash=file_hash, today=enrol_day, decisions=decisions)
+    plan.students, plan.questions, plan.presumed, plan.presumed_texts, plan.plan_token, plan.stale = (
+        resolved.students, resolved.questions, resolved.presumed, resolved.presumed_texts, resolved.plan_token, resolved.stale)
+    _group_warnings(db, plan, resolved.added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
         names = ", ".join(f"«{n}»" for n in created)
@@ -531,15 +420,22 @@ def _fatal(parsed) -> ImportPreviewResponseB:
     )
 
 
-def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False) -> ImportPreviewResponseB:
+def _questions_part(plan: _Plan) -> Dict[str, Any]:
+    return {"plan_token": plan.plan_token, "questions": plan.questions, "presumed": plan.presumed, "presumed_texts": plan.presumed_texts}
+
+
+def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False, decisions: Optional[ImportDecisions] = None) -> ImportPreviewResponseB:
     parsed = legacy.parse_workbook(data)
     if parsed.fatal:
         return _fatal(parsed)
-    plan = build_plan(org_id, parsed, db, money=money, opening_closed=opening_closed)
+    plan = build_plan(org_id, parsed, db, money=money, opening_closed=opening_closed, file_hash=hashlib.sha256(data).hexdigest(), decisions=decisions)
+    issues = list(plan.issues)
+    if plan.stale and not plan.has_errors:      # an answer the file does not ask any more (the centre changed): the preview shows the questions as they are now
+        issues.append(ImportIssueB(sheet="-", row=0, level="warning", message=QUESTION_ISSUE_TEXT["QUESTIONS_CHANGED"], code=ISSUE_QUESTIONS_CHANGED))
     return ImportPreviewResponseB(
         ok=not plan.has_errors,
         counts=plan.counts,
-        issues=plan.issues,
+        issues=issues,
         skipped=plan.skipped,
         groups_preview=[
             {"name": g["name"], "class_level": g["class_level"], "teacher_email": g["teacher_email"], "action": g["action"]} for g in plan.groups[:50]
@@ -548,6 +444,7 @@ def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, openin
             {"name": f"{s['last']} {s['first']}", "class_level": s["class_level"], "phone": s["phone"], "group": s["group_name"],
              "action": "existing" if s["existing"] is not None else "create"} for s in plan.students[:50]
         ],
+        **_questions_part(plan),
     )
 
 
@@ -569,7 +466,21 @@ def _org_lock(db: Session, org_id: Any):
         conn.close()
 
 
-def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False) -> ImportCommitResponseB:
+def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Optional[ImportCommitResponseB]:
+    """16.8 / 20.4: the write stops, writes NOTHING and answers with the questions as they are now: another ``plan_token`` / an answer to an id the file does not ask / a switch of a row that is not in the list
+    (``QUESTIONS_CHANGED``), or a required question without its answer (``QUESTIONS_PENDING``)."""
+    token = decisions.plan_token if decisions is not None else ""
+    if plan.stale or (token and token != plan.plan_token):
+        code = ISSUE_QUESTIONS_CHANGED
+    elif plan.counts.students_pending > 0:
+        code = ISSUE_QUESTIONS_PENDING
+    else:
+        return None
+    return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=QUESTION_ISSUE_TEXT[code], code=code)],
+                                 skipped=plan.skipped, **_questions_part(plan))
+
+
+def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False, decisions: Optional[ImportDecisions] = None) -> ImportCommitResponseB:
     from .service import AuthService
 
     parsed = legacy.parse_workbook(data)
@@ -577,9 +488,12 @@ def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: boo
         return ImportCommitResponseB(ok=False, counts=ImportCountsB(),
                                      issues=[ImportIssueB(sheet="-", row=0, level="error", message=parsed.fatal)])
     with _org_lock(db, org_id):
-        plan = build_plan(org_id, parsed, db, money=money, opening_closed=opening_closed)
+        plan = build_plan(org_id, parsed, db, money=money, opening_closed=opening_closed, file_hash=hashlib.sha256(data).hexdigest(), decisions=decisions)
         if plan.has_errors:
             return ImportCommitResponseB(ok=False, counts=plan.counts, issues=plan.issues, skipped=plan.skipped)
+        stop = _questions_stop(plan, decisions)
+        if stop is not None:
+            return stop
         create_keys = {g["key"] for g in plan.groups if g["action"] != "existing"}
         for item in plan.students:      # before ANY write: a row without a group is a fault of the plan, the file stops whole
             if item["group_id"] is None and item["key"] not in create_keys:
@@ -593,12 +507,12 @@ def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: boo
         svc._billing_cache = {}      # 9.7 / 12.9: the first lesson of a group and the accounting start are read ONCE for the whole file, as in a bulk adding (``add_students_to_group``); taken off in ``finally``.
         # Accepted risk (as in the bulk adding): a lesson cancelled or a schedule changed WHILE this long import runs is not seen by it until it ends.
         try:
-            return _write(db, svc, plan, org_id, creator_id)
+            return _write(db, svc, plan, org_id, creator_id, money_right=money or opening_closed)
         finally:
             svc._billing_cache = None
 
 
-def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> ImportCommitResponseB:
+def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any, *, money_right: bool) -> ImportCommitResponseB:
     """The groups of the plan, then the student rows one transaction each (under the lock of ``commit``)."""
     from .schemas import GroupCreateRequest
 
@@ -634,11 +548,12 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> Impor
             created_groups=created,
         )
     result = ImportCountsB(**plan.counts.model_dump())
-    result.students_new = result.students_enrolled = result.students_skipped = result.students_unchanged = result.openings = result.students_failed = 0
+    result.students_new = result.students_enrolled = result.students_skipped = result.students_unchanged = result.openings = result.students_failed = result.students_pending = 0
     skipped: List[ImportSkipped] = list(plan.skipped)
+    state: Dict[str, Any] = {"created": {}, "added": defaultdict(set)}      # the student a file person became; the groups this write has put each student into
     for item in plan.students:
         try:
-            outcome = _enrol(db, svc, org_id, creator_id, item, item["group_id"] or group_ids[item["key"]])
+            outcome = _enrol(db, svc, org_id, creator_id, actor_role, item, item["group_id"] or group_ids[item["key"]], state, money_right)
         except Exception as exc:  # noqa: BLE001 - one bad row must not end the file with a 500
             db.rollback()
             logger.exception("import: row %s failed", item.get("row"))
@@ -646,10 +561,10 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> Impor
         full = f"{item['last']} {item['first']}"
         if outcome[0] == "enrolled":
             result.students_enrolled += 1
-            if item["existing"] is None:
+            if outcome[1]:
                 result.students_new += 1
-                if item.get("opening") is not None:
-                    result.openings += 1
+            if item["existing"] is None and item.get("opening") is not None:
+                result.openings += 1
             continue
         code, message, group_name, ctx = outcome[1], outcome[2], outcome[3], (outcome[4] if len(outcome) > 4 else {})
         skipped.append(skipped_row(item["row"], code, message, full, group_name, **ctx))
@@ -659,21 +574,53 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> Impor
             result.students_skipped += 1
             if code in FAILED_CODES:
                 result.students_failed += 1
-    # the planned skips (DUPLICATE_IN_FILE, HOMONYM, ...) are counted by the plan
+    # the planned skips (DUPLICATE_IN_FILE, SECOND_GROUP_DECLINED, ...) are counted by the plan
     result.students_skipped += sum(1 for s in plan.skipped if s.code not in ("ALREADY_IN_GROUP",))
     result.students_unchanged += sum(1 for s in plan.skipped if s.code == "ALREADY_IN_GROUP")
     skipped.sort(key=lambda s: s.row)
-    return ImportCommitResponseB(ok=True, counts=result, issues=plan.issues, skipped=skipped, created_groups=created)
+    return ImportCommitResponseB(ok=True, counts=result, issues=plan.issues, skipped=skipped, created_groups=created, **_questions_part(plan))
 
 
-def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any], group_id: UUID) -> Tuple[str, ...]:
-    """One student row in one transaction: ``("enrolled",)`` or ``("skipped", code, message, group_name, ctx)`` (``ctx``: the numbers / names the short reason of the screen needs)."""
+def _where(names: List[str]) -> str:
+    """«группе «A»» / «группах «A», «B»» for the words of a skip."""
+    return ("группе " if len(names) == 1 else "группах ") + ", ".join(f"«{n}»" for n in names)
+
+
+ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER", "ISSUED_NEEDS_MONEY_RIGHT", "ISSUED_DEBTS_REQUIRED", "ISSUED_DEBTS_CHANGED")
+
+
+def _add_to_group(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, group_id: UUID, student_id: Any, mode: str, opening: Any, money_right: bool) -> None:
+    """The enrolment of a row.  A row with PAYMENT OR DEBT of the file is a correction of the past like the same adding by hand: it goes through ``IssuedWatch`` (``router.add_student_to_group``), and a
+    refusal of the check (a debt over money already handed out that nobody confirmed, no right) is the refusal of THIS row."""
+    def add() -> Any:
+        return svc.add_student_to_group(str(org_id), str(group_id), str(student_id), mode=mode, actor_id=str(creator_id), opening_balance=opening, opening_source="import", money_right=False)
+
+    if opening is None:
+        add()
+        return
+    from . import issued_check
+
+    watch = issued_check.IssuedWatch(db, org_id, actor_id=creator_id, money_right=money_right, groups=[group_id], actor_role=actor_role,
+                                     what="ученик добавлен с остатком на начало", source={"kind": "import", "groupId": str(group_id)})
+    watch.around(add)()
+
+
+def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item: Dict[str, Any], group_id: UUID, state: Dict[str, Any], money_right: bool) -> Tuple[Any, ...]:
+    """One student row in one transaction: ``("enrolled", created)`` or ``("skipped", code, message, group_name, ctx)`` (``ctx``: the numbers / names the short reason of the screen needs).
+    The student of a row is the existing one, or the one this write already made for the same person of the file (the second group of a pair), or a new one."""
+    from . import student_edit
+    from .import_people import OTHER_PERSON_ACTION, SAME_PERSON_ACTION
     from .ops_rules import GroupArchivedForEnrolment, GroupFull, LessonInProgressForRoster, OpsError, StudentArchivedForEnrolment
-    from .payments_service import PaymentError
+    from .payments_service import ConcurrentEdit, PaymentError
+    from .service import MembershipConflict
 
     group = db.query(Group).filter(Group.id == group_id).first()
     name = group.name if group else item["group_name"]
     student = item["existing"]
+    person = item.get("person")
+    if student is None and person in state["created"]:
+        student = db.query(Student).filter(Student.id == state["created"][person]).first()
+    created = False
     try:
         if student is not None:
             student = db.query(Student).filter(Student.id == student.id).with_for_update().first()
@@ -681,13 +628,18 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
                 db.rollback()
                 return ("skipped", "STUDENT_ARCHIVED", SKIP_TEXT["STUDENT_ARCHIVED"], name, {})
             now_groups = _live_groups_of(db, org_id, [student.id]).get(student.id, [])
-            if any(g.id == group_id for g in now_groups):
+            now_ids = {g.id for g in now_groups}
+            if group_id in now_ids:
                 db.rollback()
                 return ("skipped", "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], name, {})
-            if now_groups:
-                other = now_groups[0].name
+            if now_ids - state["added"][student.id] != set(item["base"]):      # 20.6: the groups of the student are not the ones the person was asked about: an adding is not made on a guess
                 db.rollback()
-                return ("skipped", "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=other), name, {"other": other})
+                names = sorted((g.name for g in now_groups), key=str.casefold)
+                if not names:
+                    text_ = "Группы ученика изменились после проверки файла — загрузите файл ещё раз"
+                    return ("skipped", "ROW_REFUSED", text_, name, {"reason": text_})
+                where = _where(names)
+                return ("skipped", "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=where), name, {"other": where})
         else:
             student = Student(
                 org_id=org_id, first_name=item["first"], last_name=item["last"], class_level=item["class_level"],
@@ -695,6 +647,7 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
             )
             db.add(student)
             db.flush()
+            created = True
         # LOGIC-A (owner decision 1): the opening balance of a NEW student goes INTO the enrolment (same transaction, same commit): when A refuses it the
         # whole row is rolled back, the student does not stay behind without the balance he was imported with
         opening = None
@@ -703,10 +656,17 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
 
             paid_until, debt_amount, debt_on = item["opening"]
             opening = OpeningIn(paid_until=paid_until, debt_amount=debt_amount, debt_on=debt_on)
-        svc.add_student_to_group(str(org_id), str(group_id), str(student.id), mode="transfer", actor_id=str(creator_id),
-                                 opening_balance=opening, opening_source="import", money_right=False)       # an import never transfers: a transfer carries paid days (rule 123)
+        # a transfer is never made by an import (it carries paid days, rule 123): a row of «transfer» only enrols a student who has no group, a second group is ``add``
+        _add_to_group(db, svc, org_id, creator_id, actor_role, group_id, student.id, item["mode"], opening, money_right)
+        if item.get("same_note") and not created:      # 16.10 / 20.9: the trace of the answer, in the journal of the card
+            student_edit.note(db, org_id, student.id, creator_id, actor_role, SAME_PERSON_ACTION, f"Импорт: признан тем же учеником (строка {item['row']} файла)", row=item["row"])
+        if item.get("other_note") and created:
+            student_edit.note(db, org_id, student.id, creator_id, actor_role, OTHER_PERSON_ACTION, "Импорт: создан как другой ученик при совпадении имени", row=item["row"])
         db.commit()
-        return ("enrolled",)
+        state["added"][student.id].add(group_id)
+        if person is not None and created:
+            state["created"][person] = student.id
+        return ("enrolled", created)
     except GroupArchivedForEnrolment:
         db.rollback()
         return ("skipped", "GROUP_ARCHIVED", SKIP_TEXT["GROUP_ARCHIVED"].format(group=name), name, {})
@@ -720,13 +680,23 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
     except LessonInProgressForRoster:      # a lesson was opened between the plan and the row: the same code and words as the plan's
         db.rollback()
         return ("skipped", "LESSON_IN_PROGRESS", SKIP_TEXT["LESSON_IN_PROGRESS"].format(group=name), name, {})
-    except OpsError as exc:      # the student joined another group between the check above and the enrolment: his transfer is money (and an import names no source), an import does not make it - the row's line, never the file's end
+    except MembershipConflict:      # 20.6: «add» into a group the student is in already (another person put him there a moment ago)
         db.rollback()
-        if exc.code not in ("MONEY_RIGHT_REQUIRED", "TRANSFER_SOURCE_REQUIRED"):
+        return ("skipped", "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], name, {})
+    except OpsError as exc:
+        db.rollback()
+        if exc.code in ("MONEY_RIGHT_REQUIRED", "TRANSFER_SOURCE_REQUIRED"):      # the student joined another group between the check above and the enrolment: his transfer is money (and an import names no source), an import does not make it
+            others = sorted((g.name for g in _live_groups_of(db, org_id, [student.id]).get(student.id, [])), key=str.casefold) or ["другой"]
+            where = _where(others)
+            return ("skipped", "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=where), name, {"other": where})
+        if exc.code not in ROW_REFUSED_CODES:
             raise
-        other = next(iter(_live_groups_of(db, org_id, [student.id]).get(student.id, [])), None)
-        other_name = other.name if other else "другой"
-        return ("skipped", "IN_OTHER_GROUP", SKIP_TEXT["IN_OTHER_GROUP"].format(other=other_name), name, {"other": other_name})
+        text_ = (exc.message or "ошибка данных")[:200]      # 20.6 / 3б: a refusal of a rule of the enrolment or of the check of the money handed out: the line of THIS row
+        return ("skipped", "ROW_REFUSED", SKIP_TEXT["ROW_REFUSED"].format(reason=text_), name, {"reason": text_})
+    except ConcurrentEdit as exc:      # a deadlock with another edit of the same group: the row can be repeated
+        db.rollback()
+        logger.warning("import: row %s skipped, concurrent edit: %s", item.get("row"), exc.__class__.__name__)
+        return ("skipped", "ROW_LOCKED", SKIP_TEXT["ROW_LOCKED"], name, {})
     except (ValueError, PaymentError) as exc:      # 15.2: a rule said no (a refusal of the enrolment, an opening out of its range): the row's line in its own words, NOT a fault; only an unknown exception is ROW_ERROR (``_write``)
         db.rollback()
         text_ = (exc.message if isinstance(exc, PaymentError) else str(exc))[:200] or "ошибка данных"

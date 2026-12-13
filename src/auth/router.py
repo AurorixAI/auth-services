@@ -1435,8 +1435,7 @@ async def import_preview(
 ):
     """Разобрать и проверить файл (dry-run) — ничего не записывается."""
     data = await _read_import_upload(file)
-    _read_import_decisions(decisions)      # the answers to the questions: read and checked, not used yet
-    return await run_in_threadpool(_import_preview_work, user, data, db)  # AUTH-GATE: the flags, the parse and the database work in the thread pool, not in the event loop
+    return await run_in_threadpool(_import_preview_work, user, data, db, _read_import_decisions(decisions))  # AUTH-GATE: the flags, the parse and the database work in the thread pool, not in the event loop
 
 
 @router.post("/org/import/commit", response_model=ImportCommitResponseB)
@@ -1448,20 +1447,19 @@ async def import_commit(
 ):
     """Записать данные из файла в базу транзакционно (всё или ничего)."""
     data = await _read_import_upload(file)
-    _read_import_decisions(decisions)
-    return await run_in_threadpool(_import_commit_work, user, data, db)
+    return await run_in_threadpool(_import_commit_work, user, data, db, _read_import_decisions(decisions))
 
 
-def _import_preview_work(user: dict, data: bytes, db: Session):
+def _import_preview_work(user: dict, data: bytes, db: Session, decisions: Optional[ImportDecisions] = None):
     try:
-        return import_ops.preview(user["org_id"], data, db, **_import_money_flags(user, db, has_payments_access(user, db)))
+        return import_ops.preview(user["org_id"], data, db, decisions=decisions, **_import_money_flags(user, db, has_payments_access(user, db)))
     except import_limits.ImportFileRejected as e:
         raise HTTPException(422, str(e))
 
 
-def _import_commit_work(user: dict, data: bytes, db: Session):
+def _import_commit_work(user: dict, data: bytes, db: Session, decisions: Optional[ImportDecisions] = None):
     try:
-        return import_ops.commit(user["org_id"], user["user_id"], data, db, **_import_money_flags(user, db, has_payments_access(user, db)))
+        return import_ops.commit(user["org_id"], user["user_id"], data, db, decisions=decisions, **_import_money_flags(user, db, has_payments_access(user, db)))
     except import_limits.ImportFileRejected as e:
         raise HTTPException(422, str(e))
 
