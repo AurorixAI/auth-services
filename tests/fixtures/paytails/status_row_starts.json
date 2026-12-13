@@ -52,6 +52,7 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 0,
+   "refundable_text": null,
    "state": "starts",
    "state_sub": "≈ 150 000 сум",
    "state_text": "Начнётся 24.11",

@@ -84,8 +84,7 @@
           },
           "refundable_delta": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Изменение суммы «можно вернуть» (сумма по затронутым участиям: после − до)",
             "title": "Refundable Delta",
             "type": "integer"
           }
@@ -438,10 +437,20 @@
           },
           "refundable": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)",
             "title": "Refundable",
             "type": "integer"
+          },
+          "refundable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refundable Text"
           },
           "state": {
             "default": "none",
@@ -580,7 +589,8 @@
           "paid_until",
           "unpaid",
           "advance",
-          "refundable"
+          "refundable",
+          "refundable_text"
         ],
         "title": "BalanceRow",
         "type": "object"
@@ -1139,10 +1149,20 @@
           },
           "refundable": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число",
             "title": "Refundable",
             "type": "integer"
+          },
+          "refundable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refundable Text"
           },
           "state": {
             "default": "none",
@@ -8341,12 +8361,77 @@
         "title": "WriteoffOut",
         "type": "object"
       },
+      "WriteoffVoid": {
+        "description": "ALGO-72 В5: the cancellation of a forgiveness brings the debt back - over money already handed out it is asked to be confirmed like the cancellation of a payment: ``confirmDebts`` = the list the person saw in ``issued`` of the window.",
+        "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
+          "expected_advance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Отмена возврата: ТЕКУЩИЙ аванс ученика ДО отмены (`row.advance`), а не «аванс станет X». null - без проверки.",
+            "title": "Expected Advance"
+          },
+          "expected_debt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Отмена прощения: ТЕКУЩИЙ долг ученика ДО отмены - то, что человек видит сейчас (`row.debt`), а не «долг станет X». Другое число сейчас - 409 BALANCE_CHANGED. null - без проверки.",
+            "title": "Expected Debt"
+          },
+          "reason": {
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WriteoffVoid",
+        "type": "object"
+      },
       "WriteoffVoided": {
         "properties": {
           "dry_run": {
             "default": false,
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
           },
           "money_effects": {
             "anyOf": [
@@ -8370,6 +8455,7 @@
         "required": [
           "writeoff",
           "row",
+          "issued",
           "money_effects",
           "dry_run"
         ],
@@ -8499,6 +8585,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -8849,6 +8945,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -9227,6 +9333,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteoffCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -10154,6 +10270,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -10524,7 +10650,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecordVoid"
+                "$ref": "#/components/schemas/WriteoffVoid"
               }
             }
           },

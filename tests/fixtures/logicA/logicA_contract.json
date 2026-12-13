@@ -84,8 +84,7 @@
           },
           "refundable_delta": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Изменение суммы «можно вернуть» (сумма по затронутым участиям: после − до)",
             "title": "Refundable Delta",
             "type": "integer"
           }
@@ -1156,8 +1155,7 @@
           },
           "refundable": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)",
             "title": "Refundable",
             "type": "integer"
           }
@@ -1862,15 +1860,13 @@
           },
           "refundable_after": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "«Можно вернуть» после действия (не больше advance_after)",
             "title": "Refundable After",
             "type": "integer"
           },
           "refundable_before": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "«Можно вернуть» до действия (не больше advance_before)",
             "title": "Refundable Before",
             "type": "integer"
           }
@@ -2090,8 +2086,7 @@
           },
           "refundable": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Сколько из аванса уйдёт возвратом при уходе (не больше advance; уход закрывает участие сегодня — пауза первого дня пола не даёт, число равно advance)",
             "title": "Refundable",
             "type": "integer"
           },
@@ -3254,10 +3249,20 @@
           },
           "refundable": {
             "default": 0,
-            "deprecated": true,
-            "description": "Устарело: равно advance; экраны читают advance",
+            "description": "Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число",
             "title": "Refundable",
             "type": "integer"
+          },
+          "refundable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refundable Text"
           },
           "state": {
             "default": "none",
@@ -13059,6 +13064,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PauseSaved"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -13214,6 +13229,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -14324,6 +14349,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCreated"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {

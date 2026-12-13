@@ -76,6 +76,7 @@
     "price_missing": false,
     "lessons_unpaid": 0,
     "refundable": 200000,
+    "refundable_text": null,
     "writeoff_allowed": false,
     "paused": null,
     "opening": null,

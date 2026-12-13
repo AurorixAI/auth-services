@@ -111,6 +111,7 @@
     "price_missing": false,
     "lessons_unpaid": 0,
     "refundable": 80000,
+    "refundable_text": null,
     "writeoff_allowed": false,
     "paused": {
       "from": "2026-10-20",
