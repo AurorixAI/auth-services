@@ -3,7 +3,7 @@
 World D0 as in ``test_import_questions_pg.py`` (today Wed 21.10.2026 14:00): 8-В holds Каримов Азиз with +998 90 111 22 00; 7-Б holds Ахмедов Тимур and Рашидова Малика with no phones."""
 import pytest
 
-from tests.import_q_helpers import OTHER, SAME, both_q, by_kind, open_questions, preview, settle
+from tests.import_q_helpers import OTHER, SAME, both_q, by_kind, open_questions, preview, send, settle
 from tests.test_import_existing_group_pg import book, needs_pg, pairs, pg_session, w, clock  # noqa: F401
 from tests.test_import_questions_pg import live_groups, people, stranger
 
@@ -102,3 +102,70 @@ def test_21_5_the_page_new_student_does_not_call_the_soft_equal_name_exact(w):
         assert [c["full_name"] for c in body["candidates"]] == ["Ёлкина Мария"] and body["exact"] is exact, (name, body["exact"])
     created = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Елкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
     assert created.status_code == 409 and created.json()["detail"]["exact"] is False
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.6: a lesson, a seat or the archive do not change the ids and the token
+def test_21_6_a_lesson_opened_between_the_preview_and_the_write_skips_the_rows_of_that_group_and_writes_the_rest(w):
+    from tests.test_import_existing_group_pg import open_lesson
+
+    stranger(w, "t", "Тимуров", "Ренат", w.G1, "+998 93 777 66 55")      # in 9-А
+    stranger(w, "x", "Свободов", "Фарид", None, None)      # no groups, no phone: a card
+    data = book([], [["Каримов", "Азиз", 8, "+998901112200", "7-Б"], ["Тимуров", "Ренат", 8, "93 777 66 55", "8-В"], ["Свободов", "Фарид", 9, "+998 90 123 45 67", "7-Б"],
+                     ["Новиков", "Ильдар", 7, None, "8-В"]])
+    token_open = preview(w, data)["plan_token"]
+    decisions, pv = settle(w, data, by_kind(second_group_bulk={"choice": "all"}, identity=SAME))
+    assert pv["counts"]["students_enrolled"] == 4
+    open_lesson(w, w.G2)      # the lesson of 7-Б begins after the preview, before «Подтвердить»
+    during = preview(w, data)
+    assert during["plan_token"] == token_open and [q["kind"] for q in during["questions"]] == ["second_group_bulk"]      # the card of the row in 7-Б is not shown: nothing can be done there; the token is the same
+    assert [i["rows"] if "rows" in i else i["row"] for i in during["skipped"]] == [2, 4]
+    cm = send(w, "commit", data, decisions).json()
+    assert cm["ok"] is True, cm["issues"]
+    assert pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS"), (4, "LESSON_IN_PROGRESS")] and cm["counts"]["students_enrolled"] == 2
+    assert live_groups(w, "Тимуров") == ["8-В", "9-А"] and live_groups(w, "Новиков") == ["8-В"] and live_groups(w, "Каримов", "Азиз") == ["8-В"] and live_groups(w, "Свободов") == []
+
+
+def test_21_6_the_same_for_a_seat_that_is_taken_and_for_the_archive(w):
+    stranger(w, "t", "Тимуров", "Ренат", w.G3, "+998 93 777 66 55")
+    data = book([], [["Тимуров", "Ренат", 8, "93 777 66 55", "9-А"], ["Каримов", "Азиз", 8, "+998901112200", "7-Б"]])      # 9-А is full (3 of 3)
+    free = preview(w, book([], [["Тимуров", "Ренат", 8, "93 777 66 55", "7-Б"], ["Каримов", "Азиз", 8, "+998901112200", "7-Б"]]))
+    assert [q["kind"] for q in free["questions"]] == ["second_group_bulk"] and free["questions"][0]["rows"] == [2, 3]
+    body = preview(w, data)
+    assert [q["kind"] for q in body["questions"]] == ["second_group_bulk"] and body["questions"][0]["rows"] == [3]
+    assert [(s["row"], s["code"]) for s in body["skipped"]] == [(2, "GROUP_FULL")]
+    decisions, _ = settle(w, data, by_kind(second_group_bulk={"choice": "by_one", "selected_rows": [2, 3]}))      # row 2 was selected when the seat was free; it is skipped with the reason, not «changed»
+    cm = send(w, "commit", data, decisions).json()
+    assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "GROUP_FULL")] and cm["counts"]["students_enrolled"] == 1
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.7: dependent questions and the token
+def test_21_7_a_changed_common_answer_removes_the_dependent_pair_and_its_old_answer_is_ignored_with_the_new_token(w):
+    stranger(w, "n", "Назаров", "Шохрух", w.G1, None)      # in 9-А, no phone
+    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "7-Б"]])
+    decisions = {"plan_token": "", "answers": {}, "overrides": {}}
+    body = preview(w, data, decisions)
+    (bulk,) = body["questions"]
+    assert bulk["kind"] == "identity_bulk"
+    decisions["answers"][bulk["id"]] = {"choice": "other"}      # «other students»: the two rows of one name in 7-Б are a pair now
+    body = preview(w, data, decisions)
+    (pair,) = [q for q in body["questions"] if q["kind"] == "file_pair"]
+    decisions["answers"][pair["id"]] = {"choice": "same"}
+    assert preview(w, data, decisions)["counts"]["students_pending"] == 0
+    decisions["answers"][bulk["id"]] = {"choice": "add"}      # the person changed his mind: the pair is not asked any more
+    body = preview(w, data, decisions)
+    assert [q["kind"] for q in body["questions"]] == ["identity_bulk"] and pair["id"] in decisions["answers"]
+    assert not [i for i in body["issues"] if i["code"] == "QUESTIONS_CHANGED"]      # the preview does not warn about the extra answer
+    decisions["plan_token"] = body["plan_token"]
+    before = len(people(w, "Назаров"))
+    cm = send(w, "commit", data, decisions).json()
+    assert cm["ok"] is True and cm["counts"]["students_new"] == 0 and len(people(w, "Назаров")) == before
+    assert live_groups(w, "Назаров") == ["7-Б", "9-А"] and pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")]
+
+
+def test_21_7_an_empty_token_stops_a_plan_with_questions_or_presumed_rows_and_not_a_plain_file(w):
+    plain = book([], [["Новиков", "Ильдар", 7, None, "8-В"]])
+    cm = send(w, "commit", plain).json()
+    assert cm["ok"] is True and cm["counts"]["students_new"] == 1      # nothing is asked: no token needed (the old clients and scripts)
+    presumed = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]])
+    r = send(w, "commit", presumed, {"plan_token": "", "answers": {}, "overrides": {}}).json()
+    assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and r["plan_token"] != ""

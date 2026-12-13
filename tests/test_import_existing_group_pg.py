@@ -73,7 +73,8 @@ def both(w, data, who="admin"):
     pv = post(w, "preview", data, who)
     assert pv.status_code == 200, pv.text
     assert active_memberships(w) == before                                    # a preview writes nothing
-    cm = post(w, "commit", data, who)
+    token = {"plan_token": pv.json()["plan_token"], "answers": {}, "overrides": {}}      # what the screen sends: the token of the preview it showed (21.7: no token stops a plan with «counted as the same»)
+    cm = client(w, who).post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps(token)})
     assert cm.status_code == 200, cm.text
     pv, cm = pv.json(), cm.json()
     assert pv["ok"] is True and cm["ok"] is True, (pv, cm)

@@ -354,9 +354,13 @@ def test_f1_a_write_without_the_answers_writes_nothing_and_says_what_is_asked(w)
     stranger(w, "x", "Свободов", "Фарид", None, None)
     data = book([], [["Свободов", "Фарид", 9, "+998 90 123 45 67", "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])
     before = active_memberships(w)
-    for body in (send(w, "commit", data).json(), send(w, "commit", data, empty()).json()):
-        assert body["ok"] is False and [(i["code"], i["message"]) for i in body["issues"]] == [("QUESTIONS_PENDING", "Ответьте на все вопросы по файлу — ничего не записано")]
-        assert body["counts"]["students_pending"] == 1 and [q["kind"] for q in body["questions"]] == ["identity"] and body["plan_token"]
+    token = preview(w, data)["plan_token"]
+    body = send(w, "commit", data, {"plan_token": token, "answers": {}, "overrides": {}}).json()      # the token of the preview, no answers: what is asked is still asked
+    assert body["ok"] is False and [(i["code"], i["message"]) for i in body["issues"]] == [("QUESTIONS_PENDING", "Ответьте на все вопросы по файлу — ничего не записано")]
+    assert body["counts"]["students_pending"] == 1 and [q["kind"] for q in body["questions"]] == ["identity"] and body["plan_token"] == token
+    for stop in (send(w, "commit", data).json(), send(w, "commit", data, empty()).json()):      # 21.7: no token at all - the plan has a question: the state is shown, nothing is written
+        assert stop["ok"] is False and [(i["code"], i["message"]) for i in stop["issues"]] == [("QUESTIONS_CHANGED", "Данные в центре изменились — ответьте ещё раз")]
+        assert stop["counts"]["students_pending"] == 1 and [q["kind"] for q in stop["questions"]] == ["identity"] and stop["plan_token"] == token
     assert active_memberships(w) == before and people(w, "Новиков") == []
 
 
@@ -392,19 +396,23 @@ def test_f3_the_day_changed_between_the_preview_and_the_write(w, clock):
     assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and active_memberships(w) == before
 
 
-def test_f4_an_answer_to_an_unknown_question_and_a_switch_of_a_row_that_is_not_in_the_list(w):
+def test_f4_a_switch_of_a_row_that_is_not_in_the_list_and_a_foreign_token_stop_the_write_an_answer_to_an_unknown_question_with_the_same_token_is_ignored(w):
     data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])
     body = preview(w, data)
     before = active_memberships(w)
-    for decisions in ({"plan_token": body["plan_token"], "answers": {"f" * 64: {"choice": "same"}}, "overrides": {}},
-                      {"plan_token": body["plan_token"], "answers": {}, "overrides": {"3": "other"}},      # row 3 is a new student, not «counted as the same»
-                      {"plan_token": "0" * 64, "answers": {}, "overrides": {}}):
+    for decisions in ({"plan_token": body["plan_token"], "answers": {}, "overrides": {"3": "other"}},      # row 3 is a new student, not «counted as the same»
+                      {"plan_token": "0" * 64, "answers": {}, "overrides": {}},
+                      {"plan_token": "0" * 64, "answers": {"f" * 64: {"choice": "same"}}, "overrides": {}},      # another token: the unknown answer does not save it
+                      {"plan_token": "", "answers": {"f" * 64: {"choice": "same"}}, "overrides": {}}):      # 21.7: no token, the plan has a row «counted as the same»
         r = send(w, "commit", data, decisions).json()
         assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED", decisions
-        shown = preview(w, data, decisions)      # the preview does not stop: it shows the questions as they are (a warning when an answer is stale)
+        shown = preview(w, data, decisions)      # the preview does not stop: it shows the questions as they are
         assert shown["ok"] is True
     assert active_memberships(w) == before and people(w, "Новиков") == []
-    assert [i["code"] for i in preview(w, data, {"plan_token": "", "answers": {"f" * 64: {"choice": "same"}}, "overrides": {}})["issues"] if i["code"] == "QUESTIONS_CHANGED"] == ["QUESTIONS_CHANGED"]
+    stray = {"plan_token": body["plan_token"], "answers": {"f" * 64: {"choice": "same"}}, "overrides": {}}      # 21.7: the token is the same - the answer to a question the file does not ask any more is ignored
+    assert [i["code"] for i in preview(w, data, stray)["issues"] if i["code"] == "QUESTIONS_CHANGED"] == []      # and the preview does not warn about it
+    r = send(w, "commit", data, stray).json()
+    assert r["ok"] is True and people(w, "Новиков") != [] and r["counts"]["students_new"] == 1
 
 
 def test_f5_the_token_covers_the_list_counted_as_the_same(w):
