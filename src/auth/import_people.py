@@ -491,7 +491,7 @@ class Resolver:
         for st in self.rows:
             if st.kind == Kind.NEW:
                 pools[st.fio].append(st)
-        for fio, rows in pools.items():
+        for fio, rows in self._merged(pools).items():
             anchors: Dict[str, Row] = {}
             for st in rows:
                 hint = st.anchor_hint
@@ -521,6 +521,32 @@ class Resolver:
             for gkey, e in anchor_entity.items():
                 if gkey not in attached and len(e) > 1:      # rows of the same name and the same phone as an anchor that is not asked about: his repeats
                     self._person(e, anchors[gkey])
+
+    @staticmethod
+    def _merged(pools: Dict[str, List[Row]]) -> Dict[str, List[Row]]:
+        """27.1: two sets whose names differ only by extra words (a patronymic, «угли») and that have rows with ONE phone are ONE set: the strict keys of such rows differ, so they stay separate students and are asked in ONE
+        ``file_pair`` question (the same rule as 20.8 against the students of the centre).  A set that is alone keeps its key (and the id of its question)."""
+        keys = sorted(pools)
+        parent = {k: k for k in keys}
+
+        def find(k: str) -> str:
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]
+                k = parent[k]
+            return k
+
+        phones = {k: {r.pk for r in pools[k] if r.pk is not None} for k in keys}
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                if phones[a] & phones[b] and extra_words_only(a, b):
+                    parent[find(b)] = find(a)
+        groups: Dict[str, List[str]] = defaultdict(list)
+        for k in keys:
+            groups[find(k)].append(k)
+        out: Dict[str, List[Row]] = {}
+        for members in groups.values():
+            out[" | ".join(members) if len(members) > 1 else members[0]] = sorted((r for k in members for r in pools[k]), key=lambda r: r.row)
+        return out
 
     @staticmethod
     def _joins_anchor(entity: List[Row], gkey: str) -> bool:
