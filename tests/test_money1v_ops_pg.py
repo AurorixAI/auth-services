@@ -69,6 +69,7 @@ def test_v1_voiding_a_forgiveness_checks_the_debt_the_person_saw_and_a_second_vo
     wid = c.post(f"{API}/org/memberships/{m.id}/writeoffs", json={"amount": 40_000, "reason": "льгота"}).json()["writeoff"]["id"]      # debt 60 000
     stale = c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ошибка", "expected_debt": 100_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["debt"] == 60_000
+    assert stale.json()["detail"]["message"] == f"Сумма изменилась — обновите: было 100{NB}000{NB}сум, сейчас 60{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ошибка", "expected_debt": 60_000}).status_code == 200
     second = c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ещё раз"})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "ALREADY_VOIDED" and second.json()["detail"]["voided_at"]
@@ -88,6 +89,7 @@ def test_v1_a_refund_of_an_advance_that_moved_is_refused_and_a_double_click_writ
     c, h = owner(world), key()
     stale = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 300_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["refundable"] == 367_000
+    assert stale.json()["detail"]["message"] == f"Сумма к возврату изменилась: было 300{NB}000{NB}сум, сейчас 367{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert refunds(world) == []
     body = {"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 367_000}
     assert c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=h).status_code == 201
@@ -104,6 +106,7 @@ def test_v1_voiding_a_refund_checks_the_advance_and_names_the_voider_twice(world
     rid = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ушёл"}).json()["refund"]["id"]
     stale = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 367_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["advance"] == 267_000
+    assert stale.json()["detail"]["message"] == f"Аванс изменился: было 367{NB}000{NB}сум, сейчас 267{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 267_000}).status_code == 200
     second = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ещё раз"})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "ALREADY_VOIDED" and second.json()["detail"]["voided_at"]

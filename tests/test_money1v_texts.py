@@ -7,7 +7,17 @@ NB = " "
 def test_v1_the_stale_sum_says_was_and_now_in_the_words_of_the_dictionary():
     assert tx.stale_text("debt", 100_000, 70_000) == f"Сумма изменилась — обновите: было 100{NB}000{NB}сум, сейчас 70{NB}000{NB}сум"
     assert tx.stale_text("refundable", 344_000, 244_000) == f"Сумма к возврату изменилась: было 344{NB}000{NB}сум, сейчас 244{NB}000{NB}сум"
-    assert tx.stale_text("advance", 0, 5_000).startswith("Аванс изменился: было 0")
+    assert tx.stale_text("advance", 0, 5_000) == f"Аванс изменился: было 0{NB}сум, сейчас 5{NB}000{NB}сум"
+    assert tx.stale_text("debt", 100_000, 0) == f"Сумма изменилась — обновите: было 100{NB}000{NB}сум, сейчас 0{NB}сум"       # «сейчас 0» is NOT the payment window's phrase: the four common places keep their text
+
+
+def test_algo82_the_payment_window_has_its_own_three_phrases_and_no_other_place_gets_them():
+    """ALGO-82 15.1: the words of the window of a payment (kinds ``pay_unpaid`` / ``pay_advance``); every sum with the non-breaking spaces."""
+    assert tx.stale_text("pay_unpaid", 769_000, 469_000) == f"Пока окно было открыто, сумма к оплате изменилась: было 769{NB}000{NB}сум, сейчас 469{NB}000{NB}сум. Проверьте и нажмите «Внести» ещё раз."
+    assert tx.stale_text("pay_unpaid", 769_000, 0) == f"Пока окно было открыто, оплата уже внесена: было 769{NB}000{NB}сум, сейчас платить нечего."
+    assert tx.stale_text("pay_advance", 0, 500_000) == f"Пока окно было открыто, аванс ученика изменился: было 0{NB}сум, сейчас 500{NB}000{NB}сум. Проверьте и нажмите «Внести» ещё раз."
+    assert "Внести" not in tx.stale_text("pay_unpaid", 5, 0)                                  # nothing to pay: no «press again»
+    assert tx.stale_text("pay_advance", 500_000, 0).endswith("нажмите «Внести» ещё раз.")      # the advance phrase has no «0» special case
 
 
 def test_v3_the_borders_of_a_sensible_price_and_its_question():
