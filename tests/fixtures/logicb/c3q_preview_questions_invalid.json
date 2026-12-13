@@ -1,0 +1,197 @@
+{
+  "counts": {
+    "groups_existing": 0,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 0,
+    "students_existing": 1,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 2,
+    "students_skipped": 0,
+    "students_total": 3,
+    "students_unchanged": 1,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "groups_preview": [],
+  "issues": [
+    {
+      "code": "QUESTIONS_INVALID",
+      "field": null,
+      "level": "warning",
+      "message": "Строки 2 и 4 не могут быть одним учеником. Выберите другой вариант",
+      "row": 0,
+      "sheet": "-"
+    }
+  ],
+  "ok": true,
+  "plan_token": "4184054b4f70d43ea57768246399342b5aae4ecc1a0cc1cbfd87eb09d8bd875b",
+  "presumed": [
+    {
+      "full_name": "Ахмедов Тимур",
+      "group": "7-Б",
+      "row": 2,
+      "state_text": "",
+      "student_id": "a69ab69a-8bd6-55cf-a8d1-c8cb6d081e40"
+    }
+  ],
+  "presumed_texts": {
+    "caption": "совпало имя, они уже в этой группе",
+    "note": "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика",
+    "title": "Считаем теми же учениками: 1"
+  },
+  "questions": [
+    {
+      "answered": false,
+      "compare": [
+        {
+          "label": "В центре",
+          "text": "7-Б · телефон не указан · 9 класс · добавлен 01.09.2026"
+        },
+        {
+          "label": "Строка 3",
+          "text": "7-Б · телефона нет"
+        },
+        {
+          "label": "Строка 4",
+          "text": "8-В · телефона нет"
+        }
+      ],
+      "id": "7033a3af4c0eb8a0b64072b8e3f080ee6b75706669188e79c655ae27293af551",
+      "items": [],
+      "kind": "file_pair",
+      "note_lines": {},
+      "options": [],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {},
+      "row_choices": [
+        {
+          "label": "Строка 3",
+          "options": [
+            {
+              "hint": "",
+              "joins_row": 2,
+              "key": "same_as:2",
+              "label": "Тот же, что ученик центра — 7-Б",
+              "partition": null
+            },
+            {
+              "hint": "",
+              "joins_row": null,
+              "key": "other",
+              "label": "Другой ученик",
+              "partition": null
+            }
+          ],
+          "row": 3
+        },
+        {
+          "label": "Строка 4",
+          "options": [
+            {
+              "hint": "",
+              "joins_row": 3,
+              "key": "same_as:3",
+              "label": "Тот же, что в строке 3",
+              "partition": null
+            },
+            {
+              "hint": "",
+              "joins_row": null,
+              "key": "other",
+              "label": "Другой ученик",
+              "partition": null
+            }
+          ],
+          "row": 4
+        }
+      ],
+      "rows": [
+        2,
+        3,
+        4
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "partition": "Ахмедов Тимур — разбейте строки на учеников"
+      },
+      "title": "Ахмедов Тимур указан в файле 3 раза"
+    },
+    {
+      "answered": true,
+      "compare": [],
+      "id": "374ce5046e1cb6370e1527d6e6b577a3820e5dd1af1814c2d5d2a7a29980238b",
+      "items": [
+        {
+          "from_groups": [
+            "7-Б"
+          ],
+          "full_name": "Ахмедов Тимур",
+          "row": 4,
+          "to_group": "8-В"
+        }
+      ],
+      "kind": "identity_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "add",
+          "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "skip",
+          "label": "Да, это они — в группы из файла не добавлять",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "other",
+          "label": "Нет, это другие ученики — создадим новые карточки",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Решить по одному",
+          "partition": null
+        }
+      ],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {},
+      "row_choices": [],
+      "rows": [
+        4
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "add": "Это они — добавим 1 ученика и в группы из файла",
+        "by_one": "Решим по одному",
+        "other": "Другие ученики — создадим 1 новую карточку",
+        "skip": "Это они — в группы из файла не добавляем"
+      },
+      "title": "1 ученик из файла совпал по имени с учеником центра из другой группы"
+    }
+  ],
+  "skipped": [
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 2,
+      "sheet": "Ученики",
+      "student": "Ахмедов Тимур"
+    }
+  ],
+  "students_preview": [],
+  "teachers_preview": []
+}

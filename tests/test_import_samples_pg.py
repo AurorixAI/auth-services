@@ -179,3 +179,26 @@ def test_s10_one_set_of_a_name_with_the_anchor_of_a_group(w):
     check("c3q_preview_file_triple_anchor.json", body, "triple-anchor", students)
     _d, answered = settle(w, data, by_kind(identity_bulk={"choice": "other"}, file_pair={"partition": [[2], [3, 4]]}))
     check("c3q_preview_file_triple_anchor_answered.json", answered, "triple-anchor-answered", students)
+
+
+def test_s11_the_real_refusal_questions_pending_and_questions_invalid(w):
+    """27.7: ``QUESTIONS_PENDING`` is the write with the token of the preview and no answer to a required question (the sample ``c3q_commit_questions_pending.json`` is the write with NO token, ``QUESTIONS_CHANGED``);
+    ``QUESTIONS_INVALID`` is a whole answer of a set that joins two rows that cannot be one student (27.2)."""
+    free = stranger(w, "x", "Свободов", "Фарид", None, None)
+    data = book([], [["Свободов", "Фарид", 9, "+998 90 123 45 67", "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])
+    token = preview(w, data)["plan_token"]
+    pending = send(w, "commit", data, {"plan_token": token, "answers": {}, "overrides": {}}).json()
+    assert pending["ok"] is False and [i["code"] for i in pending["issues"]] == ["QUESTIONS_PENDING"] and pending["counts"]["students_pending"] == 1
+    check("c3q_commit_questions_pending_real.json", pending, "pending-real", [("free", free.id)])
+
+
+def test_s12_questions_invalid(w):
+    data = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "8-В"]])
+    students = [("timur", w.s4.id)]
+    decisions, pv = settle(w, data, by_kind(identity_bulk={"choice": "other"}, file_pair=lambda q: {"partition": [[r] for r in q["rows"]]}))
+    (pair,) = [q for q in pv["questions"] if q["kind"] == "file_pair"]
+    bad = {**decisions, "answers": {**decisions["answers"], pair["id"]: {"partition": [[2, 3, 4]]}}}
+    out = send(w, "commit", data, bad).json()
+    assert out["ok"] is False and [i["code"] for i in out["issues"]] == ["QUESTIONS_INVALID"]
+    check("c3q_commit_questions_invalid.json", out, "invalid", students)
+    check("c3q_preview_questions_invalid.json", preview(w, data, bad), "invalid-preview", students)
