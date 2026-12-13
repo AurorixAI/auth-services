@@ -131,12 +131,12 @@ def test_21_6_the_same_for_a_seat_that_is_taken_and_for_the_archive(w):
 # ------------------------------------------------------------------------------------------------------------------ 21.7: dependent questions and the token
 def test_21_7_a_changed_common_answer_removes_the_dependent_pair_and_its_old_answer_is_ignored_with_the_new_token(w):
     stranger(w, "n", "Назаров", "Шохрух", w.G1, None)      # in 9-А, no phone
-    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "7-Б"]])
+    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "8-В"]])      # 27.4: two rows of ONE group are not both in the common question - two groups
     decisions = {"plan_token": "", "answers": {}, "overrides": {}}
     body = preview(w, data, decisions)
     (bulk,) = body["questions"]
     assert bulk["kind"] == "identity_bulk"
-    decisions["answers"][bulk["id"]] = {"choice": "other"}      # «other students»: the two rows of one name in 7-Б are a pair now
+    decisions["answers"][bulk["id"]] = {"choice": "other"}      # «other students»: the two rows of one name in two groups are a pair now
     body = preview(w, data, decisions)
     (pair,) = [q for q in body["questions"] if q["kind"] == "file_pair"]
     decisions["answers"][pair["id"]] = {"choice": "same"}
@@ -149,7 +149,7 @@ def test_21_7_a_changed_common_answer_removes_the_dependent_pair_and_its_old_ans
     before = len(people(w, "Назаров"))
     cm = send(w, "commit", data, decisions).json()
     assert cm["ok"] is True and cm["counts"]["students_new"] == 0 and len(people(w, "Назаров")) == before
-    assert live_groups(w, "Назаров") == ["7-Б", "9-А"] and pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")]
+    assert live_groups(w, "Назаров") == ["7-Б", "8-В", "9-А"] and cm["skipped"] == []
 
 
 def test_21_7_an_empty_token_stops_a_plan_with_questions_or_presumed_rows_and_not_a_plain_file(w):
