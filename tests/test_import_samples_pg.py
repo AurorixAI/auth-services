@@ -118,3 +118,52 @@ def test_s6_the_write_refuses_by_a_rule_and_by_the_answer(w, monkeypatch):
     out = send(w, "commit", data, decisions).json()
     assert out["ok"] is True
     check("c3q_commit_refused.json", out, "refused", [(f"student-{i}", s.id) for i, s in enumerate(made)])
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.14: the samples the screen still needed
+def test_s7_identity_bulk_by_one_turns_the_rows_into_cards(w):
+    data = book([], [["Каримов", "Алишер", 9, None, "8-В"], ["Юсупов", "Бек", 9, None, "8-В"], ["Орлова", "Дана", 9, None, "8-В"]])
+    _d, picked = settle(w, data, by_kind(identity_bulk={"choice": "by_one"}, identity={"choice": "other"}))      # «Решить по одному», then each card is answered
+    check("c3q_preview_identity_bulk_by_one_answered.json", picked, "identity-bulk-by-one-answered", [("s1", w.s1.id), ("s2", w.s2.id), ("s3", w.s3.id)])
+    decisions = empty()
+    first = preview(w, data, decisions)
+    decisions["answers"][first["questions"][0]["id"]] = {"choice": "by_one"}
+    decisions["plan_token"] = first["plan_token"]
+    check("c3q_preview_identity_bulk_by_one.json", preview(w, data, decisions), "identity-bulk-by-one", [("s1", w.s1.id), ("s2", w.s2.id), ("s3", w.s3.id)])      # the cards are open, nothing answered
+
+
+def test_s8_transferred_today_is_a_card_of_its_own(w):
+    from tests.ops_helpers import client
+    from tests.waiting_lessons import resolve
+
+    resolve(w)
+    moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.s6.id}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
+    assert moved.status_code == 200, moved.text
+    data = book([], [["Каримов", "Азиз", 8, "+998901112200", "8-В"]])
+    body = preview(w, data)
+    assert [q["kind"] for q in body["questions"]] == ["identity"] and body["questions"][0]["question"] == "Сегодня его перевели из «8-В» в «7-Б». Добавить снова в «8-В»?"
+    check("c3q_preview_transferred_today.json", body, "transferred-today", [("aziz", w.s6.id)])
+
+
+def test_s9_a_changed_common_answer_removes_the_dependent_pair_and_the_old_token_is_stopped(w):
+    from tests.test_import_questions_pg import stranger
+
+    nash = stranger(w, "n", "Назаров", "Шохрух", w.G1, None)
+    data = book([], [["Назаров", "Шохрух", 9, None, "7-Б"], ["Назаров", "Шохрух", 9, None, "7-Б"]])
+    students = [("nashokh", nash.id)]
+    decisions = empty()
+    bulk = preview(w, data, decisions)["questions"][0]
+    decisions["answers"][bulk["id"]] = {"choice": "other"}
+    pair = [q for q in preview(w, data, decisions)["questions"] if q["kind"] == "file_pair"][0]
+    decisions["answers"][pair["id"]] = {"choice": "same"}
+    decisions["plan_token"] = preview(w, data, decisions)["plan_token"]
+    old = json.loads(json.dumps(decisions))
+    decisions["answers"][bulk["id"]] = {"choice": "add"}      # the person changed his mind: the pair is not asked any more, its answer stays in the decisions
+    after = preview(w, data, decisions)
+    assert [q["kind"] for q in after["questions"]] == ["identity_bulk"] and not [i for i in after["issues"] if i["code"] == "QUESTIONS_CHANGED"]
+    check("c3q_preview_dependent_pair_removed.json", after, "pair-removed", students)
+    stopped = send(w, "commit", data, {**decisions, "plan_token": old["plan_token"]})      # the answers of now with the token of before the change: it is not the token of the plan now
+    assert stopped.status_code == 200
+    out = stopped.json()
+    assert out["ok"] is False and out["issues"][0]["code"] == "QUESTIONS_CHANGED"
+    check("c3q_commit_questions_changed_after_answer.json", out, "changed-after-answer", students)

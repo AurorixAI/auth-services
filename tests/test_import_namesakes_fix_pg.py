@@ -227,3 +227,38 @@ def test_21_10_the_queries_of_the_preview_do_not_grow_with_the_students_who_left
     transfers of all the stays are ONE query; what is left per student who left today is the 4 reads of ``leave_undo.would_undo`` itself (the rule of the money, not touched here)."""
     few, many = _queries_of_preview_with_leavers_today(w, 3), _queries_of_preview_with_leavers_today(w, 12)
     assert many - few <= 4 * (12 - 3), (few, many)
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.11: the words «обе» only where there are two groups
+def test_21_11_the_second_step_with_two_earlier_groups_and_the_common_question_say_every_group(w):
+    from tests.ops_helpers import client
+
+    from tests.ops_helpers import new_group
+
+    fourth = new_group(w.db, w.org, w.ids, "g4", "Д-4", w.A, [], max_students=10)
+    w.db.commit()
+    x = stranger(w, "x", "Двугруппов", "Фарид", w.G3, None)
+    assert client(w, "admin").post(f"/api/v1/auth/org/groups/{fourth.id}/students/{x.id}", params={"mode": "add"}, json={}).status_code == 200
+    body = preview(w, book([], [["Двугруппов", "Фарид", 9, "+998 90 123 45 67", "7-Б"]]))
+    (q,) = body["questions"]
+    (step,) = q["second_steps"]
+    assert step["question"] == "Он уже ходит в «8-В», «Д-4». Добавить его и в «7-Б»?"
+    assert [o["label"] for o in step["options"]] == ["Да — будет ходить и в «7-Б»; платить будет за каждую группу", "Нет — оставить как есть"]
+    assert "обе" not in q["result_lines"]["same:add"] and "обе" not in q["summary"]["same:add"]
+    stranger(w, "y", "Одногруппов", "Азиз", w.G3, None)
+    bulk = preview(w, book([], [["Одногруппов", "Азиз", 9, None, "7-Б"]]))
+    (b,) = bulk["questions"]
+    assert b["kind"] == "identity_bulk" and b["options"][0]["label"] == "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу"
+    assert not [o for o in b["options"] if "обе" in o["label"]]
+
+
+# ------------------------------------------------------------------------------------------------------------------ 21.12: «the group has no price» = not a single row of its history
+def test_21_12_no_price_is_no_row_at_all_and_a_price_that_starts_later_is_a_price():
+    from datetime import date
+    from uuid import uuid4
+
+    from src.auth.pricing import GroupBook, PriceBooks, group_has_no_price
+
+    bare, later, free, old = uuid4(), uuid4(), uuid4(), uuid4()
+    books = PriceBooks({later: GroupBook([(date(2099, 1, 1), 500_000)]), free: GroupBook([(date(2020, 1, 1), 0)]), old: GroupBook([(date(2000, 1, 1), 1), (date(2026, 1, 1), 2)])}, {})
+    assert [group_has_no_price(books, g) for g in (bare, later, free, old)] == [True, False, False, False]

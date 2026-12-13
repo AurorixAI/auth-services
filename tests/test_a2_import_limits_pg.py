@@ -96,7 +96,7 @@ def test_a_normal_school_file_imports_exactly_as_before(owner, world):
     assert p["counts"]["students_skipped"] == 0 and len(p["groups_preview"]) == 7 and len(p["students_preview"]) == 41
     assert world.db.query(Student).filter_by(org_id=world.org.id).count() == 3                                        # a preview writes nothing
 
-    done = post(owner, "commit", data)
+    done = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": p["plan_token"], "answers": {}, "overrides": {}})})      # the token of the preview (21.7)
     assert done.status_code == 200, done.text
     out = done.json()
     assert out["ok"] is True and len(out["created_groups"]) == 7 and out["counts"]["students_enrolled"] == 41 and out["counts"]["students_new"] == 41
@@ -105,7 +105,8 @@ def test_a_normal_school_file_imports_exactly_as_before(owner, world):
     seats = world.db.query(StudentGroup).join(Group, Group.id == StudentGroup.group_id).filter(Group.name.like("Тест-%"), Group.org_id == world.org.id).count()
     assert seats == 41
 
-    again = post(owner, "commit", data).json()                                                                         # a repeat changes nothing
+    token = post(owner, "preview", data).json()["plan_token"]                                                         # the repeat: the screen shows the preview («counted as the same» 41), then writes with its token (21.7)
+    again = owner.post(f"{IMP}/commit", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": __import__("json").dumps({"plan_token": token, "answers": {}, "overrides": {}})}).json()      # a repeat changes nothing
     assert again["ok"] is True and again["counts"]["students_enrolled"] == 0 and again["counts"]["students_unchanged"] == 41
     assert world.db.query(Student).filter_by(org_id=world.org.id).count() == 3 + 41
 

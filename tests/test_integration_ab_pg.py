@@ -333,7 +333,7 @@ def test_import_with_an_opening_balance_obeys_the_seat_rule_of_b_and_writes_the_
     assert pv["ok"], pv
     assert pv["counts"]["openings"] == 2 and pv["counts"]["students_enrolled"] == 2
     assert sorted(s["code"] for s in pv["skipped"]) == ["ALREADY_IN_GROUP", "GROUP_FULL"]
-    done = own.post(f"{API}/org/import/commit", files=files).json()
+    done = own.post(f"{API}/org/import/commit", files=files, data={"decisions": __import__("json").dumps({"plan_token": pv["plan_token"], "answers": {}, "overrides": {}})}).json()      # the token of the preview the screen showed (21.7)
     assert done["ok"] and done["counts"]["openings"] == 2 and done["counts"]["students_enrolled"] == 2
     w.db.expire_all()
     assert w.db.query(Student).filter_by(org_id=w.org.id, last_name="Полный").count() == 0

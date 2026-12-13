@@ -18,10 +18,10 @@
   "credentials": [],
   "issues": [
     {
-      "code": "QUESTIONS_PENDING",
+      "code": "QUESTIONS_CHANGED",
       "field": null,
       "level": "error",
-      "message": "Ответьте на все вопросы по файлу — ничего не записано",
+      "message": "Данные в центре изменились — ответьте ещё раз",
       "row": 0,
       "sheet": "-"
     }

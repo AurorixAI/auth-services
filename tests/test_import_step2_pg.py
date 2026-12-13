@@ -12,7 +12,7 @@ import pytest
 from src.auth import import_ops
 from src.models.auth import GroupPrice, Student, StudentGroup
 
-from tests.import_q_helpers import OTHER, SAME, SAME_SKIP, both_q, by_kind
+from tests.import_q_helpers import OTHER, SAME, SAME_SKIP, both_q, by_kind, preview, send
 from tests.ops_helpers import new_group, new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
     active_memberships, book, build_d0, clock, client, counted, in_group, needs_pg, pairs, pg_session, post, students_of, w,
@@ -295,7 +295,8 @@ def test_s2_a_failed_row_is_counted_as_failed_and_the_counters_add_up(w, monkeyp
 
     monkeypatch.setattr(AuthService, "add_student_to_group", boom_for_one)
     rows = [["Хороший", "Ученик", 7, None, "7-Б"], ["Сбойный", "Ученик", 7, None, "7-Б"], ["Каримов", "Алишер", 9, None, "9-А"], ["Тот", "Же", 7, "+998 90 000 11 22", "7-Б"], ["Тот", "Же", 7, "+998 90 000 11 22", "7-Б"]]
-    cm = post(w, "commit", book([], rows)).json()
+    token = preview(w, book([], rows))["plan_token"]      # the token of the preview the screen showed (21.7)
+    cm = send(w, "commit", book([], rows), {"plan_token": token, "answers": {}, "overrides": {}}).json()
     c = cm["counts"]
     assert (c["students_total"], c["students_enrolled"], c["students_unchanged"], c["students_skipped"], c["students_failed"]) == (5, 2, 1, 2, 1)
     kinds = {s["code"]: (s["kind"], s["reason"]) for s in cm["skipped"]}

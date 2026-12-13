@@ -1,0 +1,124 @@
+{
+  "counts": {
+    "groups_existing": 0,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 1,
+    "students_existing": 2,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 0,
+    "students_skipped": 1,
+    "students_total": 2,
+    "students_unchanged": 0,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "groups_preview": [],
+  "issues": [
+    {
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "7-Б: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
+    }
+  ],
+  "ok": true,
+  "plan_token": "7518fcb46d25964f769a0732f0d8e9815c00b56efd257b75e74c0552a03f40a7",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [
+    {
+      "answered": true,
+      "compare": [],
+      "id": "747a27cb90560c826858f7806ed41b026dca9115cb89892612eedd90322ed7ee",
+      "items": [
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Назаров Шохрух",
+          "row": 2,
+          "to_group": "7-Б"
+        },
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Назаров Шохрух",
+          "row": 3,
+          "to_group": "7-Б"
+        }
+      ],
+      "kind": "identity_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "add",
+          "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "skip",
+          "label": "Да, это они — в группы из файла не добавлять",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "other",
+          "label": "Нет, это другие ученики — создадим новые карточки",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Решить по одному",
+          "partition": null
+        }
+      ],
+      "question": "Это одни и те же ученики?",
+      "result_lines": {},
+      "row_choices": [],
+      "rows": [
+        2,
+        3
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "add": "Это они — добавим 2 ученика и в группы из файла",
+        "by_one": "Решим по одному",
+        "other": "Другие ученики — создадим 2 новые карточки",
+        "skip": "Это они — в группы из файла не добавляем"
+      },
+      "title": "2 ученика из файла совпали по имени с учениками центра из других групп"
+    }
+  ],
+  "skipped": [
+    {
+      "code": "DUPLICATE_IN_FILE",
+      "group": "7-Б",
+      "kind": "refused",
+      "message": "Строка повторяется в файле",
+      "reason": "строка повторяется в файле",
+      "row": 3,
+      "sheet": "Ученики",
+      "student": "Назаров Шохрух"
+    }
+  ],
+  "students_preview": [
+    {
+      "action": "existing",
+      "class_level": 9,
+      "group": "7-Б",
+      "name": "Назаров Шохрух",
+      "phone": null
+    }
+  ],
+  "teachers_preview": []
+}

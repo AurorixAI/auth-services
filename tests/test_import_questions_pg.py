@@ -268,7 +268,7 @@ def test_d1_identity_bulk_is_one_question_with_four_answers_and_each_works(w):
     (q,) = body["questions"]
     assert q["kind"] == "identity_bulk" and q["rows"] == [2, 3] and q["title"] == "2 ученика из файла совпали по имени с учениками центра из других групп"
     assert q["question"] == "Это одни и те же ученики?" and [o["label"] for o in q["options"]] == [
-        "Да, это они — будут ходить в обе группы и платить за обе", "Да, это они — в группы из файла не добавлять", "Нет, это другие ученики — создадим новые карточки", "Решить по одному"]
+        "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу", "Да, это они — в группы из файла не добавлять", "Нет, это другие ученики — создадим новые карточки", "Решить по одному"]
     assert [(i["row"], i["full_name"], i["from_groups"], i["to_group"]) for i in q["items"]] == [(2, "Каримов Алишер", ["9-А"], "8-В"), (3, "Юсупов Бек", ["9-А"], "8-В")]
     assert body["counts"]["students_pending"] == 2 and body["counts"]["students_enrolled"] == 1      # the new one of row 4 does not wait
     pv, cm, _ = both_q(w, data, by_kind(identity_bulk={"choice": "add"}))

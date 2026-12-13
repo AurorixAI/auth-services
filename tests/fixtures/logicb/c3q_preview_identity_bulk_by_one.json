@@ -1,0 +1,318 @@
+{
+  "counts": {
+    "groups_existing": 0,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 0,
+    "students_existing": 0,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 3,
+    "students_skipped": 0,
+    "students_total": 3,
+    "students_unchanged": 0,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "groups_preview": [],
+  "issues": [],
+  "ok": true,
+  "plan_token": "116b2cd95392e79753486d11ba05ae05a2c7a54787212496f33e982e91b135a2",
+  "presumed": [],
+  "presumed_texts": null,
+  "questions": [
+    {
+      "answered": false,
+      "compare": [
+        {
+          "label": "В файле",
+          "text": "8-В · телефон не указан · 9 класс"
+        },
+        {
+          "label": "В центре",
+          "text": "9-А · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "id": "112610277df4087fea5852d257a31d87ec26483a414a287ab99cdf17cdbaf903",
+      "items": [],
+      "kind": "identity",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "same",
+          "label": "Да, это он",
+          "partition": null
+        },
+        {
+          "hint": "Создадим для него новую карточку",
+          "key": "other",
+          "label": "Нет, это другой ученик",
+          "partition": null
+        }
+      ],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {
+        "other": "Создадим новую карточку",
+        "same:add": "Добавим его и в «8-В». В «9-А» он остаётся, оплата пойдёт в обеих группах",
+        "same:skip": "Оставим его только в «9-А». Строку пропустим"
+      },
+      "row_choices": [],
+      "rows": [
+        2
+      ],
+      "second_steps": [
+        {
+          "after": [
+            "same"
+          ],
+          "options": [
+            {
+              "hint": "",
+              "key": "add",
+              "label": "Да — будет ходить в обе группы и платить за обе",
+              "partition": null
+            },
+            {
+              "hint": "",
+              "key": "skip",
+              "label": "Нет — оставить только в «9-А»",
+              "partition": null
+            }
+          ],
+          "question": "Он уже ходит в «9-А». Добавить его и в «8-В»?"
+        }
+      ],
+      "state_text": "",
+      "subtitle": "строка 2",
+      "summary": {
+        "other": "Каримов Алишер — другой ученик, создадим новую карточку",
+        "same:add": "Каримов Алишер — это он, будет ходить в обе группы",
+        "same:skip": "Каримов Алишер — это он, оставим только в «9-А»"
+      },
+      "title": "Каримов Алишер"
+    },
+    {
+      "answered": true,
+      "compare": [],
+      "id": "07138dc4c19f48a22fad8eb31d9fd7bbad67c3c1cf1fa7af2f7f23ff694be95b",
+      "items": [
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Каримов Алишер",
+          "row": 2,
+          "to_group": "8-В"
+        },
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Юсупов Бек",
+          "row": 3,
+          "to_group": "8-В"
+        },
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Орлова Дана",
+          "row": 4,
+          "to_group": "8-В"
+        }
+      ],
+      "kind": "identity_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "add",
+          "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "skip",
+          "label": "Да, это они — в группы из файла не добавлять",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "other",
+          "label": "Нет, это другие ученики — создадим новые карточки",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Решить по одному",
+          "partition": null
+        }
+      ],
+      "question": "Это одни и те же ученики?",
+      "result_lines": {},
+      "row_choices": [],
+      "rows": [
+        2,
+        3,
+        4
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "add": "Это они — добавим 3 ученика и в группы из файла",
+        "by_one": "Решим по одному",
+        "other": "Другие ученики — создадим 3 новые карточки",
+        "skip": "Это они — в группы из файла не добавляем"
+      },
+      "title": "3 ученика из файла совпали по имени с учениками центра из других групп"
+    },
+    {
+      "answered": false,
+      "compare": [
+        {
+          "label": "В файле",
+          "text": "8-В · телефон не указан · 9 класс"
+        },
+        {
+          "label": "В центре",
+          "text": "9-А · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "id": "efff7cdc0677714d5e5980b85809d9bf9d89b8925786c803dfa0233ecddc5135",
+      "items": [],
+      "kind": "identity",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "same",
+          "label": "Да, это он",
+          "partition": null
+        },
+        {
+          "hint": "Создадим для него новую карточку",
+          "key": "other",
+          "label": "Нет, это другой ученик",
+          "partition": null
+        }
+      ],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {
+        "other": "Создадим новую карточку",
+        "same:add": "Добавим его и в «8-В». В «9-А» он остаётся, оплата пойдёт в обеих группах",
+        "same:skip": "Оставим его только в «9-А». Строку пропустим"
+      },
+      "row_choices": [],
+      "rows": [
+        3
+      ],
+      "second_steps": [
+        {
+          "after": [
+            "same"
+          ],
+          "options": [
+            {
+              "hint": "",
+              "key": "add",
+              "label": "Да — будет ходить в обе группы и платить за обе",
+              "partition": null
+            },
+            {
+              "hint": "",
+              "key": "skip",
+              "label": "Нет — оставить только в «9-А»",
+              "partition": null
+            }
+          ],
+          "question": "Он уже ходит в «9-А». Добавить его и в «8-В»?"
+        }
+      ],
+      "state_text": "",
+      "subtitle": "строка 3",
+      "summary": {
+        "other": "Юсупов Бек — другой ученик, создадим новую карточку",
+        "same:add": "Юсупов Бек — это он, будет ходить в обе группы",
+        "same:skip": "Юсупов Бек — это он, оставим только в «9-А»"
+      },
+      "title": "Юсупов Бек"
+    },
+    {
+      "answered": false,
+      "compare": [
+        {
+          "label": "В файле",
+          "text": "8-В · телефон не указан · 9 класс"
+        },
+        {
+          "label": "В центре",
+          "text": "9-А · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "id": "7e9d7f7781a0f8cade384176925d3eb22064d9de8e62a4039daaf0b9338498c0",
+      "items": [],
+      "kind": "identity",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "same",
+          "label": "Да, это он",
+          "partition": null
+        },
+        {
+          "hint": "Создадим для него новую карточку",
+          "key": "other",
+          "label": "Нет, это другой ученик",
+          "partition": null
+        }
+      ],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {
+        "other": "Создадим новую карточку",
+        "same:add": "Добавим его и в «8-В». В «9-А» он остаётся, оплата пойдёт в обеих группах",
+        "same:skip": "Оставим его только в «9-А». Строку пропустим"
+      },
+      "row_choices": [],
+      "rows": [
+        4
+      ],
+      "second_steps": [
+        {
+          "after": [
+            "same"
+          ],
+          "options": [
+            {
+              "hint": "",
+              "key": "add",
+              "label": "Да — будет ходить в обе группы и платить за обе",
+              "partition": null
+            },
+            {
+              "hint": "",
+              "key": "skip",
+              "label": "Нет — оставить только в «9-А»",
+              "partition": null
+            }
+          ],
+          "question": "Он уже ходит в «9-А». Добавить его и в «8-В»?"
+        }
+      ],
+      "state_text": "",
+      "subtitle": "строка 4",
+      "summary": {
+        "other": "Орлова Дана — другой ученик, создадим новую карточку",
+        "same:add": "Орлова Дана — это он, будет ходить в обе группы",
+        "same:skip": "Орлова Дана — это он, оставим только в «9-А»"
+      },
+      "title": "Орлова Дана"
+    }
+  ],
+  "skipped": [],
+  "students_preview": [],
+  "teachers_preview": []
+}

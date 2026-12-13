@@ -281,7 +281,7 @@ SKIPS = [
 DECLINED_6 = skipped(6, "SECOND_GROUP_DECLINED", "Ученик уже ходит в «9-А» — вы решили не добавлять его в «6-Д»", "Иванов Иван", "6-Д", "refused", "вы решили не добавлять: уже ходит в «9-А»")
 C3_QUESTION = {      # «Иванов Иван» of 9-А (no phone) is in the file with no phone for 6-Д (a group the file creates): ONE common question (20.5 б); ``id`` and ``plan_token`` are those of the run (the test puts them in)
     "id": "QUESTION_ID", "kind": "identity_bulk", "rows": [6], "title": "1 ученик из файла совпал по имени с учеником центра из другой группы", "subtitle": "", "question": "Это один и тот же ученик?",
-    "compare": [], "options": [{"key": "add", "label": "Да, это они — будут ходить в обе группы и платить за обе", "hint": "", "partition": None},
+    "compare": [], "options": [{"key": "add", "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу", "hint": "", "partition": None},
                                 {"key": "skip", "label": "Да, это они — в группы из файла не добавлять", "hint": "", "partition": None},
                                 {"key": "other", "label": "Нет, это другие ученики — создадим новые карточки", "hint": "", "partition": None},
                                 {"key": "by_one", "label": "Решить по одному", "hint": "", "partition": None}],
@@ -342,12 +342,12 @@ for _path in sorted(OUT.glob("c3q_*.json")):
     put(_path.name, "ImportCommitResponseB" if "commit" in _path.name else "ImportPreviewResponseB", json.loads(_path.read_text(encoding="utf-8")))
 
 # ================================================================================================ chain 3r (ALGO-80 step 4: «Новый ученик», SPEC 17)
-MATCH_ONE = {"student_id": uid("sample-match-1"), "full_name": "Джамшид Каримов", "groups": ["Математика 8"], "archived_group": None, "phone": None, "class_level": 8,
+MATCH_ONE = {"student_id": uid("sample-match-1"), "full_name": "Каримов Джамшид", "groups": ["Математика 8"], "archived_group": None, "phone": None, "class_level": 8,
              "created_on": "2026-09-12", "archived": False, "phone_match": False}
 MATCH_EXACT = {**MATCH_ONE, "phone": "+998\u00a090\u00a0123\u00a045\u00a067", "phone_match": True}
 put("c3r_matches_name_only.json", "StudentMatchesOut", {"candidates": [MATCH_ONE], "exact": False, "phone_shared": []})                                          # frame r1a
 put("c3r_matches_exact.json", "StudentMatchesOut", {"candidates": [MATCH_EXACT], "exact": True, "phone_shared": []})                                              # frame r1b
-put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Лола Каримова", "groups": ["Математика 5"]}]})   # frame r1c
+put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Каримова Лола", "groups": ["Математика 5"]}]})   # frame r1c
 put("c3r_matches_none.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": []})
 put("x_student_name_match.json", "-", error(409, "STUDENT_NAME_MATCH", "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик",
                                             candidates=[MATCH_ONE], exact=False))
