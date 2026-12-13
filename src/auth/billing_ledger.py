@@ -342,6 +342,10 @@ class Segment:
     holds: Optional[Callable[[str], bool]] = field(default=None, repr=False, compare=False)
     # LEDGER-FREEZE В2: the lessons of a period of its composition (``M``), asked LAZILY: the price of a lesson of «Новые уроки» = ``round_1000(the full price of the period / M)``
     series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
+    # ALGO-72 Б2 / В1: the NOMINAL first day of a period - the first day of the student's participation in it BEFORE a pause moved the first billable day (``days[0]``): a cell of the common month - the first day he is in the cell
+    # (``fixed_day_cells``), a personal period - the first day of the stay for the first period of a piece (``payment_date_chain`` starts after the pause) and the start of the period for the next ones; ``None`` = not a period
+    # that a pause can shift (a package, the opening debt, «Новые уроки»).  It decides only the floor of «можно вернуть» (``_pause_floor``), never a charge.
+    nominal_first: Optional[date] = field(default=None, repr=False)
     # LEDGER-FREEZE В2 (kind ``series``): the day the students' decision «платно» was made - the term of payment runs from it; ``of_period``: the id of the period the piece belongs to
     decided_on: Optional[date] = None
     decided_at: Optional[datetime] = None      # the MOMENT of that decision (the first lesson of the piece may be days later): the forgiveness rule reads the piece as going from here (``_slots_of``)
@@ -800,7 +804,7 @@ class _Gen:
 
     def segment(
         self, chain: int, start: date, end: date, days: List[date], nominal: int, *, by_lessons: bool, cell: Optional[tuple],
-        nominal_days: Optional[List[date]] = None, slot: Optional[tuple] = None, leave_day: Optional[date] = None,
+        nominal_days: Optional[List[date]] = None, slot: Optional[tuple] = None, leave_day: Optional[date] = None, nominal_first: Optional[date] = None,
     ) -> Segment:
         """The charge of one period; ``nominal`` = days of the whole period, ``by_lessons`` = fixed billing day.  ``nominal_days`` (PAY-TAILS А6.1): the days the student WOULD have in
         the period without the cut of a leaving / a transfer / a pause - the same formula over them gives ``nominal_amount``.  ``leave_day`` (TRANSFER-PRORATION А2): the day a leaving or a transfer ended the stay inside a personal period - the part is then the
@@ -828,7 +832,7 @@ class _Gen:
             return sum(1 for d, _ in comp.pattern(min(whole), max(whole), True) if d in inside) if whole else 0
 
         common = dict(id=seg_id, kind="period", period_start=start, period_end=end, days=tuple(days),
-                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, contract=contract, holds=comp.holds if comp is not None else None,
+                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, nominal_first=nominal_first, contract=contract, holds=comp.holds if comp is not None else None,
                       series_m=whole_lessons if comp is not None else None)
         if price.amount is None:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, unpriced=True, **common)
@@ -957,7 +961,8 @@ class _Gen:
                             self.flags.add(F_HORIZON)
                         break
                 future += 1
-            seg = self.segment(chain, start, end, days, length, by_lessons=False, cell=None, nominal_days=whole_days, slot=("p", piece or lo, k), leave_day=hi if leaving else None)
+            seg = self.segment(chain, start, end, days, length, by_lessons=False, cell=None, nominal_days=whole_days, slot=("p", piece or lo, k), leave_day=hi if leaving else None,
+                               nominal_first=(piece or lo) if k == 0 else start)           # ALGO-72 В1: the chain starts AFTER the pause of the first day (``lo`` = ``_first_unpaused``): the first period's nominal day is the day of the stay
             if seg.unpriced:  # nothing is charged for it, it neither covers nor blocks; the next period is tried
                 self.unpriced_from = self.unpriced_from or start
                 if seg.begun:
@@ -999,7 +1004,7 @@ class _Gen:
             begins = [max(lo, cell_start) for lo, hi in spans if lo <= end and (hi is None or hi >= cell_start)]
             nominal_first = min([own[0], *begins]) if own else cell_start
             seg = self.segment(chain, cell_start, end, own, (end - cell_start).days + 1,
-                               by_lessons=True, cell=(cell_start, end), nominal_days=_day_range(nominal_first, end), slot=("c", cell_start))
+                               by_lessons=True, cell=(cell_start, end), nominal_days=_day_range(nominal_first, end), slot=("c", cell_start), nominal_first=nominal_first)
             if seg.unpriced:
                 self.unpriced_from = self.unpriced_from or cell_start
                 if seg.begun:
@@ -1905,6 +1910,22 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
     return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)
 
 
+def _pause_floor(segments: Sequence[Segment], inp: LedgerInput, today: date) -> int:
+    """ALGO-72 Б2 / В1 («пол возврата»): the sum of the periods that have NOT begun only because a pause of this stay moved their first billable day, while their NOMINAL first day has come (``nominal_first <= today``) and EVERY day
+    from it up to the first billable day is a day of a pause.  Their CURRENT sums count (the lessons a pause really took out of the price stay returnable).  A shift for another reason (the day another group was left, «Оплата с»,
+    the start of the accounting) has no pause on those days and adds nothing; packages (``nominal_first`` None) are not touched.  ``charged``, ``debt``, ``advance`` and the statement do not read it: only «можно вернуть» does."""
+    pauses = _merge_pauses(inp.pauses)
+    if not pauses:
+        return 0
+    floor = 0
+    for s in segments:
+        if s.begun or s.kind != "period" or s.nominal_first is None or not s.days or s.nominal_first > today or s.nominal_first >= s.days[0]:
+            continue
+        if all(_is_paused(pauses, day) for day in _day_range(s.nominal_first, s.days[0] - timedelta(days=1))):
+            floor += s.amount
+    return floor
+
+
 def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     today = inp.today
     flags: set = set()
@@ -2030,7 +2051,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     covering = money_net + recalculated + written_off            # what covers the charges: money, deductions, the forgiveness that was USED
     debt = max(0, charged - covering)
     advance = max(0, covering - charged)
-    refundable = advance                                         # Р4: an advance is money only (the check below, not a second number)
+    refundable = max(0, advance - _pause_floor(segments, inp, today))     # Р4: an advance is money only; ALGO-72 Б2: less the periods that a PAUSE alone keeps from «begun» (the floor)
     if advance > money_net:
         flags.add(F_ADVANCE_EXCEEDS_MONEY)
     past_debt = min(sum(s.unpaid for s in begun if s.ended), debt)

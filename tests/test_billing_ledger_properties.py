@@ -168,7 +168,12 @@ def test_invariants_hold_on_random_accounts(chunk, logic_a):
                 # a partial day is less than the price of the next day (a unit of rounding apart)
                 assert s.partial_credit <= (s.amount + len(s.cells) - 1) // len(s.cells) + 1 or s.kind == "package", (ctx, s.id)
         # I6
-        assert l.refundable == l.advance, ctx                                   # PAY-TAILS Р4 / И1: an advance is money only - one number
+        # PAY-TAILS Р4 / И1: an advance is money only.  ALGO-72 Б2 (the floor of a pause): «можно вернуть» is the advance less the periods a PAUSE alone kept from «begun» - never more than the advance, never less than 0,
+        # at most the sum of the periods that have not begun, and exactly the advance when the account has no pause at all
+        assert 0 <= l.refundable <= l.advance, ctx
+        assert l.advance - l.refundable <= sum(s.amount for s in l.segments if not s.begun and s.kind == "period"), ctx
+        if not inp.pauses:
+            assert l.refundable == l.advance, ctx
         money_net = sum(v for k, v in l.net_money.items() if next(c.kind for c in inp.credits if c.id == k) != bl.WRITEOFF)
         assert l.advance <= money_net and bl.F_ADVANCE_EXCEEDS_MONEY not in l.flags, ctx
         for c in inp.credits:                                                   # И2: the used forgiveness is at most what was entered, and at most what the periods hold

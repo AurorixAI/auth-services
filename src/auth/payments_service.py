@@ -1008,7 +1008,7 @@ class PaymentService:
                     last_payment=self._payment_out(payment, users, None, files, l) if payment else None,
                     unpaid=l.debt, advance=l.advance,
                     partial_credit=l.partial_credit, price_missing=bl.F_PRICE_MISSING in l.flags,
-                    lessons_unpaid=l.lessons.unpaid if l.lessons else 0, refundable=l.refundable,
+                    lessons_unpaid=l.lessons.unpaid if l.lessons else 0, refundable=l.refundable, refundable_text=tx.refundable_note(l.advance, l.refundable),
                     writeoff_allowed=l.debt > 0,
                     paused=self._paused_range(e), opening=self._opening_brief(e),
                     price_ends_on_leave=bool(e.membership.is_active and e.price.source == pricing.SOURCE_OVERRIDE and e.price.amount is not None),

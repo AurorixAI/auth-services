@@ -605,7 +605,7 @@ class PaymentsReports:
                 group_id=str(e.group.id), group_name=e.group.name, teacher_id=str(e.group.teacher_id) if e.group.teacher_id else None,
                 teacher_name=_person(e.teacher), is_active=bool(e.membership.is_active),
                 student_archived=e.student.status == "archived", status=pv.unpaid_status(e), paid_until=l.status.paid_until,
-                unpaid=l.debt, advance=l.advance, refundable=l.refundable, **pv.unpaid_fields(e, today)))
+                unpaid=l.debt, advance=l.advance, refundable=l.refundable, refundable_text=tx.refundable_note(l.advance, l.refundable), **pv.unpaid_fields(e, today)))
         return BalancesPage(items=rows, total=len(picked), limit=limit, offset=offset,
                             debt_total=sum(e.due.debt_amount for e in picked) if kind == pv.BUCKET_DEBTORS else 0,
                             due_total=sum(e.due.due_amount for e in picked) if kind == pv.BUCKET_TO_PAY else 0)

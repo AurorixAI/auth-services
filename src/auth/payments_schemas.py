@@ -417,7 +417,9 @@ class MembershipPaymentRow(UnpaidFields):
     partial_credit: int = 0
     price_missing: bool = False
     lessons_unpaid: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число")
+    # ALGO-72 В2: the words of the server at «Можно вернуть» when advance > 0 and refundable = 0 («Период уже идёт: пауза только сдвинула первый день. Вернуть нечего.»); null = no words (the numbers speak)
+    refundable_text: Optional[str] = None
     writeoff_allowed: bool = False
     # LOGIC-A.  ``paused``: today lies inside a live pause (status ``paused``); ``opening``: the live "opening balance" of
     # the membership; ``price_ends_on_leave``: the individual price of the membership was ended by a departure.
@@ -1432,7 +1434,8 @@ class BalanceRow(UnpaidFields, PayModel):
     paid_until: Optional[date_type] = None
     unpaid: int = 0               # everything unpaid (``debt_amount + due_amount``)
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)")
+    refundable_text: Optional[str] = None      # ALGO-72 В2: the words at «Можно вернуть» when advance > 0 and refundable = 0 (null = none)
 
 
 class BalancesPage(PayModel):
@@ -1476,7 +1479,7 @@ class AccountingStartImpact(PayModel):
     debt_delta: int = 0
     memberships_with_changed_advance: int = 0
     advance_delta: int = 0
-    refundable_delta: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable_delta: int = Field(0, description="Изменение суммы «можно вернуть» (сумма по затронутым участиям: после − до)")
     openings_to_review: int = 0  # OPENING-BULK: openings whose «оплачено до» is before the day preceding the new start (kept as they are; review them)
 
 
@@ -1530,7 +1533,7 @@ class FreshBalance(PayModel):
     membership_id: str
     debt: int = 0
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)")
 
 
 class PriceBlockedStudent(PayModel):
@@ -1550,8 +1553,8 @@ class ImpactMoney(PayModel):
     charged_delta: int = 0
     recalc_delta: int = Field(0, description="Б11.51 С3': перерасчёт за уроки, отменённые центром: «после» − «до»")
     forgiven_delta: int = Field(0, description="Б11.51 С3': использованное прощение: «после» − «до»")
-    refundable_before: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
-    refundable_after: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable_before: int = Field(0, description="«Можно вернуть» до действия (не больше advance_before)")
+    refundable_after: int = Field(0, description="«Можно вернуть» после действия (не больше advance_after)")
 
 
 class PausedRange(BaseModel):
@@ -1744,7 +1747,7 @@ class LeaveMoney(PayModel):
     due_until: Optional[date_type] = None
     becomes_debt: int = 0                      # the part that is «к оплате» now and the action turns into a debt
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса уйдёт возвратом при уходе (не больше advance; уход закрывает участие сегодня — пауза первого дня пола не даёт, число равно advance)")
     paid_until: Optional[date_type] = None
     charged_after_leave: int = 0
     individual_price_ends: bool = False

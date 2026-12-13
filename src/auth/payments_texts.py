@@ -30,6 +30,15 @@ def money(amount: int) -> str:
     return num(amount) + NBSP + "сум"
 
 
+# ALGO-72 Б2 В2: the words at «Можно вернуть» when there is an advance and nothing of it can be given back: the period is already running (the NOMINAL first day has come), a pause only moved its first billable day
+REFUNDABLE_NOTHING_PAUSE = "Период уже идёт: пауза только сдвинула первый день. Вернуть нечего."
+
+
+def refundable_note(advance: int, refundable: int) -> Optional[str]:
+    """ALGO-72 В2: ``refundable_text`` of a row - the sentence only when the advance exists and none of it can be returned (the floor of a pause, ``billing_ledger._pause_floor``); otherwise ``None`` (the numbers speak)."""
+    return REFUNDABLE_NOTHING_PAUSE if advance > 0 and refundable <= 0 else None
+
+
 def refunded_total_text(total: int, from_earlier: int) -> str:
     """R-В Д3: ``Всего возвращено за период: 140 000 сум (из них 50 000 — из денег прошлых периодов)``; the bracket only when the refunds took older money too."""
     text = f"Всего возвращено за период: {money(total)}"
