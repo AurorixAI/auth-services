@@ -340,6 +340,11 @@ class Resolver:
         return lead is st
 
     @staticmethod
+    def first_in_group(r: Row) -> bool:
+        """The rows of one class of rule 2 in ONE group are one row of that group (the first of them)."""
+        return len(r.mates) <= 1 or next(m for m in r.mates if m.gkey == r.gkey) is r
+
+    @staticmethod
     def offerable(r: Row) -> bool:
         """38.1 (а): a row that holds a default is offered to the other rows as «Тот же, что строка N» only when it has exactly ONE compatible student."""
         return r.default is None or r.ncompat == 1
@@ -349,7 +354,7 @@ class Resolver:
         if st.group is None:
             return False
         sims = [s for s in st.link_students if s.status != "archived" and self.in_group(s, st) and self.compatible(st, s)]
-        near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or similar(st.fio, st.pk, r.fio, r.pk)) and self.leads(r)]
+        near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or similar(st.fio, st.pk, r.fio, r.pk)) and self.first_in_group(r)]
         return bool(sims) and len(near) > len(sims)
 
     def _prepare(self) -> None:
