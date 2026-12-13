@@ -327,9 +327,9 @@ class Resolver:
             st.card_cands = live or st.cands
             self._card(st)
         rows_by_no = {str(st.row): st for st in self.rows}
-        for key in self.overrides:      # 20.4: a switch of a row that is not in the list «counted as the same» is a stale state
-            row = rows_by_no.get(key)
-            if row is None or row.presumed_student is None:
+        for key in self.overrides:      # 20.4 / 26.2: a switch of a row that is not in the file or has no candidate of its name is a stale state; a row that has a candidate but is not «counted as the same» NOW
+            row = rows_by_no.get(key)      # (the person gave the neighbour row back) simply does not apply: the plan goes on, the answer is not lost
+            if row is None or not row.cands:
                 self.out.stale = True
 
     def _card_id(self, st: Row, cands: List[Student]) -> str:
