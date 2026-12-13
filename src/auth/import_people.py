@@ -283,6 +283,7 @@ class Resolver:
         consumed: Dict[Any, Set[Any]] = defaultdict(set)      # group id -> students taken by a row of the file («the same», confirmed)
         owner: Dict[Tuple[Any, Any], Row] = {}      # (group id, student id) -> the row that took him: the ANCHOR of a later or an earlier row of the same name (21.2)
         unsure: List[Row] = []
+        bulk_taken: Set[Tuple[Any, Any]] = set()      # (student, group) of the rows already in the common question «are they the same?»
         for st in self.rows:
             if not st.cands:
                 st.kind = Kind.NEW
@@ -327,6 +328,11 @@ class Resolver:
             if st.pk is None and len(st.cands) == 1 and live and phone_key(live[0].student_phone) is None and self.others_of(live[0], st) \
                     and self.return_kind(live[0], st)[0] != "transferred_today":      # 20.5 з: moved out of this group today - a card of his own, not the common question
                 st.card_cands = live
+                if st.group is not None and (live[0].id, st.group.id) in bulk_taken:      # 27.4: the SECOND row of the name of one group is never a member of the common question («Да, это они» would make it a repeat the person did not see): a card of its own
+                    self._card(st)
+                    continue
+                if st.group is not None:
+                    bulk_taken.add((live[0].id, st.group.id))
                 self._identity_bulk_member(st)
                 continue
             st.card_cands = live or st.cands
