@@ -2,6 +2,8 @@
 of the message (PostgreSQL)."""
 import uuid
 
+from collections import defaultdict
+
 import pytest
 
 from src.auth import import_ops, ops_rules as R
@@ -29,8 +31,9 @@ def new_loose_student(w, name="Новый"):
 
 def enrol_with(w, error):
     student = new_loose_student(w)
-    item = {"existing": student, "group_name": w.group.name, "row": 2}
-    return import_ops._enrol(w.db, Refusing(error), w.org.id, w.admin.id, item, w.group.id)
+    item = {"existing": student, "group_name": w.group.name, "row": 2, "mode": "transfer", "base": [], "person": None}
+    state = {"created": {}, "added": defaultdict(set)}
+    return import_ops._enrol(w.db, Refusing(error), w.org.id, w.admin.id, "admin", item, w.group.id, state, True)
 
 
 def test_the_import_knows_a_full_group_by_its_type(world):

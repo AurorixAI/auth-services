@@ -298,8 +298,9 @@ def test_an_existing_student_and_group_are_still_recognised(owner, world):
          ["Один", "Раз", 5, None, "новая-1", None], ["Два", "Раза", 5, None, "НОВАЯ-1", None]],
     )
     p = post(owner, "preview", data).json()
-    assert p["counts"]["groups_existing"] == 1 and p["counts"]["groups_new"] == 1 and p["counts"]["students_existing"] == 1
-    assert sorted(s["code"] for s in p["skipped"]) == ["GROUP_FULL", "IN_OTHER_GROUP"]                                  # limit 1 in «Новая-1»; Каримова is already in her group
+    assert p["counts"]["groups_existing"] == 1 and p["counts"]["groups_new"] == 1
+    assert [s["code"] for s in p["skipped"]] == ["GROUP_FULL"]                                                           # limit 1 in «Новая-1»: «Один» takes the place, «Два» is refused
+    assert [(q["kind"], q["rows"]) for q in p["questions"]] == [("identity_bulk", [2])] and p["counts"]["students_pending"] == 1    # Каримова is in her group, the same name and no phone: «is it she?» is asked
     assert p["counts"]["students_enrolled"] == 1 and [i["code"] for i in p["issues"]] == ["GROUPS_CREATED_BARE"]      # no error; the one line about the group the file creates
 
 

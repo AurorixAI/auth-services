@@ -1,42 +1,40 @@
 {
   "counts": {
-    "groups_existing": 3,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 18,
+    "students_enrolled": 2,
     "students_existing": 0,
     "students_failed": 0,
-    "students_new": 0,
+    "students_new": 2,
     "students_pending": 0,
-    "students_skipped": 2,
-    "students_total": 24,
-    "students_unchanged": 4,
+    "students_skipped": 1,
+    "students_total": 3,
+    "students_unchanged": 0,
     "teachers_existing": 0,
     "teachers_new": 0
   },
-  "groups_preview": [
+  "groups_preview": [],
+  "issues": [
     {
-      "action": "existing",
-      "class_level": 7,
-      "name": "Математика 7",
-      "teacher_email": ""
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "7-Б: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
     },
     {
-      "action": "existing",
-      "class_level": 8,
-      "name": "Математика 8",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 9,
-      "name": "Физика 9",
-      "teacher_email": ""
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "8-В: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
     }
   ],
-  "issues": [],
   "ok": true,
-  "plan_token": "cf5cc480c476dab942522e9f01f3ef699728cdeb2463145b9bacf86c033e741b",
+  "plan_token": "9fff0250ca918ec4acb6e566db235269f49a2495fc18316c7634c79e3b4b1fc9",
   "presumed": [],
   "presumed_texts": null,
   "questions": [
@@ -48,15 +46,15 @@
           "text": "7-Б · +998 90 123 45 67"
         },
         {
-          "label": "Строка 5",
+          "label": "Строка 3",
           "text": "7-Б · телефона нет"
         },
         {
-          "label": "Строка 9",
-          "text": "8-А · +998 93 111 22 33"
+          "label": "Строка 4",
+          "text": "8-В · +998 93 111 22 33"
         }
       ],
-      "id": "aea96c13c0540a330ad58a15158d323d42c2eeabdbc83a80feea280b5809c02e",
+      "id": "6fa75e0aff047a5c7eea594e40c258801bdd9b7088c771c5318fec9c436eefc6",
       "items": [],
       "kind": "file_pair",
       "note_lines": {},
@@ -65,7 +63,7 @@
       "result_lines": {},
       "row_choices": [
         {
-          "label": "Строка 5",
+          "label": "Строка 3",
           "options": [
             {
               "hint": "",
@@ -82,10 +80,10 @@
               "partition": null
             }
           ],
-          "row": 5
+          "row": 3
         },
         {
-          "label": "Строка 9",
+          "label": "Строка 4",
           "options": [
             {
               "hint": "",
@@ -103,51 +101,56 @@
             },
             {
               "hint": "",
-              "joins_row": 5,
-              "key": "same_as:5",
-              "label": "Тот же, что в строке 5",
+              "joins_row": 3,
+              "key": "same_as:3",
+              "label": "Тот же, что в строке 3",
               "partition": null
             }
           ],
-          "row": 9
+          "row": 4
         }
       ],
       "rows": [
         2,
-        5,
-        9
+        3,
+        4
       ],
       "second_steps": [],
-      "state_text": "Строки 2 и 5 — один ученик, строка 9 — другой: создадим двух учеников",
+      "state_text": "Строки 2 и 3 — один ученик, строка 4 — другой ученик: создадим 2 ученика",
       "subtitle": "",
       "summary": {
-        "partition": "Иванов Иван — строки 2 и 5 — один ученик, строка 9 — другой"
+        "partition": "Иванов Иван — строки 2 и 3 — один ученик, строка 4 — другой ученик"
       },
       "title": "Иванов Иван указан в файле 3 раза"
     }
   ],
   "skipped": [
     {
-      "code": "LESSON_IN_PROGRESS",
-      "group": "Физика 9",
-      "kind": "refused",
-      "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.",
-      "reason": "идёт урок, загрузите файл после урока",
-      "row": 2,
-      "sheet": "Ученики",
-      "student": "Анвар Каримов"
-    },
-    {
       "code": "DUPLICATE_IN_FILE",
       "group": "7-Б",
       "kind": "refused",
       "message": "Строка повторяется в файле",
       "reason": "строка повторяется в файле",
-      "row": 5,
+      "row": 3,
       "sheet": "Ученики",
       "student": "Иванов Иван"
     }
   ],
-  "students_preview": [],
+  "students_preview": [
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "7-Б",
+      "name": "Иванов Иван",
+      "phone": "+998901234567"
+    },
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "8-В",
+      "name": "Иванов Иван",
+      "phone": "+998931112233"
+    }
+  ],
   "teachers_preview": []
 }

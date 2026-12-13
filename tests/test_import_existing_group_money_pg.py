@@ -9,6 +9,7 @@ The numbers by hand (BEFORE the first run).  October 2026: Mondays 5, 12, 19, 26
 * B, 13:00 (the lesson of 21.10 began at 10:00 and is closed): the lessons 23, 26, 28, 30 = 4 of 13: 300 000 * 4 / 13 = 92 307.7, to the thousand = 92 000; ``billing_from`` = 23.10;
   the same cell.
 * C, 09:00 with «оплачено до 25.10»: the first day to pay for is 26.10: the lessons 26, 28, 30 = 3 of 13: 300 000 * 3 / 13 = 69 230.8, to the thousand = 69 000; the same cell."""
+import json
 from datetime import date, datetime
 from io import BytesIO
 
@@ -38,7 +39,15 @@ def import_file(w, rows):
         s.append(row)
     out = BytesIO()
     wb.save(out)
-    r = owner(w).post("/api/v1/auth/org/import/commit", files={"file": ("import.xlsx", out.getvalue(), MIME)})
+    c, files = owner(w), {"file": ("import.xlsx", out.getvalue(), MIME)}
+    decisions = {"plan_token": "", "answers": {}, "overrides": {}}
+    for _round in range(2):      # a namesake in the centre (a student who left and comes back): the answer «yes, it is he» to every question, the way a screen repeats the preview
+        body = c.post("/api/v1/auth/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
+        decisions["plan_token"] = body["plan_token"]
+        for q in body["questions"]:
+            if not q["answered"]:
+                decisions["answers"][q["id"]] = {"choice": "same", "second_step": "add"} if q["kind"] == "identity" else {"choice": "all"}
+    r = c.post("/api/v1/auth/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True and r.json()["counts"]["students_enrolled"] == len(rows), r.text
     return r.json()
 

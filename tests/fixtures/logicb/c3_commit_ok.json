@@ -32,10 +32,70 @@
     }
   ],
   "ok": true,
-  "plan_token": "",
+  "plan_token": "PLAN_TOKEN",
   "presumed": [],
   "presumed_texts": null,
-  "questions": [],
+  "questions": [
+    {
+      "answered": true,
+      "compare": [],
+      "id": "QUESTION_ID",
+      "items": [
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Иванов Иван",
+          "row": 6,
+          "to_group": "6-Д"
+        }
+      ],
+      "kind": "identity_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "add",
+          "label": "Да, это они — будут ходить в обе группы и платить за обе",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "skip",
+          "label": "Да, это они — в группы из файла не добавлять",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "other",
+          "label": "Нет, это другие ученики — создадим новые карточки",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Решить по одному",
+          "partition": null
+        }
+      ],
+      "question": "Это один и тот же ученик?",
+      "result_lines": {},
+      "row_choices": [],
+      "rows": [
+        6
+      ],
+      "second_steps": [],
+      "state_text": "",
+      "subtitle": "",
+      "summary": {
+        "add": "Это они — добавим 1 ученика и в группы из файла",
+        "by_one": "Решим по одному",
+        "other": "Другие ученики — создадим 1 новую карточку",
+        "skip": "Это они — в группы из файла не добавляем"
+      },
+      "title": "1 ученик из файла совпал по имени с учеником центра из другой группы"
+    }
+  ],
   "skipped": [
     {
       "code": "GROUP_FULL",
@@ -58,11 +118,11 @@
       "student": "Султанова Нодира"
     },
     {
-      "code": "IN_OTHER_GROUP",
+      "code": "SECOND_GROUP_DECLINED",
       "group": "6-Д",
       "kind": "refused",
-      "message": "Ученик уже есть в центре и состоит в группе «9-А». Перевод выполните вручную — при переводе переносятся оплаты",
-      "reason": "ученик уже состоит в группе «9-А»; перевод выполните вручную — при переводе переносятся оплаты",
+      "message": "Ученик уже ходит в «9-А» — вы решили не добавлять его в «6-Д»",
+      "reason": "вы решили не добавлять: уже ходит в «9-А»",
       "row": 6,
       "sheet": "Ученики",
       "student": "Иванов Иван"

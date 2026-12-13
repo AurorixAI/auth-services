@@ -1,0 +1,120 @@
+"""ALGO-80 step 4: the SAMPLES of the answers of the import with questions (``tests/fixtures/logicb/c3q_*.json``) come from the REAL server - the screen is built and tested on them.
+
+Each scenario is run through the preview and the write of the product; the answer is cleaned of what changes from run to run (the ids of the questions and of the students, the token: a hash of the bytes of the file and
+of the centre) - they are replaced by stable ones - and must be equal to the file on disk.  ``UPDATE_SAMPLES=1`` rewrites the files; ``scripts/logicb_gen_fixtures.py`` keeps them in the index."""
+import hashlib
+import json
+import os
+import uuid
+from pathlib import Path
+
+import pytest
+
+from tests.import_q_helpers import by_kind, empty, preview, send, settle
+from tests.ops_helpers import new_student  # noqa: F401
+from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
+    book, build_d0, clock, client, needs_pg, pg_session, w,
+)
+from tests.test_import_questions_pg import stranger
+
+pytestmark = needs_pg
+OUT = Path(__file__).resolve().parent / "fixtures" / "logicb"
+NS = uuid.UUID("3d1c7a52-8f0e-4b6a-9a51-5e0c2b7d4f10")
+UPDATE = os.environ.get("UPDATE_SAMPLES") == "1"
+
+
+def hid(label: str) -> str:
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def stable(body, label, students=()):
+    """The answer with the ids of the run replaced by the ones of the label: the questions by their order, the students by the name given, the token."""
+    text = json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True)
+    for index, q in enumerate(body.get("questions", [])):
+        text = text.replace(q["id"], hid(f"{label}-question-{index}"))
+    for key, student_id in students:
+        text = text.replace(str(student_id), str(uuid.uuid5(NS, f"{label}-{key}")))
+    if body.get("plan_token"):
+        text = text.replace(body["plan_token"], hid(f"{label}-token"))
+    assert not [t for t in __import__("re").findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text)
+                if t not in {str(uuid.uuid5(NS, f"{label}-{key}")) for key, _ in students}], "an id of the run is left in the sample"
+    return json.loads(text)
+
+
+def check(name, body, label, students=()):
+    clean = stable(body, label, students)
+    text = json.dumps(clean, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    path = OUT / name
+    if UPDATE:
+        path.write_text(text, encoding="utf-8")
+    assert path.read_text(encoding="utf-8") == text, f"{name} differs from the real server (UPDATE_SAMPLES=1 rewrites it)"
+
+
+def test_s1_identity(w):
+    djam = stranger(w, "dj", "Каримов", "Джамшид", w.G3, None, class_level=8, created=__import__("datetime").datetime(2026, 9, 12, 3, 0))
+    m1 = stranger(w, "m1", "Юсупова", "Мадина", w.G2, "+998905556677", class_level=7, created=__import__("datetime").datetime(2026, 9, 3, 3, 0))
+    m2 = stranger(w, "m2", "Юсупова", "Мадина", None, None, class_level=7, created=__import__("datetime").datetime(2026, 8, 28, 3, 0))
+    data = book([], [["Каримов", "Джамшид", 7, "+998901234567", "7-Б"], ["Юсупова", "Мадина", 7, "+998931112233", "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]])
+    students = [("djamshid", djam.id), ("madina-1", m1.id), ("madina-2", m2.id)]
+    check("c3q_preview_identity.json", preview(w, data), "identity", students)
+    _decisions, answered = settle(w, data, lambda q: {"choice": "same", "second_step": "add"} if q["title"].startswith("Каримов") else {"choice": "other"})
+    check("c3q_preview_identity_answered.json", answered, "identity-answered", students)
+    pending = send(w, "commit", data).json()
+    check("c3q_commit_questions_pending.json", pending, "pending", students)
+    changed = send(w, "commit", data, {"plan_token": "0" * 64, "answers": {}, "overrides": {}}).json()
+    check("c3q_commit_questions_changed.json", changed, "changed", students)
+
+
+def test_s2_second_group_bulk(w):
+    people = [("Рахимов", "Азиз", w.G3, "+998901000001"), ("Юсупова", "Лола", w.G3, "+998901000002"), ("Тимуров", "Ренат", w.G1, "+998901000003"),
+              ("Назаров", "Саид", w.G3, "+998901000004"), ("Хасанова", "Мадина", w.G1, "+998901000005")]
+    made = [stranger(w, f"b{i}", last, first, group, phone) for i, (last, first, group, phone) in enumerate(people)]
+    data = book([], [[last, first, 7, phone, "7-Б"] for last, first, _g, phone in people])
+    students = [(f"student-{i}", s.id) for i, s in enumerate(made)]
+    check("c3q_preview_second_group_bulk.json", preview(w, data), "second-bulk", students)
+    _d, picked = settle(w, data, by_kind(second_group_bulk={"choice": "by_one", "selected_rows": [2, 3]}))
+    check("c3q_preview_second_group_bulk_by_one.json", picked, "second-bulk-picked", students)
+
+
+def test_s3_identity_bulk(w):
+    data = book([], [["Каримов", "Алишер", 9, None, "8-В"], ["Юсупов", "Бек", 9, None, "8-В"], ["Орлова", "Дана", 9, None, "8-В"]])
+    check("c3q_preview_identity_bulk.json", preview(w, data), "identity-bulk", [("s1", w.s1.id), ("s2", w.s2.id), ("s3", w.s3.id)])
+
+
+def test_s4_file_pair_and_triple(w):
+    pair = book([], [["Иванов", "Иван", 7, "+998901234567", "7-Б"], ["Иванов", "Иван", 7, None, "7-Б"]])
+    check("c3q_preview_file_pair.json", preview(w, pair), "pair")
+    triple = book([], [["Иванов", "Иван", 7, "+998901234567", "7-Б"], ["Иванов", "Иван", 7, None, "7-Б"], ["Иванов", "Иван", 7, "+998931112233", "8-В"]])
+    check("c3q_preview_file_triple.json", preview(w, triple), "triple")
+    _d, answered = settle(w, triple, by_kind(file_pair={"partition": [[2, 3], [4]]}))
+    check("c3q_preview_file_triple_answered.json", answered, "triple-answered")
+
+
+def test_s5_presumed(w):
+    made = [stranger(w, f"p{i}", last, first, w.G2, None) for i, (last, first) in enumerate([("Каримов", "Али"), ("Юсупова", "Лола"), ("Рашидов", "Тимур")])]
+    rows = [[s.last_name, s.first_name, 7, None, "7-Б"] for s in made] + [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Новиков", "Ильдар", 7, None, "7-Б"]]
+    data = book([], rows)
+    students = [(f"student-{i}", s.id) for i, s in enumerate(made)] + [("s4", w.s4.id)]
+    decisions = {"plan_token": "", "answers": {}, "overrides": {"3": "other"}}
+    check("c3q_preview_presumed.json", preview(w, data, decisions), "presumed", students)
+
+
+def test_s6_the_write_refuses_by_a_rule_and_by_the_answer(w, monkeypatch):
+    from src.auth.ops_rules import unprocessable
+    from src.auth.service import AuthService
+    from src.models.auth import Student
+
+    made = [stranger(w, f"d{i}", last, first, w.G3, phone) for i, (last, first, phone) in enumerate([("Рахимов", "Азиз", "+998901000001"), ("Назаров", "Саид", "+998901000004")])]
+    real = AuthService.add_student_to_group
+
+    def refuse(self, org_id, group_id, student_id, **k):
+        if self.db.get(Student, student_id).last_name == "Отказов":
+            raise unprocessable("LEAVE_UNDO_NO_START", "Долг на начало: укажите и сумму, и дату долга")
+        return real(self, org_id, group_id, student_id, **k)
+
+    monkeypatch.setattr(AuthService, "add_student_to_group", refuse)
+    data = book([], [["Рахимов", "Азиз", 7, "+998901000001", "7-Б"], ["Назаров", "Саид", 7, "+998901000004", "7-Б"], ["Отказов", "Дильшод", 7, None, "7-Б"]])
+    decisions, _pv = settle(w, data, by_kind(second_group_bulk={"choice": "by_one", "selected_rows": [2]}))
+    out = send(w, "commit", data, decisions).json()
+    assert out["ok"] is True
+    check("c3q_commit_refused.json", out, "refused", [(f"student-{i}", s.id) for i, s in enumerate(made)])

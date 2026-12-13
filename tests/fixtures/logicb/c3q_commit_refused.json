@@ -1,47 +1,118 @@
 {
   "counts": {
-    "groups_existing": 3,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 19,
-    "students_existing": 0,
+    "students_enrolled": 1,
+    "students_existing": 2,
     "students_failed": 0,
     "students_new": 0,
     "students_pending": 0,
     "students_skipped": 2,
-    "students_total": 24,
-    "students_unchanged": 3,
+    "students_total": 3,
+    "students_unchanged": 0,
     "teachers_existing": 0,
     "teachers_new": 0
   },
   "created_groups": [],
   "credentials": [],
-  "issues": [],
+  "issues": [
+    {
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "7-Б: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
+    }
+  ],
   "ok": true,
-  "plan_token": "",
+  "plan_token": "e33dd8deaac90d3978f27477654574feaf1f3630416bc0acd07c8cd933fcd1ba",
   "presumed": [],
   "presumed_texts": null,
-  "questions": [],
+  "questions": [
+    {
+      "answered": true,
+      "compare": [],
+      "id": "20b2ded27795dae605b45d3b29108c3f40ca5da371e2ec2810f8a66f71a92690",
+      "items": [
+        {
+          "from_groups": [
+            "8-В"
+          ],
+          "full_name": "Рахимов Азиз",
+          "row": 2,
+          "to_group": "7-Б"
+        },
+        {
+          "from_groups": [
+            "8-В"
+          ],
+          "full_name": "Назаров Саид",
+          "row": 3,
+          "to_group": "7-Б"
+        }
+      ],
+      "kind": "second_group_bulk",
+      "note_lines": {},
+      "options": [
+        {
+          "hint": "",
+          "key": "all",
+          "label": "Да, всех — каждый будет ходить в обе группы и платить за обе",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "none",
+          "label": "Нет, никого не добавлять",
+          "partition": null
+        },
+        {
+          "hint": "",
+          "key": "by_one",
+          "label": "Выбрать по одному",
+          "partition": null
+        }
+      ],
+      "question": "Добавить их и в группы из файла?",
+      "result_lines": {},
+      "row_choices": [],
+      "rows": [
+        2,
+        3
+      ],
+      "second_steps": [],
+      "state_text": "Выбран 1 из 2 — он будет ходить в обе группы и платить за обе",
+      "subtitle": "",
+      "summary": {
+        "all": "Добавим всех 2 учеников и в группы из файла — оплата в каждой группе",
+        "by_one": "Добавим 1 из 2 учеников и в группы из файла; остальные 1 пропустим",
+        "none": "Никого не добавляем — 2 строки пропустим"
+      },
+      "title": "2 ученика из файла уже ходят в другие группы"
+    }
+  ],
   "skipped": [
     {
       "code": "SECOND_GROUP_DECLINED",
-      "group": "Английский 9",
+      "group": "7-Б",
       "kind": "refused",
-      "message": "Ученик уже ходит в «Физика 9» — вы решили не добавлять его в «Английский 9»",
-      "reason": "вы решили не добавлять: уже ходит в «Физика 9»",
-      "row": 7,
+      "message": "Ученик уже ходит в «8-В» — вы решили не добавлять его в «7-Б»",
+      "reason": "вы решили не добавлять: уже ходит в «8-В»",
+      "row": 3,
       "sheet": "Ученики",
-      "student": "Саид Назаров"
+      "student": "Назаров Саид"
     },
     {
       "code": "ROW_REFUSED",
-      "group": "Математика 7",
+      "group": "7-Б",
       "kind": "refused",
       "message": "Долг на начало: укажите и сумму, и дату долга",
       "reason": "Долг на начало: укажите и сумму, и дату долга",
-      "row": 9,
+      "row": 4,
       "sheet": "Ученики",
-      "student": "Дильшод Азимов"
+      "student": "Отказов Дильшод"
     }
   ]
 }

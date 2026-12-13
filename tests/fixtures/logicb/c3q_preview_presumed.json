@@ -1,104 +1,115 @@
 {
   "counts": {
-    "groups_existing": 3,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 4,
-    "students_existing": 0,
+    "students_enrolled": 2,
+    "students_existing": 3,
     "students_failed": 0,
-    "students_new": 0,
+    "students_new": 2,
     "students_pending": 0,
-    "students_skipped": 1,
-    "students_total": 10,
-    "students_unchanged": 5,
+    "students_skipped": 0,
+    "students_total": 5,
+    "students_unchanged": 3,
     "teachers_existing": 0,
     "teachers_new": 0
   },
-  "groups_preview": [
+  "groups_preview": [],
+  "issues": [
     {
-      "action": "existing",
-      "class_level": 7,
-      "name": "Математика 7",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 8,
-      "name": "Математика 8",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 9,
-      "name": "Физика 9",
-      "teacher_email": ""
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "7-Б: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
     }
   ],
-  "issues": [],
   "ok": true,
-  "plan_token": "fd3a647ab4b2a3400f4c96d2e62e3afeffc0772fe47036db9dd99664a47d8287",
+  "plan_token": "7b16bf9c63e9b3059d9d553e0fc8606c8907a49136b0feb260a6929cbf5ab77f",
   "presumed": [
     {
-      "full_name": "Али Каримов",
-      "group": "Математика 7",
-      "row": 12,
+      "full_name": "Каримов Али",
+      "group": "7-Б",
+      "row": 2,
       "state_text": "",
-      "student_id": "beddfb60-6f5d-5cb0-8eae-f51d29540d18"
+      "student_id": "4f525145-4a08-58f0-b14a-3e32dccb82c2"
     },
     {
-      "full_name": "Лола Юсупова",
-      "group": "Математика 7",
-      "row": 13,
+      "full_name": "Юсупова Лола",
+      "group": "7-Б",
+      "row": 3,
       "state_text": "— создадим новую карточку",
-      "student_id": "e87c8bf4-03e4-53e8-b027-7e220da0bfcb"
+      "student_id": "21d0f448-1845-5b25-8046-9916ba41b27e"
     },
     {
-      "full_name": "Тимур Рашидов",
-      "group": "Математика 7",
-      "row": 14,
+      "full_name": "Рашидов Тимур",
+      "group": "7-Б",
+      "row": 4,
       "state_text": "",
-      "student_id": "0ebe3997-849a-57ab-a052-4368e0d0aaf3"
+      "student_id": "7d16b4b3-6242-56d2-af54-5ab0642a8837"
     },
     {
-      "full_name": "Саид Назаров",
-      "group": "Математика 7",
-      "row": 15,
+      "full_name": "Ахмедов Тимур",
+      "group": "7-Б",
+      "row": 5,
       "state_text": "",
-      "student_id": "5147f9b8-ca5e-52a4-9ebd-ffdab5ad6820"
-    },
-    {
-      "full_name": "Мадина Хасанова",
-      "group": "Математика 7",
-      "row": 16,
-      "state_text": "",
-      "student_id": "fb5f4d10-83f4-5493-a2a3-1282f35ae4cc"
-    },
-    {
-      "full_name": "Нодира Рахимова",
-      "group": "Математика 7",
-      "row": 17,
-      "state_text": "",
-      "student_id": "a004c8d1-40aa-5f37-bc83-f478a9b4dbf7"
+      "student_id": "680991dd-427a-5fc2-ac19-a1ae5326946a"
     }
   ],
   "presumed_texts": {
     "caption": "совпало имя, они уже в этой группе",
     "note": "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика",
-    "title": "Считаем теми же учениками: 6"
+    "title": "Считаем теми же учениками: 4"
   },
   "questions": [],
   "skipped": [
     {
-      "code": "LESSON_IN_PROGRESS",
-      "group": "Физика 9",
-      "kind": "refused",
-      "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.",
-      "reason": "идёт урок, загрузите файл после урока",
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
       "row": 2,
       "sheet": "Ученики",
-      "student": "Анвар Каримов"
+      "student": "Каримов Али"
+    },
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 4,
+      "sheet": "Ученики",
+      "student": "Рашидов Тимур"
+    },
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 5,
+      "sheet": "Ученики",
+      "student": "Ахмедов Тимур"
     }
   ],
-  "students_preview": [],
+  "students_preview": [
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "7-Б",
+      "name": "Юсупова Лола",
+      "phone": null
+    },
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "7-Б",
+      "name": "Новиков Ильдар",
+      "phone": null
+    }
+  ],
   "teachers_preview": []
 }

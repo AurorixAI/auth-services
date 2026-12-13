@@ -14,6 +14,8 @@ from sqlalchemy import event
 from src.auth import import_ops
 from src.models.auth import Group, GroupAttendance, MembershipOpeningBalance, Student, StudentGroup
 
+from tests.import_q_helpers import SAME, both_q, by_kind
+
 from tests.ops_helpers import (  # noqa: F401  (fixtures)
     build_d0, clock, client, needs_pg, new_group, new_student, pg_session,
 )
@@ -116,7 +118,7 @@ def test_m3_a_student_of_the_centre_without_a_group_is_enrolled_and_gets_no_open
     """Row 3: he exists (no group) -> enrolled, the opening is NOT written (the warning says so, as before)."""
     new_student(w.db, w.org, w.ids, "free", "Свободов", "Фарид", None, status="new")
     w.db.commit()
-    pv, cm = both(w, book([], [["Свободов", "Фарид", 9, None, "7-Б", None, date(2026, 10, 31)]]), who="owner")
+    pv, cm, _ = both_q(w, book([], [["Свободов", "Фарид", 9, None, "7-Б", None, date(2026, 10, 31)]]), by_kind(identity=SAME), who="owner")      # no phone on either side: «is it he?» is asked (16.3 В), the answer «yes»
     assert pv["counts"]["students_enrolled"] == 1 and pv["counts"]["students_new"] == 0 and pv["counts"]["openings"] == 0
     assert any(i["message"] == "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке" for i in pv["issues"])
     assert in_group(w, "Свободов", w.G2) == 1
@@ -130,8 +132,9 @@ def test_m4_already_in_this_group(w):
 
 
 def test_m5_in_another_group(w):
-    pv, cm = both(w, book([], [[w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]))
-    assert pairs(cm["skipped"]) == [(2, "IN_OTHER_GROUP")]
+    """Row 5: the name and the phone are his - one common question «add him to the groups of the file too?»; the answer «no» is SECOND_GROUP_DECLINED (a transfer is never made by a file)."""
+    pv, cm, _ = both_q(w, book([], [[w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]), by_kind(second_group_bulk={"choice": "none"}))
+    assert pairs(cm["skipped"]) == [(2, "SECOND_GROUP_DECLINED")]
     w.db.expire_all()
     rows = w.db.query(StudentGroup).filter_by(student_id=w.s6.id, is_active=True).all()
     assert [r.group_id for r in rows] == [w.G3.id]                                                                  # Азиз stays in 8-В, 7-Б got nobody new
@@ -225,8 +228,8 @@ def test_l1_a_group_with_an_open_lesson_skips_the_row_and_the_rest_of_the_file_i
     text = "В группе «7-Б» идёт урок — загрузите файл после урока."
     pv, cm = both(w, book([], [["Новиков", "Ильдар", 7, None, "7-Б"], ["Восьмов", "Тимур", 8, None, "8-В"], [w.s4.last_name, w.s4.first_name, 7, None, "7-Б"],
                                [w.s6.last_name, w.s6.first_name, 8, w.s6.student_phone, "7-Б"]]))
-    assert pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS"), (4, "ALREADY_IN_GROUP"), (5, "IN_OTHER_GROUP")]       # the real reason first: already / other group, then the lesson
-    assert [s["message"] for s in cm["skipped"] if s["code"] == "LESSON_IN_PROGRESS"] == [text]
+    assert pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS"), (4, "ALREADY_IN_GROUP"), (5, "LESSON_IN_PROGRESS")]       # already in the group first, then the lesson; a student of another group is not asked about a group that takes nobody now (16.3 Б)
+    assert [s["message"] for s in cm["skipped"] if s["code"] == "LESSON_IN_PROGRESS"] == [text, text]      # rows 2 and 5
     assert in_group(w, "Новиков", w.G2) is None and in_group(w, "Восьмов", w.G3) == 1
     assert cm["counts"]["students_enrolled"] == 1
 

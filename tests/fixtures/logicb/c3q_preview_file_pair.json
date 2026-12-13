@@ -1,42 +1,23 @@
 {
   "counts": {
-    "groups_existing": 3,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 17,
+    "students_enrolled": 0,
     "students_existing": 0,
     "students_failed": 0,
     "students_new": 0,
     "students_pending": 2,
-    "students_skipped": 1,
-    "students_total": 24,
-    "students_unchanged": 4,
+    "students_skipped": 0,
+    "students_total": 2,
+    "students_unchanged": 0,
     "teachers_existing": 0,
     "teachers_new": 0
   },
-  "groups_preview": [
-    {
-      "action": "existing",
-      "class_level": 7,
-      "name": "Математика 7",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 8,
-      "name": "Математика 8",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 9,
-      "name": "Физика 9",
-      "teacher_email": ""
-    }
-  ],
+  "groups_preview": [],
   "issues": [],
   "ok": true,
-  "plan_token": "970e3f375e54361f06996b8ea80b42ac0a499d403627859070473ad6fa12a134",
+  "plan_token": "1dfb75850495108fbd36ae13e6df8f83a680c99b8e713f518bebec3798560a66",
   "presumed": [],
   "presumed_texts": null,
   "questions": [
@@ -52,7 +33,7 @@
           "text": "7-Б · телефона нет"
         }
       ],
-      "id": "47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e",
+      "id": "56b49e829bbab55c817a51585ff1f75bd6da58709fd3006697ba145a57f7e012",
       "items": [],
       "kind": "file_pair",
       "note_lines": {},
@@ -102,18 +83,7 @@
       "title": "Иванов Иван указан в файле дважды"
     }
   ],
-  "skipped": [
-    {
-      "code": "LESSON_IN_PROGRESS",
-      "group": "Физика 9",
-      "kind": "refused",
-      "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.",
-      "reason": "идёт урок, загрузите файл после урока",
-      "row": 2,
-      "sheet": "Ученики",
-      "student": "Анвар Каримов"
-    }
-  ],
+  "skipped": [],
   "students_preview": [],
   "teachers_preview": []
 }

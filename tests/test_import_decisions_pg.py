@@ -1,5 +1,5 @@
-"""ALGO-80 step 4, C-A: the form field ``decisions`` of the preview and the write (spec 20.1).  Until the plan asks questions it is READ and CHECKED, never used:
-the answer is the same with it and without it; a text that is not the contract is a 422 with words, not a silent default."""
+"""ALGO-80 step 4: the form field ``decisions`` of the preview and the write (spec 20.1): READ and CHECKED (a text that is not the contract is a 422 with words, not a silent default), and used by the plan
+(the answers are in ``test_import_questions_pg.py``); an empty field is no decisions."""
 import json
 
 import pytest
@@ -19,16 +19,21 @@ def post_decisions(w, kind, data, raw):
 
 
 @pytest.mark.parametrize("kind", ["preview", "commit"])
-def test_c1_decisions_are_accepted_and_change_nothing_yet(w, kind):
+def test_c1_decisions_that_name_nothing_the_file_asks_are_a_changed_state(w, kind):
+    """The file asks nothing; the decisions answer ids it does not have (the centre changed since the screen asked): the preview shows the questions as they are now and says so with a warning, the write
+    stops with ``QUESTIONS_CHANGED`` and writes nothing (SPEC 20.4)."""
     data = book([], FILE)
-    plain = post(w, kind, data)
+    plain = post(w, "preview", data)
     assert plain.status_code == 200 and plain.json()["counts"]["students_enrolled"] == 1
-    if kind == "commit":      # the write is repeated: the student is already in; the preview of both runs says the same
-        again = post_decisions(w, kind, data, json.dumps(DECISIONS))
-        assert again.status_code == 200 and again.json()["counts"]["students_unchanged"] == 1 and again.json()["questions"] == []
+    before = active_memberships(w)
+    r = post_decisions(w, kind, data, json.dumps(DECISIONS))
+    assert r.status_code == 200
+    body = r.json()
+    if kind == "preview":
+        assert body["ok"] is True and body["counts"] == plain.json()["counts"]
+        assert [i["code"] for i in body["issues"] if i["code"] == "QUESTIONS_CHANGED"] == ["QUESTIONS_CHANGED"]
     else:
-        with_decisions = post_decisions(w, kind, data, json.dumps(DECISIONS))
-        assert with_decisions.status_code == 200 and with_decisions.json() == plain.json()
+        assert body["ok"] is False and [(i["code"], i["level"]) for i in body["issues"]] == [("QUESTIONS_CHANGED", "error")] and active_memberships(w) == before
 
 
 @pytest.mark.parametrize("raw", ["", "   ", json.dumps({})])
@@ -48,5 +53,5 @@ def test_c3_decisions_that_are_not_the_contract_are_refused_and_nothing_is_writt
 
 def test_c4_the_answers_of_the_questions_have_the_counters_and_the_defaults_of_the_contract(w):
     body = post(w, "preview", book([], FILE)).json()
-    assert body["plan_token"] == "" and body["questions"] == [] and body["presumed"] == [] and body["presumed_texts"] is None
+    assert len(body["plan_token"]) == 64 and body["questions"] == [] and body["presumed"] == [] and body["presumed_texts"] is None
     assert body["counts"]["students_pending"] == 0

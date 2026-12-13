@@ -1,193 +1,70 @@
 {
   "counts": {
-    "groups_existing": 3,
+    "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 3,
-    "students_existing": 0,
+    "students_enrolled": 0,
+    "students_existing": 5,
     "students_failed": 0,
     "students_new": 0,
-    "students_pending": 18,
-    "students_skipped": 1,
-    "students_total": 22,
+    "students_pending": 5,
+    "students_skipped": 0,
+    "students_total": 5,
     "students_unchanged": 0,
     "teachers_existing": 0,
     "teachers_new": 0
   },
-  "groups_preview": [
-    {
-      "action": "existing",
-      "class_level": 7,
-      "name": "Математика 7",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 8,
-      "name": "Математика 8",
-      "teacher_email": ""
-    },
-    {
-      "action": "existing",
-      "class_level": 9,
-      "name": "Физика 9",
-      "teacher_email": ""
-    }
-  ],
+  "groups_preview": [],
   "issues": [],
   "ok": true,
-  "plan_token": "a4c9a15d48fac526f003e689920fc553a70ec5b20dc5d368a07a6989929b319c",
+  "plan_token": "731833b5736b52723baf1ad5595e3adbfba81fd9feda277894ef613260718e5d",
   "presumed": [],
   "presumed_texts": null,
   "questions": [
     {
       "answered": false,
       "compare": [],
-      "id": "6b9cccf3775eac1807d7d38d3717db46b036f16116df3b7f10dfb8db20b7889c",
+      "id": "bb6694c585f4ba5569d6d2cefac7a71b49d18fe6032fb70c7d41101f4d2071db",
       "items": [
         {
           "from_groups": [
-            "Физика 9"
+            "8-В"
           ],
-          "full_name": "Азиз Рахимов",
+          "full_name": "Рахимов Азиз",
+          "row": 2,
+          "to_group": "7-Б"
+        },
+        {
+          "from_groups": [
+            "8-В"
+          ],
+          "full_name": "Юсупова Лола",
+          "row": 3,
+          "to_group": "7-Б"
+        },
+        {
+          "from_groups": [
+            "9-А"
+          ],
+          "full_name": "Тимуров Ренат",
           "row": 4,
-          "to_group": "Английский 9"
+          "to_group": "7-Б"
         },
         {
           "from_groups": [
-            "Математика 8"
+            "8-В"
           ],
-          "full_name": "Лола Юсупова",
+          "full_name": "Назаров Саид",
           "row": 5,
-          "to_group": "Английский 8"
+          "to_group": "7-Б"
         },
         {
           "from_groups": [
-            "Алгебра 7"
+            "9-А"
           ],
-          "full_name": "Тимур Рашидов",
+          "full_name": "Хасанова Мадина",
           "row": 6,
-          "to_group": "Английский 7"
-        },
-        {
-          "from_groups": [
-            "Физика 9"
-          ],
-          "full_name": "Саид Назаров",
-          "row": 7,
-          "to_group": "Английский 9"
-        },
-        {
-          "from_groups": [
-            "Химия 8"
-          ],
-          "full_name": "Мадина Хасанова",
-          "row": 8,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Алгебра 7"
-          ],
-          "full_name": "Фаррух Назаров",
-          "row": 9,
-          "to_group": "Английский 7"
-        },
-        {
-          "from_groups": [
-            "Физика 9"
-          ],
-          "full_name": "Нодира Рахимова",
-          "row": 10,
-          "to_group": "Английский 9"
-        },
-        {
-          "from_groups": [
-            "Математика 8"
-          ],
-          "full_name": "Бахтиёр Абдуллаев",
-          "row": 11,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Химия 8"
-          ],
-          "full_name": "Севинч Орипова",
-          "row": 12,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Алгебра 7"
-          ],
-          "full_name": "Жамшид Султонов",
-          "row": 13,
-          "to_group": "Английский 7"
-        },
-        {
-          "from_groups": [
-            "Физика 9"
-          ],
-          "full_name": "Гулнора Эшмуродова",
-          "row": 14,
-          "to_group": "Английский 9"
-        },
-        {
-          "from_groups": [
-            "Математика 8"
-          ],
-          "full_name": "Али Каримов",
-          "row": 15,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Химия 8"
-          ],
-          "full_name": "Дильшод Азимов",
-          "row": 16,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Алгебра 7"
-          ],
-          "full_name": "Камила Иброхимова",
-          "row": 17,
-          "to_group": "Английский 7"
-        },
-        {
-          "from_groups": [
-            "Физика 9"
-          ],
-          "full_name": "Руслан Турсунов",
-          "row": 18,
-          "to_group": "Английский 9"
-        },
-        {
-          "from_groups": [
-            "Математика 8"
-          ],
-          "full_name": "Зарина Хамидова",
-          "row": 19,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Химия 8"
-          ],
-          "full_name": "Отабек Ёкубов",
-          "row": 20,
-          "to_group": "Английский 8"
-        },
-        {
-          "from_groups": [
-            "Алгебра 7"
-          ],
-          "full_name": "Шахло Мирзаева",
-          "row": 21,
-          "to_group": "Английский 7"
+          "to_group": "7-Б"
         }
       ],
       "kind": "second_group_bulk",
@@ -216,48 +93,24 @@
       "result_lines": {},
       "row_choices": [],
       "rows": [
+        2,
+        3,
         4,
         5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15,
-        16,
-        17,
-        18,
-        19,
-        20,
-        21
+        6
       ],
       "second_steps": [],
       "state_text": "",
       "subtitle": "",
       "summary": {
-        "all": "Добавим всех 18 учеников и в группы из файла — оплата в каждой группе",
-        "by_one": "Решили по одному: добавим 0 из 18",
-        "none": "Никого не добавляем — 18 строк пропустим"
+        "all": "Добавим всех 5 учеников и в группы из файла — оплата в каждой группе",
+        "by_one": "Решили по одному: добавим 0 из 5",
+        "none": "Никого не добавляем — 5 строк пропустим"
       },
-      "title": "18 учеников из файла уже ходят в другие группы"
+      "title": "5 учеников из файла уже ходят в другие группы"
     }
   ],
-  "skipped": [
-    {
-      "code": "LESSON_IN_PROGRESS",
-      "group": "Физика 9",
-      "kind": "refused",
-      "message": "В группе «Физика 9» идёт урок — загрузите файл после урока.",
-      "reason": "идёт урок, загрузите файл после урока",
-      "row": 2,
-      "sheet": "Ученики",
-      "student": "Анвар Каримов"
-    }
-  ],
+  "skipped": [],
   "students_preview": [],
   "teachers_preview": []
 }
