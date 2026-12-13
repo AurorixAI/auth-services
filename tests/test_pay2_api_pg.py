@@ -310,12 +310,12 @@ def test_idempotency_key_and_soft_double_click(world, fixed_today, monkeypatch):
 
 
 def test_a_payment_from_a_stale_list_what_the_server_stops_and_what_it_takes(world, fixed_today, monkeypatch):
-    """ALGO-79 12.4 (CHARACTERIZING): the screen showed the list BEFORE the first payment (its read after the write was refused as «busy»), and the person enters the same payment again.
-    The server has TWO guards against a double entry, and NO check of the state of the window (no digest of the list, no «expected debt»):
-      a) the SAME window sends the SAME ``Idempotency-Key`` (the key never changes within one opening) -> 409 ``DUPLICATE_PAYMENT`` with the id of the first payment, nothing written;
+    """ALGO-82 14.1 (replaces the ALGO-79 12.4 probe): the window of a payment asks the server for a FRESH calculation at EVERY opening, and that calculation carries the note «такая же оплата уже внесена».
+    So a window opened AGAIN from a stale row (a new key) shows the person the truth, and the server takes his second payment - that is the person's decision, not a hole.  The real hole (a window opened
+    BEFORE another entry) is closed by ``expected_unpaid`` / ``expected_advance`` and is tested in ``test_pay_stale_window_pg``.  The guards against a double entry:
+      a) the SAME window sends the SAME ``Idempotency-Key`` -> 409 ``DUPLICATE_PAYMENT`` with the id of the first payment, nothing written;
       b) a request WITHOUT a key: the same student + date + sum within ``SOFT_DUPLICATE_SECONDS`` -> 409 ``DUPLICATE_PAYMENT``;
-      c) a NEW opening of the window (a new key - the screen makes one per opening) with the same sum: the server TAKES the second payment (201) and the debt falls twice - the screen's own lock of the
-         rows of a stale list (ALGO-79 12.2) is the only guard on this path.  FINDING, not fixed here."""
+      c) a NEW opening: the calculation of the window (asked before the second payment) says «payment_repeated», and the server takes the second payment (201)."""
     import src.auth.payments_service as svc
 
     monkeypatch.setattr(svc, "SOFT_DUPLICATE_SECONDS", 60)
@@ -326,7 +326,7 @@ def test_a_payment_from_a_stale_list_what_the_server_stops_and_what_it_takes(wor
     first = post_payment(world, m, amount=300_000, headers={"Idempotency-Key": key_of_the_window})
     seeded_and_first = count()
     assert seeded_and_first == 2 and paid() == 231_000 + 300_000
-    # a) the same window again (the person presses «Внести» on the stale list's dialog that is still open): refused, the first payment named, nothing written
+    # a) the same window again: refused, the first payment named, nothing written
     r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"}, headers={"Idempotency-Key": key_of_the_window})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE_PAYMENT" and r.json()["detail"]["payment_id"] == first["payment"]["id"], r.text
     assert count() == seeded_and_first and paid() == 531_000
@@ -334,12 +334,15 @@ def test_a_payment_from_a_stale_list_what_the_server_stops_and_what_it_takes(wor
     r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE_PAYMENT" and r.json()["detail"]["payment_id"] == first["payment"]["id"], r.text
     assert count() == seeded_and_first and paid() == 531_000
-    # c) a new opening of the window from the stale row = a NEW key, the same data: ACCEPTED
-    r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"}, headers={"Idempotency-Key": str(uuid4())})
+    # c) a new opening of the window = the calculation first (the note of the repeat), then a NEW key with the same data: ACCEPTED
+    shown = preview(world, m, amount=300_000)
+    assert "payment_repeated" in [w["code"] for w in shown["warnings"]], shown["warnings"]
+    assert shown["due"]["unpaid"] == 769_000 - 300_000                     # the window shows the TRUE debt of that moment
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash",
+                                                                         "expected_unpaid": shown["due"]["unpaid"], "expected_advance": shown["due"]["advance"]}, headers={"Idempotency-Key": str(uuid4())})
     assert r.status_code == 201, r.text
     second = r.json()
     assert second["payment"]["id"] != first["payment"]["id"] and count() == seeded_and_first + 1 and paid() == 831_000
-    # …and the answer tells the TRUE state (not the list's): the debt after both is 769 000 - 600 000
     assert second["row"]["unpaid"] == 769_000 - 600_000, second["row"]["unpaid"]
 
 
