@@ -84,9 +84,9 @@ def counting(monkeypatch):
     calls = []
     real = PaymentService._centre_result
 
-    def counted(self, org_id):
+    def counted(self, org_id, *rest):
         calls.append(org_id)
-        return real(self, org_id)
+        return real(self, org_id, *rest)
 
     monkeypatch.setattr(PaymentService, "_centre_result", counted)
     return calls

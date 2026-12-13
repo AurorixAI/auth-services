@@ -51,9 +51,9 @@ def calls(monkeypatch):
     seen = []
     real = PaymentService._centre_result
 
-    def counted(self, org_id):
+    def counted(self, org_id, *rest):
         seen.append(org_id)
-        return real(self, org_id)
+        return real(self, org_id, *rest)
 
     monkeypatch.setattr(PaymentService, "_centre_result", counted)
     return seen
