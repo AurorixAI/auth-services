@@ -19,7 +19,7 @@ def w(pg_session, clock):
 
 
 def test_o12_r1_r2_r8_only_managers_create_students(w):
-    """[O12.R1] [O12.R2] [O12.R8] [INV-O12-1] owner / admin create (the same name twice with another phone = two students without a question - ALGO-80 23.1; a full match needs ``confirm_other``, tests/test_student_name_match_pg.py);
+    """[O12.R1] [O12.R2] [O12.R8] [INV-O12-1] owner / admin create (the same name twice = two students, no question - ALGO-80 24, tests/test_student_name_match_pg.py);
     a teacher gets 403 STAFF_ROLE_REQUIRED and nothing is created."""
     before = w.db.query(Student).filter_by(org_id=w.org.id).count()
     assert client(w, "admin").post(f"{API}/students", json=NEW).status_code == 201

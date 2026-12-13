@@ -1,5 +1,5 @@
-"""ALGO-80 step 4, C-A, point 17 (SPEC 17, 20.9, 20.10): the page «Новый ученик» asks who in the centre has this name (``GET /org/students/matches``), and the server itself
-refuses to create a student whose name is already there without ``confirm_other`` (409 ``STUDENT_NAME_MATCH``); a confirmed creation leaves its line in the journal of the card."""
+"""ALGO-80 step 4, C-A, point 17 and SPEC 24: the page «Новый ученик» asks who in the centre has this name (``GET /org/students/matches``) for ONE calm hint; ``POST /org/students`` never refuses
+a match (no 409, no confirmation, no line in the journal): the question «the same student or another one» lives in the import only."""
 import pytest
 
 from src.models.auth import Student, StudentAudit, StudentGroup
@@ -10,7 +10,6 @@ from tests.ops_helpers import (  # noqa: F401  (fixtures)
 
 pytestmark = needs_pg
 API = "/api/v1/auth/org"
-NOTE = "Создан при совпадении имени с существующим учеником"
 
 
 @pytest.fixture
@@ -117,7 +116,6 @@ def count(w):
 
 
 def test_n11_a_name_alone_does_not_stop_the_creation_and_leaves_no_line_in_the_journal(w):
-    """23.1: a new student comes to the centre and the flow is not slowed down: the same name with another phone (or Latin, or no phone) is created at once."""
     before = count(w)
     r = create(w)
     assert r.status_code == 201 and count(w) == before + 1
@@ -128,35 +126,23 @@ def test_n11_a_name_alone_does_not_stop_the_creation_and_leaves_no_line_in_the_j
     assert matches(w, full_name="Джамшид Каримов", phone="").json()["candidates"] != []      # the hint of the page still sees them
 
 
-def test_n11_the_full_match_is_refused_without_the_confirmation_and_nothing_is_created(w):
+def test_n11_a_full_match_is_created_too_the_hint_says_it_and_the_server_does_not_refuse(w):
+    hint = matches(w, full_name="Джамшид Каримов", phone="90 123 45 67").json()
+    assert hint["exact"] is True
     before = count(w)
     r = create(w, student_phone="90 123 45 67")
-    assert r.status_code == 409
-    detail = r.json()["detail"]
-    assert detail["code"] == "STUDENT_NAME_MATCH" and detail["exact"] is True
-    assert [c["full_name"] for c in detail["candidates"]] == ["Каримов Джамшид"] and detail["candidates"][0]["groups"] == ["Математика 8"]
-    assert count(w) == before
-    latin = create(w, first_name="Jamshid", last_name="Karimov", student_phone="+998 90 123 45 67")      # the same name in Latin and the same phone: the same refusal
-    assert latin.status_code == 409 and count(w) == before
-
-
-def test_n12_the_exact_match_says_so(w):
-    r = create(w, student_phone="90 123 45 67")
-    assert r.status_code == 409 and r.json()["detail"]["exact"] is True
-
-
-def test_n13_the_confirmation_creates_the_student_with_the_author_and_a_line_in_the_journal(w):
-    before = count(w)
-    r = create(w, student_phone="90 123 45 67", confirm_other=True)
     assert r.status_code == 201 and count(w) == before + 1
     w.db.expire_all()
-    student = w.db.get(Student, r.json()["id"])
-    assert student.created_by == w.admin.id
-    (row,) = w.db.query(StudentAudit).filter_by(student_id=student.id).all()
-    assert (row.action, row.changes, row.actor_id, row.actor_role) == ("created_name_match", {"note": NOTE}, w.admin.id, "admin")
-    again = create(w, who="owner", student_phone="90 123 45 67", confirm_other=True)      # a second namesake: the owner is the author, the owner's role in the journal
-    assert again.status_code == 201
-    assert w.db.query(StudentAudit).filter_by(student_id=again.json()["id"]).one().actor_role == "owner"
+    assert w.db.query(StudentAudit).filter_by(student_id=r.json()["id"]).count() == 0 and "confirm_other" not in r.text
+
+
+def test_n13_the_author_is_the_one_who_created_in_his_own_role(w):
+    r = create(w)
+    assert r.status_code == 201
+    w.db.expire_all()
+    assert w.db.get(Student, r.json()["id"]).created_by == w.admin.id
+    again = create(w, who="owner")
+    assert again.status_code == 201 and w.db.get(Student, again.json()["id"]).created_by == w.owner.id
 
 
 def test_n14_a_student_whose_name_is_free_is_created_as_before_with_the_author_and_without_a_journal_line(w):
@@ -165,11 +151,11 @@ def test_n14_a_student_whose_name_is_free_is_created_as_before_with_the_author_a
     w.db.expire_all()
     student = w.db.get(Student, r.json()["id"])
     assert student.created_by == w.admin.id and w.db.query(StudentAudit).filter_by(student_id=student.id).count() == 0
-    r2 = create(w, first_name="Совсем", last_name="Новый", confirm_other=True)      # now the name IS there: the confirmation creates the second one
-    assert r2.status_code == 201 and w.db.query(StudentAudit).filter_by(student_id=r2.json()["id"]).count() == 1
+    r2 = create(w, first_name="Совсем", last_name="Новый")      # now the name IS there: the second one is created as well
+    assert r2.status_code == 201 and w.db.query(StudentAudit).filter_by(student_id=r2.json()["id"]).count() == 0
 
 
 def test_n15_a_teacher_cannot_create_and_nothing_is_written(w):
     before = count(w)
-    r = create(w, who="A", confirm_other=True)
+    r = create(w, who="A")
     assert r.status_code == 403 and r.json()["detail"]["code"] == "STAFF_ROLE_REQUIRED" and count(w) == before

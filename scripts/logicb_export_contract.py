@@ -88,7 +88,6 @@ ERROR_MODELS = {
     "TEACHER_INACTIVE": "TeacherInactiveDetail",
     "LESSON_TEACHER_CHANGED": "LessonTeacherChangedDetail",
     "MEMBER_HAS_ASSIGNMENTS": "MemberHasAssignmentsDetail",
-    "STUDENT_NAME_MATCH": "StudentNameMatchDetail",
 }
 
 

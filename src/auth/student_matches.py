@@ -1,12 +1,10 @@
-"""Who in the centre may be the student that is being typed (ALGO-80 step 4, SPEC 17): the page «Новый ученик» asks it before creating, and ``POST /org/students`` asks it again, so the rule
-is held by the server and not only by the screen.  The people are compared by ``name_keys`` (the same functions as the import): a CANDIDATE has the same key of the name (the same set of words, in any script and
+"""Who in the centre may be the student that is being typed (ALGO-80 step 4, SPEC 17): the page «Новый ученик» asks it for ONE calm hint (24); ``POST /org/students`` neither asks nor refuses.  The people are compared by ``name_keys`` (the same functions as the import): a CANDIDATE has the same key of the name (the same set of words, in any script and
 order), or - with the SAME phone - a name that differs only by extra words (a patronymic, «угли», 20.8).  ``exact`` = a candidate whose STRICT key of the name (ё and э not folded) and phone are the same (16.2, 21.5, 21.8): extra words with the same phone are a candidate, never ``exact``.
 ``phone_shared`` = students with ANOTHER name and the same phone (a brother, a sister, a parent): a calm line, never a block."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import payment_status as ps
@@ -81,13 +79,3 @@ def find(db: Session, org_id: Any, *, key: str, strict_key: str, phone: Optional
 def find_typed(db: Session, org_id: Any, *, full_name: str, phone: Optional[str]) -> StudentMatchesOut:
     """The page asks with one string (``Имя Фамилия`` in the order of the form)."""
     return find(db, org_id, key=name_key_of(full_name), strict_key=name_key_strict_of(full_name), phone=phone)
-
-
-def lock_name(db: Session, org_id: Any, *, first_name: str, last_name: str) -> None:
-    """21.9: two creations of one name in one centre in the same second wait for each other (a transaction lock on the centre and the SOFT key of the name), so the second one SEES the first one as a candidate.
-    Released with the transaction (the creation commits).  An import against a creation by hand in the same second is a known gap (the import has its own lock)."""
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"student-name:{org_id}:{name_key(last_name, first_name)}"})
-
-
-def find_for_create(db: Session, org_id: Any, *, first_name: str, last_name: str, phone: Optional[str]) -> StudentMatchesOut:
-    return find(db, org_id, key=name_key(last_name, first_name), strict_key=name_key_strict(last_name, first_name), phone=phone)

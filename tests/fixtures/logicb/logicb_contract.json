@@ -5265,8 +5265,8 @@
         "title": "StudentAttendanceStatus",
         "type": "string"
       },
-      "StudentCreateRequestB": {
-        "description": "``confirm_other``: «I know the centre has a student with this name - create another one» (17.2); without it a name that matches answers 409 ``STUDENT_NAME_MATCH``.",
+      "StudentCreateRequest": {
+        "description": "Добавить ученика",
         "properties": {
           "class_level": {
             "maximum": 11.0,
@@ -5284,11 +5284,6 @@
               }
             ],
             "title": "Comment"
-          },
-          "confirm_other": {
-            "default": false,
-            "title": "Confirm Other",
-            "type": "boolean"
           },
           "first_name": {
             "maxLength": 100,
@@ -5314,7 +5309,7 @@
           "class_level",
           "student_phone"
         ],
-        "title": "StudentCreateRequestB",
+        "title": "StudentCreateRequest",
         "type": "object"
       },
       "StudentMatchCandidate": {
@@ -5415,38 +5410,6 @@
           }
         },
         "title": "StudentMatchesOut",
-        "type": "object"
-      },
-      "StudentNameMatchDetail": {
-        "additionalProperties": true,
-        "description": "409 ``STUDENT_NAME_MATCH`` of ``POST /org/students`` without ``confirm_other``.",
-        "properties": {
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/StudentMatchCandidate"
-            },
-            "title": "Candidates",
-            "type": "array"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "exact": {
-            "default": false,
-            "title": "Exact",
-            "type": "boolean"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "StudentNameMatchDetail",
         "type": "object"
       },
       "StudentResponseB": {
@@ -7822,7 +7785,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StudentCreateRequestB"
+                "$ref": "#/components/schemas/StudentCreateRequest"
               }
             }
           },
@@ -8290,11 +8253,6 @@
       "message": "Используйте «В архив» / «Вернуть из архива» у группы",
       "model": "OpsErrorResponse",
       "status": 422
-    },
-    "STUDENT_NAME_MATCH": {
-      "message": "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик",
-      "model": "StudentNameMatchDetail",
-      "status": 409
     },
     "TARGET_NOT_TEACHER": {
       "message": "Выберите преподавателя центра",

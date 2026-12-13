@@ -72,7 +72,6 @@ from .ops_schemas import (
     ScheduleLessonResponseB,
     ScheduleOccurrenceResponseB,
     StartAttendanceOut,
-    StudentCreateRequestB,
     StudentMatchesOut,
     StudentResponseB,
     TeacherDashboardSummaryResponseB,
@@ -98,6 +97,7 @@ from .schemas import (
     SessionResponse,
     ChangePasswordRequest,
     UpdateProfileRequest,
+    StudentCreateRequest,
     StudentUpdateRequest,
     DiagnosticCreateRequest,
     DiagnosticQuickRequest,
@@ -810,20 +810,14 @@ def remove_member(
 
 @router.post("/org/students", response_model=StudentResponseB, status_code=201)
 def create_student(
-    request: StudentCreateRequestB,
+    request: StudentCreateRequest,
     user: dict = Depends(require_org_member),
     db: Session = Depends(get_db),
 ):
     """Добавить ученика (O12: только owner/admin - зачисление запускает начисления, решает администратор)"""
     if not is_org_manager(user):
         raise OpsError(403, "STAFF_ROLE_REQUIRED", "Добавлять учеников может администратор центра")
-    student_matches.lock_name(db, user["org_id"], first_name=request.first_name, last_name=request.last_name)      # 21.9: before the candidates are looked at
-    found = student_matches.find_for_create(db, user["org_id"], first_name=request.first_name, last_name=request.last_name, phone=request.student_phone)
-    if found.exact and not request.confirm_other:      # 17.2 / 23.1: the server holds the rule, not only the screen - only a FULL match (the strict key of the name and the phone) stops the creation; a name alone does not
-        raise OpsError(409, "STUDENT_NAME_MATCH", ERROR_CATALOGUE["STUDENT_NAME_MATCH"][1],
-                       candidates=[c.model_dump(mode="json") for c in found.candidates], exact=found.exact)
-    note = "Создан при совпадении имени с существующим учеником" if found.exact else None
-    return _svc(db).create_student(user["org_id"], request, created_by=user["user_id"], journal_note=note)
+    return _svc(db).create_student(user["org_id"], request, created_by=user["user_id"])
 
 
 @router.get("/org/students/matches", response_model=StudentMatchesOut)

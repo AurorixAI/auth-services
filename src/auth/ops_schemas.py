@@ -826,12 +826,6 @@ class StudentResponseB(StudentResponse):
     status_view: StudentStatusView = "new"
 
 
-class StudentCreateRequestB(StudentCreateRequest):
-    """``confirm_other``: «I know the centre has a student with this name - create another one» (17.2); without it a name that matches answers 409 ``STUDENT_NAME_MATCH``."""
-
-    confirm_other: bool = False
-
-
 class StudentMatchCandidate(BaseModel):
     student_id: str
     full_name: str
@@ -855,13 +849,6 @@ class StudentMatchesOut(BaseModel):
     candidates: List[StudentMatchCandidate] = Field(default_factory=list)
     exact: bool = False
     phone_shared: List[PhoneSharedStudent] = Field(default_factory=list)
-
-
-class StudentNameMatchDetail(OpsErrorDetail):
-    """409 ``STUDENT_NAME_MATCH`` of ``POST /org/students`` without ``confirm_other``."""
-
-    candidates: List[StudentMatchCandidate] = Field(default_factory=list)
-    exact: bool = False
 
 
 class OrgStatsOut(BaseModel):

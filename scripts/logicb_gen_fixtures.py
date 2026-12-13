@@ -349,8 +349,6 @@ put("c3r_matches_name_only.json", "StudentMatchesOut", {"candidates": [MATCH_ONE
 put("c3r_matches_exact.json", "StudentMatchesOut", {"candidates": [MATCH_EXACT], "exact": True, "phone_shared": []})                                              # frame r1b
 put("c3r_matches_phone_shared.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": [{"full_name": "Каримова Лола", "groups": ["Математика 5"]}]})   # frame r1c
 put("c3r_matches_none.json", "StudentMatchesOut", {"candidates": [], "exact": False, "phone_shared": []})
-put("x_student_name_match.json", "-", error(409, "STUDENT_NAME_MATCH", "В центре уже есть ученик с таким именем. Откройте его карточку или подтвердите, что это другой ученик",
-                                            candidates=[MATCH_ONE], exact=False))
 
 # ================================================================================================ chain 4
 put("c4_schedule_lesson_created.json", "ScheduleLessonResponseB", {

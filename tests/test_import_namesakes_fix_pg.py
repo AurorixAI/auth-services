@@ -94,16 +94,14 @@ def test_21_5_two_rows_of_the_soft_equal_names_with_one_family_phone_are_asked_n
     assert pv["questions"] == [] and len(people(w, "Рахимов")) == 1
 
 
-def test_21_5_the_page_new_student_does_not_call_the_soft_equal_name_exact(w):
+def test_21_5_the_hint_of_the_page_does_not_call_the_soft_equal_name_exact(w):
     from tests.ops_helpers import client
     stranger(w, "e2", "Ёлкина", "Мария", None, "+998 90 777 66 55")
     for name, exact in (("Елкина Мария", False), ("Ёлкина Мария", True), ("Мария Ёлкина", True)):
         body = client(w, "admin").get("/api/v1/auth/org/students/matches", params={"full_name": name, "phone": "90 777 66 55"}).json()
         assert [c["full_name"] for c in body["candidates"]] == ["Ёлкина Мария"] and body["exact"] is exact, (name, body["exact"])
     created = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Елкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
-    assert created.status_code == 201      # 23.1: the soft-equal name with the same phone is not a full match - the page does not stop
-    again = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Мария", "last_name": "Ёлкина", "student_phone": "+998 90 777 66 55", "class_level": 7})
-    assert again.status_code == 409 and again.json()["detail"]["exact"] is True      # the same letters and the same phone: stopped
+    assert created.status_code == 201      # SPEC 24: the page never refuses; the hint above is all it has
 
 
 # ------------------------------------------------------------------------------------------------------------------ 21.6: a lesson, a seat or the archive do not change the ids and the token
@@ -171,30 +169,6 @@ def test_21_7_an_empty_token_stops_a_plan_with_questions_or_presumed_rows_and_no
     presumed = book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]])
     r = send(w, "commit", presumed, {"plan_token": "", "answers": {}, "overrides": {}}).json()
     assert r["ok"] is False and r["issues"][0]["code"] == "QUESTIONS_CHANGED" and r["plan_token"] != ""
-
-
-# ------------------------------------------------------------------------------------------------------------------ 21.9: the lock of two creations of one name
-def test_21_9_the_creation_takes_the_lock_of_the_name_before_it_looks_at_the_candidates(w):
-    from sqlalchemy import event
-
-    from tests.ops_helpers import client
-
-    seen = []
-    engine = w.db.get_bind()
-
-    def spy(_conn, _cursor, statement, _params, _context, _many):
-        if "pg_advisory_xact_lock" in statement:
-            seen.append("lock")
-        elif "FROM students" in statement and "students.org_id" in statement and "first_name" in statement and "student_phone" in statement and "class_level" in statement and "created_at" in statement and not seen:
-            seen.append("candidates-before-lock")
-
-    event.listen(engine, "before_cursor_execute", spy)
-    try:
-        r = client(w, "admin").post("/api/v1/auth/org/students", json={"first_name": "Тимур", "last_name": "Ларионов", "class_level": 7, "student_phone": "+998 90 321 00 11"})
-    finally:
-        event.remove(engine, "before_cursor_execute", spy)
-    assert r.status_code == 201, r.text
-    assert seen and seen[0] == "lock", seen
 
 
 # ------------------------------------------------------------------------------------------------------------------ 21.10: the queries of the preview do not grow with the leaves of today
