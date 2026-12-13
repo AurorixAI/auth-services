@@ -1627,6 +1627,30 @@
             ],
             "title": "Confirmdebts"
           },
+          "expected_advance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.",
+            "title": "Expected Advance"
+          },
+          "expected_unpaid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.",
+            "title": "Expected Unpaid"
+          },
           "lessons_count": {
             "anyOf": [
               {
@@ -2352,6 +2376,30 @@
               }
             ],
             "title": "Confirmdebts"
+          },
+          "expected_advance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.",
+            "title": "Expected Advance"
+          },
+          "expected_unpaid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.",
+            "title": "Expected Unpaid"
           },
           "lessons_count": {
             "anyOf": [
