@@ -468,9 +468,9 @@ def _org_lock(db: Session, org_id: Any):
 
 def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Optional[ImportCommitResponseB]:
     """16.8 / 20.4: the write stops, writes NOTHING and answers with the questions as they are now: another ``plan_token`` / an answer to an id the file does not ask / a switch of a row that is not in the list
-    (``QUESTIONS_CHANGED``), or a required question without its answer (``QUESTIONS_PENDING``)."""
+    (``QUESTIONS_CHANGED``), or a required question without its answer (``QUESTIONS_PENDING``).  With the SAME token an answer to an id the plan does not ask (a common answer removed a dependent pair) is ignored (21.7)."""
     token = decisions.plan_token if decisions is not None else ""
-    if plan.stale or (token and token != plan.plan_token):
+    if plan.stale or (token != plan.plan_token and (token or plan.questions or plan.presumed)):      # 21.7: no token is a stop when the plan has questions or rows «counted as the same»
         code = ISSUE_QUESTIONS_CHANGED
     elif plan.counts.students_pending > 0:
         code = ISSUE_QUESTIONS_PENDING

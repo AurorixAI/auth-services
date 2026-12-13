@@ -126,7 +126,7 @@ class Resolver:
         self.answers = dict(decisions.answers) if decisions else {}
         self.overrides = dict(decisions.overrides) if decisions else {}
         self.out = Resolved()
-        self.known_ids: Set[str] = set()
+        self.hidden_ids: Set[str] = set()      # questions that are NOT shown because the group cannot take the row now (a lesson, no seat, the archive): they stay in the token (21.6)
         self.rows = [self._row(item) for item in rows]
         self.live: Dict[Any, List[Group]] = {}
         self.history: Dict[Tuple[Any, Any], Dict[str, Any]] = {}
@@ -230,7 +230,6 @@ class Resolver:
 
     # ------------------------------------------------------------------------------------------------------------------ the answers
     def answer(self, qid: str) -> Any:
-        self.known_ids.add(qid)
         return self.answers.get(qid)
 
     def static_gate(self, st: Row) -> Optional[Tuple[str, Dict[str, Any]]]:
@@ -327,8 +326,9 @@ class Resolver:
         """A required question about one row (SPEC 16.3 В, 20.5 д): the candidates of the card, the answer, the second step when the chosen one has other groups."""
         gate = self.static_gate(st)
         st.card_id = self._card_id(st, st.card_cands)
-        if gate is not None and not any(self.in_group(c, st) for c in st.card_cands):      # nothing can be done in this group: no question, the reason of the skip
+        if gate is not None and not any(self.in_group(c, st) for c in st.card_cands):      # nothing can be done in this group: no question on the screen, the reason of the skip at the outcome (21.6)
             st.kind, st.gate = "gated", gate
+            self.hidden_ids.add(st.card_id)
             return
         st.card_listed = True
         ans = self.answer(st.card_id)
@@ -366,6 +366,7 @@ class Resolver:
             gate = self.static_gate(st)
             if gate is not None:
                 st.kind, st.gate = "gated", gate
+                self.hidden_ids.add(st.card_id)
                 return
             st.card_listed = True
             ans = self.answer(st.card_id)
@@ -375,20 +376,13 @@ class Resolver:
             elif ans is not None and ans.choice:
                 self.out.stale = True
             return
-        gate = self.static_gate(st)
-        if gate is not None:
-            st.kind, st.gate = "gated", gate
-            return
+        st.gate = self.static_gate(st)      # 21.6: a row of a group that cannot take him stays in the common question (its id), and is skipped with the reason at the outcome
         st.kind = "bulk"
         self.bulk_rows["second_group_bulk"].append(st)
 
     def _identity_bulk_member(self, st: Row) -> None:
-        gate = self.static_gate(st)
         st.card_id = self._card_id(st, st.card_cands)      # the card of the row: it appears when the person chooses «по одному»
-        self.known_ids.add(st.card_id)
-        if gate is not None:
-            st.kind, st.gate = "gated", gate
-            return
+        st.gate = self.static_gate(st)
         st.kind = "bulk"
         self.bulk_rows["identity_bulk"].append(st)
 
@@ -398,47 +392,58 @@ class Resolver:
                                            self.return_kind(m.student or m.cands[0], m)[0]] for m in members], self.today.isoformat())
 
     def _bulk_answers(self) -> None:
+        """The common questions.  ``members`` = every row of the kind (the id and the allowed rows of «по одному» are counted over ALL of them, 21.6); the person sees and the answer moves only the rows whose group
+        can take them now - a row of a group with a lesson is skipped with the reason at the outcome, whatever the answer."""
         self.bulk_info: Dict[str, Dict[str, Any]] = {}
         for kind, members in self.bulk_rows.items():
             if not members:
                 continue
             qid = self._bulk_id(kind, members)
+            visible = [m for m in members if m.gate is None]
+            for m in members:
+                if m.gate is not None:
+                    m.kind = "gated"
+            if not visible:
+                self.hidden_ids.add(qid)
+                continue
             ans = self.answer(qid)
-            info = {"id": qid, "members": members, "choice": None, "selected": None}
+            info = {"id": qid, "members": visible, "choice": None, "selected": None}
             self.bulk_info[kind] = info
             if ans is None or not ans.choice:
-                for m in members:
+                for m in visible:
                     m.kind = "pending"
                 continue
             choice = ans.choice
             if choice not in (("all", "none", "by_one") if kind == "second_group_bulk" else ("add", "skip", "other", "by_one")):
                 self.out.stale = True
-                for m in members:
+                for m in visible:
                     m.kind = "pending"
                 continue
             info["choice"] = choice
             if choice == "by_one":
                 selected = sorted({int(r) for r in (ans.selected_rows or [])})
-                info["selected"] = selected
                 if kind == "second_group_bulk":
                     allowed = {m.row for m in members}
                     if not selected or any(r not in allowed for r in selected):
                         self.out.stale = self.out.stale or bool(selected)
-                        for m in members:
+                        for m in visible:
                             m.kind = "pending"
-                        info["selected"] = [] if not selected else selected
+                        info["selected"] = []
                         continue
-                    for m in members:
+                    shown = {m.row for m in visible}
+                    info["selected"] = [r for r in selected if r in shown]
+                    for m in visible:
                         m.consent, m.kind = m.row in selected, "existing"
                 else:      # identity_bulk: the rows become ordinary cards
-                    for m in members:
+                    info["selected"] = selected
+                    for m in visible:
                         self._bulk_to_card(m)
                 continue
             if kind == "second_group_bulk":
-                for m in members:
+                for m in visible:
                     m.consent, m.kind = choice == "all", "existing"
             else:
-                for m in members:
+                for m in visible:
                     if choice == "other":
                         m.kind, m.other_note, m.student = "new", True, None
                     else:      # add / skip: «Да, это они»
@@ -652,7 +657,6 @@ class Resolver:
     # ------------------------------------------------------------------------------------------------------------------ the questions and the token
     def _finish(self) -> None:
         out, plan = self.out, self.plan
-        out.stale = out.stale or any(qid not in self.known_ids for qid in self.answers)
         if self.multi:
             plan.warn("Ученики", 0, "Группа", TWO_GROUPS_TEXT.format(n=len(self.multi)), "TWO_GROUPS_IN_FILE")
         questions = [self._card_question(st) for st in self.rows if st.card_listed]
@@ -662,7 +666,7 @@ class Resolver:
         out.questions = questions
         if out.presumed:
             out.presumed_texts = PresumedTexts(title=f"Считаем теми же учениками: {len(out.presumed)}", caption="совпало имя, они уже в этой группе", note=PRESUMED_NOTE)
-        out.plan_token = hid(self.file_hash, sorted(q.id for q in questions), [[p.row, p.student_id] for p in out.presumed])
+        out.plan_token = hid(self.file_hash, sorted({q.id for q in questions} | self.hidden_ids), [[p.row, p.student_id] for p in out.presumed])
 
     # --- the cards
     def _where(self, c: Student) -> str:
