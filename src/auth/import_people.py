@@ -500,17 +500,18 @@ class Resolver:
             anchor_entity: Dict[str, List[Row]] = {gkey: [a] for gkey, a in anchors.items()}
             by_anchor_pk: Dict[Tuple[str, str, str], List[Row]] = {(gkey, a.pk, a.fio_strict): anchor_entity[gkey] for gkey, a in anchors.items() if a.pk is not None}      # the equal phone of a second row of the group of an anchor
             free: List[List[Row]] = []
-            by_pk: Dict[Tuple[str, str], List[Row]] = {}      # 21.5: one phone joins rows of ONE strict name only
-            for st in rows:
+            by_pk: Dict[Tuple[str, str, str], List[Row]] = {}      # 21.5: one phone joins rows of ONE strict name only; 26.1: the rows of a group that has an anchor are joined by a phone only INSIDE the group
+            for st in rows:      # (a row of an anchored group and a row of another group with one phone are NOT merged in silence - they are asked)
                 if st.leftover and st.pk is not None and (st.gkey, st.pk, st.fio_strict) in by_anchor_pk:
                     by_anchor_pk[(st.gkey, st.pk, st.fio_strict)].append(st)
                     continue
-                if st.pk is not None and (st.pk, st.fio_strict) in by_pk:
-                    by_pk[(st.pk, st.fio_strict)].append(st)
+                scope = (st.pk, st.fio_strict, st.gkey if st.gkey in anchors else "")
+                if st.pk is not None and scope in by_pk:
+                    by_pk[scope].append(st)
                     continue
                 free.append([st])
                 if st.pk is not None:
-                    by_pk[(st.pk, st.fio_strict)] = free[-1]
+                    by_pk[scope] = free[-1]
             attached = [gkey for gkey in anchors if any(self._joins_anchor(e, gkey) for e in free)]      # an anchor with no row that may be him is not part of the question
             if len(free) >= 2 or attached:      # 21.1: two students of one name in the file are never told apart or joined in silence
                 self._pair_question(fio, [anchor_entity[g] for g in attached] + free, {anchors[g].row for g in attached})
