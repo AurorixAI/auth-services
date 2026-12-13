@@ -283,11 +283,13 @@ def test_d_the_default_beats_a_full_group_and_an_open_lesson(w):
     assert pairs(pv["skipped"]) == [(2, "ALREADY_IN_GROUP"), (3, "LESSON_IN_PROGRESS")]
 
 
-def test_d_a_row_that_would_be_asked_but_its_group_cannot_take_it_is_not_asked_and_not_offered(w):
+def test_d_a_row_that_would_be_asked_in_a_group_that_cannot_take_it_stays_in_the_list_and_in_the_options_and_is_skipped_by_its_group(w):
+    """SPEC 43.1 (replaces 34.8): the full group is a temporary obstacle - it is in the outcome of the row only; the row is still asked, still offered as «Тот же, что строка 2», and says why it is not added."""
     stranger(w, "x", "Орлов", "Тимур", None, None)
     pv = preview(w, book([], [["Орлов", "Тимур", 9, None, "9-А"], ["Орлов", "Тимур", 9, None, "7-Б"]]))      # 9-А is full
     assert pairs(pv["skipped"]) == [(2, "GROUP_FULL")]
-    assert [e["row"] for e in pv["review"]] == [3] and [o["key"].split(":")[0] for o in pv["review"][0]["options"]] == ["student", "new"]      # row 2 is not offered as «строка 2»
+    assert [e["row"] for e in pv["review"]] == [2, 3] and row_of(pv, 2)["result"] == "Не добавляем — нет мест (лимит 3, занято 3)"
+    assert [o["key"].split(":")[0] for o in row_of(pv, 3)["options"]] == ["student", "row", "new"]      # row 2 is offered to row 3 as before the obstacle
 
 
 # ------------------------------------------------------------------------------------------------------------------ rule 5 by the final person
@@ -1004,3 +1006,195 @@ def test_x_the_second_step_is_not_offered_when_every_second_question_is_answered
         put_answer(d, i + 2, who=f"student:{k.id}", second_group=f"add:{k.id}")
     (s,) = preview(w, data, d)["situations"]
     assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ SPEC 43.1: a lesson or a full group is a TEMPORARY obstacle - it is in the outcome of the row only
+LESSON_WORDS = "Не добавляем — идёт урок, загрузите файл после урока"
+
+
+def race_file(w, home=None):
+    """Row 2 «Орлов Тимур» is answered «Новый» (7-Б), row 3 «Орлов Тимур» in 8-В is answered «Тот же, что строка 2»; the centre has one more Орлов Тимур (no group, no phone) - the reason of the question."""
+    stranger(w, "o", "Орлов", "Тимур", home, None)
+    data = book([], [["Орлов", "Тимур", 9, None, "7-Б"], ["Орлов", "Тимур", 9, None, "8-В"]])
+    d = put_answer(put_answer(empty(), 2, who="new"), 3, who="row:2")
+    pv = preview(w, data, d)
+    d["plan_token"] = pv["plan_token"]
+    assert pv["counts"]["students_pending"] == 0 and pv["skipped"] == [] and (pv["counts"]["students_enrolled"], pv["counts"]["students_new"]) == (2, 1)
+    assert keys_of(row_of(pv, 3)) == [f"student:{people(w, 'Орлов')[0].id}", "row:2", "new"]
+    return data, d, pv
+
+
+@pytest.mark.parametrize("change", ["group_archived", "candidate_archived", "candidate_moved"])
+def test_k43_a_change_of_the_group_or_of_the_candidate_after_the_preview_is_questions_changed_and_nothing_is_written(w, change):
+    """SPEC 43.3: what the list is made of (the archive of a group, the candidate) is in the token: the write answers QUESTIONS_CHANGED with the list as it is now, never INVALID or PENDING, and writes nothing."""
+    data, d, pv = race_file(w, home=w.G1 if change == "candidate_moved" else None)
+    if change == "group_archived":
+        w.G2.status = "archived"
+        w.db.commit()
+    elif change == "candidate_archived":
+        people(w, "Орлов")[0].status = "archived"
+        w.db.commit()
+    else:
+        moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{w.G3.id}/students/{people(w, 'Орлов')[0].id}", params={"mode": "transfer"}, json={"from_group_id": str(w.G1.id)})
+        assert moved.status_code == 200, moved.text
+    before = active_memberships(w)
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is False and [i["code"] for i in cm["issues"]] == ["QUESTIONS_CHANGED"] and active_memberships(w) == before and len(people(w, "Орлов")) == 1
+
+
+def test_k43_a_lesson_that_begins_after_the_preview_skips_its_own_row_and_the_row_that_refers_to_it_is_written(w):
+    data, d, pv = race_file(w)
+    open_lesson(w, w.G2)      # the lesson of 7-Б begins between the preview and «Подтвердить»
+    during = preview(w, data, d)
+    assert during["plan_token"] == pv["plan_token"] and during["counts"]["students_pending"] == 0 and [i for i in during["issues"] if (i["code"] or "").startswith("QUESTIONS_")] == []
+    assert [e["row"] for e in during["review"]] == [2, 3] and row_of(during, 2)["result"] == LESSON_WORDS and row_of(during, 3)["result"] == "Создадим новую карточку"
+    assert "row:2" in keys_of(row_of(during, 3)) and row_of(during, 3)["chosen"] == "row:2"      # the row stays in the options of the row below
+    before = active_memberships(w)
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS")] and (cm["counts"]["students_enrolled"], cm["counts"]["students_new"]) == (1, 1)
+    assert active_memberships(w) == before + 1 and len(people(w, "Орлов")) == 2 and live_groups(w, "Орлов", "Тимур") == ["8-В"]
+
+
+def test_k43_the_last_seat_taken_after_the_preview_is_the_same_for_its_own_row_only(w):
+    data, d, pv = race_file(w)
+    w.G2.max_students = 2      # 7-Б has two students: no seat for the file
+    w.db.commit()
+    during = preview(w, data, d)
+    assert during["plan_token"] == pv["plan_token"] and row_of(during, 2)["result"] == "Не добавляем — нет мест (лимит 2, занято 2)" and during["counts"]["students_pending"] == 0
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "GROUP_FULL")] and (cm["counts"]["students_enrolled"], cm["counts"]["students_new"]) == (1, 1) and live_groups(w, "Орлов", "Тимур") == ["8-В"]
+
+
+def test_k43_a_new_student_whom_no_group_of_the_file_takes_is_not_made_and_every_row_says_why(w):
+    data, d, pv = race_file(w)
+    open_lesson(w, w.G2)
+    open_lesson(w, w.G3, lesson_id="lesson-open-3")
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "LESSON_IN_PROGRESS"), (3, "LESSON_IN_PROGRESS")] and (cm["counts"]["students_enrolled"], cm["counts"]["students_new"]) == (0, 0)
+    assert len(people(w, "Орлов")) == 1
+
+
+def test_k43_a_row_without_an_answer_in_a_group_with_a_lesson_is_in_the_list_and_says_so_and_does_not_wait(w):
+    stranger(w, "o", "Орлов", "Тимур", None, None)
+    open_lesson(w, w.G2)
+    pv = preview(w, book([], [["Орлов", "Тимур", 9, None, "7-Б"], ["Орлов", "Тимур", 9, None, "8-В"]]))
+    assert pairs(pv["skipped"]) == [(2, "LESSON_IN_PROGRESS")] and [e["row"] for e in pv["review"]] == [2, 3] and row_of(pv, 2)["result"] == LESSON_WORDS
+    assert "row:2" in keys_of(row_of(pv, 3)) and pv["counts"]["students_pending"] == 1      # row 3 waits for its own answer; row 2 is a skip, not a question
+
+
+@pytest.mark.parametrize("obstacle", ["lesson", "seats"])
+def test_k43_the_token_does_not_know_the_obstacles_of_the_groups(w, obstacle):
+    data, d, pv = race_file(w)
+    if obstacle == "lesson":
+        open_lesson(w, w.G2)
+    else:
+        w.G2.max_students = 2
+        w.db.commit()
+    assert preview(w, data, empty())["plan_token"] == pv["plan_token"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ SPEC 43.5: the gaps of the generator, the expectations are made by hand
+def test_k43_a_student_of_the_centre_with_a_patronymic_and_a_row_without_it_with_the_same_phone_are_asked_and_both_answers_work(w):
+    stranger(w, "x", "Саидов", "Азиз Рустамович", None, P1)
+    data = book([], [["Саидов", "Азиз", 9, "90 555 44 33", "7-Б"]])
+    (e,) = preview(w, data)["review"]
+    assert e["options"][0]["label"] == "Это он" and e["similar"][0]["text"].startswith("Саидов Азиз Рустамович · ") and e["required"]
+    both_q(w, data, answer_with("student"))
+    assert len(people(w, "Саидов")) == 1 and live_groups(w, "Саидов") == ["7-Б"]
+    w.db.expire_all()
+    both_q(w, book([], [["Саидов", "Азиз", 9, "90 555 44 33", "8-В"]]), answer_with("new"))
+    assert len(people(w, "Саидов")) == 2
+
+
+def test_k43_a_student_in_two_groups_and_a_third_group_of_the_file_the_question_names_both_and_one_consent_adds_him(w):
+    from src.auth.membership_periods import open_period
+    from tests.ops_helpers import new_slot
+
+    new_group(w.db, w.org, w.ids, "G6", "6-Г", w.A, [new_slot("lesson-l6", 4, "10:00", "11:00", "2026-10-15")], class_level=6)
+    x = stranger(w, "x", "Рахимов", "Жасур", w.G2, P1)
+    second = StudentGroup(student_id=x.id, group_id=w.G3.id)
+    open_period(second, datetime(2026, 9, 1, 5, 0))
+    w.db.add(second)
+    w.db.commit()
+    data = book([], [["Рахимов", "Жасур", 9, "90 555 44 33", "6-Г"]])
+    pv = preview(w, data)
+    (e,) = pv["review"]
+    assert e["view"] == "short" and e["file_line"] == "7-Б, 8-В → 6-Г" and e["second"]["question"] == "Он уже ходит в «7-Б», «8-В». Добавить и в «6-Г»?"
+    assert [o["key"] for o in e["second"]["options"]] == [f"add:{x.id}", "skip"] and pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить во все свои группы и платить за каждую"
+    _pv, cm, d = both_q(w, data, answer_with(second="add"))
+    assert d["answers"] == {"2": {"second_group": f"add:{x.id}"}} and live_groups(w, "Рахимов") == ["6-Г", "7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 1
+
+
+def test_k43_a_student_who_left_the_group_today_comes_back_and_the_leave_is_cancelled(w):
+    z = stranger(w, "z", "Назаров", "Бекзод", w.G2, P1)
+    assert client(w, "admin").delete(f"/api/v1/auth/org/groups/{w.G2.id}/students/{z.id}").status_code == 200
+    pv = preview(w, book([], [["Назаров", "Бекзод", 9, "90 555 44 33", "7-Б"]]))
+    assert pv["review"] == [] and pv["counts"]["students_enrolled"] == 1
+    assert [i["message"] for i in pv["issues"] if i["code"] == "RETURN_TO_GROUP"] == ["ушёл из группы сегодня — уход отменим, вернётся как был"]
+
+
+def test_k43_a_student_moved_into_the_group_today_is_already_in_it_and_nothing_is_asked(w):
+    moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.s6.id}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
+    assert moved.status_code == 200, moved.text
+    pv = preview(w, book([], [["Каримов", "Азиз", 8, "+998901112200", "7-Б"]]))
+    assert pv["review"] == [] and pairs(pv["skipped"]) == [(2, "ALREADY_IN_GROUP")] and pv["counts"]["students_enrolled"] == 0
+
+
+def test_k43_a_student_on_a_pause_is_in_the_group_and_the_row_is_already_in_the_group(w):
+    m = w.db.query(StudentGroup).filter_by(student_id=w.s4.id, group_id=w.G2.id).first()
+    made = client(w, "owner").post(f"/api/v1/auth/org/memberships/{m.id}/pauses", json={"first_day": "2026-10-22", "last_day": "2026-10-25"})
+    assert made.status_code in (200, 201), made.text
+    pv = preview(w, book([], [["Ахмедов", "Тимур", 7, None, "7-Б"]]))
+    assert pairs(pv["skipped"]) == [(2, "ALREADY_IN_GROUP")] and [(e["chosen_by"], e["required"]) for e in pv["review"]] == [("default", False)] and pv["counts"]["students_enrolled"] == 0
+
+
+def test_k43_a_group_that_the_file_creates_and_two_namesakes_in_it_each_row_asks_and_the_answers_make_two_cards_or_one(w):
+    data = book([["6-Г", 6, None, 10]], [["Ахмедов", "Тимур", 6, None, "6-Г"], ["Ахмедов", "Тимур", 6, None, "6-Г"]])      # w.s4 «Ахмедов Тимур» is in 7-Б; the group 6-Г does not exist yet: no student of it, no default
+    pv = preview(w, data)
+    assert [(e["row"], e["required"], e["chosen"]) for e in pv["review"]] == [(2, True, None), (3, True, None)] and pv["counts"]["students_pending"] == 2
+    assert keys_of(row_of(pv, 2)) == [f"student:{w.s4.id}", "new"] and keys_of(row_of(pv, 3)) == [f"student:{w.s4.id}", "row:2", "new"]
+    _pv, cm, _d = both_q(w, data, answer_with("new"))
+    w.db.expire_all()
+    assert cm["counts"]["students_new"] == 2 and live_groups(w, "Ахмедов") == ["6-Г", "6-Г", "7-Б"] and len(people(w, "Ахмедов")) == 3
+    data = book([["6-Д", 6, None, 10]], [["Ахмедов", "Тимур", 6, None, "6-Д"], ["Ахмедов", "Тимур", 6, None, "6-Д"]])
+    d = put_answer(put_answer(empty(), 2, who="new"), 3, who="row:2")
+    pv = preview(w, data, d)
+    d["plan_token"] = pv["plan_token"]
+    cm = send(w, "commit", data, d).json()
+    assert cm["ok"] is True and pairs(cm["skipped"]) == [(3, "DUPLICATE_IN_FILE")] and cm["counts"]["students_new"] == 1 and live_groups(w, "Ахмедов").count("6-Д") == 1
+
+
+def test_k43_the_administrator_without_the_money_right_gets_no_money_in_the_list_and_no_opening_in_the_database(w):
+    from src.models.auth import MembershipOpeningBalance
+
+    stranger(w, "x", "Новиков", "Ильдар", None, None)
+    row = ["Новиков", "Ильдар", 9, None, "7-Б", None, date(2026, 11, 25), 100000, date(2026, 10, 1)]
+    data = book([], [row])
+    pv = preview(w, data, None, "admin")
+    assert [i["message"] for i in pv["issues"] if i["code"] == "OPENINGS_IGNORED"] and "оплачено" not in row_of(pv, 2)["file_line"] and "долг" not in row_of(pv, 2)["file_line"]
+    both_q(w, data, answer_with("student"), "admin")
+    w.db.expire_all()
+    assert w.db.query(MembershipOpeningBalance).filter(MembershipOpeningBalance.org_id == w.org.id).count() == 0
+
+
+def test_k43_a_latin_name_with_an_apostrophe_and_the_cyrillic_one_with_the_same_phone_are_one_student_without_a_question(w):
+    stranger(w, "x", "Йўлдошев", "Акмал", None, P1)
+    pv, cm, _ = both_q(w, book([], [["Yo'ldoshev", "Akmal", 9, "90 555 44 33", "7-Б"]]))
+    assert pv["review"] == [] and cm["counts"]["students_enrolled"] == 1 and cm["counts"]["students_new"] == 0 and live_groups(w, "Йўлдошев") == ["7-Б"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ SPEC 43.4: the small things
+def test_k43_the_journal_says_the_student_was_recognised_for_the_row_that_follows_the_leader_of_rule_2_too(w):
+    z = stranger(w, "z", "Орлов", "Тимур", None, None)      # no phone: the answer «Это он» of the first row decides, the second row (the same strict key and phone, another group) follows it
+    data = book([], [["Орлов", "Тимур", 9, "90 555 44 33", "7-Б"], ["Орлов", "Тимур", 9, "90 555 44 33", "8-В"]])
+    _pv, cm, _d = both_q(w, data, answer_with("student"))
+    assert cm["counts"]["students_enrolled"] == 2 and live_groups(w, "Орлов") == ["7-Б", "8-В"] and journal(w, w.db.get(Student, z.id)) == ["import_same_student", "import_same_student"]
+
+
+def test_k43_the_calm_line_about_a_shared_phone_does_not_name_an_archived_student(w):
+    stranger(w, "x", "Орлов", "Тимур", None, P1, status="archived")
+    pv = preview(w, book([], [["Новиков", "Ильдар", 9, "90 555 44 33", "7-Б"]]))
+    assert [i for i in pv["issues"] if i["code"] == "PHONE_SHARED"] == []
+    stranger(w, "y", "Орлов", "Азиз", None, P1)
+    pv = preview(w, book([], [["Новиков", "Ильдар", 9, "90 555 44 33", "7-Б"]]))
+    assert [i["message"] for i in pv["issues"] if i["code"] == "PHONE_SHARED"] == ["Этот телефон уже указан у ученика «Орлов Азиз»"]

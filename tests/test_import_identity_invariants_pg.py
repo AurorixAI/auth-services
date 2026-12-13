@@ -27,7 +27,13 @@ Rules (the letters are those of 28.5, 34.12 and 36.9):
      «the row above is the main one» is checked on every path: the last free seat goes to the upper row (a lower row is «no seats» only when no row below it took a seat of that group), and for the rows of one person
      in one group the payment and the debt of the upper row are written and a different payment or debt of a lower row is told by ``PERSON_DATA_DIFFERS`` «Оплата и долг взяты из строки N»; one warning of the file
      counts the rows «already in the group» that carry a payment or a debt (36.7);
- (ж) the person of a row in the database after the write = the person of the preview (``chosen`` of the row, its ``result``).
+ (ж) the person of a row in the database after the write = the person of the preview (``chosen`` of the row, its ``result``);
+ (з) the races (43.1, 43.3): between the preview with all the answers and the write ONE thing changes - a lesson begins in a group of the file, the last seat of a group is taken, a group of the file is archived, a candidate is
+     archived, a candidate is moved to another group.  A lesson and the seats are TEMPORARY: the token does not move, the write is not refused, every row of ANOTHER group has the outcome the preview showed and a row of the changed group
+     is as it was or is skipped with the reason of ITS group; an archived group and a changed candidate give the same outcome or ``QUESTIONS_CHANGED`` with nothing written; never ``QUESTIONS_INVALID`` / ``QUESTIONS_PENDING``.
+WHICH CHECKS ARE INDEPENDENT OF THE CODE (the expectation is made by the rules of the owner, not by the logic of the server): (а), (в), (г), (ж), (д2) and (з) - they count rows, memberships, consents, the equality of the preview and the
+write, the database after a repeat, the outcome of the rows of the other groups.  WHICH ONES REPEAT ITS LOGIC (the oracle is a second writing of the same rule of the owner, so a wrong rule is in both): the default in (б) (the matching
+of 36.1-36.2) and the kinds of the questions of a repeat in (д) (36.3).  After SPEC 43.1 the oracle knows no «hidden» row: a lesson or a full group does not take a row out of the list or out of the options of the rows below.
 A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT=<file>`` writes the list of violations to the file."""
 import os
 import random
@@ -63,6 +69,16 @@ PHONES_BACK = {v: k for k, v in PHONES.items() if v is not None}
 PHONE_SHOWN = {k: v for k, v in PHONES.items()}
 
 
+RACE_KINDS = ("lesson", "seats", "group_archived", "candidate_archived", "candidate_moved")      # 43.3
+
+
+def send_transfer(w, student_id, to_group_id, from_group_id) -> int:
+    """The transfer of a student to another group through the route of the product (a candidate moved by somebody else between the preview and the write)."""
+    from tests.ops_helpers import client
+
+    return client(w, "owner").post(f"/api/v1/auth/org/groups/{to_group_id}/students/{student_id}", params={"mode": "transfer"}, json={"from_group_id": str(from_group_id)}).status_code
+
+
 # ------------------------------------------------------------------------------------------------------------------ the oracle (written from the rules of the owner, not from the code)
 def strict_eq(a: str, b: str) -> bool:
     return a == b or {a, b} == {"M", "L"}      # M and L: no «ё», no «э», no leading «e»: equal strict keys; E and F are NOT
@@ -96,8 +112,8 @@ def compatible(name: str, phone: Optional[str], s: Stu) -> bool:
 class Facts:
     """What the oracle knows about the rows of the file against the students of the centre (the state AT THE START of an upload)."""
 
-    def __init__(self, rows: List[Tuple[int, str, Optional[str], str]], studs: List[Stu], blocked=lambda g: False) -> None:
-        self.rows, self.studs, self.blocked = rows, studs, blocked
+    def __init__(self, rows: List[Tuple[int, str, Optional[str], str]], studs: List[Stu]) -> None:
+        self.rows, self.studs = rows, studs
         n, m = len(rows), len(studs)
         parent = list(range(n + m))
 
@@ -134,13 +150,8 @@ class Facts:
         return [q for q, qa, qp, _qg in self.rows if confirms(a, pa, qa, qp)]
 
     def lead(self, r: int) -> int:
-        """38.2: the row of the class of rule 2 that takes part in the matching - the first one, but a row whose group cannot take anybody and has no student of the link inside does not lead (the class is led by the next)."""
-        mates = sorted(self.mates(r) or [r])
-        grp = {q: g for q, _a, _p, g in self.rows}
-        for m in mates:
-            if not (self.blocked(grp[m]) and not any(self.slink[s.id] == self.link[m] and not s.arch and grp[m] in s.groups for s in self.studs)):
-                return m
-        return mates[0]
+        """38.2 with 43.1: the row of the class of rule 2 that takes part in the matching is the FIRST one - a lesson or a full group is a temporary obstacle and changes nothing here (the sweep has no archived group)."""
+        return min(self.mates(r) or [r])
 
     def first_in_group(self, r: int) -> int:
         """The rows of one class of rule 2 in ONE group are one row of that group (the first of them)."""
@@ -228,9 +239,6 @@ class Scenario:
 
     def paid(self, i: int) -> date:
         return date(2026, 10, 25) + timedelta(days=i)      # the payment of the row i (0-based): every row has its own
-
-    def blocked(self, group: str) -> bool:
-        return group == "C" or (group == "A" and self.lesson)
 
     def dump(self) -> str:
         rows = "; ".join(f"стр.{i + 2}: {NAMES[n][0]} {NAMES[n][1]} · тел {p or '-'} · {GROUPS[g]}" for i, (n, p, g) in enumerate(self.rows))
@@ -462,20 +470,10 @@ class World(Walker):
             w.G3.max_students = taken + 1
             db.commit()
         self.facts0 = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(sc.rows)],
-                            [Stu(str(w.ids(f"c{i}")), name, phone, {where} if where in GROUPS else set(), where == "arch") for i, (name, phone, where) in enumerate(sc.centre)], self.blocked_now)      # the state at the start of the upload, for the oracle of the default
+                            [Stu(str(w.ids(f"c{i}")), name, phone, {where} if where in GROUPS else set(), where == "arch") for i, (name, phone, where) in enumerate(sc.centre)])      # the state at the start of the upload, for the oracle of the default
         self.data = book([], [[NAMES[n][0], NAMES[n][1], i + 1, PHONES[p], GROUPS[g], None, sc.paid(i) if sc.money else None] for i, (n, p, g) in enumerate(sc.rows)])      # the class of a row is its number: a new card says which row made it
         self.rng = random.Random(f"{SEED}:{salt}")
         self.probes = 0
-
-    def blocked_now(self, group: str) -> bool:
-        """A group that cannot take a new student NOW: 9-А is full, 7-Б has a lesson in some scenarios, 8-В is full once its last seat is taken."""
-        if group == "C" or (group == "A" and self.sc.lesson):
-            return True
-        if group == "B" and self.sc.seat:
-            self.db.expire_all()
-            taken = self.db.query(StudentGroup).filter(StudentGroup.group_id == self.w.G3.id, StudentGroup.is_active.is_(True)).count()
-            return taken >= self.w.G3.max_students
-        return False
 
     # ---------------------------------------------------------------------------------------------------------- reporting
     def report(self, rule: str, text: str, path) -> None:
@@ -495,7 +493,7 @@ class World(Walker):
 
     # ---------------------------------------------------------------------------------------------------------- the persons of the rows (the oracle)
     def persons(self, body: Dict[str, Any]) -> Dict[int, Optional[Tuple[str, int]]]:
-        """``row -> ("S", index of the student of the centre) | ("N", the row that names the new student) | None`` (a row the oracle cannot name: a hidden one): from ``chosen`` of the review, else from the rules 1-3."""
+        """``row -> ("S", index of the student of the centre) | ("N", the row that names the new student) | None`` (None: two live students of the name and phone and the class is not answered yet): from ``chosen`` of the review, else from the rules 1-3."""
         sc = self.sc
         rows = [(i + 2, *sc.rows[i]) for i in range(len(sc.rows))]
         by_id = {str(self.w.ids(f"c{i}")): i for i in range(len(sc.centre))}
@@ -514,21 +512,15 @@ class World(Walker):
             elif not live and arch:
                 out[r] = ("S", arch[0])
             elif len(live) >= 2:      # two live students of one name and phone: the person of the first row of the class is asked; the rows of the class below follow it (rule 2)
-                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not self.hidden(q)]
+                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp)]
                 out[r] = out.get(mates[0]) if mates else None
             else:
-                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp) and not self.hidden(q)]      # the class is led by its first row that is not hidden (a row that is asked and cannot be taken by its group, with no default)
+                mates = [q for q, qn, qp, qg in rows if q < r and confirms(nm, ph, qn, qp)]      # the class is led by its first row (43.1: a lesson or a full group hides nobody)
                 out[r] = out.get(mates[0]) if mates else ("N", r)
         return out
 
-    def hidden(self, row: int) -> bool:
-        """A row the person is not asked about because it would be asked and its group cannot take it (34.8); a row with a default is never hidden (the oracle of the default decides)."""
-        sc = self.sc
-        group = sc.rows[row - 2][2]
-        return sc.blocked(group) and not self.silent_new_ok(row) and row not in self.facts0.default
-
     def silent_new_ok(self, row: int) -> bool:
-        """A NEW student without an answer is right only when no student of the centre and no earlier row is in the link of the row (blocked groups hide a row: the oracle does not judge a link that holds one)."""
+        """A NEW student without an answer is right only when no student of the centre and no earlier row is in the link of the row (43.1: a lesson or a full group hides no row)."""
         sc = self.sc
         comp = sc.links()
         i, n = row - 2, len(sc.rows)
@@ -536,7 +528,7 @@ class World(Walker):
         for j in same:
             if j >= n:
                 return False
-            if j < i and not sc.blocked(sc.rows[j][2]) and not confirms(sc.rows[i][0], sc.rows[i][1], sc.rows[j][0], sc.rows[j][1]):
+            if j < i and not confirms(sc.rows[i][0], sc.rows[i][1], sc.rows[j][0], sc.rows[j][1]):
                 return False
         return True
 
@@ -714,7 +706,7 @@ class World(Walker):
         """(д) the same file again after the write asks a REQUIRED question only of the five kinds of 36.3; (д2) the repeat answered «as in the centre» changes nothing (36.4)."""
         first = decisions["answers"]
         repeat = self.prev({"plan_token": "", "answers": {}})
-        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state(), self.blocked_now)
+        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
         self.check_defaults(repeat, {}, facts, "д", path)
         not_written = {s["row"] for s in cm["skipped"] if s["code"] not in ("ALREADY_IN_GROUP", "DUPLICATE_IN_FILE")}
         reason_groups = {self.sc.rows[r - 2][2] for r in not_written}
@@ -838,6 +830,94 @@ class World(Walker):
                     if e["result"].startswith("Ответ на строку"):
                         self.report("г", f"the action «{action['label']}» of «{situation['title']}»: row {row} says its answer does not fit", path)
 
+    # ---------------------------------------------------------------------------------------------------------- the races (43.3, rule з)
+    def probe_race(self, kind: str, decisions: Dict[str, Any], pv: Dict[str, Any], path) -> None:
+        """43.3: ONE thing changes between the preview with all the answers and the write: a lesson begins in a group of the file / the last seat of a group is taken / a group of the file is archived / a candidate (a student of the
+        centre of the name of the rows) is archived / a candidate is moved to another group.  The expectation (from 43.1 and 43.3, not from the code): a lesson and the seats are TEMPORARY - the token does not move, nothing is
+        refused, every row of ANOTHER group has the outcome the preview showed and a row of the changed group has its own outcome or is skipped with the reason of ITS group; an archived group and a changed candidate are
+        either the same outcome or ``QUESTIONS_CHANGED`` with nothing written; never ``QUESTIONS_INVALID`` / ``QUESTIONS_PENDING`` and never a row of another group that differs from the preview."""
+        sc, w, db = self.sc, self.w, self.db
+        letter = {"A": w.G2, "B": w.G3, "C": w.G1}
+        reason = {"lesson": "LESSON_IN_PROGRESS", "seats": "GROUP_FULL", "group_archived": "GROUP_ARCHIVED"}.get(kind)
+        hit: Optional[str] = None
+        allowed: Dict[str, set] = {}      # group letter -> the changes of the outcome of a row of it that the change explains: (the preview, the write)
+        if reason is not None:
+            options = []
+            for g in sorted({g for _n, _p, g in sc.rows}):
+                grp = letter[g]
+                db.expire_all()
+                taken = db.query(StudentGroup).filter(StudentGroup.group_id == grp.id, StudentGroup.is_active.is_(True)).count()
+                if (kind == "lesson" and g == "A" and sc.lesson) or (kind == "seats" and grp.max_students is not None and taken >= grp.max_students):
+                    continue      # the obstacle is there already: nothing changes between the preview and the write
+                options.append((g, taken))
+            if not options:
+                return
+            hit, taken = self.rng.choice(options)
+            allowed[hit] = {(a, reason) for a in ("ENROLLED", "GROUP_FULL", "LESSON_IN_PROGRESS") if a != reason}      # a lesson is checked before the seats: a full group that gets a lesson says «идёт урок»
+            grp = letter[hit]
+            if kind == "lesson":
+                open_lesson(w, grp, lesson_id="race-open")
+            elif kind == "seats":
+                grp.max_students = taken      # the last seat is taken by somebody else
+                db.commit()
+            else:
+                grp.status = "archived"
+                db.commit()
+        else:
+            candidates = [(i, wh) for i, (_n, _p, wh) in enumerate(sc.centre) if wh != "arch"]
+            if not candidates:
+                return
+            i, wh = self.rng.choice(candidates)
+            student = db.get(Student, w.ids(f"c{i}"))
+            if kind == "candidate_archived":
+                student.status = "archived"
+                db.commit()
+            else:
+                if wh not in ("A", "B"):
+                    return
+                target = "B" if wh == "A" else "A"
+                moved = send_transfer(w, student.id, letter[target].id, letter[wh].id)
+                if moved != 200:
+                    return      # the transfer itself was refused (a lesson of the group...): no race to look at
+                allowed = {target: {("ENROLLED", "GROUP_FULL")}, wh: {("GROUP_FULL", "ENROLLED")}}      # he took a seat of the new group and freed one of the old
+        self.stats["race_" + kind] += 1
+        n = len(sc.rows)
+        before = self.snapshot()
+        now = self.prev(decisions)      # the preview a screen repeats with the SAME answers
+        if any(e["result"].startswith("Ответ на строку") for e in now["review"]) and reason in ("LESSON_IN_PROGRESS", "GROUP_FULL"):
+            self.report("з", f"{kind}: after the change a row of the list says its answer does not fit", path)
+        if reason in ("LESSON_IN_PROGRESS", "GROUP_FULL"):
+            if now["plan_token"] != pv["plan_token"]:
+                self.report("з", f"{kind}: the plan_token moved - a lesson and the seats of a group are not in the classification (43.1)", path)
+            if now["counts"]["students_pending"] != pv["counts"]["students_pending"]:
+                self.report("з", f"{kind}: the preview with the same answers waits for {now['counts']['students_pending']} rows, before the change {pv['counts']['students_pending']}", path)
+        cm = send(self.w, "commit", self.data, {**decisions, "plan_token": decisions["plan_token"]}, self.uploader).json()
+        self.stats["commits"] += 1
+        after = self.snapshot()
+        codes = [i["code"] for i in cm["issues"]]
+        if cm["ok"] is not True:
+            if codes[:1] != ["QUESTIONS_CHANGED"] or reason in ("LESSON_IN_PROGRESS", "GROUP_FULL"):
+                self.report("з", f"{kind}: the write is refused with {codes[:2]} (only a changed candidate or an archived group may be QUESTIONS_CHANGED)", path)
+            if after != before:
+                self.report("з", f"{kind}: a refused write CHANGED the database", path)
+            return
+        was = {s["row"]: s["code"] for s in pv["skipped"]}
+        got = {s["row"]: s["code"] for s in cm["skipped"]}
+        for r in range(2, n + 2):
+            a, b = was.get(r, "ENROLLED"), got.get(r, "ENROLLED")
+            if a == b:
+                continue
+            if (a, b) in allowed.get(sc.rows[r - 2][2], set()):
+                continue      # a row of the changed group: skipped with the reason of ITS group
+            self.report("з", f"{kind}: row {r} ({GROUPS[sc.rows[r - 2][2]]}) was «{a}» in the preview and is «{b}» in the write" + (f" (the changed group: {', '.join(GROUPS[g] for g in allowed)})" if allowed else ""), path)
+        c = cm["counts"]
+        if c["students_total"] != n or c["students_total"] != c["students_enrolled"] + c["students_unchanged"] + c["students_skipped"] or c["students_pending"] != 0:
+            self.report("з", f"{kind}: the rows do not add up after the change: {c}", path)
+        if hit is not None and reason in ("LESSON_IN_PROGRESS", "GROUP_ARCHIVED"):
+            gained = sum(1 for k, v in after.items() if hit in v[2] and (k not in before or hit not in before[k][2]))
+            if gained:
+                self.report("з", f"{kind}: {gained} students were put in {GROUPS[hit]} though it cannot take them", path)
+
     # ---------------------------------------------------------------------------------------------------------- the rule (е)
     def outcomes(self, cap: int) -> Optional[set]:
         """The set of the outcomes of the file, every row answered in every way: an outcome = the persons with their groups and the codes of the skipped rows, written so that the order of the rows does not show."""
@@ -913,6 +993,11 @@ def run_sweep(pg_session) -> Dict[str, Any]:
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
                 other.probe_changed(d2, pv2, path)
+            if k % 3 == 0 and sc.rows:      # 43.3: the races between the preview and the write, the five kinds in turn
+                other = World(pg_session, sc, f"sw{index}r{k}", violations, stats)
+                other.reported = walker.reported
+                d2, pv2 = other.replay(path)
+                other.probe_race(RACE_KINDS[(k // 3) % len(RACE_KINDS)], d2, pv2, path)
             if k % 8 == 1:
                 other = World(pg_session, sc, f"sw{index}w{k}", violations, stats)
                 other.reported = walker.reported
@@ -931,7 +1016,8 @@ def run_sweep(pg_session) -> Dict[str, Any]:
             continue
         if a != b:
             forward.report("е", f"the set of the reachable outcomes changes with the order of the rows: {len(a)} outcomes, {len(b)} in the reverse order; only in the file order {sorted(a - b, key=repr)[:2]}; only in the reverse order {sorted(b - a, key=repr)[:2]}", [])
-    summary = f"сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), секунд {time.time() - started:.0f} (обход {stats['t_walk'] // 1000}, пути {stats['t_path'] // 1000}, пробы {stats['t_probe'] // 1000})"
+    races, kinds = sum(stats["race_" + k] for k in RACE_KINDS), ", ".join(k + " " + str(stats["race_" + k]) for k in RACE_KINDS)
+    summary = f"сценариев {stats['scenarios']}, путей (сценарий × ответы) {stats['paths']}, записей {stats['commits']}, предпросмотров {stats['previews']}, перестановок {stats['permuted']} (не сошлось по размеру {stats['permuted_capped']}), гонок {races} ({kinds}), секунд {time.time() - started:.0f} (обход {stats['t_walk'] // 1000}, пути {stats['t_path'] // 1000}, пробы {stats['t_probe'] // 1000})"
     report = os.environ.get("IDENTITY_SWEEP_REPORT")
     if report:
         with open(report, "w", encoding="utf-8") as f:
@@ -963,9 +1049,10 @@ def test_sweep_is_big_enough(pg_session, clock):
     r = swept(pg_session, clock)
     assert r["stats"]["scenarios"] >= 300 and r["stats"]["paths"] >= 1500, r["summary"]
     assert r["stats"]["permuted"] >= 20 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
+    assert all(r["stats"].get("race_" + kind, 0) >= 30 for kind in RACE_KINDS), r["summary"]      # every kind of the races of 43.3 was really applied at least 30 times
 
 
-@pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "д2", "е", "ж"])
+@pytest.mark.parametrize("rule", ["а", "б", "в", "г", "д", "д2", "е", "ж", "з"])
 def test_no_path_of_answers_breaks_the_rule(rule, pg_session, clock):
     r = swept(pg_session, clock)
     found = [v for v in r["violations"] if v["rule"] == rule]
