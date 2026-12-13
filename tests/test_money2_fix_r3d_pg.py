@@ -442,7 +442,7 @@ def test_d5_the_import_after_the_closed_launch_warns_with_the_text_of_the_rule(w
     pv = admin.post(f"{API}/org/import/preview", files={"file": ("x.xlsx", data)}).json()
     messages = [i["message"] for i in pv["issues"]]
     assert pv["ok"] and pv["counts"]["openings"] == 0
-    assert any(m.startswith("Учёт запущен — остаток на начало вносит и меняет владелец") for m in messages) and not any("Нет прав вносить остатки" in m for m in messages), messages
+    assert [m for m in messages if m.startswith("Остатки из файла не будут внесены: учёт уже запущен, остатки вносит только владелец")] and not any("у вас нет права на деньги" in m for m in messages), messages
 
 
 def test_d5_the_put_of_an_opening_asks_the_rule_once(world, fixed_today, monkeypatch):

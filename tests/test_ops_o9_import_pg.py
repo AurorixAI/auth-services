@@ -120,7 +120,7 @@ def test_r6_places_are_counted_in_the_file_order(w):
 
 def test_r7_homonym_without_phone_and_the_teacher_errors(w):
     """[O9.R7] A student of the same name without a phone is not created blindly (HOMONYM_NO_PHONE); a teacher who left is TEACHER_INACTIVE; unknown is TEACHER_NOT_FOUND."""
-    new_student(w.db, w.org, w.ids, "hom", "Тёзкин", "Тёзка", w.G2, phone="+998900000001")
+    new_student(w.db, w.org, w.ids, "hom", "Тёзкин", "Тёзка", None, phone="+998900000001")      # in no group: (a namesake who is in the group of the row is the same person, ALREADY_IN_GROUP - 12.2)
     w.db.commit()
     data = book([["7-Б", 9, None, None]], [["Тёзкин", "Тёзка", 9, None, "7-Б", None]])
     r = post(w, "preview", data).json()

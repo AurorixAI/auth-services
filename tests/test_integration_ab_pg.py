@@ -346,7 +346,7 @@ def test_import_with_an_opening_balance_obeys_the_seat_rule_of_b_and_writes_the_
     data2 = book([["Без прав", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31), None, None]])
     adm = client(w, "admin").post(f"{API}/org/import/commit", files={"file": ("x.xlsx", data2, XLSX)}).json()
     assert adm["ok"] and adm["counts"]["students_enrolled"] == 1 and adm["counts"]["openings"] == 0
-    assert any("Нет прав вносить остатки" in i["message"] for i in adm["issues"])
+    assert [i["message"].startswith("Остатки из файла не будут внесены: у вас нет права на деньги") for i in adm["issues"] if i["code"] == "OPENINGS_IGNORED"] == [True]
 
 
 def test_import_row_whose_opening_is_refused_is_skipped_whole(w, clock, monkeypatch):

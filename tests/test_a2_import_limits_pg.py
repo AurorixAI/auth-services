@@ -300,7 +300,7 @@ def test_an_existing_student_and_group_are_still_recognised(owner, world):
     p = post(owner, "preview", data).json()
     assert p["counts"]["groups_existing"] == 1 and p["counts"]["groups_new"] == 1 and p["counts"]["students_existing"] == 1
     assert sorted(s["code"] for s in p["skipped"]) == ["GROUP_FULL", "IN_OTHER_GROUP"]                                  # limit 1 in «Новая-1»; Каримова is already in her group
-    assert p["counts"]["students_enrolled"] == 1 and p["issues"] == []
+    assert p["counts"]["students_enrolled"] == 1 and [i["code"] for i in p["issues"]] == ["GROUPS_CREATED_BARE"]      # no error; the one line about the group the file creates
 
 
 # ------------------------------------------------------------------------------------------------------ DM-050

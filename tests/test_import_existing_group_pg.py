@@ -78,6 +78,10 @@ def both(w, data, who="admin"):
     for field in ("students_new", "students_enrolled", "students_skipped", "students_unchanged", "openings"):
         assert pv["counts"][field] == cm["counts"][field], (field, pv["counts"], cm["counts"])
     assert pairs(pv["skipped"]) == pairs(cm["skipped"])
+    for answer in (pv, cm):      # 9.8: every row with data is exactly one of: written, already there, skipped
+        c = answer["counts"]
+        assert c["students_total"] == c["students_enrolled"] + c["students_unchanged"] + c["students_skipped"], c
+    assert pv["counts"]["students_total"] == cm["counts"]["students_total"]
     assert active_memberships(w) == before + cm["counts"]["students_enrolled"]
     return pv, cm
 
@@ -156,7 +160,7 @@ def test_m9_two_active_groups_with_one_name_stop_the_file_on_both_sheets(w):
     new_group(w.db, w.org, w.ids, "dup1", "Дубль", w.A, [])
     new_group(w.db, w.org, w.ids, "dup2", "дубль ", w.A, [])
     w.db.commit()
-    expected = "В центре несколько активных групп с названием «Дубль». Переименуйте одну из них или отправьте лишнюю в архив и загрузите файл снова."
+    expected = "В центре несколько активных групп с названием «Дубль». Переименуйте одну из них или отправьте лишнюю в архив."
     for kind in ("preview", "commit"):
         out = post(w, kind, book([], [["Новиков", "Ильдар", 7, None, "Дубль"]])).json()
         assert out["ok"] is False and [(i["sheet"], i["row"], i["field"], i["message"]) for i in out["issues"]] == [("Ученики", 2, "Группа", expected)]
@@ -301,7 +305,10 @@ def test_i1_without_the_right_to_money_the_opening_is_not_written_and_the_row_is
     pv = post(w, "preview", book([], [["Новиков", "Ильдар", 7, None, "7-Б", None, date(2026, 10, 31)]])).json()
     cm = post(w, "commit", book([], [["Новиков", "Ильдар", 7, None, "7-Б", None, date(2026, 10, 31)]])).json()
     assert pv["counts"]["openings"] == cm["counts"]["openings"] == 0 and cm["counts"]["students_enrolled"] == 1
-    assert any("Нет прав вносить остатки" in i["message"] for i in cm["issues"])
+    for answer in (pv, cm):      # 12.7: ONE line for the file (no line per row), with the way out
+        lines = [i for i in answer["issues"] if i["code"] == "OPENINGS_IGNORED"]
+        assert len(lines) == 1 and lines[0]["level"] == "warning"
+        assert "у вас нет права на деньги" in lines[0]["message"] and "«Остатки на начало»" in lines[0]["message"]
     w.db.expire_all()
     assert in_group(w, "Новиков", w.G2) == 1 and w.db.query(MembershipOpeningBalance).filter_by(org_id=w.org.id).count() == 0
 
@@ -352,6 +359,6 @@ def test_t1_the_instruction_says_that_a_group_may_already_exist_and_where_the_pa
 
     text = " ".join(legacy.INSTRUCTION_PARAGRAPHS)
     assert "«Группа» — название из вкладки «Группы» или группы, которая уже есть в центре" in text
-    assert "Оплата ученика начинается с ближайшего занятия группы; оплаченное раньше или долг укажите в колонках «Оплачено до (дата)», «Долг, сум» и «Долг на дату»." in text
+    assert "В группе с расписанием оплата ученика начинается с ближайшего занятия; оплаченное раньше или долг укажите в колонках «Оплачено до (дата)», «Долг, сум» и «Долг на дату»." in text
     for column in ("Оплачено до (дата)", "Долг, сум", "Долг на дату"):
         assert column in legacy.COLS_STUDENTS
