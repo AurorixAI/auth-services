@@ -19,10 +19,11 @@ D = date
 
 def story(world, fixed_today, basis):
     """С1 up to the pause: Б (the teacher «1») counted 03.11, 05.11, 10.11 and 12.11 («не был»); the same day he was added to А (the teacher «2»), the lesson of А of 12.11 is «был»; today 16.11, he is back in Б.  The teacher «2» has a rate and
-    the SHEET of November is saved (the month is closed for her).  ``basis``: the choice of the owner for the payroll."""
+    the SHEET of November is saved on 03.12, AFTER the month (that is what closes a month, ``closed_period.state_of_sheet``); the pause is put the same day.  ``basis``: the choice of the owner for the payroll."""
     built = build_world(world, fixed_today, [Cell("pk", "manual", "none", "absent", "active")], today=16, regime="pk", a_slots=A_SLOTS_1, a_teacher=world.teacher2)
     world.db.add(PayrollRate(org_id=world.org.id, teacher_id=world.teacher2.id, lesson_type="group", percent=Decimal("50"), valid_from=D(2020, 1, 1), created_by=world.owner.id))
     world.db.commit()
+    fixed_today(D(2026, 12, 3))
     if basis == "held":
         choose(world, "held")
     r = save_sheet(world, "2026-11", teacher=world.teacher2)
