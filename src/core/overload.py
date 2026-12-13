@@ -9,6 +9,9 @@ still until the wait for a connection (30 s) runs out. Three parts keep this fro
 * ``pool_timeout_handler`` - a connection that is not there in ``pool_timeout`` seconds is an honest 503 (for a write: «may have been saved»), not a 500.
 * ``rule_violation`` - the arithmetic that makes the deadlock impossible: ``L < T`` and ``2 * L + RESERVE <= C`` (a request can hold TWO connections: its own and the one of
   its background task; ``RESERVE`` is for the sweep of the exam release, the checks of the container and requests that would take a third connection). Checked at the start: a warning, not a refusal.
+* the heavy reads (ALGO-79 C2: the summary and the tabs of «Оплаты» - a whole-centre calculation each) have a queue of their OWN that is taken BEFORE the general one: ``HTTP_HEAVY_READ_LIMIT`` places
+  (default 10 of the 16) and ``HTTP_HEAVY_QUEUE_WAIT_SECONDS`` of waiting.  The general queue is strict (no overtaking): a heavy read that waited INSIDE it would hold the writes behind it, so a heavy read
+  waits first outside, holding no place of the general gate, no thread and no connection.  The limit is per process; ``HTTP_CONCURRENCY_LIMIT=0`` switches it off too.
 
 ``HTTP_CONCURRENCY_LIMIT=0`` switches the fuse off (the quick rollback).
 """
@@ -44,6 +47,9 @@ POOL_LOG_SECONDS = 1.0
 
 # Outside the fuse: the probes of the container and of the balancer must answer while the fuse is full.
 EXEMPT_PATHS = frozenset({"/health/live", "/health/ready", "/health"})
+# ALGO-79 C2: the reads that calculate the whole centre (mounted at /api/v1/auth: ``payments_router`` under the prefix of ``main_v2``).
+HEAVY_READ_PATHS = frozenset({"/api/v1/auth/org/payments/summary", "/api/v1/auth/org/payments/status"})
+HEAVY_MARGIN = 4                                         # the places the heavy reads never take: ``heavy <= L - 4`` (writes and light reads always find room)
 
 
 def fuse_settings() -> Tuple[int, float]:
@@ -52,11 +58,21 @@ def fuse_settings() -> Tuple[int, float]:
     return int(s.http_concurrency_limit), float(s.http_queue_wait_seconds)
 
 
-def rule_violation(limit: int, threads: int, connections: int) -> Optional[str]:
-    """The text of the broken rule ``L < T and 2 * L + RESERVE <= C``, or ``None`` (also for a switched-off fuse)."""
+def heavy_settings() -> Tuple[int, float]:
+    """``(H, W_heavy)``: the places of the heavy reads and how long one waits for a place; ``H <= 0`` is off - also when the whole fuse is off."""
+    s = get_settings()
+    if int(s.http_concurrency_limit) <= 0:
+        return 0, float(s.http_heavy_queue_wait_seconds)
+    return int(s.http_heavy_read_limit), float(s.http_heavy_queue_wait_seconds)
+
+
+def rule_violation(limit: int, threads: int, connections: int, heavy: int = 0) -> Optional[str]:
+    """The text of the broken rule ``L < T and 2 * L + RESERVE <= C and H <= L - 4``, or ``None`` (also for a switched-off fuse)."""
     if limit <= 0:
         return None
     problems = []
+    if heavy > limit - HEAVY_MARGIN and heavy > 0:
+        problems.append(f"heavy reads H={heavy} must be at most L-{HEAVY_MARGIN}={limit - HEAVY_MARGIN}")
     if limit >= threads:
         problems.append(f"L={limit} must be less than the thread pool T={threads}")
     if 2 * limit + CONNECTION_RESERVE > connections:
@@ -66,7 +82,7 @@ def rule_violation(limit: int, threads: int, connections: int) -> Optional[str]:
 
 def warn_if_rule_broken() -> Optional[str]:
     s = get_settings()
-    text = rule_violation(int(s.http_concurrency_limit), int(s.thread_pool_size), int(s.db_pool_size) + int(s.db_max_overflow))
+    text = rule_violation(int(s.http_concurrency_limit), int(s.thread_pool_size), int(s.db_pool_size) + int(s.db_max_overflow), int(s.http_heavy_read_limit))
     if text:
         logger.warning("overload rule broken (the server starts anyway): %s - a burst of requests can freeze the server", text)
     return text
@@ -181,16 +197,25 @@ async def _watch(receive: Receive, buffered: List[Message]) -> bool:
 
 
 class ConcurrencyFuse:
-    def __init__(self, app: ASGIApp, settings: Optional[Callable[[], Tuple[int, float]]] = None) -> None:
+    def __init__(self, app: ASGIApp, settings: Optional[Callable[[], Tuple[int, float]]] = None, heavy: Optional[Callable[[], Tuple[int, float]]] = None) -> None:
         self.app = app
         self._settings = settings or fuse_settings
+        self._heavy_settings = heavy or (heavy_settings if settings is None else (lambda: (0, 0.0)))      # a test that gives its own settings has no heavy queue unless it asks for one
         self._gate: Optional[_Gate] = None
+        self._heavy_gate: Optional[_Gate] = None
 
     def _gate_for(self, limit: int) -> _Gate:
         loop = asyncio.get_running_loop()
         gate = self._gate
         if gate is None or gate.loop is not loop or gate.limit != limit:
             gate = self._gate = _Gate(limit, loop)        # a new loop (a test) or a new limit; the requests of the old gate release into it
+        return gate
+
+    def _heavy_gate_for(self, limit: int) -> _Gate:
+        loop = asyncio.get_running_loop()
+        gate = self._heavy_gate
+        if gate is None or gate.loop is not loop or gate.limit != limit:
+            gate = self._heavy_gate = _Gate(limit, loop)
         return gate
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -210,12 +235,31 @@ class ConcurrencyFuse:
         gate = self._gate_for(limit)
         buffered: List[Message] = []
         asked = request_watch.clock()
-        waited = not gate.try_take()
-        if waited:
-            outcome = await self._wait_for_place(gate, receive, wait, buffered, _request_id_of(scope))
-            if outcome != "taken":
-                await self._refuse(send, hung_up=outcome == "hung_up")
-                return
+        heavy_gate: Optional[_Gate] = None
+        waited = False
+        if scope.get("method") == "GET" and scope.get("path") in HEAVY_READ_PATHS:
+            heavy_limit, heavy_wait = self._heavy_settings()
+            if heavy_limit > 0:                          # ALGO-79 C2: the queue of the heavy reads, BEFORE the general one; nothing of the general gate is held while we wait here
+                heavy_gate = self._heavy_gate_for(heavy_limit)
+                if not heavy_gate.try_take():
+                    waited = True
+                    outcome = await self._wait_for_place(heavy_gate, receive, heavy_wait, buffered, _request_id_of(scope))
+                    if outcome != "taken":
+                        await self._refuse(send, hung_up=outcome == "hung_up")
+                        return
+        try:
+            if not gate.try_take():
+                waited = True
+                outcome = await self._wait_for_place(gate, receive, wait, buffered, _request_id_of(scope))
+                if outcome != "taken":
+                    if heavy_gate is not None:
+                        heavy_gate.release()
+                    await self._refuse(send, hung_up=outcome == "hung_up")
+                    return
+        except BaseException:                            # a cancel while we wait for the general place: the heavy place goes back
+            if heavy_gate is not None:
+                heavy_gate.release()
+            raise
         entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
         marker = _COMMITS.set([])
         try:
@@ -224,6 +268,8 @@ class ConcurrencyFuse:
             _COMMITS.reset(marker)
             request_watch.end(entry)
             gate.release()
+            if heavy_gate is not None:
+                heavy_gate.release()
 
     async def _wait_for_place(self, gate: _Gate, receive: Receive, wait: float, buffered: List[Message], request_id: str = "-") -> str:
         """``"taken"`` (the place is ours), ``"timeout"`` or ``"hung_up"``. A cancel of the task goes through (it is never swallowed here)."""
