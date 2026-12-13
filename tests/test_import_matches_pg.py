@@ -903,3 +903,24 @@ def test_x_the_second_file_of_the_same_rows_says_they_are_repeats(w):
     pv = preview(w, book([], [["Петров", "Иван", 7, None, "7-Б"], ["Петров", "Иван", 7, None, "8-В"], ["Сидоров", "Олег", 7, None, "7-Б"], ["Сидоров", "Олег", 7, None, "8-В"]]))
     (s,) = pv["situations"]
     assert s["key"] == "similar_row" and [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это одни и те же", "Для всех 2:", "Считаем эти 2 строки повторами строк выше"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
+
+
+def test_t_a_row_that_is_like_the_student_of_the_group_only_through_another_row_asks_again_with_the_words_of_kind_2(w):
+    """SPEC 40.1: row 3 has a patronymic and a phone, the student has none - it is like him only through row 2; the answer «Это он» writes nothing, so the repeat asks again, and says why."""
+    x = stranger(w, "x", "Саидов", "Азиз", w.G2, None)
+    data = book([], [["Саидов", "Азиз", 7, P1, "7-Б"], ["Саидов", "Азиз Рустамович", 7, P1, "7-Б"]])
+    pv = preview(w, data)
+    r2, r3 = pv["review"]
+    assert (r2["chosen"], r2["chosen_by"]) == (f"student:{x.id}", "default") and r3["required"] and r3["chosen"] is None and hints_of(r3) == [HINT_ROWS]
+    both_q(w, data, answer_with("student"))
+    again = preview(w, data)
+    assert [(e["row"], e["required"]) for e in again["review"]] == [(2, False), (3, True)] and hints_of(again["review"][1]) == [HINT_ROWS]
+
+
+def test_w_two_students_without_groups_added_on_the_same_day_are_told_apart_by_the_time_in_tashkent(w):
+    a = stranger(w, "a", "Юсупов", "Алим", None, None)
+    b = stranger(w, "b", "Юсупов", "Алим", None, None)
+    a.created_at, b.created_at = datetime(2026, 9, 1, 3, 0), datetime(2026, 9, 1, 5, 30)      # 08:00 and 10:30 in Tashkent, one day
+    w.db.commit()
+    (e,) = preview(w, book([], [["Юсупов", "Алим", 9, None, "8-В"]]))["review"]
+    assert [o["label"] for o in e["options"]] == ["Это он — В центре 1 (добавлен 01.09.2026 08:00)", "Это он — В центре 2 (добавлен 01.09.2026 10:30)", "Новый ученик"]

@@ -208,7 +208,7 @@ class Facts:
         if simil and pa is not None and all(s.phone is not None and s.phone != pa for s in simil):
             out.append("1 phones differ")
         group_rows = [q for q, qa, qp, qg in self.rows if qg == g and self.link[q] == L and (q == r or related(a, pa, qa, qp)) and self.first_in_group(q) == q]
-        if (L, g) in self.overflow or (sims and len(group_rows) > len(sims)):      # 36.3 (2): more rows than students (in the pair, or among the rows similar to this one and the students it can be - the ones that rule 1 took count too)
+        if (L, g) in self.overflow or self.chain_only(r) or (sims and len(group_rows) > len(sims)):      # 36.3 (2) with 40.1: more rows than students (in the pair, or among the rows similar to this one and the students it can be - the ones that rule 1 took count too), or the row is like the students of the group only through another row
             out.append("2 more rows than students")
         if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in simil):
             out.append("4 yo/e/ae")
