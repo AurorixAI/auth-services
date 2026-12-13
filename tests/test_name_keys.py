@@ -30,6 +30,19 @@ SAME = [
     ("Alisher  Navoiy", "Алишер Навоий"),                    # a double space
     ("Dilshod Yo'ldoshev", "Дилшод Йўлдошев"),
     ("KARIMOV AZIZ", "karimov aziz"),
+    ("Aliyev Ali", "Алиев Али"),                              # the surnames of the type -iyev (the miss of the first run): «iy» + «e» = «ие»
+    ("Ali Aliyev", "Алиев Али"),
+    ("Valiyev Jamshid", "Валиев Жамшид"),
+    ("Gʻaniyev Sardor", "Ганиев Сардор"),
+    ("G'aniyev Sardor", "Ғаниев Сардор"),
+    ("Aliyeva Madina", "Алиева Мадина"),
+    ("Valiyeva Dilnoza", "Валиева Дилноза"),
+    ("Qodiriyev Bobur", "Кодириев Бобур"),
+    ("Habiyev Aziz", "Хабиев Азиз"),
+    ("Mariya Karimova", "Мария Каримова"),                   # what the fold must NOT break: «ия», «ий» at the end
+    ("Aliya Karimova", "Алия Каримова"),
+    ("Yevgeniy Aliyev", "Евгений Алиев"),
+    ("Dmitriy Sidorov", "Дмитрий Сидоров"),
 ]
 DIFFERENT = [
     ("Karimov Aziz", "Karimov Azim"),
@@ -37,7 +50,9 @@ DIFFERENT = [
     ("Aliyev Ali", "Aliyev Vali"),
     ("O'ktam Yusupov", "Oktam Yusupov"),                      # ў is not о
     ("Karimov Aziz", "Каримов"),                              # one word is not the name
-    ("Aliyev Ali", "Алиев Али"),                              # KNOWN MISS (accepted, not in the table of 20.7): «iy» + «ev» is not «ев»: the two names are not candidates
+    ("Aliyev Ali", "Алиева Али"),                             # the surname of a man is not the surname of a woman
+    ("Aliyev Ali", "Алиев Алия"),
+    ("Mariya Karimova", "Марий Каримова"),
 ]
 
 
