@@ -99,8 +99,10 @@ def term_day(first: date, days: int, pauses: Sequence[Tuple[date, date]]) -> dat
 
 
 def _first_day(seg: bl.Segment) -> date:
-    """The first charged day: the first lesson of a part-period of the common month, else the first billable day."""
-    return seg.first_lesson or (seg.days[0] if seg.days else seg.period_start)
+    """The first charged day: the first lesson of a part-period of the common month for a student who CAME INSIDE the period (the first billable day is later than the start of the period: a newcomer, a pause at the
+    start), else the first billable day.  ALGO-72 Б4: a period shortened from the END (a leaving, a transfer) starts on its own first day, like the full one - its first lesson is not the start of the term."""
+    first = seg.days[0] if seg.days else seg.period_start
+    return seg.first_lesson if seg.first_lesson and first > seg.period_start else first
 
 
 def _package_closed(ledger: bl.Ledger, seg: bl.Segment, today: date, closed: bool) -> bool:
