@@ -309,6 +309,40 @@ def test_idempotency_key_and_soft_double_click(world, fixed_today, monkeypatch):
     post_payment(world, m, amount=7_000)
 
 
+def test_a_payment_from_a_stale_list_what_the_server_stops_and_what_it_takes(world, fixed_today, monkeypatch):
+    """ALGO-79 12.4 (CHARACTERIZING): the screen showed the list BEFORE the first payment (its read after the write was refused as «busy»), and the person enters the same payment again.
+    The server has TWO guards against a double entry, and NO check of the state of the window (no digest of the list, no «expected debt»):
+      a) the SAME window sends the SAME ``Idempotency-Key`` (the key never changes within one opening) -> 409 ``DUPLICATE_PAYMENT`` with the id of the first payment, nothing written;
+      b) a request WITHOUT a key: the same student + date + sum within ``SOFT_DUPLICATE_SECONDS`` -> 409 ``DUPLICATE_PAYMENT``;
+      c) a NEW opening of the window (a new key - the screen makes one per opening) with the same sum: the server TAKES the second payment (201) and the debt falls twice - the screen's own lock of the
+         rows of a stale list (ALGO-79 12.2) is the only guard on this path.  FINDING, not fixed here."""
+    import src.auth.payments_service as svc
+
+    monkeypatch.setattr(svc, "SOFT_DUPLICATE_SECONDS", 60)
+    m = e1_world(world)                                                    # the debt of the owner's example: 769 000
+    count = lambda: world.db.query(StudentPayment).filter_by(membership_id=m.id, voided_at=None).count()  # noqa: E731
+    paid = lambda: sum(p.amount for p in world.db.query(StudentPayment).filter_by(membership_id=m.id, voided_at=None))  # noqa: E731
+    key_of_the_window = str(uuid4())
+    first = post_payment(world, m, amount=300_000, headers={"Idempotency-Key": key_of_the_window})
+    seeded_and_first = count()
+    assert seeded_and_first == 2 and paid() == 231_000 + 300_000
+    # a) the same window again (the person presses «Внести» on the stale list's dialog that is still open): refused, the first payment named, nothing written
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"}, headers={"Idempotency-Key": key_of_the_window})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE_PAYMENT" and r.json()["detail"]["payment_id"] == first["payment"]["id"], r.text
+    assert count() == seeded_and_first and paid() == 531_000
+    # b) without a key: the same sum a moment after - refused as a double click
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE_PAYMENT" and r.json()["detail"]["payment_id"] == first["payment"]["id"], r.text
+    assert count() == seeded_and_first and paid() == 531_000
+    # c) a new opening of the window from the stale row = a NEW key, the same data: ACCEPTED
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 300_000, "paid_on": TODAY.isoformat(), "method": "cash"}, headers={"Idempotency-Key": str(uuid4())})
+    assert r.status_code == 201, r.text
+    second = r.json()
+    assert second["payment"]["id"] != first["payment"]["id"] and count() == seeded_and_first + 1 and paid() == 831_000
+    # …and the answer tells the TRUE state (not the list's): the debt after both is 769 000 - 600 000
+    assert second["row"]["unpaid"] == 769_000 - 600_000, second["row"]["unpaid"]
+
+
 def test_archived_student_pays_the_debt_only_and_can_be_refunded_and_written_off(world, fixed_today):
     """S-5 (LOGIC-A): a student who left pays his DEBT (not more); an advance cannot grow; the preview says so."""
     m = e1_world(world)                                                   # debt 769 000

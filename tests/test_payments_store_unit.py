@@ -521,6 +521,9 @@ def test_a_reader_who_comes_after_a_write_never_gets_the_kept_result_from_the_pl
     out = _race_of_the_plan(one, order)
     assert out["x"].version == 1
     assert out["r"].version == 2, f"R came after the write and was given a result of before it ({order})"
+    assert out["l"].version == 2, f"the leader of the plan was given the result of before the write ({order})"
+    assert one.calculations == 2, f"X and ONE calculation after the refusal: not a third, not none ({order})"
+    assert one.co.served_from_store == 0, f"the refused closing is not counted as served from the store ({order})"
     assert one.get().version == 2
 
 
