@@ -502,6 +502,11 @@ class PaymentsSummary(BaseModel):
     pay_due_package_max_days: int = 14        # read only: an unpaid lesson stops being «к оплате» this many days after its date whatever the setting is
 
 
+class TabCount(BaseModel):
+    students: int               # DISTINCT students of the tab for the filter - the number the tab shows
+    rows: int                   # memberships (rows) of the tab for the filter
+
+
 class PaymentStatusPage(BaseModel):
     items: List[MembershipPaymentRow]
     total: int                  # memberships (rows) of the filter
@@ -512,6 +517,7 @@ class PaymentStatusPage(BaseModel):
     amount_total: int = 0       # the sum of the tab's part over ALL the rows of the filter (``debtors``: ``debt_amount``; ``to_pay``: ``due_amount``; ``advance``: ``advance``; the other tabs: 0)
     left_students: int = 0      # PAY-TAILS Б5.5, tab ``advance``: DISTINCT students with an advance on a CLOSED membership among the filter (the other filters of the request kept, ``left_only`` not)
     left_count: int = 0         # PAY-TAILS Б1.2, ``bucket=left_open`` of a group: the number of its closed memberships that still have a settlement (the number of the band «Ушли из группы»)
+    tab_counts: Optional[Dict[str, TabCount]] = None      # ALGO-79: the six tabs (``debtors``, ``to_pay``, ``expiring``, ``active``, ``paused``, ``advance``) for the group / teacher filter of the request, from the same calculation; ``null`` without such a filter (the summary of the centre says it)
 
 
 # ---- group price and individual price (ROADMAP #105) ------------------------------------------------

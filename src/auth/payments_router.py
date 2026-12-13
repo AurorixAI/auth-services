@@ -17,14 +17,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BeforeValidator, Field
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from src.core.config import get_settings
 from src.core.database import get_db
 
-from . import issued_check, payments_group_prices, pricing
+from . import issued_check, payments_group_prices, payments_index, pricing
 from .dependencies import require_payments_access, require_payments_settings
 from .payments_files import MAX_BODY_BYTES, MAX_FILE_BYTES, file_headers
 from .logica_router import router as logica_router
@@ -152,10 +153,27 @@ def payment_settings_history(limit: int = Query(50, ge=1, le=200), user: dict = 
 # ---- status -----------------------------------------------------------------
 
 
+def _shared_calculation(db: Session) -> bool:
+    """ALGO-79 C1a, the flag ``PAYMENTS_INDEX``: the two heavy reads below share one calculation of the centre among the readers who came before it started (``payments_index``).  A reader waits
+    for it without a transaction of his own (the connection goes back to the pool): the session is rolled back first - but only when it holds nothing unsaved."""
+    if not get_settings().payments_index:
+        return False
+    if not (db.new or db.dirty or db.deleted):
+        db.rollback()
+    return True
+
+
+def _busy() -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": payments_index.BUSY_TEXT, "code": payments_index.BUSY_CODE}, headers={"Retry-After": payments_index.RETRY_AFTER})
+
+
 @router.get("/org/payments/summary", response_model=PaymentsSummary)
 def payments_summary(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
     """Счётчики для меню и баннера."""
-    return PaymentService(db).summary(user["org_id"], use_cache=True)
+    try:
+        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_shared_calculation(db))
+    except payments_index.PaymentsBusy:
+        return _busy()
 
 
 @router.get("/org/payments/status", response_model=PaymentStatusPage)
@@ -176,11 +194,15 @@ def payments_status(
     в том числе у должников) / ``expiring`` Заканчивается оплата / ``active`` Без долга / ``paused`` На паузе; обе вкладки неоплаты читают и закрытые участия. ``students`` — число разных учеников фильтра,
     ``amount_total`` — сумма части вкладки по всем строкам фильтра. ``sort=debt`` — по убыванию ``debt_amount`` (``to_pay`` — по ближайшему сроку).
     PAY-TAILS: ``advance`` — все участия центра с авансом (открытые, ушедшие, из архива), закрытые первыми; ``left_only=true`` — только закрытые; ``left_students`` — сколько разных учеников с авансом на закрытом участии.
-    ``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число."""
-    return PaymentService(db).status_page(
-        user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
-        search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
-    )
+    ``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число.
+    ALGO-79: ``tab_counts`` — ``{вкладка: {students, rows}}`` шести вкладок для фильтра «группа» / «преподаватель» из того же расчёта (поиск, ``age``, ``left_only`` на них не влияют); без такого фильтра — ``null``."""
+    try:
+        return PaymentService(db).status_page(
+            user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
+            search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only, use_index=_shared_calculation(db),
+        )
+    except payments_index.PaymentsBusy:
+        return _busy()
 
 
 @router.get("/org/students/{student_id}/memberships", response_model=list[MembershipPaymentRow])

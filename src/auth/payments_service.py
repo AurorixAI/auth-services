@@ -31,7 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, literal, select
+from sqlalchemy import func, insert, literal, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.orm.attributes import flag_modified
@@ -69,6 +69,7 @@ from . import ledger_service as ls
 from .money_journal_actions import TRACE_ACTIONS
 from . import pay_due
 from . import payment_status as ps
+from . import payments_index as pi
 from . import payments_texts as tx
 from . import payments_views as pv
 from . import pricing
@@ -1042,9 +1043,12 @@ class PaymentService:
 
     # -------------------------------------------------------------- reading
 
-    def summary(self, org_id: str, *, use_cache: bool = False) -> PaymentsSummary:
+    def summary(self, org_id: str, *, use_cache: bool = False, use_index: bool = False) -> PaymentsSummary:
         """The counters of the menu and of the banner.  ``use_cache=True`` is for the GET of the summary ONLY (the router): a stored answer is served while the generations (Redis) and the
-        business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3)."""
+        business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3).
+        ``use_index=True`` (ALGO-79 C1a, the router only, flag ``PAYMENTS_INDEX``): the readers who come before a calculation starts share ONE calculation of the centre (``payments_index``); no cache then."""
+        if use_index:
+            return self._indexed(org_id).summary.model_copy()
         today = ps.business_today()      # ONE call of the clock: the day of the key and the ``today`` of the calculation
         token = lg.read_token(org_id, today.isoformat()) if use_cache and SUMMARY_TTL_SECONDS > 0 else None      # BEFORE the calculation: a write that lands meanwhile moves the counters past this token
         if token is not None:
@@ -1054,7 +1058,19 @@ class PaymentService:
         loader = self._loader(org_id, today)
         # wave C MN-05: ONE select - "all" holds every tracked membership (``select``: tracked OR a stay since the start OR money), and the tracked ones are told apart by the same condition in Python
         entries = loader.run(loader.select(scope="all"))
-        tracked = {e.membership.id for e in entries if e.membership.is_active is True and e.group.status == "active" and e.student.status is not None and e.student.status != "archived"}
+        result = self._summary_of(entries, loader, org_id)
+        if token is not None:
+            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
+        return result
+
+    @staticmethod
+    def _is_tracked_entry(e: ls.MembershipLedger) -> bool:
+        """Active membership of an active group of a student who is not archived (the same condition as the SQL of ``tracked`` in ``LedgerLoader``)."""
+        return bool(e.membership.is_active is True and e.group.status == "active" and e.student.status is not None and e.student.status != "archived")
+
+    def _summary_of(self, entries: Sequence[ls.MembershipLedger], loader: ls.LedgerLoader, org_id: str) -> PaymentsSummary:
+        """The summary of the centre from the ledgers of ``scope="all"`` (the body of ``summary`` - read by the old path and by the calculation of the index)."""
+        tracked = {e.membership.id for e in entries if self._is_tracked_entry(e)}
         counts = {s: 0 for s in ps.STATUSES}
         tracked_total = 0
         debt_total = due_total = advance_total = with_debt = 0
@@ -1127,37 +1143,34 @@ class PaymentService:
             pay_due_days=settings.pay_due_days, pay_due_lessons=settings.pay_due_lessons, pay_due_package_max_days=pay_due.PACKAGE_DUE_MAX_DAYS,
             debt_ages=[DebtAgeBasket(bucket=k, students=len(v["students"]), memberships=v["memberships"], debt_total=v["debt_total"]) for k, v in ages.items()],
         )
-        if token is not None:
-            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
         return result
 
     @staticmethod
-    def _sort_key(bucket: str, by_debt: bool):
+    def _sort_keys() -> Dict[str, Any]:
+        """The six sort keys of the lists by the name of their kind (``pi.sort_kind`` says which kind a tab and ``sort`` use); the index stores the six of every row."""
         def name(e: ls.MembershipLedger):
             return (person_name(e.student.last_name, e.student.first_name) or "").lower(), e.group.name.lower(), str(e.membership.id)
 
-        if bucket == pv.BUCKET_ADVANCE:          # PAY-TAILS Б1.1: the closed memberships first (the freshest leaving on top, the archive after them), then the open ones by the advance, the biggest first
-            def advance_key(e: ls.MembershipLedger):
-                gone = pv.left_on(e)
-                return (not pv.is_closed(e), -(gone.toordinal() if gone else 0), -e.ledger.advance, *name(e))
-            return advance_key
-        if bucket == pv.BUCKET_LEFT_OPEN:        # the debt first (the biggest), then «к оплате», then the advance (the biggest), then the name
-            def settled_key(e: ls.MembershipLedger):
-                weight = 0 if e.due.debt_amount > 0 else 1 if e.due.due_amount > 0 else 2
-                return (weight, -(e.ledger.advance if weight == 2 else e.due.unpaid), *name(e))
-            return settled_key
-        if bucket == pv.BUCKET_TO_PAY:           # the nearest term first; the same term - by the name (stable pages)
-            return lambda e: (e.due.due_until or date.max, *name(e))
-        if by_debt or bucket == pv.BUCKET_DEBTORS:       # the biggest debt first, then the oldest (K)
-            return lambda e: (-e.due.debt_amount, -e.due.overdue_days, *name(e))
-        if bucket == pv.BUCKET_EXPIRING:
-            return lambda e: (e.ledger.status.days_left if e.ledger.status.days_left is not None else 10**9, *name(e))
-        if bucket == ps.BUCKET_EXPIRING:
-            def remaining(e: ls.MembershipLedger):
-                r = e.ledger.status
-                return r.days_left if r.period_mode == ps.CALENDAR else r.lessons_left
-            return lambda e: (remaining(e) if remaining(e) is not None else 10**9, *name(e))
-        return name
+        def advance_key(e: ls.MembershipLedger):      # PAY-TAILS Б1.1: the closed memberships first (the freshest leaving on top, the archive after them), then the open ones by the advance, the biggest first
+            gone = pv.left_on(e)
+            return (not pv.is_closed(e), -(gone.toordinal() if gone else 0), -e.ledger.advance, *name(e))
+
+        def settled_key(e: ls.MembershipLedger):      # the debt first (the biggest), then «к оплате», then the advance (the biggest), then the name
+            weight = 0 if e.due.debt_amount > 0 else 1 if e.due.due_amount > 0 else 2
+            return (weight, -(e.ledger.advance if weight == 2 else e.due.unpaid), *name(e))
+
+        return {
+            "advance": advance_key,
+            "left_open": settled_key,
+            "to_pay": lambda e: (e.due.due_until or date.max, *name(e)),          # the nearest term first; the same term - by the name (stable pages)
+            "debt": lambda e: (-e.due.debt_amount, -e.due.overdue_days, *name(e)),          # the biggest debt first, then the oldest (K)
+            "expiring": lambda e: (e.ledger.status.days_left if e.ledger.status.days_left is not None else 10**9, *name(e)),
+            "name": name,
+        }
+
+    @staticmethod
+    def _sort_key(bucket: str, by_debt: bool):
+        return PaymentService._sort_keys()[pi.sort_kind(bucket, by_debt)]
 
     def _status_page_light(self, org_id: str, *, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int) -> Optional[PaymentStatusPage]:
         """READY1-FIX-B 4.2: the tab «Все» - the light list of the scope (the same SQL filters), sorted by the SAME ``_sort_key``, the ledger only for the page.
@@ -1190,7 +1203,12 @@ class PaymentService:
         sort: Optional[str] = None,
         age: Optional[str],
         left_only: bool = False,
+        use_index: bool = False,
     ) -> PaymentStatusPage:
+        """``use_index=True`` (ALGO-79 C1a, the router only, flag ``PAYMENTS_INDEX``): the list is a slice of the ONE calculation of the centre the readers share (``payments_index``); a request of one group reads the
+        group alone (one load of the scope ``all``: the tab and the six counters of the group come from the same load).  The default is the old way, unchanged (the reference of the tests)."""
+        if use_index:
+            return self._status_page_indexed(org_id, bucket=bucket, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only)
         if LIGHT_STATUS_PAGE and bucket == ps.BUCKET_ALL and sort != "debt" and age is None and not left_only:
             light = self._status_page_light(org_id, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset)
             if light is not None:
@@ -1218,6 +1236,66 @@ class PaymentService:
             students=len({e.student.id for e in picked}), amount_total=sum(part(e) for e in picked),
             left_students=left_students, left_count=len(picked) if bucket == pv.BUCKET_LEFT_OPEN else 0,
         )
+
+    # ---------------------------------------------------- the index (ALGO-79 C1a)
+
+    def _indexed(self, org_id: str) -> pi.CentreResult:
+        """The result of a calculation of the centre that starts after THIS call (``pi.COALESCER``: one calculation for all the readers who came before it started)."""
+        bind = self.db.get_bind()
+        return pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at))
+
+    @staticmethod
+    def _lead(bind: Any, org_id: str, at: Any) -> pi.CentreResult:
+        """What a LEADER does: his own session and connection, the snapshot of one moment (``REPEATABLE READ``, read only: the summary and every tab are equal by the sum); closed in any outcome."""
+        session = Session(bind=bind)
+        try:
+            options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True} if session.get_bind().dialect.name == "postgresql" else {}
+            session.connection(execution_options=options)      # the FIRST command: the level is set before the first query
+            session.execute(text("select 1"))                   # the snapshot of PostgreSQL is taken by the first QUERY, not by BEGIN: the moment of the calculation is here
+            at("after_snapshot")
+            return PaymentService(session)._centre_result(org_id)
+        finally:
+            try:
+                session.rollback()
+            finally:
+                session.close()
+
+    def _centre_result(self, org_id: str) -> pi.CentreResult:
+        """ONE calculation of the whole centre: the summary and the finished rows of every participation (``scope="all"``).  Nothing of the loader, the session or the ORM is kept in the result."""
+        today = ps.business_today()
+        loader = self._loader(org_id, today)
+        entries = loader.run(loader.select(scope="all"))
+        summary = self._summary_of(entries, loader, org_id)
+        return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=self._index_rows(entries), settings=loader.settings)
+
+    def _index_rows(self, entries: Sequence[ls.MembershipLedger]) -> Tuple[pi.IndexRow, ...]:
+        rows = self._rows(entries)
+        keys = self._sort_keys()
+        return tuple(
+            pi.IndexRow(
+                row=row, membership_id=row.membership_id, student_id=row.student_id, teacher_id=row.teacher_id, tracked=self._is_tracked_entry(e), status=e.ledger.status.status,
+                tabs=frozenset(tab for tab in pi.ROW_TABS if pv.in_tab(e, tab)), closed=pv.is_closed(e), debt=e.due.debt_amount, due=e.due.due_amount, advance=e.ledger.advance,
+                advance_words=pv.tab_words(e, pv.BUCKET_ADVANCE), keys={kind: key(e) for kind, key in keys.items()},
+            )
+            for e, row in zip(entries, rows)
+        )
+
+    def _status_page_indexed(self, org_id: str, *, bucket: str, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int, sort: Optional[str],
+                             age: Optional[str], left_only: bool) -> PaymentStatusPage:
+        if bucket == pv.BUCKET_DEBT_ALIAS:                   # the old name of the debtors tab
+            bucket = pv.BUCKET_DEBTORS
+        counts = group_id is not None or teacher_id is not None
+        if group_id is not None:                             # a group: never the result of the centre (it would be a calculation of the centre for one group); ONE load of the scope ``all`` of the group
+            loader = self._loader(org_id)
+            entries = loader.load(group_id=group_id, teacher_id=teacher_id, scope="all")
+            rows = self._index_rows(entries)
+            wanted = {str(i) for i in loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="all")} if search else None
+            as_of = loader.today.isoformat()
+        else:
+            result = self._indexed(org_id)
+            rows, as_of = result.rows, result.as_of
+            wanted = {str(i) for i in ls.LedgerLoader(self.db, str(org_id), result.day, result.settings).select(search=search, scope="all")} if search else None      # the SAME SQL of the search as the old path; the settings are given: no query to build the loader
+        return pi.page_of(rows, as_of=as_of, bucket=bucket, teacher_id=teacher_id, wanted=wanted, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only, counts=counts)
 
     def student_memberships(self, org_id: str, student_id: UUID) -> List[MembershipPaymentRow]:
         student = self.db.query(Student.id).filter(Student.id == student_id, Student.org_id == org_id).first()
