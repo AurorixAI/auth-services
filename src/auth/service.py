@@ -4524,17 +4524,29 @@ class AuthService:
             Group.id.in_(unique_group_ids),
         ).order_by(Group.id).with_for_update().all()
 
+    @staticmethod
+    def _open_attendance_criteria(org_id: str, group_ids: list[UUID]) -> tuple:
+        """The ONE condition of "a lesson of the group is open" (the roster freeze below and the plan of the import read it)."""
+        return (
+            GroupAttendance.org_id == org_id,
+            GroupAttendance.group_id.in_(group_ids),
+            GroupAttendance.status == LessonAttendanceStatus.IN_PROGRESS.value,
+        )
+
+    def open_lesson_group_ids(self, org_id: str, group_ids: list[UUID]) -> set:
+        """Of these groups, the ids of those with an open lesson (one query, no lock: the import plan only reads)."""
+        if not group_ids:
+            return set()
+        rows = self.db.query(GroupAttendance.group_id).filter(*self._open_attendance_criteria(org_id, group_ids)).distinct().all()
+        return {row[0] for row in rows}
+
     def _assert_no_open_attendance_for_groups(self, org_id: str, group_ids: list[UUID]) -> None:
         """A roster cannot change while any of its actual lessons is open."""
         if not group_ids:
             return
         active_lesson = (
             self.db.query(GroupAttendance)
-            .filter(
-                GroupAttendance.org_id == org_id,
-                GroupAttendance.group_id.in_(group_ids),
-                GroupAttendance.status == LessonAttendanceStatus.IN_PROGRESS.value,
-            )
+            .filter(*self._open_attendance_criteria(org_id, group_ids))
             .with_for_update()
             .first()
         )
