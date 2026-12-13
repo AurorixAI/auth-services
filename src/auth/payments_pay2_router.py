@@ -19,6 +19,7 @@ from src.core.database import get_db
 from src.models.auth import StudentRefund, StudentWriteoff
 
 from .dependencies import require_payments_access
+from . import issued_check
 from . import xlsx_style
 from .payments_reports import PaymentsReports
 from .payments_service import PaymentError, PaymentService
@@ -36,6 +37,7 @@ from .payments_schemas import (
     StatementOut,
     WriteoffCreate,
     WriteoffCreated,
+    WriteoffVoid,
     WriteoffVoided,
 )
 
@@ -44,6 +46,12 @@ from . import money_effects  # noqa: E402
 
 def _owner(user: dict) -> bool:
     return user.get("org_role") == "owner"
+
+
+def _watch(db, user: dict, request, membership_ids, what: str, source: dict, *, debt_back: bool = False) -> issued_check.IssuedWatch:
+    """ALGO-72 Б5: the check of the money handed out for the forgiveness and its cancellation (the road is the money right's: ``require_payments_access``); the forgiveness asks no confirmation (``confirm`` None: a debt that shrinks asks nothing)."""
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=membership_ids, actor_role=user["org_role"],
+                                    confirm=getattr(request, "confirmDebts", None), what=what, source=source, debt_back=debt_back)
 
 
 def _membership_of(db, org_id, model, record_id) -> list:
@@ -86,9 +94,10 @@ def payment_preview(
 
 @router.post(
     "/org/memberships/{membership_id}/writeoffs", response_model=WriteoffCreated, status_code=201,
-    responses=_ERRORS,
+    responses={**_ERRORS, **money_effects.probe_responses(WriteoffCreated)},
 )
 def create_writeoff(
+    response: Response,
     membership_id: UUID,
     request: WriteoffCreate,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -98,14 +107,16 @@ def create_writeoff(
 ):
     """Простить долг (льгота, болезнь, договорённость): ``amount`` ≤ текущего долга или ``all: true``; причина 3..500."""
     try:
+        watch = _watch(db, user, request, [membership_id], "долг прощён", {"kind": "writeoff", "membershipId": str(membership_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], [membership_id], _owner(user),
             lambda texts: PaymentService(db).create_writeoff(
                 user["org_id"], membership_id, user["user_id"], amount=request.amount, whole=request.all_debt,
                 reason=request.reason, effective_on=request.effective_on, actor_role=_role(user),
-                expected_debt=request.expected_debt, idempotency_key=idempotency_key, consequence=texts), dry_run=dry_run, journal=True)
+                expected_debt=request.expected_debt, idempotency_key=idempotency_key, consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         effects = {**effects, "forgiveness": money_effects.forgiveness_block(out.closes, effects)}      # V9: the period it closes and «оплачено преподавателю»
         out.money_effects, out.dry_run = effects, dry_run                   # A3 (ЗПД-5): a forgiven debt is paid to the teacher - named with the sum
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)
@@ -114,28 +125,31 @@ def create_writeoff(
 @router.post("/org/writeoffs/{writeoff_id}/void", response_model=WriteoffVoided, responses=_ERRORS)
 def void_writeoff(
     writeoff_id: UUID,
-    request: RecordVoid,
+    request: WriteoffVoid,
     dry_run: bool = Query(False, description="только последствия для денег (ничего не записывается)"),
     user: dict = Depends(require_payments_access),
     db: Session = Depends(get_db),
 ):
     """Отменить прощение долга (долг возвращается); причина 3..500."""
     try:
+        watch = _watch(db, user, request, _membership_of(db, user["org_id"], StudentWriteoff, writeoff_id), "прощение отменено", {"kind": "writeoff_void", "writeoffId": str(writeoff_id)}, debt_back=True)
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], _membership_of(db, user["org_id"], StudentWriteoff, writeoff_id), _owner(user),
             lambda texts: PaymentService(db).void_writeoff(user["org_id"], writeoff_id, user["user_id"], request.reason, actor_role=_role(user),
-                                                           expected_debt=request.expected_debt, consequence=texts), dry_run=dry_run, journal=True)
+                                                           expected_debt=request.expected_debt, consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         effects = {**effects, "forgiveness": money_effects.forgiveness_void_block(effects)}      # Money-2 T14: the pay of the teacher the cancellation takes back
         out.money_effects, out.dry_run = effects, dry_run
+        out.issued = watch.block
         return out
     except PaymentError as exc:
         raise _http(exc)
 
 
 @router.post(
-    "/org/memberships/{membership_id}/refunds", response_model=RefundCreated, status_code=201, responses=_ERRORS
+    "/org/memberships/{membership_id}/refunds", response_model=RefundCreated, status_code=201, responses={**_ERRORS, **money_effects.probe_responses(RefundCreated)}
 )
 def create_refund(
+    response: Response,
     membership_id: UUID,
     request: RefundCreate,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -152,6 +166,7 @@ def create_refund(
                 reason=request.reason, note=request.note, effective_on=request.effective_on, actor_role=_role(user),
                 expected_refundable=request.expected_refundable, idempotency_key=idempotency_key, consequence=texts), dry_run=dry_run, journal=True)
         out.money_effects, out.dry_run = effects, dry_run
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)

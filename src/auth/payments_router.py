@@ -462,8 +462,9 @@ def payment_quote(
         raise _http(exc)
 
 
-@router.post("/org/memberships/{membership_id}/payments", response_model=PaymentCreated, status_code=201)
+@router.post("/org/memberships/{membership_id}/payments", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def create_payment(
+    response: Response,
     membership_id: UUID,
     request: PaymentCreate,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -480,13 +481,15 @@ def create_payment(
             lambda: PaymentService(db).create_payment(user["org_id"], membership_id, user["user_id"], request, idempotency_key, actor_role=user["org_role"]), dry_run=dry_run, watch=watch)
         out.issued = watch.block
         out.money_effects, out.dry_run = effects, dry_run                   # A3: a late payment moves the saved sheets - ALL the months it touches (R3 #17)
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)
 
 
-@router.post("/org/payments/{payment_id}/replace", response_model=PaymentCreated, status_code=201)
+@router.post("/org/payments/{payment_id}/replace", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def replace_payment(
+    response: Response,
     payment_id: UUID,
     request: PaymentReplace,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -502,13 +505,15 @@ def replace_payment(
             lambda texts: PaymentService(db).replace_payment(user["org_id"], payment_id, user["user_id"], request, request.reason, idempotency_key, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.new_debts_text(out.new_debts, done=not dry_run, advance_drops=out.advance_drops)), dry_run
         out.issued = watch.block
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)
 
 
-@router.post("/org/payments/{payment_id}/restore", response_model=PaymentCreated, status_code=201)
+@router.post("/org/payments/{payment_id}/restore", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def restore_payment(
+    response: Response,
     payment_id: UUID,
     request: PaymentRestore,
     dry_run: bool = Query(False, description="только последствия для денег (ничего не записывается)"),
@@ -523,6 +528,7 @@ def restore_payment(
             lambda texts: PaymentService(db).restore_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.other_gains_text(out.other_gains, done=not dry_run)), dry_run
         out.issued = watch.block
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)

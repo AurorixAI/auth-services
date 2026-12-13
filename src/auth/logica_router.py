@@ -9,12 +9,13 @@ pause, lesson type - ``require_payments_access`` too (Money-1 A4: they move mone
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from src.core.database import get_db
 
 from . import issued_check
+from . import money_effects
 from .leave_service import LeaveService
 from .lesson_types import LessonTypeService
 from .logica_service import OpeningService, PauseService, pause_overlap_guard
@@ -118,8 +119,9 @@ def list_pauses(membership_id: UUID, user: dict = Depends(require_org_admin), db
         raise _http(exc)
 
 
-@router.post("/org/memberships/{membership_id}/pauses", response_model=PauseSaved, status_code=201, responses=_ERRORS)
+@router.post("/org/memberships/{membership_id}/pauses", response_model=PauseSaved, status_code=201, responses={**_ERRORS, **money_effects.probe_responses(PauseSaved)})
 def create_pause(
+    response: Response,
     membership_id: UUID,
     request: PauseCreate,
     dry_run: bool = Query(False),
@@ -135,6 +137,7 @@ def create_pause(
         out, block = issued_check.run(db, watch, lambda dry: PauseService(db).create(
             user["org_id"], membership_id, user["user_id"], request, dry_run=dry, money=money, owner=user.get("org_role") == "owner", actor_role=_role(user)), dry_run=dry_run)
         out.issued = block
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)

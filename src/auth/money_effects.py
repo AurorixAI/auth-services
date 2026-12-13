@@ -573,6 +573,21 @@ class MembershipProbe:
         return _block(self.db, self.org_id, [], self.probe.lines(), done=done, action_month=action_month)
 
 
+# ALGO-72 А1 / В11: a PROBE (``?dry_run=true``) of a route that is declared ``status_code=201`` answers 200 - nothing was created; the body says ``dry_run: true``.  The route declares both codes.
+PROBE_DESCRIPTION = "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+
+
+def probe_responses(model: Any) -> Dict[int, Dict[str, Any]]:
+    """``responses={200: ...}`` of a route whose write is 201 and whose probe is 200."""
+    return {200: {"model": model, "description": PROBE_DESCRIPTION}}
+
+
+def answer_probe(response: Any, dry_run: bool) -> None:
+    """The probe answers 200 (the write keeps the declared 201)."""
+    if dry_run:
+        response.status_code = 200
+
+
 def run_with_effects(db, org_id: Any, membership_ids: Iterable[Any], owner: bool, action: Callable[[], Any], *, dry_run: bool,
                      after_ids: Callable[[Any], Iterable[Any]] = lambda result: (), action_month: Optional[str] = None, journal: bool = False, watch: Any = None) -> Tuple[Any, Dict[str, Any]]:
     """Run ``action()`` (a service call of the money of a student that COMMITS) and say what it does to the saved sheets of the teachers.

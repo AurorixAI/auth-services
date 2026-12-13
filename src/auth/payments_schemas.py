@@ -1058,6 +1058,12 @@ class RecordVoid(BaseModel):
         return value
 
 
+class WriteoffVoid(RecordVoid):
+    """ALGO-72 В5: the cancellation of a forgiveness brings the debt back - over money already handed out it is asked to be confirmed like the cancellation of a payment: ``confirmDebts`` = the list the person saw in ``issued`` of the window."""
+
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
+
+
 class WriteoffOut(PayModel):
     id: str
     membership_id: str
@@ -1088,6 +1094,7 @@ class WriteoffCreated(PayModel):
 class WriteoffVoided(PayModel):
     writeoff: WriteoffOut
     row: MembershipPaymentRow
+    issued: Optional[Dict[str, Any]] = None      # ALGO-72 В5: the block «деньги уже выданы — возникнет долг» (the same form as the window of the cancellation of a payment); the window and the answer of a write; None - nothing handed out
     money_effects: Optional[Dict[str, Any]] = None  # Money-1 A3: the saved payroll sheets whose pay the operation moves (``money_effects.run_with_effects``)
     dry_run: bool = False                            # Money-1 R3 #15: the answer of ``?dry_run=true`` - nothing was written, the ids are provisional
 

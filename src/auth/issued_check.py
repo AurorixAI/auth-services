@@ -52,16 +52,18 @@ def codes(values: Iterable[Any]) -> List[UUID]:
     return out
 
 
-def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld]) -> List[ri.IssuedLine]:
+def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld], *, debt_back: bool = False) -> List[ri.IssuedLine]:
     """The money handed out that stands above «можно вернуть» in ``now`` and did not (or stood less) in ``was``: per membership the outflows whose excess GREW (a refund; a transfer carries less), in the order they
-    were made; the debt of a membership is never above the growth of its own debt (a transfer: of the debt of the account the money went to).  A membership with no outflow costs nothing (no ledger run)."""
+    were made; the debt of a membership is never above the growth of its own debt (a transfer: of the debt of the account the money went to).  A membership with no outflow costs nothing (no ledger run).
+    ``debt_back`` (ALGO-72 В5, the cancellation of a forgiveness): a forgiveness is not in the world of the day a refund was made, so the excess of an outflow does NOT grow when the forgiveness comes back - the DEBT does: the whole excess
+    that stands now is what the returned debt can lie on (the sum of the lines is still never above the growth of the debt)."""
     out: List[ri.IssuedLine] = []
     left_of_dest: Dict[str, int] = {}
     for mid, after in now.items():
         before = was.get(mid)
         if before is None or not after.inp.outflows:
             continue
-        had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows else {}
+        had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows and not debt_back else {}
         grown = [bl.OverLimit(x.outflow, x.over - had.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.over - had.get(x.outflow.id, 0) > 0]
         for line, part in ri._allot(grown, max(0, after.debt - before.debt)):
             out.append(ri.IssuedLine(mid, mid, before.student_id, line.outflow, part))
@@ -84,7 +86,8 @@ class IssuedWatch:
 
     def __init__(self, db: Session, org_id: Any, *, actor_id: Any, money_right: bool, what: str, confirm: Optional[Sequence[ri.DebtConfirm]] = None, groups: Iterable[Any] = (),
                  memberships: Iterable[Any] = (), source: Optional[Dict[str, Any]] = None, record_only: bool = False, mark: Optional[Dict[str, Any]] = None, actor_role: Optional[str] = None,
-                 guard: Optional[Callable[[Session], ContextManager[Any]]] = None, centre_first: bool = False) -> None:
+                 guard: Optional[Callable[[Session], ContextManager[Any]]] = None, centre_first: bool = False, debt_back: bool = False) -> None:
+        self.debt_back = debt_back          # the action gives a forgiven debt back (the cancellation of a forgiveness): see ``grown_lines``
         self.centre_first = centre_first          # the action locks the CENTRE first (a batch of openings): the check takes the same lock before the groups and the memberships, never after them
         self.guard = guard          # the catches of the write errors the action had on its own commit (a unique key of the price, an overlap of pauses): the final commit made HERE is inside them too
         self.db, self.org_id, self.actor_id, self.money_right = db, org_id, actor_id, money_right
@@ -151,7 +154,7 @@ class IssuedWatch:
     def measure(self) -> Optional[Dict[str, Any]]:
         """AFTER the action (flushed, not committed): the world again, the block of what the action leaves above «можно вернуть» (``None`` when nothing)."""
         self.now = ri.worlds_of(self.db, self.org_id, [UUID(m) for m in self.was], transfers=True)
-        self.lines = grown_lines(self.was, self.now)
+        self.lines = grown_lines(self.was, self.now, debt_back=self.debt_back)
         self.measured = True
         self.block = ri.issued_block(self.db, self.lines)
         return self.block
