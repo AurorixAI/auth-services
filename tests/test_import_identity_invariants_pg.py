@@ -733,6 +733,9 @@ class World(Walker):
                 if e["view"] == "compare" and e["chosen"] is None:
                     keys = [o["key"] for o in e["options"]]
                     inside = [k for k in keys if k.startswith("student:") and k[8:] in by_id and group in by_id[k[8:]].groups and not by_id[k[8:]].arch]
+                    nm, ph, _g = self.sc.rows[e["row"] - 2]
+                    mate_groups = {g for n2, p2, g in self.sc.rows if confirms(nm, ph, n2, p2)}      # 43.1: a row of a group that cannot take it is asked when a row of the same person below follows it: the centre says who he is by the groups of the rows of that person
+                    inside += [k for k in keys if k.startswith("student:") and k[8:] in by_id and by_id[k[8:]].groups & mate_groups and not by_id[k[8:]].arch and k not in inside]
                     earlier = first.get(str(e["row"]), {}).get("who")
                     anyone = [k for k in keys if k.startswith("student:") and k[8:] in by_id and not by_id[k[8:]].arch]
                     answer["who"] = (inside or ([earlier] if earlier in keys else []) or anyone or ["new"])[0]
