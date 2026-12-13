@@ -128,7 +128,7 @@ MODEL: Dict[str, str] = {}   # file name -> response model of ops_schemas ("-" =
 
 
 IMPORT_MODELS = {"ImportPreviewResponseB", "ImportCommitResponseB"}
-QUESTIONS_DEFAULT = {"plan_token": "", "questions": [], "presumed": [], "presumed_texts": None}   # ALGO-80 step 4: additive, empty without questions
+QUESTIONS_DEFAULT = {"plan_token": "", "review": [], "situations": []}   # ALGO-80 step 5: additive, empty without a list of matches
 
 
 def put(name: str, model: str, content: Any) -> None:
@@ -279,15 +279,16 @@ SKIPS = [
     skipped(8, "DUPLICATE_IN_FILE", "Строка повторяется в файле", "Каримова Лола", "6-Д", "refused", "строка повторяется в файле"),
 ]
 DECLINED_6 = skipped(6, "SECOND_GROUP_DECLINED", "Ученик уже ходит в «9-А» — вы решили не добавлять его в «6-Д»", "Иванов Иван", "6-Д", "refused", "вы решили не добавлять: уже ходит в «9-А»")
-C3_QUESTION = {      # «Иванов Иван» of 9-А (no phone) is in the file with no phone for 6-Д (a group the file creates): ONE common question (20.5 б); ``id`` and ``plan_token`` are those of the run (the test puts them in)
-    "id": "QUESTION_ID", "kind": "identity_bulk", "rows": [6], "title": "1 ученик из файла совпал по имени с учеником центра из другой группы", "subtitle": "", "question": "Это один и тот же ученик?",
-    "compare": [], "options": [{"key": "add", "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу", "hint": "", "partition": None},
-                                {"key": "skip", "label": "Да, это они — в группы из файла не добавлять", "hint": "", "partition": None},
-                                {"key": "other", "label": "Нет, это другие ученики — создадим новые карточки", "hint": "", "partition": None},
-                                {"key": "by_one", "label": "Решить по одному", "hint": "", "partition": None}],
-    "second_steps": [], "row_choices": [], "result_lines": {}, "note_lines": {}, "items": [{"row": 6, "full_name": "Иванов Иван", "from_groups": ["9-А"], "to_group": "6-Д"}], "state_text": "",
-    "summary": {"add": "Это они — добавим 1 ученика и в группы из файла", "skip": "Это они — в группы из файла не добавляем", "other": "Другие ученики — создадим 1 новую карточку", "by_one": "Решим по одному"},
-    "answered": False,
+C3_ROW = {      # «Иванов Иван» of 9-А (no phone) is in the file with no phone for 6-Д (a group the file creates): the name is the same, the phone does not confirm: ONE row of the list (SPEC 29 rule 4); ``ADDED_ON`` is the day of the run
+    "row": 6, "full_name": "Иванов Иван", "group": "6-Д", "file_line": "телефон не указан · 9 класс", "view": "compare",
+    "similar": [{"label": "В центре", "text": "9-А · телефон не указан · 9 класс · добавлен ADDED_ON"}],
+    "question": "Это он или новый ученик?", "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}],
+    "chosen": None, "chosen_by": None, "second": None, "required": True, "situation": "similar", "situation_title": "Похожий ученик уже есть в центре", "summary": "", "result": "Выберите, кто это",
+}
+C3_SITUATION = {
+    "key": "similar", "title": "Похожий ученик уже есть в центре", "note": "", "count": 1,
+    "actions": [{"label": "Это они", "scope_text": "Для всех 1:", "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}},
+                {"label": "Новые ученики", "scope_text": "Для всех 1:", "answers": {"6": {"who": "new", "second_group": None}}}],
 }
 base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "groups_existing": 2, "students_new": 2,
                "students_existing": 1, "students_enrolled": 2, "students_unchanged": 0, "students_skipped": 5,
@@ -305,7 +306,7 @@ BARE_GROUP_LINE = {"sheet": "Группы", "row": 0, "field": "Название
                    "message": "Группа «6-Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана"}
 PREVIEW_COUNTS = {**base_counts, "students_existing": 0, "students_skipped": 4, "students_pending": 1}      # row 6 waits for an answer: it is counted nowhere else (20.2), the student is not known yet
 put("c3_preview_ok.json", "ImportPreviewResponseB", {
-    "ok": True, "counts": PREVIEW_COUNTS, "issues": [BARE_GROUP_LINE], "teachers_preview": [], "plan_token": "PLAN_TOKEN", "questions": [C3_QUESTION],
+    "ok": True, "counts": PREVIEW_COUNTS, "issues": [BARE_GROUP_LINE], "teachers_preview": [], "plan_token": "PLAN_TOKEN", "review": [C3_ROW], "situations": [C3_SITUATION],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"},
                        {"name": "6-Д", "class_level": 6, "teacher_email": "TEACHER_EMAIL", "action": "create"}],
@@ -313,19 +314,24 @@ put("c3_preview_ok.json", "ImportPreviewResponseB", {
                          {"name": "Рахимов Жасур", "class_level": 6, "phone": None, "group": "6-Д", "action": "create"}],
     "skipped": SKIPS,
 })
-ANSWERED = {**C3_QUESTION, "answered": True}      # the answer of the test: «Да, это они — в группы из файла не добавлять»
+ANSWERED_ROW = {**C3_ROW, "chosen": "student:STUDENT_ID", "chosen_by": "answer", "required": False, "summary": "Иванов Иван · строка 6 — это он, в «6-Д» не добавляем", "result": "Не добавляем — остаётся в «9-А»",
+                "second": {"question": "Он уже ходит в «9-А». Добавить и в «6-Д»?", "options": [{"key": "add:STUDENT_ID", "label": "Добавить — платить будет за каждую группу"}, {"key": "skip", "label": "Не добавлять"}], "chosen": "skip"}}      # the answer of the test: «Это он», «Не добавлять»
+ANSWERED_SITUATION = {**C3_SITUATION, "actions": [{**C3_SITUATION["actions"][0], "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}}, C3_SITUATION["actions"][1]]}
 put("c3_commit_ok.json", "ImportCommitResponseB", {
     "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "credentials": [], "skipped": sorted(SKIPS + [DECLINED_6], key=lambda item: item["row"]),
-    "created_groups": [{"id": uid("group-6D"), "name": "6-Д"}], "plan_token": "PLAN_TOKEN", "questions": [ANSWERED],
+    "created_groups": [{"id": uid("group-6D"), "name": "6-Д"}], "plan_token": "PLAN_TOKEN", "review": [ANSWERED_ROW], "situations": [ANSWERED_SITUATION],
 })
 FULL_6 = skipped(6, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Иванов Иван", "6-Д", "refused", "нет мест (лимит 2, занято 2)")      # the group exists and is full now: nobody is asked about it
 put("c3_commit_repeat.json", "ImportCommitResponseB", {
     "ok": True, "counts": {**base_counts, "groups_new": 0, "groups_existing": 3, "students_new": 0, "students_existing": 3,
                            "students_enrolled": 0, "students_unchanged": 2},
-    "issues": [], "credentials": [], "created_groups": [], "plan_token": "PLAN_TOKEN", "questions": [],
-    "presumed": [{"row": 4, "full_name": "Рахимов Жасур", "group": "6-Д", "student_id": "STUDENT_ID", "state_text": ""}],
-    "presumed_texts": {"title": "Считаем теми же учениками: 1", "caption": "совпало имя, они уже в этой группе",
-                       "note": "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика"},
+    "issues": [], "credentials": [], "created_groups": [], "plan_token": "PLAN_TOKEN",
+    "review": [{"row": 4, "full_name": "Рахимов Жасур", "group": "6-Д", "file_line": "телефон не указан · 6 класс", "view": "compare",
+                "similar": [{"label": "В центре", "text": "6-Д · телефон не указан · 6 класс · добавлен ADDED_ON"}], "question": "Это он или новый ученик?",
+                "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}], "chosen": "student:STUDENT_ID", "chosen_by": "default", "second": None,
+                "required": False, "situation": "already_here", "situation_title": "Уже в этой группе: 1 — повторно не добавляем", "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
+                "result": "Уже в этой группе — повторно не добавляем"}],
+    "situations": [{"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Эти ученики уже стоят в группе. Если это другой человек, выберите «Новый ученик»", "count": 1, "actions": []}],
     "skipped": sorted(
         [{"sheet": "Ученики", "row": 3, "code": "ALREADY_IN_GROUP", "message": "Уже в этой группе",
           "student": "Каримова Лола", "group": "6-Д", "kind": "info", "reason": "уже в этой группе"},
@@ -335,10 +341,10 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
 })
 FILES["c3_commit_repeat.json"]["counts"]["students_skipped"] = 5
 
-# ================================================================================================ chain 3q (ALGO-80 step 4: the questions of the import)
-# The samples c3q_* are NOT built here: they are the answers of the REAL server (``tests/test_import_samples_pg.py`` rewrites them with UPDATE_SAMPLES=1, the ids of the run replaced by stable ones);
+# ================================================================================================ chain 3v (ALGO-80 step 5: the check of the matches of the import)
+# The samples c3v_* are NOT built here: they are the answers of the REAL server (``tests/test_import_samples_pg.py`` rewrites them with UPDATE_SAMPLES=1, the ids of the run replaced by stable ones);
 # the generator only keeps them in the index and checks that they are valid answers of the models.
-for _path in sorted(OUT.glob("c3q_*.json")):
+for _path in sorted(OUT.glob("c3v_*.json")):
     put(_path.name, "ImportCommitResponseB" if "commit" in _path.name else "ImportPreviewResponseB", json.loads(_path.read_text(encoding="utf-8")))
 
 # ================================================================================================ chain 4

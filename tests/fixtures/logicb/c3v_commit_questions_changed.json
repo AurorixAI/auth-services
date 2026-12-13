@@ -1,0 +1,243 @@
+{
+  "counts": {
+    "groups_existing": 2,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 0,
+    "students_existing": 4,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 4,
+    "students_skipped": 0,
+    "students_total": 5,
+    "students_unchanged": 1,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "created_groups": [],
+  "credentials": [],
+  "issues": [
+    {
+      "code": "QUESTIONS_CHANGED",
+      "field": null,
+      "level": "error",
+      "message": "Данные в центре изменились — ответьте ещё раз",
+      "row": 0,
+      "sheet": "-"
+    }
+  ],
+  "ok": false,
+  "plan_token": "PLAN_TOKEN",
+  "review": [
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "+998 90 123 45 67 · 7 класс",
+      "full_name": "Каримов Джамшид",
+      "group": "Математика 7",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:STUDENT_1",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 7,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026"
+        }
+      ],
+      "situation": "similar",
+      "situation_title": "Похожий ученик уже есть в центре",
+      "summary": "",
+      "view": "compare"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "+998 93 111 22 33 · 7 класс",
+      "full_name": "Юсупова Мадина",
+      "group": "Математика 7",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:STUDENT_2",
+          "label": "Это он — из группы «Математика 7»"
+        },
+        {
+          "hint": "",
+          "key": "student:STUDENT_3",
+          "label": "Это он — из группы «Химия 8»"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 15,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре 1",
+          "text": "Математика 7 · +998 90 555 66 77 · 7 класс · добавлен 03.09.2026"
+        },
+        {
+          "label": "В центре 2",
+          "text": "Химия 8 · телефон не указан · 7 класс · добавлен 28.08.2026"
+        }
+      ],
+      "situation": "similar",
+      "situation_title": "Похожий ученик уже есть в центре",
+      "summary": "",
+      "view": "compare"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "Физика 9 → Английский 9",
+      "full_name": "Рахимов Азиз",
+      "group": "Английский 9",
+      "options": [],
+      "question": "",
+      "required": true,
+      "result": "Выберите, добавлять ли в «Английский 9»",
+      "row": 21,
+      "second": {
+        "chosen": null,
+        "options": [
+          {
+            "key": "add:STUDENT_5",
+            "label": "Добавить"
+          },
+          {
+            "key": "skip",
+            "label": "Не добавлять"
+          }
+        ],
+        "question": "Он уже ходит в «Физика 9». Добавить и в «Английский 9»?"
+      },
+      "similar": [],
+      "situation": "second_group",
+      "situation_title": "Уже ходят в другие группы",
+      "summary": "",
+      "view": "short"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "Математика 8 → Английский 9",
+      "full_name": "Юсупова Лола",
+      "group": "Английский 9",
+      "options": [],
+      "question": "",
+      "required": true,
+      "result": "Выберите, добавлять ли в «Английский 9»",
+      "row": 22,
+      "second": {
+        "chosen": null,
+        "options": [
+          {
+            "key": "add:STUDENT_6",
+            "label": "Добавить"
+          },
+          {
+            "key": "skip",
+            "label": "Не добавлять"
+          }
+        ],
+        "question": "Он уже ходит в «Математика 8». Добавить и в «Английский 9»?"
+      },
+      "similar": [],
+      "situation": "second_group",
+      "situation_title": "Уже ходят в другие группы",
+      "summary": "",
+      "view": "short"
+    }
+  ],
+  "situations": [
+    {
+      "actions": [
+        {
+          "answers": {
+            "7": {
+              "second_group": null,
+              "who": "student:STUDENT_1"
+            }
+          },
+          "label": "Это они",
+          "scope_text": "Для 1 из 2 (у одного несколько вариантов):"
+        },
+        {
+          "answers": {
+            "15": {
+              "second_group": null,
+              "who": "new"
+            },
+            "7": {
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "scope_text": "Для всех 2:"
+        }
+      ],
+      "count": 2,
+      "key": "similar",
+      "note": "",
+      "title": "Похожий ученик уже есть в центре"
+    },
+    {
+      "actions": [
+        {
+          "answers": {
+            "21": {
+              "second_group": "skip",
+              "who": null
+            },
+            "22": {
+              "second_group": "skip",
+              "who": null
+            }
+          },
+          "label": "Не добавлять никого",
+          "scope_text": "Для всех 2:"
+        },
+        {
+          "answers": {
+            "21": {
+              "second_group": "add:STUDENT_5",
+              "who": null
+            },
+            "22": {
+              "second_group": "add:STUDENT_6",
+              "who": null
+            }
+          },
+          "label": "Добавить всех 2",
+          "scope_text": "Для всех 2:"
+        }
+      ],
+      "count": 2,
+      "key": "second_group",
+      "note": "Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую",
+      "title": "Уже ходят в другие группы"
+    }
+  ],
+  "skipped": []
+}

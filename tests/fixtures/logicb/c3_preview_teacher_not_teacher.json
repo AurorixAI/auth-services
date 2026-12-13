@@ -40,9 +40,8 @@
   ],
   "ok": false,
   "plan_token": "",
-  "presumed": [],
-  "presumed_texts": null,
-  "questions": [],
+  "review": [],
+  "situations": [],
   "skipped": [],
   "students_preview": [],
   "teachers_preview": []

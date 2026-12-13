@@ -19,21 +19,51 @@
   "issues": [],
   "ok": true,
   "plan_token": "PLAN_TOKEN",
-  "presumed": [
+  "review": [
     {
+      "chosen": "student:STUDENT_ID",
+      "chosen_by": "default",
+      "file_line": "телефон не указан · 6 класс",
       "full_name": "Рахимов Жасур",
       "group": "6-Д",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:STUDENT_ID",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Уже в этой группе — повторно не добавляем",
       "row": 4,
-      "state_text": "",
-      "student_id": "STUDENT_ID"
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "6-Д · телефон не указан · 6 класс · добавлен ADDED_ON"
+        }
+      ],
+      "situation": "already_here",
+      "situation_title": "Уже в этой группе: 1 — повторно не добавляем",
+      "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
+      "view": "compare"
     }
   ],
-  "presumed_texts": {
-    "caption": "совпало имя, они уже в этой группе",
-    "note": "Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика",
-    "title": "Считаем теми же учениками: 1"
-  },
-  "questions": [],
+  "situations": [
+    {
+      "actions": [],
+      "count": 1,
+      "key": "already_here",
+      "note": "Эти ученики уже стоят в группе. Если это другой человек, выберите «Новый ученик»",
+      "title": "Уже в этой группе: 1 — повторно не добавляем"
+    }
+  ],
   "skipped": [
     {
       "code": "GROUP_FULL",

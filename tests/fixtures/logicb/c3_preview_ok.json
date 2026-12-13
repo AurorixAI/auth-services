@@ -46,67 +46,70 @@
   ],
   "ok": true,
   "plan_token": "PLAN_TOKEN",
-  "presumed": [],
-  "presumed_texts": null,
-  "questions": [
+  "review": [
     {
-      "answered": false,
-      "compare": [],
-      "id": "QUESTION_ID",
-      "items": [
-        {
-          "from_groups": [
-            "9-А"
-          ],
-          "full_name": "Иванов Иван",
-          "row": 6,
-          "to_group": "6-Д"
-        }
-      ],
-      "kind": "identity_bulk",
-      "note_lines": {},
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "телефон не указан · 9 класс",
+      "full_name": "Иванов Иван",
+      "group": "6-Д",
       "options": [
         {
           "hint": "",
-          "key": "add",
-          "label": "Да, это они — будут ходить и в группы из файла; платить будут за каждую группу",
-          "partition": null
+          "key": "student:STUDENT_ID",
+          "label": "Это он"
         },
         {
           "hint": "",
-          "key": "skip",
-          "label": "Да, это они — в группы из файла не добавлять",
-          "partition": null
-        },
-        {
-          "hint": "",
-          "key": "other",
-          "label": "Нет, это другие ученики — создадим новые карточки",
-          "partition": null
-        },
-        {
-          "hint": "",
-          "key": "by_one",
-          "label": "Решить по одному",
-          "partition": null
+          "key": "new",
+          "label": "Новый ученик"
         }
       ],
-      "question": "Это один и тот же ученик?",
-      "result_lines": {},
-      "row_choices": [],
-      "rows": [
-        6
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 6,
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "9-А · телефон не указан · 9 класс · добавлен ADDED_ON"
+        }
       ],
-      "second_steps": [],
-      "state_text": "",
-      "subtitle": "",
-      "summary": {
-        "add": "Это они — добавим 1 ученика и в группы из файла",
-        "by_one": "Решим по одному",
-        "other": "Другие ученики — создадим 1 новую карточку",
-        "skip": "Это они — в группы из файла не добавляем"
-      },
-      "title": "1 ученик из файла совпал по имени с учеником центра из другой группы"
+      "situation": "similar",
+      "situation_title": "Похожий ученик уже есть в центре",
+      "summary": "",
+      "view": "compare"
+    }
+  ],
+  "situations": [
+    {
+      "actions": [
+        {
+          "answers": {
+            "6": {
+              "second_group": null,
+              "who": "student:STUDENT_ID"
+            }
+          },
+          "label": "Это они",
+          "scope_text": "Для всех 1:"
+        },
+        {
+          "answers": {
+            "6": {
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "scope_text": "Для всех 1:"
+        }
+      ],
+      "count": 1,
+      "key": "similar",
+      "note": "",
+      "title": "Похожий ученик уже есть в центре"
     }
   ],
   "skipped": [

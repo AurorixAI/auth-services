@@ -686,7 +686,7 @@ class ImportCountsB(ImportCounts):
     students_enrolled: int = 0
     students_unchanged: int = 0
     students_skipped: int = 0
-    students_pending: int = 0      # the rows that wait for a REQUIRED answer; ``students_total`` = enrolled + unchanged + skipped + pending (the counters never include an unanswered question)
+    students_pending: int = 0      # the rows whose outcome waits for an answer (their own, or of the row they point to); ``students_total`` = enrolled + unchanged + skipped + pending
 
 
 class CreatedGroup(BaseModel):
@@ -694,123 +694,103 @@ class CreatedGroup(BaseModel):
     name: str
 
 
-# The questions of the import («is it the same student?», a second group, a pair in the file) - ALGO-80 step 4, SPEC 16.7 / 20.  EVERY text is the server's (LESSONS 143);
-# the screen shows the words and repeats the preview with the answers in ``decisions`` (it adds nothing up).
-QuestionKind = Literal["identity", "identity_bulk", "second_group_bulk", "file_pair"]
-ISSUE_QUESTIONS_PENDING = "QUESTIONS_PENDING"      # a write without an answer to a REQUIRED question: ``ok = false``, nothing written; the current questions are in the answer
-ISSUE_QUESTIONS_INVALID = "QUESTIONS_INVALID"      # an answer of a ``file_pair`` joins two rows that cannot be one student (the message names the rows): nothing written, the answer is to be changed
-ISSUE_QUESTIONS_CHANGED = "QUESTIONS_CHANGED"      # an answer to an unknown / changed question, another ``plan_token``, an override of a row that is not in the list: the same
+# The check of the matches of the import (ALGO-80 step 5, SPEC 29-30, 34): ONE list «Проверьте совпадения» - a row of the file that may be a student of the centre or another row of the file, and a row whose student
+# is in other groups (the second group).  EVERY text is the server's (LESSONS 143); the screen shows the words and repeats the preview with the answers in ``decisions`` (it adds nothing up).
+ISSUE_QUESTIONS_PENDING = "QUESTIONS_PENDING"      # a write while a row of the list still needs an answer (``required``): ``ok = false``, nothing written; the current list is in the answer
+ISSUE_QUESTIONS_INVALID = "QUESTIONS_INVALID"      # an answer whose key is not among the options of its row (or a consent for another student): nothing written, the answer is to be changed
+ISSUE_QUESTIONS_CHANGED = "QUESTIONS_CHANGED"      # another ``plan_token`` (the file or the centre changed since the preview) or no token: nothing written, the current list is in the answer
 
 
-class QuestionCompareLine(BaseModel):
-    label: str      # «В файле» / «В центре» / «В центре 1» / «Строка 2»
-    text: str       # «Математика 7 · +998 90 123 45 67 · 7 класс»
+class ReviewAnswer(BaseModel):
+    """An answer of the person to ONE row of the list (SPEC 30, 34.5).  ``who``: ``student:<id>`` / ``row:<n>`` / ``new`` (a key of ``options``); ``second_group``: ``add:<student id>`` / ``skip`` (a key of ``second.options``)."""
 
-
-class QuestionOption(BaseModel):
-    key: str       # the answer: ``same`` / ``other`` / the id of a candidate (``identity``); ``add`` / ``skip`` (second step); ``all`` / ``none`` / ``by_one`` (bulk); ``same`` / ``different`` (``file_pair``)
-    label: str
-    hint: str = ""      # the grey line under the label («Создадим для него новую карточку»)
-    partition: Optional[List[List[int]]] = None      # ``file_pair`` of two rows: the partition of the rows this option means ([[2, 3]] = one student, [[2], [3]] = two); the screen sends it as ``partition``
-
-
-class QuestionRowOption(QuestionOption):
-    joins_row: Optional[int] = None      # «Тот же, что в строке N» = N; «Другой ученик» = None (a new student of the set)
-
-
-class QuestionRowChoice(BaseModel):
-    """``file_pair`` of THREE rows or more (SPEC 20.5 г): the first row is student 1; every next row says «the same as the row N» (one option per student already defined) or «another student».
-    The screen turns the choices into ``partition`` (rows that join each other = one student; the order of the students is the order of their first rows)."""
-
-    row: int
-    label: str      # «Строка 5» + what it holds, as the server words it
-    options: List[QuestionRowOption]
-
-
-class QuestionSecondStep(BaseModel):
-    """The step after the first answer (the student is in other groups: add him to this one too?).  A list in ``Question.second_steps``: one step per candidate, each names its own groups."""
-
-    after: List[str]      # the keys of ``options`` after which this step is shown
-    question: str
-    options: List[QuestionOption]
-
-
-class QuestionItem(BaseModel):
-    """One row of a bulk question (``second_group_bulk`` / ``identity_bulk``)."""
-
-    row: int
-    full_name: str
-    from_groups: List[str]      # the live groups of the student in the centre, by the alphabet
-    to_group: str      # the group of the row
-
-
-class Question(BaseModel):
-    """One question of the plan.  The keys of ``result_lines`` / ``note_lines`` / ``summary`` are the ANSWER: the key of the option, and ``{option}:{second step}`` (``same:add``) after a second step.
-    ``id`` = a hash of the file, the rows, the key of the name, the candidates (with the archive flag and the sorted live groups), the group of the row, «the leave of today would be undone» and the working day (SPEC 16.8 / 20.4)."""
-
-    id: str
-    kind: QuestionKind
-    rows: List[int]
-    title: str      # «Джамшид Каримов» / «18 учеников из файла уже ходят в другие группы»
-    subtitle: str = ""      # «строка 7»
-    question: str      # «Это один и тот же ученик?» / «Это кто-то из них?» / «Добавить их и в группы из файла?» / «Это одни и те же ученики?»
-    compare: List[QuestionCompareLine] = Field(default_factory=list)
-    options: List[QuestionOption]
-    second_steps: List[QuestionSecondStep] = Field(default_factory=list)
-    row_choices: List[QuestionRowChoice] = Field(default_factory=list)      # ``file_pair`` of three rows or more: a choice per row from the second; empty for two rows (``options`` carry ``partition``)
-    result_lines: Dict[str, str] = Field(default_factory=dict)      # the line under the answered card («Добавим его в «Физика 9». Новая карточка не создаётся»)
-    note_lines: Dict[str, str] = Field(default_factory=dict)      # the grey notes under it (two students with one name and ID; the payment and debt of the file)
-    items: List[QuestionItem] = Field(default_factory=list)      # bulk questions: the rows
-    state_text: str = ""      # a bulk question: the words for the CURRENT choice («Выбрано 3 из 18 — трое будут ходить в обе группы и платить за обе»); empty before an answer
-    summary: Dict[str, str] = Field(default_factory=dict)      # the folded line of an answered question, per answer; for ``by_one`` it is the line for the CURRENT selection
-    answered: bool = False      # the decisions of this request answer it completely (the second step too, when the answer needs one)
-
-
-class Presumed(BaseModel):
-    """A row «counted as the same student» without a question: the student is already in the group of the row and a phone is missing on a side."""
-
-    row: int
-    full_name: str
-    group: str
-    student_id: str
-    state_text: str = ""      # «— создадим новую карточку» when the person switched the row to «other student» (``overrides``); empty otherwise
-
-
-class PresumedTexts(BaseModel):
-    title: str      # «Считаем теми же учениками: 297»
-    caption: str      # «совпало имя, они уже в этой группе»
-    note: str      # «Если это другой ученик — отметьте его, создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика»
-
-
-class ImportAnswerIn(BaseModel):
-    choice: Optional[str] = None      # the key of an option of the question (not for ``file_pair``: it is answered by ``partition``)
-    second_step: Optional[str] = None      # the key of an option of the second step
-    selected_rows: Optional[List[int]] = None      # ``by_one`` of a bulk question: the rows the person switched on
-    partition: Optional[List[List[int]]] = None      # ``file_pair``: the rows of the question split into students, [[2, 5], [9]]; a partition of SOME rows is a draft (the options of the rest are worked out from it, the question stays open); one with a row the question does not have, a row twice or an empty student is QUESTIONS_CHANGED; a whole one with a forbidden student is QUESTIONS_INVALID
+    who: Optional[str] = None
+    second_group: Optional[str] = None
 
 
 class ImportDecisions(BaseModel):
-    """The form field ``decisions`` of the preview and the write: JSON next to the file (SPEC 20.1).  ``answers``: question id -> answer; ``overrides``: row (as text) -> ``other``."""
+    """The form field ``decisions`` of the preview and the write: JSON next to the file.  ``answers``: the number of the row of the file (as text) -> its answer.  Answers to rows that are not in the list are ignored."""
 
     plan_token: str = ""
-    answers: Dict[str, ImportAnswerIn] = Field(default_factory=dict)
-    overrides: Dict[str, Literal["other"]] = Field(default_factory=dict)
+    answers: Dict[str, ReviewAnswer] = Field(default_factory=dict)
 
 
-class ImportQuestionsMixin(BaseModel):
-    plan_token: str = ""      # a hash of the file and the sorted ids of the questions; the write refuses another one (QUESTIONS_CHANGED)
-    questions: List[Question] = Field(default_factory=list)
-    presumed: List[Presumed] = Field(default_factory=list)
-    presumed_texts: Optional[PresumedTexts] = None      # None when ``presumed`` is empty
+class ReviewSimilar(BaseModel):
+    label: str      # «В файле» / «В центре» / «В центре 1» / «Строка 5»
+    text: str       # «Математика 8 · телефон не указан · 8 класс · добавлен 12.09.2026»
 
 
-class ImportPreviewResponseB(ImportQuestionsMixin, ImportPreviewResponse):
+class ReviewOption(BaseModel):
+    key: str       # ``student:<id>`` / ``row:<n>`` / ``new``
+    label: str      # «Это он» / «Это он — из группы «Химия 8»» / «Тот же, что строка 5» / «Новый ученик»
+    hint: str = ""      # the grey line under the label
+
+
+class ReviewSecondOption(BaseModel):
+    key: str       # ``add:<student id>`` / ``skip``
+    label: str
+
+
+class ReviewSecond(BaseModel):
+    """The second choice of the SAME row: the student already goes to other groups - add him to the group of the row too (SPEC 29 rule 5)."""
+
+    question: str      # «Он уже ходит в «Математика 8». Добавить и в «Математика 7»?»
+    options: List[ReviewSecondOption]
+    chosen: Optional[str] = None
+
+
+class ReviewRow(BaseModel):
+    """One row of the list.  ``view``: ``compare`` (who he is is not confirmed: the comparison «В файле / В центре», the options, the second choice inside) or ``short`` (the person is confirmed, only the second group is asked:
+    ``file_line`` is «Физика 9 → Английский 9», ``similar`` and ``options`` are empty).  ``required``: the row still needs an answer of its own; ``chosen_by``: ``default`` (put by the server, the row needs no answer),
+    ``answer`` (the person), ``None`` (nothing chosen).  ``summary``: the folded line of an answered row; ``result``: what will happen to the row with the present choice."""
+
+    row: int
+    full_name: str
+    group: str      # the group of the row
+    file_line: str      # «+998 90 123 45 67 · 7 класс»; ``short``: «Физика 9 → Английский 9»
+    view: Literal["compare", "short"]
+    similar: List[ReviewSimilar] = Field(default_factory=list)
+    question: str = ""
+    options: List[ReviewOption] = Field(default_factory=list)
+    chosen: Optional[str] = None
+    chosen_by: Optional[Literal["default", "answer"]] = None
+    second: Optional[ReviewSecond] = None
+    required: bool = False
+    situation: str
+    situation_title: str
+    summary: str = ""
+    result: str = ""
+
+
+class SituationAction(BaseModel):
+    """«Для всех N» of a group of rows: ready answers by row (the screen only puts them in and keeps the former ones for «Отменить»)."""
+
+    label: str      # «Это они» / «Новые ученики» / «Не добавлять никого» / «Добавить всех 18»
+    scope_text: str      # «Для всех 3:» / «Для 2 из 3 (у одного несколько вариантов):»
+    answers: Dict[str, ReviewAnswer]      # the number of the row (as text) -> the answer
+
+
+class Situation(BaseModel):
+    key: str
+    title: str      # «Похожий ученик уже есть в центре»
+    note: str = ""      # «Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую»
+    count: int
+    actions: List[SituationAction] = Field(default_factory=list)
+
+
+class ImportReviewMixin(BaseModel):
+    plan_token: str = ""      # a hash of the file and of the classification of EVERY row without answers (SPEC 34.6); the write refuses another one (QUESTIONS_CHANGED)
+    review: List[ReviewRow] = Field(default_factory=list)
+    situations: List[Situation] = Field(default_factory=list)
+
+
+class ImportPreviewResponseB(ImportReviewMixin, ImportPreviewResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
 
 
-class ImportCommitResponseB(ImportQuestionsMixin, ImportCommitResponse):
+class ImportCommitResponseB(ImportReviewMixin, ImportCommitResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)

@@ -2010,28 +2010,18 @@
             "title": "Plan Token",
             "type": "string"
           },
-          "presumed": {
+          "review": {
             "items": {
-              "$ref": "#/components/schemas/Presumed"
+              "$ref": "#/components/schemas/ReviewRow"
             },
-            "title": "Presumed",
+            "title": "Review",
             "type": "array"
           },
-          "presumed_texts": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PresumedTexts"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "questions": {
+          "situations": {
             "items": {
-              "$ref": "#/components/schemas/Question"
+              "$ref": "#/components/schemas/Situation"
             },
-            "title": "Questions",
+            "title": "Situations",
             "type": "array"
           },
           "skipped": {
@@ -2202,28 +2192,18 @@
             "title": "Plan Token",
             "type": "string"
           },
-          "presumed": {
+          "review": {
             "items": {
-              "$ref": "#/components/schemas/Presumed"
+              "$ref": "#/components/schemas/ReviewRow"
             },
-            "title": "Presumed",
+            "title": "Review",
             "type": "array"
           },
-          "presumed_texts": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PresumedTexts"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "questions": {
+          "situations": {
             "items": {
-              "$ref": "#/components/schemas/Question"
+              "$ref": "#/components/schemas/Situation"
             },
-            "title": "Questions",
+            "title": "Situations",
             "type": "array"
           },
           "skipped": {
@@ -3631,376 +3611,6 @@
         "title": "OrgStatsOut",
         "type": "object"
       },
-      "Presumed": {
-        "description": "A row «counted as the same student» without a question: the student is already in the group of the row and a phone is missing on a side.",
-        "properties": {
-          "full_name": {
-            "title": "Full Name",
-            "type": "string"
-          },
-          "group": {
-            "title": "Group",
-            "type": "string"
-          },
-          "row": {
-            "title": "Row",
-            "type": "integer"
-          },
-          "state_text": {
-            "default": "",
-            "title": "State Text",
-            "type": "string"
-          },
-          "student_id": {
-            "title": "Student Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "row",
-          "full_name",
-          "group",
-          "student_id"
-        ],
-        "title": "Presumed",
-        "type": "object"
-      },
-      "PresumedTexts": {
-        "properties": {
-          "caption": {
-            "title": "Caption",
-            "type": "string"
-          },
-          "note": {
-            "title": "Note",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "caption",
-          "note"
-        ],
-        "title": "PresumedTexts",
-        "type": "object"
-      },
-      "Question": {
-        "description": "One question of the plan.  The keys of ``result_lines`` / ``note_lines`` / ``summary`` are the ANSWER: the key of the option, and ``{option}:{second step}`` (``same:add``) after a second step.\n``id`` = a hash of the file, the rows, the key of the name, the candidates (with the archive flag and the sorted live groups), the group of the row, «the leave of today would be undone» and the working day (SPEC 16.8 / 20.4).",
-        "properties": {
-          "answered": {
-            "default": false,
-            "title": "Answered",
-            "type": "boolean"
-          },
-          "compare": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionCompareLine"
-            },
-            "title": "Compare",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "kind": {
-            "enum": [
-              "identity",
-              "identity_bulk",
-              "second_group_bulk",
-              "file_pair"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "note_lines": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Note Lines",
-            "type": "object"
-          },
-          "options": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionOption"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          },
-          "result_lines": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Result Lines",
-            "type": "object"
-          },
-          "row_choices": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionRowChoice"
-            },
-            "title": "Row Choices",
-            "type": "array"
-          },
-          "rows": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Rows",
-            "type": "array"
-          },
-          "second_steps": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionSecondStep"
-            },
-            "title": "Second Steps",
-            "type": "array"
-          },
-          "state_text": {
-            "default": "",
-            "title": "State Text",
-            "type": "string"
-          },
-          "subtitle": {
-            "default": "",
-            "title": "Subtitle",
-            "type": "string"
-          },
-          "summary": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Summary",
-            "type": "object"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "rows",
-          "title",
-          "question",
-          "options"
-        ],
-        "title": "Question",
-        "type": "object"
-      },
-      "QuestionCompareLine": {
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "label",
-          "text"
-        ],
-        "title": "QuestionCompareLine",
-        "type": "object"
-      },
-      "QuestionItem": {
-        "description": "One row of a bulk question (``second_group_bulk`` / ``identity_bulk``).",
-        "properties": {
-          "from_groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "From Groups",
-            "type": "array"
-          },
-          "full_name": {
-            "title": "Full Name",
-            "type": "string"
-          },
-          "row": {
-            "title": "Row",
-            "type": "integer"
-          },
-          "to_group": {
-            "title": "To Group",
-            "type": "string"
-          }
-        },
-        "required": [
-          "row",
-          "full_name",
-          "from_groups",
-          "to_group"
-        ],
-        "title": "QuestionItem",
-        "type": "object"
-      },
-      "QuestionOption": {
-        "properties": {
-          "hint": {
-            "default": "",
-            "title": "Hint",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "partition": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Partition"
-          }
-        },
-        "required": [
-          "key",
-          "label"
-        ],
-        "title": "QuestionOption",
-        "type": "object"
-      },
-      "QuestionRowChoice": {
-        "description": "``file_pair`` of THREE rows or more (SPEC 20.5 г): the first row is student 1; every next row says «the same as the row N» (one option per student already defined) or «another student».\nThe screen turns the choices into ``partition`` (rows that join each other = one student; the order of the students is the order of their first rows).",
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "options": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionRowOption"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "row": {
-            "title": "Row",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "row",
-          "label",
-          "options"
-        ],
-        "title": "QuestionRowChoice",
-        "type": "object"
-      },
-      "QuestionRowOption": {
-        "properties": {
-          "hint": {
-            "default": "",
-            "title": "Hint",
-            "type": "string"
-          },
-          "joins_row": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Joins Row"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "partition": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Partition"
-          }
-        },
-        "required": [
-          "key",
-          "label"
-        ],
-        "title": "QuestionRowOption",
-        "type": "object"
-      },
-      "QuestionSecondStep": {
-        "description": "The step after the first answer (the student is in other groups: add him to this one too?).  A list in ``Question.second_steps``: one step per candidate, each names its own groups.",
-        "properties": {
-          "after": {
-            "items": {
-              "type": "string"
-            },
-            "title": "After",
-            "type": "array"
-          },
-          "options": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionOption"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "after",
-          "question",
-          "options"
-        ],
-        "title": "QuestionSecondStep",
-        "type": "object"
-      },
       "ReconcileCancelOut": {
         "properties": {
           "cancelled": {
@@ -4420,6 +4030,245 @@
           "member_id"
         ],
         "title": "RestoreMemberOut",
+        "type": "object"
+      },
+      "ReviewAnswer": {
+        "description": "An answer of the person to ONE row of the list (SPEC 30, 34.5).  ``who``: ``student:<id>`` / ``row:<n>`` / ``new`` (a key of ``options``); ``second_group``: ``add:<student id>`` / ``skip`` (a key of ``second.options``).",
+        "properties": {
+          "second_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Group"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          }
+        },
+        "title": "ReviewAnswer",
+        "type": "object"
+      },
+      "ReviewOption": {
+        "properties": {
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ReviewOption",
+        "type": "object"
+      },
+      "ReviewRow": {
+        "description": "One row of the list.  ``view``: ``compare`` (who he is is not confirmed: the comparison «В файле / В центре», the options, the second choice inside) or ``short`` (the person is confirmed, only the second group is asked:\n``file_line`` is «Физика 9 → Английский 9», ``similar`` and ``options`` are empty).  ``required``: the row still needs an answer of its own; ``chosen_by``: ``default`` (put by the server, the row needs no answer),\n``answer`` (the person), ``None`` (nothing chosen).  ``summary``: the folded line of an answered row; ``result``: what will happen to the row with the present choice.",
+        "properties": {
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen"
+          },
+          "chosen_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "answer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen By"
+          },
+          "file_line": {
+            "title": "File Line",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "default": "",
+            "title": "Question",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "result": {
+            "default": "",
+            "title": "Result",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "second": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewSecond"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "similar": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSimilar"
+            },
+            "title": "Similar",
+            "type": "array"
+          },
+          "situation": {
+            "title": "Situation",
+            "type": "string"
+          },
+          "situation_title": {
+            "title": "Situation Title",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "compare",
+              "short"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "full_name",
+          "group",
+          "file_line",
+          "view",
+          "situation",
+          "situation_title"
+        ],
+        "title": "ReviewRow",
+        "type": "object"
+      },
+      "ReviewSecond": {
+        "description": "The second choice of the SAME row: the student already goes to other groups - add him to the group of the row too (SPEC 29 rule 5).",
+        "properties": {
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSecondOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "options"
+        ],
+        "title": "ReviewSecond",
+        "type": "object"
+      },
+      "ReviewSecondOption": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ReviewSecondOption",
+        "type": "object"
+      },
+      "ReviewSimilar": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "ReviewSimilar",
         "type": "object"
       },
       "SaveAttendanceOut": {
@@ -5174,6 +5023,68 @@
           "user"
         ],
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "Situation": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/SituationAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "count"
+        ],
+        "title": "Situation",
+        "type": "object"
+      },
+      "SituationAction": {
+        "description": "«Для всех N» of a group of rows: ready answers by row (the screen only puts them in and keeps the former ones for «Отменить»).",
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewAnswer"
+            },
+            "title": "Answers",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope_text": {
+            "title": "Scope Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "scope_text",
+          "answers"
+        ],
+        "title": "SituationAction",
         "type": "object"
       },
       "StartAttendanceOut": {
