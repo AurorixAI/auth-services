@@ -784,13 +784,17 @@ class Resolver:
             return f"без группы (был в «{self.archived_group[c.id]}», в архиве)"
         return "без группы"
 
+    def _centre_text(self, c: Student) -> str:
+        """The line of a student of the centre in a comparison: where he is, the phone, the class, when he was added."""
+        added = f" · добавлен {c.created_at.strftime('%d.%m.%Y')}" if c.created_at else ""
+        klass = f" · {c.class_level} класс" if c.class_level else ""
+        return f"{self._where(c)} · {show_phone(c.student_phone)}{klass}{added}"
+
     def _compare(self, st: Row, cands: List[Student]) -> List[QuestionCompareLine]:
         cls = f" · {st.item['class_level']} класс" if st.item.get("class_level") else ""
         lines = [QuestionCompareLine(label="В файле", text=f"{st.gname} · {show_phone(st.item['phone'])}{cls}")]
         for i, c in enumerate(cands):
-            added = f" · добавлен {c.created_at.strftime('%d.%m.%Y')}" if c.created_at else ""
-            klass = f" · {c.class_level} класс" if c.class_level else ""
-            lines.append(QuestionCompareLine(label="В центре" if len(cands) == 1 else f"В центре {i + 1}", text=f"{self._where(c)} · {show_phone(c.student_phone)}{klass}{added}"))
+            lines.append(QuestionCompareLine(label="В центре" if len(cands) == 1 else f"В центре {i + 1}", text=self._centre_text(c)))
         if any(c.status == "archived" for c in st.cands) and any(c.status != "archived" for c in cands):
             lines.append(QuestionCompareLine(label="В центре", text="Есть также ученик с таким именем в архиве"))
         return lines
@@ -890,7 +894,9 @@ class Resolver:
         reps: List[Row] = sorted(info["reps"], key=lambda r: r.row)
         n, full, partition = len(reps), reps[0].full, info["partition"]
         title = qt.pair_title(full, n)
-        compare = [QuestionCompareLine(label=f"Строка {r.row}", text=f"{r.gname} · {show_phone(r.item['phone']) if r.pk is not None else 'телефона нет'}") for r in reps]
+        anchors: Set[int] = info["anchors"]
+        compare = [QuestionCompareLine(label="В центре", text=self._centre_text(r.student)) if r.row in anchors and r.student is not None
+                   else QuestionCompareLine(label=f"Строка {r.row}", text=f"{r.gname} · {show_phone(r.item['phone']) if r.pk is not None else 'телефона нет'}") for r in reps]      # 27.5: an anchor is a student of the centre, not a row to choose
         if n == 2:
             a, b = reps[0].row, reps[1].row
             same_group = reps[0].gkey == reps[1].gkey
@@ -903,9 +909,11 @@ class Resolver:
             choices = []
             parts = info["draft"] or partition or []      # 27.2 а: what the person has answered so far - the options of a row are worked out against it by the SAME rule as the check of the answer
             part_of = lambda row: next((set(part) for part in parts if row in part), {row})
-            for i, r in enumerate(reps[1:], start=1):
+            for i, r in enumerate(reps):
+                if r.row in anchors or i == 0:      # the first row is «student 1»; an anchor is a student of the centre - neither has a choice
+                    continue
                 mine = {x for x in part_of(r.row) if x >= r.row}      # the row and the later rows that follow it
-                options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]
+                options = [QuestionRowOption(key=f"same_as:{p.row}", label=f"Тот же, что ученик центра — {self._where(p.student)}" if p.row in anchors and p.student is not None else f"Тот же, что в строке {p.row}", joins_row=p.row) for p in reps[:i]
                            if self._part_holds(sorted(part_of(p.row) | mine), info["by_row"], info["anchors"])]      # 26.1: a student of the centre of one group is not offered as «the same» to a row of another group; 27.2: nor one that makes a forbidden student with the answers given
                 options.insert(min(1, len(options)), QuestionRowOption(key="other", label="Другой ученик", joins_row=None))
                 choices.append(QuestionRowChoice(row=r.row, label=f"Строка {r.row}", options=options))
