@@ -1,11 +1,11 @@
-"""ONE key of a person's name and ONE key of a phone (ALGO-80 step 4, SPEC 16.1-16.2, 20.7-20.8): the import and the page «Новый ученик» both ask a student of the centre «is it the same person?» through these functions.
+"""ONE key of a person's name and ONE key of a phone (ALGO-80 step 4, SPEC 16.1-16.2, 20.7-20.8): the import asks a student of the centre «is it the same person?» through these functions.
 
 The key of a name: the words of the surname and the first name, Latin letters read as Cyrillic (Uzbek and Russian Latin), then the normaliser of the exam entry
 (``student_identity.normalize_name``: apostrophes, dashes, Uzbek Cyrillic, ``ё`` = ``е``), the order of the words does not matter.  Two names are candidates for «the same person» only when
 the SETS of words are equal; a phone is the other half of the proof (``same_person``).  ``normalize_name`` itself and the exam entry are not touched.
 A vowel + «йе» is read as the vowel + «е» in both scripts (Aliyev = Алиев, Abdullayev = Абдуллаев, Musayev, Boboyev, Gʻaniyev); «Mariya» = «Мария», «Yevgeniy» = «Евгений», «Aliya» = «Алия» do not change.
 TWO levels (21.5): the SOFT key (``name_key``) folds ё = е and э = е and makes two names a CANDIDATE; the STRICT key (``name_key_strict``) does not fold them, the rest of the normalisation is the same, and only
-an equal strict key together with an equal phone CONFIRMS the person («Ёркин» / «Эркин», «Ёлкина» / «Елкина» with one family phone are a question, never a confirmation).  Latin «yo» is «ё» in the strict key.
+an equal strict key together with an equal phone CONFIRMS the person («Ёркин» / «Эркин», «Ёлкина» / «Елкина» with one family phone are a question, never a confirmation).  Latin «yo» is «ё» in the strict key; a Latin «e» at the start of a word is «э» in it: «Evgeniy» / «Евгений», «Ekaterina» / «Екатерина», «Egor» / «Егор» are a QUESTION (a candidate with the same phone), never a confirmation.
 Not covered (accepted): a double name written together or apart (Abdulaziz / Abdul Aziz).
 """
 from __future__ import annotations
@@ -89,15 +89,6 @@ def name_key(last: Optional[str], first: Optional[str]) -> str:
 def name_key_strict(last: Optional[str], first: Optional[str]) -> str:
     """21.5: the STRICT key - ``name_key`` without the folding of «ё» = «е» and «э» = «е».  Only an equal strict key and an equal phone CONFIRM a person."""
     return " ".join(name_words(last, first, strict=True))
-
-
-def name_key_strict_of(full_name: Optional[str]) -> str:
-    return " ".join(name_words(full_name, strict=True))
-
-
-def name_key_of(full_name: Optional[str]) -> str:
-    """The same key from one string typed in one field («Джамшид Каримов» on the page «Новый ученик»)."""
-    return " ".join(name_words(full_name))
 
 
 def extra_words_only(key_a: str, key_b: str) -> bool:
