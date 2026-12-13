@@ -17,7 +17,9 @@ pytestmark = pytest.mark.time_limit(60)
 SUMMARY = "/api/v1/auth/org/payments/summary"
 STATUS = "/api/v1/auth/org/payments/status"
 WRITE = "/api/v1/auth/org/payments"
-LIGHT_READ = "/api/v1/auth/org/payments/income"
+INCOME = "/api/v1/auth/org/payments/income"
+BALANCES = "/api/v1/auth/org/payments/balances"
+LIGHT_READ = "/api/v1/auth/org/payments/journal"          # a page of the journal: a SQL with a limit, not a calculation of the whole centre
 
 
 class Held:
@@ -121,7 +123,7 @@ def test_a_heavy_read_that_waits_holds_no_place_of_the_general_gate():
     assert [e for e in inner.entered if e[1] in (SUMMARY, STATUS)] == [("GET", SUMMARY), ("GET", STATUS)]      # the one who waited longest goes next
 
 
-def test_only_get_of_the_two_paths_is_heavy():
+def test_only_get_of_the_four_paths_is_heavy():
     inner = Held()
     fuse = fuse_of(inner, limit=8, heavy=1, heavy_wait=0.05)
 
@@ -134,6 +136,26 @@ def test_only_get_of_the_two_paths_is_heavy():
         return [r[0] for r in await asyncio.gather(held, *others)]
 
     assert run(go()) == [200] * 5
+
+
+@pytest.mark.parametrize("path", [SUMMARY, STATUS, INCOME, BALANCES])
+def test_every_whole_centre_read_takes_a_heavy_place_and_the_journal_does_not(path):
+    """ALGO-79 stage 2: the page «Поступления» (income) and the balances calculate the whole centre like the summary: one heavy place each; the page of the journal takes none."""
+    inner = Held()
+    fuse = fuse_of(inner, limit=8, heavy=1, heavy_wait=0.05)
+
+    async def go():
+        held = asyncio.create_task(call(fuse, path))
+        await until(lambda: len(inner.entered) == 1, "heavy read inside")
+        assert fuse._heavy_gate.active == 1
+        refused = await call(fuse, path)                          # the only heavy place is taken: the same kind waits its own queue and gets the 503
+        assert refused[0] == 503
+        light = asyncio.create_task(call(fuse, LIGHT_READ))
+        await until(lambda: len(inner.entered) == 2, "the light read of the journal passes while the heavy place is taken")
+        inner.gate.set()
+        return [r[0] for r in await asyncio.gather(held, light)]
+
+    assert run(go()) == [200, 200]
 
 
 def test_the_heavy_place_goes_back_when_the_general_queue_refuses_or_the_route_fails():
@@ -198,7 +220,7 @@ def test_the_heavy_limit_is_off_when_the_whole_fuse_is_off(monkeypatch):
 
 def test_the_defaults_and_the_rule_of_the_start(caplog):
     s = Settings()
-    assert (s.http_heavy_read_limit, s.http_heavy_queue_wait_seconds) == (10, 12.0)
+    assert (s.http_heavy_read_limit, s.http_heavy_queue_wait_seconds) == (10, 8.0)
     assert overload.rule_violation(s.http_concurrency_limit, s.thread_pool_size, s.db_pool_size + s.db_max_overflow, s.http_heavy_read_limit) is None
     text = overload.rule_violation(16, 40, 38, 13)
     assert text and "heavy reads H=13" in text and "L-4=12" in text
@@ -215,3 +237,60 @@ def test_a_broken_heavy_limit_is_a_warning_at_the_start(monkeypatch, caplog):
         assert text and "heavy reads" in text
     finally:
         get_settings.cache_clear()
+
+
+def test_a_cancel_while_the_refusal_is_sent_gives_the_heavy_place_back_once():
+    """The heavy place is returned by ONE ``finally``: a task cancelled while the 503 of the general queue is being sent used to give it back twice (the count of the heavy places went below zero)."""
+    inner = Held()
+    fuse = fuse_of(inner, limit=1, heavy=1, wait=0.05)
+
+    async def go():
+        holder = asyncio.create_task(call(fuse, WRITE, "POST"))
+        await until(lambda: len(inner.entered) == 1, "the only general place is taken")
+
+        async def receive():
+            await asyncio.Event().wait()
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                raise asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await fuse({"type": "http", "method": "GET", "path": SUMMARY, "headers": [], "query_string": b""}, receive, send)
+        assert fuse._heavy_gate.active == 0, fuse._heavy_gate.active
+        inner.gate.set()
+        assert (await holder)[0] == 200
+        assert fuse._gate.active == 0
+
+    run(go())
+
+
+def test_the_heavy_limit_is_pressed_down_to_the_general_limit_minus_four(monkeypatch):
+    monkeypatch.setenv("HTTP_HEAVY_READ_LIMIT", "14")
+    get_settings.cache_clear()
+    try:
+        assert overload.heavy_settings()[0] == 12                                 # 16 - 4: the writes and the light reads always find room
+        monkeypatch.setenv("HTTP_CONCURRENCY_LIMIT", "4")
+        get_settings.cache_clear()
+        assert overload.heavy_settings()[0] == 0                                  # nothing is left above the margin: the queue of the heavy reads is off
+    finally:
+        get_settings.cache_clear()
+
+
+def test_the_arrival_of_a_heavy_read_is_written_before_the_queues():
+    """The shared calculation counts its wait from the arrival of the request (nginx waits 30 s): the moment is in ``scope["state"]`` before any waiting."""
+    import time
+
+    inner = Held()
+    seen = {}
+
+    class Spy:
+        async def __call__(self, scope, receive, send):
+            seen["state"] = dict(scope.get("state") or {})
+            await inner(scope, receive, send)
+
+    fuse = ConcurrencyFuse(Spy(), settings=lambda: (6, 3.0), heavy=lambda: (1, 0.3))
+    inner.gate.set()
+    before = time.monotonic()
+    assert run(call(fuse, SUMMARY))[0] == 200
+    assert before <= seen["state"][overload.ARRIVED_KEY] <= time.monotonic()
