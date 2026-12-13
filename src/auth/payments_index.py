@@ -468,6 +468,7 @@ class CentreCoalescer:
                 running = self._slots[org].running
             if running is None:
                 return
+            self.at("waiting_turn")                              # (a test: the leader of the plan stands here, the calculation it waits for is still running)
             if not running.done.wait(max(deadline - time.monotonic(), 0.0)):
                 raise _GaveUp("the previous calculation is not over in time")
 
