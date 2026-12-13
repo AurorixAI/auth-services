@@ -2,9 +2,42 @@
 names ``import_people`` gives (LESSONS 143: the screen shows these words, it does not build them).  ``import_people`` decides WHO the rows are; this module says it in words."""
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
+from .name_keys import phone_key
 from .payments_texts import money, plural
+
+NBSP = "\u00a0"
+
+# the words of a row the plan skips (the code of the skip is the key; ``{group}`` and the numbers are of the row)
+SKIP_TEXT = {
+    "GROUP_ARCHIVED": "Группа «{group}» в архиве. Верните её из архива или выберите другую",
+    "IN_OTHER_GROUP": "Ученик уже есть в центре и состоит в {other}. Перевод выполните вручную — при переводе переносятся оплаты",
+    "STUDENT_ARCHIVED": "Ученик в архиве. Верните его из архива в карточке",
+    "DUPLICATE_IN_FILE": "Строка повторяется в файле",
+    "ALREADY_IN_GROUP": "Уже в этой группе",
+    "GROUP_FULL": "В группе «{group}» нет мест: лимит {limit}, занято {taken}",
+    "ROW_ERROR": "Строку не удалось обработать: {reason}",
+    "DUPLICATE_ACTIVE_GROUP": "В центре несколько активных групп с названием «{name}». Переименуйте одну из них или отправьте лишнюю в архив.",
+    "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
+    "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
+    "ROW_REFUSED": "{reason}",      # 15.2: the refusal of a rule of the enrolment, in its own words (a fault of the row is ROW_ERROR)
+    "SECOND_GROUP_DECLINED": "Ученик уже ходит в «{other}» — вы решили не добавлять его в «{group}»",
+}
+
+
+def show_phone(raw: Optional[str]) -> str:
+    """A phone for a person: the nine digits of a number of the country as «+998 90 123 45 67» (no-break spaces), anything else as typed; none = the words."""
+    key = phone_key(raw)
+    if key is None:
+        return "телефон не указан"
+    if len(key) == 9:
+        return f"+998{NBSP}{key[:2]}{NBSP}{key[2:5]}{NBSP}{key[5:7]}{NBSP}{key[7:]}"
+    return (raw or "").strip()
+
+
+def student_name(student) -> str:
+    return f"{student.last_name} {student.first_name}"
 
 # the three codes that stop a write (the ``code`` of the one issue of the answer)
 PENDING_TEXT = "Ответьте на все вопросы по файлу — ничего не записано"

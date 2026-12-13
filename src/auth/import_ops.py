@@ -52,20 +52,7 @@ from .ops_schemas import (
 logger = logging.getLogger(__name__)
 
 ROLE_RU = {"owner": "владелец", "admin": "администратор", "teacher": "преподаватель"}
-SKIP_TEXT = {
-    "GROUP_ARCHIVED": "Группа «{group}» в архиве. Верните её из архива или выберите другую",
-    "IN_OTHER_GROUP": "Ученик уже есть в центре и состоит в {other}. Перевод выполните вручную — при переводе переносятся оплаты",
-    "STUDENT_ARCHIVED": "Ученик в архиве. Верните его из архива в карточке",
-    "DUPLICATE_IN_FILE": "Строка повторяется в файле",
-    "ALREADY_IN_GROUP": "Уже в этой группе",
-    "GROUP_FULL": "В группе «{group}» нет мест: лимит {limit}, занято {taken}",
-    "ROW_ERROR": "Строку не удалось обработать: {reason}",
-    "DUPLICATE_ACTIVE_GROUP": "В центре несколько активных групп с названием «{name}». Переименуйте одну из них или отправьте лишнюю в архив.",
-    "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
-    "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
-    "ROW_REFUSED": "{reason}",      # 15.2: the refusal of a rule of the enrolment, in its own words (a fault of the row is ROW_ERROR)
-    "SECOND_GROUP_DECLINED": "Ученик уже ходит в «{other}» — вы решили не добавлять его в «{group}»",
-}
+SKIP_TEXT = qt.SKIP_TEXT      # the words of the skipped rows live with the other words of the import (``import_review_texts``): ``import_people`` reads them without importing this module
 # 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
 REASON_TEXT = {
     "GROUP_ARCHIVED": "группа в архиве",
@@ -371,7 +358,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
     from .service import AuthService
 
     busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
-    resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
+    resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, live_of=lambda ids: _live_groups_of(db, org_id, ids), occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
                        file_hash=file_hash, today=enrol_day, decisions=decisions)
     plan.students, plan.review, plan.situations, plan.plan_token, plan.invalid = resolved.students, resolved.review, resolved.situations, resolved.plan_token, resolved.invalid
     _group_warnings(db, plan, resolved.added_to, group_by_key)

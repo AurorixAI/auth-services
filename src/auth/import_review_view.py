@@ -1,0 +1,215 @@
+"""The list «Проверьте совпадения» as a person reads it (ALGO-80 step 5, SPEC 29-30, 34, 36-38, 41, 43.2): the cards of the rows, their options, the lines of comparison, the situations with their actions.
+
+``import_people`` DECIDES who the rows are and what happens to each; this module only SHOWS it, in the words of ``import_review_texts`` (LESSONS 143: the screen shows the words of the server, it does not build them).  It reads the
+decisions of the ``Resolver`` (the classification of the rows, the outcome of each, the state of the centre) and writes nothing."""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import TYPE_CHECKING, Any, Dict, List, Tuple
+
+from . import import_review_texts as rt
+from .business_clock import utc_to_business_wall
+from .import_review_texts import show_phone, student_name
+from .models import Student
+from .ops_schemas import ReviewAnswer, ReviewOption, ReviewRow, ReviewSecond, ReviewSecondOption, ReviewSimilar, Situation, SituationAction
+
+if TYPE_CHECKING:
+    from .import_people import Resolver, Row
+
+
+def added_on(s: Student, with_time: bool = False) -> str:
+    """«добавлен 01.09.2026» (the day of the card in Tashkent), with the time when two cards of one day have to be told apart (40.2)."""
+    if not s.created_at:
+        return ""
+    wall = utc_to_business_wall(s.created_at)      # Asia/Tashkent
+    return f"добавлен {wall.strftime('%d.%m.%Y')}" + (f" {wall.strftime('%H:%M')}" if with_time else "")
+
+
+class ReviewView:
+    def __init__(self, resolver: "Resolver") -> None:
+        self.r = resolver
+
+    # ------------------------------------------------------------------------------------------------------------------ the options
+    def centre_labels(self, st: "Row") -> Dict[Any, str]:
+        """The label «Это он» of each live student of the link: alone - the plain words; several - by their groups, then by the number of the student with his phone or the day he was added (38.5, 40.2)."""
+        r = self.r
+        live = [s for s in st.link_students if s.status != "archived"]
+        if len(live) <= 1:
+            return {s.id: rt.SAME for s in live}
+        base = {s.id: rt.same_from([g.name for g in sorted(r.c.live.get(s.id, []), key=lambda g: g.name.casefold())]) for s in live}
+        if len(set(base.values())) == len(base):
+            return base
+        out = {}
+        same_phone = len({r.c.spk[x.id] for x in live}) == 1
+        thens = [added_on(s) if same_phone and s.created_at else show_phone(s.student_phone) for s in live]
+        if same_phone and len(set(thens)) < len(thens) and all(s.created_at for s in live):      # 40.2: the same day too - the time (Tashkent) is added
+            thens = [added_on(s, True) for s in live]
+        for i, (s, then) in enumerate(zip(live, thens), 1):      # 38.5: the number of the student first (when he has one), then the phone, or - when the phones are equal - the day he was added in Tashkent
+            out[s.id] = rt.same_numbered(i, ", ".join(x for x in (s.display_id, then) if x))
+        return out
+
+    def hint(self, st: "Row", s: Student) -> str:
+        """36.3: why the server cannot settle the row without the person, in words, under «Это он» of a student who is in the group (the phones differ / the spelling differs / more rows than students)."""
+        r = self.r
+        if s not in r.inside(st):
+            return ""
+        if st.pk is not None and r.c.spk[s.id] is not None and st.pk != r.c.spk[s.id]:
+            return rt.HINT_PHONES
+        if st.fio == r.c.skey[s.id] and st.strict != r.c.sstrict[s.id]:
+            return rt.HINT_SPELLING
+        return rt.HINT_ROWS if st.over else ""
+
+    def label(self, st: "Row", option: Dict[str, Any], labels: Dict[Any, str]) -> str:
+        if "student" in option:
+            return rt.ARCHIVED_OPTION if option["student"].status == "archived" else labels[option["student"].id]
+        if "row" in option:
+            row = option["row"]
+            return rt.same_row(row.row) if row.default is None else rt.same_row_now(row.row, student_name(row.default), self.r.c.groups_text(row.default))
+        return rt.NEW
+
+    # ------------------------------------------------------------------------------------------------------------------ the lines of comparison
+    def where(self, c: Student) -> str:
+        r = self.r
+        if c.status == "archived":
+            return "в архиве"
+        groups = self.r.c.groups_text(c)
+        if groups:
+            return groups
+        return f"без группы (был в «{r.c.archived_group[c.id]}», в архиве)" if r.c.archived_group.get(c.id) else "без группы"
+
+    def centre_text(self, c: Student, st: "Row") -> str:
+        """The line of a student of the centre in a comparison: where he is, the phone, the class, when he was added (and his name when it is not the row's)."""
+        added = f" · {added_on(c)}" if c.created_at else ""
+        klass = f" · {c.class_level} класс" if c.class_level else ""
+        name = f"{student_name(c)} · " if self.r.c.sstrict[c.id] != st.strict else ""
+        return f"{name}{self.where(c)} · {show_phone(c.student_phone)}{klass}{added}"
+
+    @staticmethod
+    def row_text(r: "Row", st: "Row") -> str:
+        klass = f" · {r.item['class_level']} класс" if r.item.get("class_level") else ""
+        name = f"{r.full} · " if r.strict != st.strict else ""
+        return f"{name}{r.gname} · {show_phone(r.item['phone'])}{klass}"
+
+    @staticmethod
+    def file_line(st: "Row") -> str:
+        """The row as the file says it: the phone, the class and (36.7) the payment and the debt the row carries, so that the person sees WHICH row he declares a new student."""
+        klass = f" · {st.item['class_level']} класс" if st.item.get("class_level") else ""
+        opening = st.item.get("opening")
+        money = f" · {rt.file_money(opening[0], opening[1])}" if opening is not None else ""
+        return f"{show_phone(st.item['phone'])}{klass}{money}"
+
+    # ------------------------------------------------------------------------------------------------------------------ what will happen
+    def result(self, st: "Row", res: Dict[str, Any]) -> str:
+        r = self.r
+        code = res["code"]
+        if st.rule == 4 and st.chosen is None and st.row in r.invalid_rows:
+            return rt.invalid_row(st.row)
+        if res.get("gate") and res.get("similar"):      # 38.6
+            return rt.GATE_SIMILAR
+        if st.rule == 4 and st.chosen is None and not res.get("gate"):
+            return rt.RESULT_PICK_WHO
+        if code == "wait":
+            return rt.result_waits(int(st.chosen[4:])) if st.chosen and st.chosen.startswith("row:") else rt.RESULT_PICK_WHO
+        if code == "second_pending":
+            return rt.invalid_row(st.row) if st.row in r.invalid_rows else rt.result_second_pending(st.gname)
+        fixed = {"DUPLICATE_IN_FILE": rt.RESULT_DUPLICATE, "ALREADY_IN_GROUP": rt.RESULT_ALREADY, "STUDENT_ARCHIVED": rt.RESULT_ARCHIVED}
+        if code in fixed:
+            return fixed[code]
+        if code == "SECOND_GROUP_DECLINED":
+            return rt.result_declined(res["others"])
+        if code != "enrol":      # an obstacle of the group
+            ctx = next((s for s in r.plan.skipped if s.row == st.row), None)
+            return f"Не добавляем — {ctx.reason}" if ctx is not None else ""
+        if res.get("new"):
+            return rt.RESULT_NEW_TWIN if res["twin"] else rt.RESULT_NEW
+        kind, undone = r.c.return_kind(st.person[1], st.group)
+        tail = {"earlier": rt.RETURN_EARLIER, "today": rt.RETURN_TODAY, "today_kept": rt.RETURN_TODAY_KEPT}.get(kind or "", "")
+        return rt.result_added(st.gname, res["mode"] == "add", tail[:1].upper() + tail[1:] if tail else "")
+
+    @staticmethod
+    def summary(st: "Row", res: Dict[str, Any]) -> str:
+        if st.chosen_by == "default":
+            return rt.summary_who(st.full, st.row, "уже в группе, повторно не добавляем")
+        if st.chosen_by != "answer" and st.rule == 4:
+            return ""
+        code = res["code"]
+        if st.rule == 4 and st.chosen == "new":
+            return rt.summary_who(st.full, st.row, "новый ученик")
+        if st.rule == 4 and st.chosen.startswith("row:"):
+            return rt.summary_who(st.full, st.row, f"тот же, что строка {st.chosen[4:]}")
+        suffix = {"enrol": f", добавим в «{st.gname}»", "ALREADY_IN_GROUP": ", уже в группе", "SECOND_GROUP_DECLINED": f", в «{st.gname}» не добавляем", "STUDENT_ARCHIVED": ", он в архиве"}.get(code, "")
+        if st.rule != 4:
+            suffix = suffix.lstrip(", ")
+            return rt.summary_who(st.full, st.row, suffix) if suffix else ""
+        return rt.summary_who(st.full, st.row, "это он" + suffix)
+
+    # ------------------------------------------------------------------------------------------------------------------ the cards
+    def second(self, st: "Row", res: Dict[str, Any], short: bool, file_groups: Dict[str, List[str]]) -> ReviewSecond:
+        r = self.r
+        student = st.person[1]
+        kind, _undone = r.c.return_kind(student, st.group)
+        moved = rt.moved_today(st.gname, res["others"]) if kind == "transferred_today" else ""
+        chosen = {"add": f"add:{student.id}", "skip": "skip"}.get(res.get("consent") or "")
+        return ReviewSecond(question=rt.second_question(res["others"], st.gname, moved, file_groups.get(r.pid(st.person), [])),
+                            options=[ReviewSecondOption(key=f"add:{student.id}", label=rt.ADD if short else rt.ADD_LONG), ReviewSecondOption(key="skip", label=rt.SKIP)], chosen=chosen)
+
+    def card(self, st: "Row", res: Dict[str, Any], file_groups: Dict[str, List[str]]) -> ReviewRow:
+        r = self.r
+        compare = st.rule == 4
+        second = self.second(st, res, not compare, file_groups) if "others" in res else None
+        required = (compare and st.chosen is None and (not res.get("gate") or st.row in r.needed)) or (second is not None and second.chosen is None)      # 43.1: a row that its group cannot take now waits for nothing - unless a row below refers to it
+        result = self.result(st, res)
+        if st.row in r.duplicates:
+            result = (result if result.endswith(".") else result + ".") + " " + rt.duplicate_note(sorted(r.duplicates[st.row]))
+        if compare:
+            labels = self.centre_labels(st)
+            students = [o for o in st.options if "student" in o]
+            lines = [ReviewSimilar(label=rt.centre_n(i, len(students)), text=self.centre_text(o["student"], st)) for i, o in enumerate(students, 1)]
+            lines += [ReviewSimilar(label=f"Строка {o['row'].row}", text=self.row_text(o["row"], st)) for o in st.options if "row" in o]
+            situation, title = ("already_here", "") if st.chosen_by == "default" else (("similar", rt.SIT_SIMILAR) if st.link_students else ("similar_row", rt.SIT_SIMILAR_ROW))      # 36.8
+            return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=self.file_line(st), view="compare", similar=lines, question=rt.QUESTION_STUDENT if students else rt.QUESTION_ROW,
+                             options=[ReviewOption(key=o["key"], label=self.label(st, o, labels), hint=self.hint(st, o["student"]) if "student" in o else "") for o in st.options], chosen=st.chosen,
+                             chosen_by=st.chosen_by, second=second, required=required, situation=situation, situation_title=title, summary=self.summary(st, res), result=result)
+        note = rt.inherited_note(student_name(st.person[1]), st.inherits.row, st.inherits.gname) if st.inherits is not None and st.person[0] == "s" else ""
+        return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=f"{', '.join(res['others'])} → {st.gname}", view="short", second=second, required=required, situation="second_group",
+                         situation_title=rt.SIT_SECOND, summary=self.summary(st, res) if second.chosen else "", result=result, note=note)
+
+    # ------------------------------------------------------------------------------------------------------------------ the situations and their actions
+    @staticmethod
+    def situations(review: List[ReviewRow], cards: Dict[int, Tuple["Row", Dict[str, Any]]]) -> List[Situation]:
+        by: Dict[str, List[ReviewRow]] = defaultdict(list)
+        for r in review:
+            by[r.situation].append(r)
+        out: List[Situation] = []
+        for key in ("similar", "similar_row", "second_group", "already_here"):
+            rows = by.get(key, [])
+            if not rows:
+                continue
+            n, actions, note = len(rows), [], ""
+            if key in ("similar", "similar_row"):
+                pick = "student:" if key == "similar" else "row:"
+                one = {r.row: [o.key for o in r.options if o.key.startswith(pick) and o.label != rt.ARCHIVED_OPTION] for r in rows}
+                ones = [r for r in rows if len(one[r.row]) == 1]
+                if ones:
+                    actions.append(SituationAction(label="Это они" if key == "similar" else "Это одни и те же", scope_text=rt.scope_some(len(ones), n),
+                                                   result_text=rt.result_same_students(len(ones)) if key == "similar" else rt.result_same_rows(len(ones)),
+                                                   answers={str(r.row): ReviewAnswer(who=one[r.row][0]) for r in ones}))
+                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswer(who="new") for r in rows}))
+                asked = [r for r in rows if r.chosen is not None and r.chosen.startswith("student:") and r.second is not None and r.second.chosen is None]      # 41.2: «Это он» is the answer, the consent of the second group is not
+                if asked:
+                    k = len(asked)
+                    actions.append(SituationAction(label=f"Добавить всех {k}", scope_text=rt.scope_chosen(k), result_text=rt.result_add_all(k),
+                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group=r.second.options[0].key) for r in asked}))
+                    actions.append(SituationAction(label="Не добавлять никого", scope_text=rt.scope_chosen(k), result_text=rt.result_add_none(k),
+                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group="skip") for r in asked}))
+            elif key == "second_group":
+                note = rt.note_second(any(len(cards[r.row][1]["others"]) >= 2 for r in rows))
+                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswer(second_group="skip") for r in rows}),
+                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n), answers={str(r.row): ReviewAnswer(second_group=r.second.options[0].key) for r in rows})]
+            else:
+                note = rt.NOTE_ALREADY
+            title = rt.sit_already(n) if key == "already_here" else rows[0].situation_title
+            for r in rows:
+                r.situation_title = title
+            out.append(Situation(key=key, title=title, note=note, count=n, actions=actions))
+        return out
