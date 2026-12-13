@@ -476,7 +476,7 @@ def test_g4b_a_correction_to_the_same_or_a_bigger_sum_names_no_other_group(two):
     billing(two)
     p = pay(two, paid_on=day(-10), amount=3_000_000)["payment"]                             # no transfer: the student is still in A, nothing appears elsewhere
     r = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"}, json={"amount": 3_000_000, "paid_on": p["paid_on"], "method": "cash", "reason": "Способ"})
-    assert r.status_code == 201, r.text                                                     # POST /replace answers 201 also with dry_run
+    assert r.status_code == 200, r.text                                                     # ALGO-72 А1: the probe of /replace is 200 (the write is 201)
     assert r.json()["new_debts"] == [] and "появится" not in (r.json()["money_effects"] or {}).get("text", "")
 
 

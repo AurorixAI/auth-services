@@ -7,9 +7,10 @@ from collections import Counter, defaultdict
 
 import pytest
 
+from src.auth import billing_ledger as bl
 from src.auth.payments_service import PaymentService
 from tests.pg_world import needs_pg, pg_session, world  # noqa: F401  (fixtures)
-from tests.single_read_world import (http_get, A_SLOTS_1, A_SLOTS_2, READERS, Ctx, DAY, Cell, build_world, centre_entries, compare, full_sig, oracle, pairs_by_regime)
+from tests.single_read_world import (http_get, A_SLOTS_1, A_SLOTS_2, READERS, Ctx, DAY, Cell, build_world, centre_entries, compare, full_sig, oracle, pairs_by_regime, unexpected_refusals)
 from tests.test_ledger_freeze_a_pg import no_exams  # noqa: F401  (autouse fixture)
 from tests.test_pay2_api_pg import fixed_today  # noqa: F401  (fixture)
 
@@ -32,7 +33,7 @@ def play(w, fixed_today, monkeypatch, cells, regime, today, a_slots=None):
 
 def check_all(x):
     """Every reader against the centre; the oracle from the raw facts.  Returns ``{reader: [violations]}``."""
-    out = {"эталон: строка центра против сырых фактов": oracle(x.world, x.ref_sig)}
+    out = {"эталон: строка центра против сырых фактов": oracle(x.world, x.ref_sig, x.ref)}
     for name, read in READERS.items():
         out[name] = compare(x, name, read(x))
     return out
@@ -69,6 +70,7 @@ def test_pairs_every_single_read_equals_the_row_of_the_centre(world, fixed_today
     for line in refused[:10]:
         print("   refused:", line[:200])
     print(report(found))
+    assert not unexpected_refusals(built), f"{key}: the product refused a step that the cell does not allow (the cell is another state):\n" + "\n".join(unexpected_refusals(built))
     assert not bad, f"{key}: single reads differ from the centre:\n{report(found)}"
 
 
@@ -127,6 +129,11 @@ def hand_world_a(x, h):
     h.eq("С12 пауза Б поставлена (отказа PAUSE_BREAKS_REFUND нет)", x.world.people[4].refused, [])
     h.eq("С12 А (начислено, долг, аванс)", numbers(x, 4, a, "charged", "debt", "advance"), (50_000, 50_000, 0))
     h.eq("С12 Б (начислено, аванс)", numbers(x, 4, b, "charged", "advance"), (150_000, 450_000))
+    # ALGO-72 Д2, by hand: А paid 50 000 and returned 50 000 the same day; now А charges the lesson of 12.11 (50 000) and holds no money: the refund of 50 000 stands ABOVE «можно вернуть» (0): 50 000 over;
+    # a new refund today: the limit is 0.
+    entry = x.ref[mid_of(x, 4, a)]
+    h.eq("С12 выдано сверх «можно вернуть» (сум)", sum(o.over for o in bl.outflows_over_limit(entry.inp)), 50_000)
+    h.eq("С12 лимит возврата «сегодня» (сум)", bl.refund_limit(entry.inp, x.today).amount, 0)
     cover = x.svc.lesson_coverage(x.org, [mid_of(x, 0, a)], DAY, DAY)
     h.eq("С10 урок А 12.11 для зарплаты «по оплаченным»: оплачен?", [(k[1], v.paid) for k, v in cover.items()], [(DAY, False)])
     row = [r for r in http_get(x, "/org/payments/status", bucket="all", group_id=str(a.id), limit=500)["items"] if r["membership_id"] == str(mid_of(x, 0, a))][0]
@@ -185,6 +192,28 @@ def hand_world_f(x, h):
     h.eq("Д7 А (начислено, долг, уроков не оплачено)", numbers(x, 0, a, "charged", "debt", "lessons_unpaid"), (50_000, 50_000, 1))
 
 
+def hand_world_g(x, h):
+    """С13 + the transfer А -> В on 16.11 (ALGO-72 Д2): А was paid 600 000 on 12.11 and charges the lesson of 12.11 (the pause of Б covers it): 50 000; the advance 600 000 - 50 000 = 550 000 is what can leave the account: the transfer
+    carries 550 000, not 600 000 (the single read of А before ALGO-77 did not see the pause of Б and carried 600 000).  А is closed after it (charged 50 000, advance 0), В gets 550 000 as its advance."""
+    a, v = x.world.a, x.world.v
+    ledger_a = x.ref[mid_of(x, 0, a)].ledger
+    h.eq("С13+перевод А: перенесено, начислено, аванс", (ledger_a.transferred_out, ledger_a.charged, ledger_a.advance), (550_000, 50_000, 0))
+    ledger_v = x.ref[mid_of(x, 0, v)].ledger
+    h.eq("С13+перевод В: пришло (transferred_in), аванс", (ledger_v.transferred_in, ledger_v.advance), (550_000, 550_000))
+
+
+def after_transfer_to_v(world):
+    """16.11 (the day of the reading): the owner moves the student from А to В - the route of the product."""
+    from tests.money1b_helpers import clock_at
+    from tests.test_pay2_api_pg import API, owner
+    from tests.waiting_lessons import resolve
+
+    with clock_at("12:00"):
+        resolve(world.w, world.a)
+        r = owner(world.w).post(f"{API}/org/groups/{world.v.id}/students/{world.people[0].student.id}", params={"mode": "transfer"}, json={"from_group_id": str(world.a.id)})        # he is in Б and in А: the source is named
+        assert r.status_code == 200, r.text
+
+
 A, S = A_SLOTS_1, None
 ANCHORS = {
     "С1-С2-С7-С8-С10-С12-С13-С14 (packages, today 16.11)": dict(regime="pk", today=16, a_slots=A_SLOTS_1, hand=hand_world_a, cells=[
@@ -193,6 +222,8 @@ ANCHORS = {
         Cell("pk", "manual", "voided", "absent", "active"),
         Cell("pk", "manual", "covers", "absent", "active", a_money="paid"),
         Cell("pk", "manual", "covers", "absent", "active", a_money="refunded")]),
+    "С13 + перевод А→В 16.11 (packages)": dict(regime="pk", today=16, a_slots=A_SLOTS_1, hand=hand_world_g, after=after_transfer_to_v, cells=[
+        Cell("pk", "manual", "covers", "absent", "active", a_money="paid")]),
     "С5-С21 (packages, today 13.11, the pause is cut by the leaving)": dict(regime="pk", today=13, a_slots=A_SLOTS_1, hand=hand_world_b, cells=[
         Cell("pk", "manual", "cut", "absent", "left_earlier", today=13)]),
     "С6 (two lessons of А on D)": dict(regime="pk", today=16, a_slots=A_SLOTS_2, hand=hand_world_c, cells=[
@@ -211,6 +242,10 @@ ANCHORS = {
 def test_anchor_cells_have_the_hand_numbers_and_every_single_read_equals_the_centre(world, fixed_today, monkeypatch, name):
     spec = ANCHORS[name]
     built = build_world(world, fixed_today, spec["cells"], today=spec["today"], regime=spec["regime"], a_slots=spec["a_slots"], unmarked_d=spec.get("unmarked_d", False))
+    if "after" in spec:
+        spec["after"](built)
+        world.db.expire_all()
+    assert not unexpected_refusals(built), "the product refused a step of the anchor world:\n" + "\n".join(unexpected_refusals(built))
     svc = PaymentService(world.db)
     org = str(world.org.id)
     ref = centre_entries(svc, org, built.today)

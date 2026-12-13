@@ -192,7 +192,7 @@ def test_pause_dry_run_double_click_overlap_ranges(world, fixed_today):
     m = chain1_world(world)
     c = owner(world)
     r = c.post(f"{API}/org/memberships/{m.id}/pauses", params={"dry_run": True}, json={"first_day": "2026-10-20", "last_day": "2026-10-24"})
-    assert r.status_code == 201 and r.json()["dry_run"] and r.json()["row"] is None and r.json()["impact"]["advance_after"] == 80_000
+    assert r.status_code == 200 and r.json()["dry_run"] and r.json()["row"] is None and r.json()["impact"]["advance_after"] == 80_000
     world.db.expire_all()
     assert world.db.query(MembershipPause).filter_by(org_id=world.org.id).count() == 0
     first = pause(world, m, "2026-10-20", "2026-10-24")

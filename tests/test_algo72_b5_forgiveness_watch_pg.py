@@ -93,7 +93,8 @@ def test_b5_cancelling_the_forgiveness_asks_the_debt_again_and_with_it_the_recon
     assert done.status_code == 200, done.text
     assert done.json()["issued"] == block and done.json()["dry_run"] is False
     assert stands(world, s, g) == (0, 100_000)
-    assert [r.details["debt"] for r in journal(world, "debt_confirmed_after_correction")][-1] == 100_000
+    last = journal(world, "debt_confirmed_after_correction")[-1]
+    assert last.details["what"] == "прощение отменено" and [x["debt"] for x in last.details["students"]] == [100_000]          # the debt is confirmed again: the line of the journal says what and how much
 
 
 def test_b5_cancelling_a_forgiveness_that_hands_out_nothing_has_no_block(world, fixed_today):

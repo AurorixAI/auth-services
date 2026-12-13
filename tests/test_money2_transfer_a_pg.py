@@ -505,7 +505,7 @@ def void(w, payment, reason="Внесли по ошибке", client=None, expec
 
 def restore(w, payment, reason="Отменили по ошибке", client=None, expect=201, dry_run=False):
     r = (client or owner(w)).post(f"{API}/org/payments/{payment['payment']['id']}/restore", params={"dry_run": "true"} if dry_run else {}, json={"reason": reason})
-    assert r.status_code == expect, r.text
+    assert r.status_code == (200 if dry_run and expect == 201 else expect), r.text          # ALGO-72 А1: a probe that goes through is 200, the write 201
     return r.json()
 
 

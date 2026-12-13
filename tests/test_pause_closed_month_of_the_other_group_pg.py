@@ -44,6 +44,7 @@ def test_v9_basis_paid_a_pause_of_b_that_moves_a_closed_month_of_the_teacher_of_
     r = make_pause(world, built.people[0].student, built.b, D(2026, 11, 12), D(2026, 11, 13), "10:30")
     assert r.status_code == 422 and r.json()["detail"]["code"] == "PAUSE_LOCKED", r.text[:300]
     assert r.json()["detail"].get("month") == "2026-11", r.text[:300]
+    assert r.json()["detail"]["message"].endswith("Урок 12.11 переходит в группу «А»."), r.text[:400]          # ALGO-72 Д3: the sentence names the lesson and the group that gets it
     assert live_pauses(world, built) == 0
 
 

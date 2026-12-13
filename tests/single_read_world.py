@@ -99,8 +99,8 @@ def pairwise(seed: int = 77, regimes: Sequence[str] = REGIMES) -> List[Cell]:
     pool = [c for c in all_cells() if c.regime in regimes]
     rng = random.Random(seed)
     rng.shuffle(pool)
-    axes = [lambda c, i=i: c.key()[i] for i in range(9)]
-    pair_of = lambda c: {(i, j, c.key()[i], c.key()[j]) for i in range(9) for j in range(i + 1, 9)}  # noqa: E731
+    n = len(Cell().key())                                  # ALGO-72 Д2: EVERY axis of the key (the tenth, ``one_day_b``, was never walked with ``range(9)``)
+    pair_of = lambda c: {(i, j, c.key()[i], c.key()[j]) for i in range(n) for j in range(i + 1, n)}  # noqa: E731
     need: set = set()
     for c in pool:
         need |= pair_of(c)
@@ -485,8 +485,8 @@ def r_refund_window(x: Ctx):
     """The window of a refund sends the number of the row (the centre): the whole «можно вернуть» of the window must go through."""
     out = {}
     for m in x.mids:
-        want = x.ref_sig[m]["advance"]
-        if want > 0 and x.ref_sig[m]["refundable"] > 0:
+        want = x.ref_sig[m]["refundable"]          # ALGO-72 В2: the window reads and sends ``refundable`` (the floor of a pause makes it less than ``advance`` for a student on a pause of the first day of a period)
+        if want > 0:
             r = _dry(x, f"/org/memberships/{m}/refunds", {"amount": x.ref_sig[m]["refundable"], "method": "cash", "reason": "проверка окна", "expected_refundable": want})
             if r.status_code not in (200, 201):
                 out[m] = {"refund_window": f"{r.status_code} {(r.json().get('detail') or {}).get('code') if r.headers.get('content-type', '').startswith('application/json') else ''}"}
@@ -720,7 +720,7 @@ def raw_lessons(w, group, student, skip: set, not_counted: set = frozenset()) ->
     return out
 
 
-def oracle(world: World, ref_sig: Dict[Any, Dict[str, Any]]) -> List[Violation]:
+def oracle(world: World, ref_sig: Dict[Any, Dict[str, Any]], ref: Optional[Dict[Any, Any]] = None) -> List[Violation]:
     """Packages only; the expectation is made from the RAW facts (the marks and the pauses of the tables, the story of the cell), not from the loader:
     (и1) the lesson of day D that is counted is charged by exactly ONE participation of the family: by Б when Б holds D (a counted mark of Б on a day that is not a day of its live pause), else by А;
     (и2) a pause of Б never raises the charge of Б: Б charges exactly the counted lessons that are not on its pause days, 50 000 each (a package of 12 for 600 000)."""
@@ -728,7 +728,7 @@ def oracle(world: World, ref_sig: Dict[Any, Dict[str, Any]]) -> List[Violation]:
     found: List[Violation] = []
     for p in world.people:
         c = p.cell
-        if c.regime != "pk" or c.one_day_b:
+        if c.regime not in ("pk", "pk2cm") or c.one_day_b:          # ALGO-72 Д2: the world «packages at D, the common month today» too - the lesson of D is charged once and a pause never raises the charge in it as well
             continue
         b_skip = raw_pause_days(w, p.group_b, p.student)
         b_lessons = raw_lessons(w, p.group_b, p.student, b_skip, {DAY} if c.mark == "excused_ok" else frozenset())
@@ -739,6 +739,28 @@ def oracle(world: World, ref_sig: Dict[Any, Dict[str, Any]]) -> List[Violation]:
         for group, mine, want in ((p.group_b, "B", PER_LESSON * sum(b_lessons.values())), (world.a, "A", PER_LESSON * a_count)):
             mid = membership_id_of_raw(w, group, p.student)
             got = ref_sig[mid]["charged"] if mid in ref_sig else None
+            if c.regime == "pk2cm" and ref is not None and mid in ref:
+                got = sum(seg.amount for seg in ref[mid].ledger.segments if seg.kind == "package")          # the world «packages at D, the common month today»: the PACKAGE part of the account is the one the raw lessons make (the month part is the common month's)
             if got is not None and got != want:
                 found.append(Violation(f"эталон: строка центра против сырых фактов ({mine})", f"{p.student.first_name}:{c.key()}", "charged", want, got))
     return found
+
+
+def allowed_refusals(c: Cell) -> set:
+    """ALGO-72 Д2: the refusals of the product the BUILDING of a cell may meet, by the cell itself (anything else turns the cell into another state without a word): the return of the 50 000 of А that the account does not hold
+    (``a_money == "refunded"``: ``a-refund 422 REFUND_EXCEEDS_ADVANCE``) and the archive of a student who has a lesson that waits for its mark (``bst == "arch_student"``: ``archive-student 409 LESSON_NOT_MARKED``)."""
+    return (({"a-refund 422 REFUND_EXCEEDS_ADVANCE"} if c.a_money == "refunded" else set()) | ({"archive-student 409 LESSON_NOT_MARKED"} if c.bst == "arch_student" else set())
+            | ({"void 409 ISSUED_DEBTS_REQUIRED"} if c.pause == "voided" and c.a_money == "refunded" else set()))          # taking the pause of Б off would hand a debt over the money of А that was returned: the product asks the confirmation, the pause stays
+
+
+def refusal_kind(text: str) -> str:
+    import re
+
+    head = text.split(" ", 2)
+    code = re.search(r'"code":"(\w+)"', text)
+    return " ".join(x for x in (head[0], head[1] if len(head) > 1 else "", code.group(1) if code else "") if x)
+
+
+def unexpected_refusals(world: "World") -> List[str]:
+    """What the product refused while the state was built and the cell does not allow: the list must be EMPTY (a refused step is a cell that silently became «without a pause» / «without the money of А»)."""
+    return [f"{p.cell.key()}: {r}" for p in world.people for r in p.refused if refusal_kind(r) not in allowed_refusals(p.cell)]

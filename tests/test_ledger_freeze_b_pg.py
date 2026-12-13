@@ -456,7 +456,7 @@ def test_b1_a_payment_void_replace_restore_and_create_run_inside_the_check_and_a
     m = membership(world, s, g)
     for who in (owner(world), make_client(world, user=world.admin)):
         win = who.post(f"{API}/org/memberships/{m.id}/payments", params={"dry_run": "true"}, json={"amount": 200_000, "paid_on": "2026-11-04", "method": "cash"})
-        assert win.status_code == 201 and win.json()["issued"] is None, win.text
+        assert win.status_code == 200 and win.json()["issued"] is None and win.json()["dry_run"] is True, win.text          # ALGO-72 А1: the probe is 200 (the write is 201)
         made = who.post(f"{API}/org/memberships/{m.id}/payments", json={"amount": 200_000, "paid_on": "2026-11-04", "method": "cash"})
         assert made.status_code == 201 and made.json()["issued"] is None
         pid = made.json()["payment"]["id"]
