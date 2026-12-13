@@ -541,13 +541,13 @@ def test_j_a_person_in_two_groups_keeps_the_class_of_the_first_row_says_so_and_e
 
 
 def test_k_would_undo_is_not_asked_for_a_student_moved_out_of_the_group_today(w, monkeypatch):
-    from src.auth import import_people, leave_undo
+    from src.auth import leave_undo
 
     moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.s6.id}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
     assert moved.status_code == 200, moved.text
     asked = []
     real = leave_undo.would_undo
-    monkeypatch.setattr(import_people.leave_undo, "would_undo", lambda *a, **k: asked.append(a) or real(*a, **k))
+    monkeypatch.setattr(leave_undo, "would_undo", lambda *a, **k: asked.append(a) or real(*a, **k))
     body = preview(w, book([], [["Каримов", "Азиз", 8, "+998901112200", "8-В"]]))
     assert [e["view"] for e in body["review"]] == ["short"] and asked == []
     asked.clear()
