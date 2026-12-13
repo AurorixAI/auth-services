@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tupl
 from sqlalchemy.orm import Session
 
 from . import leave_undo
+from .import_review_texts import gname
 from .models import Group, Student, StudentGroup
 from .name_keys import name_key, name_key_strict, phone_key, similar
 
@@ -125,7 +126,7 @@ class Centre:
         return sorted((g.id for g in self.live.get(student.id, [])), key=str)
 
     def groups_text(self, student: Student) -> str:
-        return ", ".join(g.name for g in sorted(self.live.get(student.id, []), key=lambda g: g.name.casefold()))
+        return ", ".join(gname(g.name) for g in sorted(self.live.get(student.id, []), key=lambda g: g.name.casefold()))
 
     def in_group(self, student: Student, group: Optional[Group]) -> bool:
         return group is not None and any(g.id == group.id for g in self.live.get(student.id, []))

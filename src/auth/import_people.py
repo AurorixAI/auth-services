@@ -88,12 +88,12 @@ class Resolved:
 class Resolver:
     def __init__(self, plan: Any, db: Session, org_id: Any, rows: List[Dict[str, Any]], *, org_groups: Dict[str, Group], group_by_key: Dict[str, Dict[str, Any]],
                  live_of: Callable[[List[Any]], Dict[Any, List[Group]]], occupancy_of: Callable[[Any], int], busy_of: Callable[[Any], bool], file_hash: str, today: date,
-                 decisions: Optional[ImportDecisions]) -> None:
+                 decisions: Optional[ImportDecisions], money_mode: str = "read") -> None:
         self.plan, self.db, self.org_id = plan, db, org_id
         self.org_groups, self.group_by_key = org_groups, group_by_key
         self.occupancy_of, self.busy_of = occupancy_of, busy_of
         self.c = Centre(db, org_id, live_of, today)      # the students of the centre: keys, living groups, history
-        self.file_hash, self.today = file_hash, today
+        self.file_hash, self.today, self.money_mode = file_hash, today, money_mode      # 51.4: the right to enter money (read / closed / none) is in the token: the plan reads the cells of the opening only with it
         self.answers: Dict[str, ReviewAnswer] = dict(decisions.answers) if decisions else {}
         self.out = Resolved()
         self.rows = [self._row(item) for item in rows]
@@ -388,7 +388,7 @@ class Resolver:
                 res["count"].append("students_pending")
                 return {**res, "code": "second_pending", "others": others}
             if consent == "skip":
-                return {**self._skip(res, "SECOND_GROUP_DECLINED", other="», «".join(others)), "consent": "skip", "others": others}
+                return {**self._skip(res, "SECOND_GROUP_DECLINED", other="», «".join(rt.gname(n) for n in others)), "consent": "skip", "others": others}
         elif self.planned[who]:
             self.multi.add(who)
         item = self._enrol(st, res, mode="add" if (others or self.planned[who]) else "transfer", existing=student, person=None, base=self.c.live_ids(student))
@@ -408,7 +408,7 @@ class Resolver:
             setattr(plan.counts, name, getattr(plan.counts, name) + 1)
         if "skip" in res:
             text, ctx = res["skip"]
-            plan.skip(st.row, res["code"], text or rt.SKIP_TEXT[res["code"]].format(group=st.gname, **ctx), st.full, st.gname, **ctx)
+            plan.skip(st.row, res["code"], text or rt.SKIP_TEXT[res["code"]].format(group=rt.gname(st.gname), **ctx), st.full, st.gname, **ctx)
         if "item" in res:
             if st.group is not None:
                 out.added_to[st.group.id] = st.group
@@ -441,10 +441,11 @@ class Resolver:
             while end.leader is not None or (end.chosen or "").startswith("row:"):
                 end = end.leader if end.leader is not None else self.by_no[int(end.chosen[4:])]
             self.needed.add(end.row)
+        descriptors = {st.row: self._descriptor(st) for st in self.rows}      # 51.1: ONE description of a row: the token reads all of them, ``row_key`` of the list reads its own (no answer is in it)
         view = ReviewView(self)
-        out.review = [view.card(st, res, file_groups) for st, res in (self.cards[k] for k in sorted(self.cards))]
+        out.review = [view.card(st, res, file_groups, hid(descriptors[st.row])[:20]) for st, res in (self.cards[k] for k in sorted(self.cards))]
         out.situations = view.situations(out.review, self.cards)
-        out.plan_token = hid(self.file_hash, self.today.isoformat(), [self._descriptor(st) for st in self.rows])
+        out.plan_token = hid(self.file_hash, self.today.isoformat(), self.money_mode, [descriptors[st.row] for st in self.rows])
 
     def run(self) -> Resolved:
         self.c.link(self.rows)

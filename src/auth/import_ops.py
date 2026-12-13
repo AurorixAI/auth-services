@@ -326,11 +326,11 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             continue
         gk = match_key(group_name)
         if gk in ambiguous_groups:
-            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=group_name.strip()), "GROUP_NAME_AMBIGUOUS")
+            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(group_name.strip())), "GROUP_NAME_AMBIGUOUS")
             continue
         in_db = org_groups.get(gk)
         if gk not in known_names and in_db is None:
-            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", f"Группа '{group_name}' не найдена во вкладке «Группы» и не существует.")
+            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", f"Группа '{qt.gname(group_name)}' не найдена во вкладке «Группы» и не существует.")
             continue
         if not money:      # 12.7: the cells of the opening are NOT read (a typo in an ignored cell does not stop the file): only «something is filled»
             if any(d.get(k) for k in (legacy.K_PAID_UNTIL, legacy.K_DEBT, legacy.K_DEBT_ON)):
@@ -359,12 +359,13 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
 
     busy_groups = AuthService(db).open_lesson_group_ids(org_id, file_group_ids)      # ONE query for every group of the file: a lesson is open there now
     resolved = resolve(plan, db, org_id, rows, org_groups=org_groups, group_by_key=group_by_key, live_of=lambda ids: _live_groups_of(db, org_id, ids), occupancy_of=lambda gid: occupancy.get(gid, 0), busy_of=lambda gid: gid in busy_groups,
-                       file_hash=file_hash, today=enrol_day, decisions=decisions)
+                       file_hash=file_hash, today=enrol_day, decisions=decisions,
+                       money_mode="read" if money else ("closed" if opening_closed else "none"))
     plan.students, plan.review, plan.situations, plan.plan_token, plan.invalid = resolved.students, resolved.review, resolved.situations, resolved.plan_token, resolved.invalid
     _group_warnings(db, plan, resolved.added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
-        names = ", ".join(f"«{n}»" for n in created)
+        names = qt.quoted_groups(created)
         text_ = (f"Группа {names} создаётся без цены и расписания. Задайте их в карточке группы" if len(created) == 1
                  else f"Группы {names} создаются без цены и расписания. Задайте их в карточках групп") + " — оплата не считается, пока цена не задана"
         plan.warn(legacy.SHEET_GROUPS, 0, "Название", text_, "GROUPS_CREATED_BARE")
@@ -424,18 +425,38 @@ def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, openin
             {"name": f"{s['last']} {s['first']}", "class_level": s["class_level"], "phone": s["phone"], "group": s["group_name"],
              "action": "existing" if s["existing"] is not None else "create"} for s in plan.students[:50]
         ],
+        import_running=_import_running(db, org_id),
         **_questions_part(plan),
     )
 
 
+def _lock_connection(db: Session):
+    """The connection of the lock of the import: DEDICATED (the row transactions of the session commit and may change connection) and in AUTOCOMMIT (51.4: no transaction stays open under the lock)."""
+    return db.get_bind().connect().execution_options(isolation_level="AUTOCOMMIT")
+
+
+_LOCK_KEY = text("SELECT hashtextextended(:k, 0)")
+
+
+def _import_running(db: Session, org_id: Any) -> bool:
+    """51.2 (б): a write of THIS centre is going on now - the same advisory lock as ``_org_lock``, taken and let go at once."""
+    conn = _lock_connection(db)
+    try:
+        lock_id = conn.execute(_LOCK_KEY, {"k": f"import:{org_id}"}).scalar()
+        if not conn.execute(text("SELECT pg_try_advisory_lock(:i)"), {"i": lock_id}).scalar():
+            return True
+        conn.execute(text("SELECT pg_advisory_unlock(:i)"), {"i": lock_id})
+        return False
+    finally:
+        conn.close()
+
+
 @contextmanager
 def _org_lock(db: Session, org_id: Any):
-    """One import per centre at a time: a session-level advisory lock on a DEDICATED connection (the row transactions of the session
-    commit and may change connection)."""
-    conn = db.get_bind().connect()
-    key = text("SELECT hashtextextended(:k, 0)")
+    """One import per centre at a time: a session-level advisory lock on a DEDICATED connection."""
+    conn = _lock_connection(db)
     try:
-        lock_id = conn.execute(key, {"k": f"import:{org_id}"}).scalar()
+        lock_id = conn.execute(_LOCK_KEY, {"k": f"import:{org_id}"}).scalar()
         if not conn.execute(text("SELECT pg_try_advisory_lock(:i)"), {"i": lock_id}).scalar():
             raise conflict("IMPORT_IN_PROGRESS", ERROR_CATALOGUE["IMPORT_IN_PROGRESS"][1])
         try:
@@ -483,7 +504,7 @@ def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: boo
                 return ImportCommitResponseB(
                     ok=False, counts=ImportCountsB(),
                     issues=[ImportIssueB(sheet="-", row=0, level="error",
-                                         message=f"Импорт не выполнен: не удалось определить группу для строки {item['row']}. Загрузите файл снова.")],
+                                         message=f"Импорт не выполнен: не удалось определить группу для {qt.row_no(item['row'], 'строки')}. Загрузите файл снова.")],
                 )
         svc = AuthService(db)
         svc._billing_cache = {}      # 9.7 / 12.9: the first lesson of a group and the accounting start are read ONCE for the whole file, as in a bulk adding (``add_students_to_group``); taken off in ``finally``.

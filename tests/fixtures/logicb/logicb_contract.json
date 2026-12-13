@@ -2176,6 +2176,11 @@
             "title": "Groups Preview",
             "type": "array"
           },
+          "import_running": {
+            "default": false,
+            "title": "Import Running",
+            "type": "boolean"
+          },
           "issues": {
             "items": {
               "$ref": "#/components/schemas/ImportIssueB"
@@ -4155,6 +4160,11 @@
           "row": {
             "title": "Row",
             "type": "integer"
+          },
+          "row_key": {
+            "default": "",
+            "title": "Row Key",
+            "type": "string"
           },
           "second": {
             "anyOf": [

@@ -134,6 +134,9 @@ QUESTIONS_DEFAULT = {"plan_token": "", "review": [], "situations": []}   # ALGO-
 def put(name: str, model: str, content: Any) -> None:
     if model in IMPORT_MODELS:
         content = {**QUESTIONS_DEFAULT, **content}
+        content["review"] = [{"row_key": f"{int(e['row']):020x}", **e} for e in content["review"]]      # 51.1: the fingerprint of the classification of a row (the real one is a hash; the hand-written samples carry a fixed one)
+        if model == "ImportPreviewResponseB":
+            content = {"import_running": False, **content}      # 51.2 (б)
     FILES[name] = content
     MODEL[name] = model
 
@@ -273,22 +276,22 @@ def skipped(row, code, message, student, group, kind, reason):
 
 
 SKIPS = [
-    skipped(2, "GROUP_FULL", "В группе «9-А» нет мест: лимит 3, занято 3", "Бобоев Али", "9-А", "refused", "нет мест (лимит 3, занято 3)"),
-    skipped(5, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Султанова Нодира", "6-Д", "refused", "нет мест (лимит 2, занято 2)"),
-    skipped(7, "GROUP_ARCHIVED", "Группа «5-В» в архиве. Верните её из архива или выберите другую", "Юсупов Тимур", "5-В", "refused", "группа в архиве"),
+    skipped(2, "GROUP_FULL", "В группе «9‑А» нет мест: лимит 3, занято 3", "Бобоев Али", "9-А", "refused", "нет мест (лимит 3, занято 3)"),
+    skipped(5, "GROUP_FULL", "В группе «6‑Д» нет мест: лимит 2, занято 2", "Султанова Нодира", "6-Д", "refused", "нет мест (лимит 2, занято 2)"),
+    skipped(7, "GROUP_ARCHIVED", "Группа «5‑В» в архиве. Верните её из архива или выберите другую", "Юсупов Тимур", "5-В", "refused", "группа в архиве"),
     skipped(8, "DUPLICATE_IN_FILE", "Строка повторяется в файле", "Каримова Лола", "6-Д", "refused", "строка повторяется в файле"),
 ]
-FULL_6 = skipped(6, "GROUP_FULL", "В группе «6-Д» нет мест: лимит 2, занято 2", "Иванов Иван", "6-Д", "refused", "нет мест (лимит 2, занято 2)")      # the group exists and is full now: nobody is asked about it
-DECLINED_6 = skipped(6, "SECOND_GROUP_DECLINED", "Ученик уже ходит в «9-А» — вы решили не добавлять его в «6-Д»", "Иванов Иван", "6-Д", "refused", "вы решили не добавлять: уже ходит в «9-А»")
+FULL_6 = skipped(6, "GROUP_FULL", "В группе «6‑Д» нет мест: лимит 2, занято 2", "Иванов Иван", "6-Д", "refused", "нет мест (лимит 2, занято 2)")      # the group exists and is full now: nobody is asked about it
+DECLINED_6 = skipped(6, "SECOND_GROUP_DECLINED", "Ученик уже ходит в «9‑А» — вы решили не добавлять его в «6‑Д»", "Иванов Иван", "6-Д", "refused", "вы решили не добавлять: уже ходит в «9‑А»")
 C3_ROW = {      # «Иванов Иван» of 9-А (no phone) is in the file with no phone for 6-Д (a group the file creates): the name is the same, the phone does not confirm: ONE row of the list (SPEC 29 rule 4); ``ADDED_ON`` is the day of the run
     "row": 6, "full_name": "Иванов Иван", "group": "6-Д", "file_line": "телефон не указан · 9 класс", "view": "compare",
-    "similar": [{"label": "В центре", "text": "9-А · телефон не указан · 9 класс · добавлен ADDED_ON"}],
+    "similar": [{"label": "В центре", "text": "9‑А · телефон не указан · 9 класс · добавлен ADDED_ON"}],
     "question": "Это он или новый ученик?", "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}],
     "chosen": None, "chosen_by": None, "second": None, "required": True, "situation": "similar", "situation_title": "Похожий ученик уже есть в центре", "summary": "", "result": "Выберите, кто это", "note": "",
 }
 C3_SITUATION = {
     "key": "similar", "title": "Похожий ученик уже есть в центре", "note": "", "count": 1,
-    "actions": [{"label": "Это они", "scope_text": "Для всех 1:", "result_text": "Считаем этого ученика учеником центра", "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}},
+    "actions": [{"label": "Это они", "scope_text": "Для всех 1:", "result_text": "Это ученик центра — новую карточку не создаём", "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}},
                 {"label": "Новые ученики", "scope_text": "Для всех 1:", "result_text": "Добавим 1 нового ученика", "answers": {"6": {"who": "new", "second_group": None}}}],
 }
 base_counts = {"teachers_new": 0, "teachers_existing": 0, "groups_new": 1, "groups_existing": 2, "students_new": 2,
@@ -304,9 +307,9 @@ put("c3_preview_teacher_not_teacher.json", "ImportPreviewResponseB", {
                        {"name": "5-В", "class_level": 5, "teacher_email": "", "action": "existing"}],
 })
 BARE_GROUP_LINE = {"sheet": "Группы", "row": 0, "field": "Название", "level": "warning", "code": "GROUPS_CREATED_BARE",
-                   "message": "Группа «6-Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана"}
+                   "message": "Группа «6‑Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана"}
 PREVIEW_COUNTS = {**base_counts, "students_existing": 0, "students_skipped": 5, "students_pending": 0}      # SPEC 43.1: row 6 is asked (it stays in the list) but 6-Д has no seat left for it (the rows above take both): it is skipped by the words of its group and waits for nothing
-PREVIEW_ROW = {**C3_ROW, "required": False, "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # nobody refers to row 6: the person need not answer it
+PREVIEW_ROW = {**C3_ROW, "required": False, "summary": "Иванов Иван · строка 6 — не добавляем: нет мест", "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # nobody refers to row 6: the person need not answer it
 put("c3_preview_ok.json", "ImportPreviewResponseB", {
     "ok": True, "counts": PREVIEW_COUNTS, "issues": [BARE_GROUP_LINE], "teachers_preview": [], "plan_token": "PLAN_TOKEN", "review": [PREVIEW_ROW], "situations": [C3_SITUATION],
     "groups_preview": [{"name": "9-А", "class_level": 9, "teacher_email": "", "action": "existing"},
@@ -316,7 +319,7 @@ put("c3_preview_ok.json", "ImportPreviewResponseB", {
                          {"name": "Рахимов Жасур", "class_level": 6, "phone": None, "group": "6-Д", "action": "create"}],
     "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
 })
-ANSWERED_ROW = {**C3_ROW, "chosen": "student:STUDENT_ID", "chosen_by": "answer", "required": False, "summary": "Иванов Иван · строка 6 — это он", "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # the answer of the test: «Это он»; 6-Д has two seats and the two rows above took them: the row is skipped, nobody asks the consent for a group that cannot take him
+ANSWERED_ROW = {**C3_ROW, "chosen": "student:STUDENT_ID", "chosen_by": "answer", "required": False, "summary": "Иванов Иван · строка 6 — это он", "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # the answer of the test: «Это он»; 6-Д has two seats and the two rows above took them: the row is skipped, nobody asks the consent for a group that cannot take him
 ANSWERED_SITUATION = {**C3_SITUATION, "actions": [{**C3_SITUATION["actions"][0], "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}}, C3_SITUATION["actions"][1]]}
 put("c3_commit_ok.json", "ImportCommitResponseB", {
     "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "credentials": [], "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
@@ -329,9 +332,9 @@ put("c3_commit_repeat.json", "ImportCommitResponseB", {
                            "students_enrolled": 0, "students_unchanged": 2},
     "issues": [], "credentials": [], "created_groups": [], "plan_token": "PLAN_TOKEN",
     "review": [{"row": 4, "full_name": "Рахимов Жасур", "group": "6-Д", "file_line": "телефон не указан · 6 класс", "view": "compare",
-                "similar": [{"label": "В центре", "text": "6-Д · телефон не указан · 6 класс · добавлен ADDED_ON"}], "question": "Это он или новый ученик?",
+                "similar": [{"label": "В центре", "text": "6‑Д · телефон не указан · 6 класс · добавлен ADDED_ON"}], "question": "Это он или новый ученик?",
                 "options": [{"key": "student:STUDENT_ID", "label": "Это он", "hint": ""}, {"key": "new", "label": "Новый ученик", "hint": ""}], "chosen": "student:STUDENT_ID", "chosen_by": "default", "second": None,
-                "required": False, "situation": "already_here", "situation_title": "Уже в этой группе: 1 — повторно не добавляем", "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
+                "required": False, "situation": "already_here", "situation_title": "Уже в этой группе: 1 — повторно не добавляем", "summary": "Рахимов Жасур · строка 4 — уже в группе, повторно не добавляем",
                 "result": "Уже в этой группе — повторно не добавляем", "note": ""}, THIRD_ROW],      # 43.1: row 6 (6-Д is full) stays in the list, not required; its student is the third one of the world (not the student of row 4)
     "situations": [THIRD_SITUATION, {"key": "already_here", "title": "Уже в этой группе: 1 — повторно не добавляем", "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»", "count": 1, "actions": []}],
     "skipped": sorted(

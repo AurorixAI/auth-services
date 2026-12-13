@@ -1,0 +1,182 @@
+{
+  "counts": {
+    "groups_existing": 0,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 1,
+    "students_existing": 1,
+    "students_failed": 0,
+    "students_new": 1,
+    "students_pending": 0,
+    "students_skipped": 0,
+    "students_total": 2,
+    "students_unchanged": 1,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "groups_preview": [],
+  "import_running": false,
+  "issues": [
+    {
+      "code": "GROUP_NO_PRICE",
+      "field": "Название",
+      "level": "warning",
+      "message": "8-В: у группы нет цены — оплата не считается, пока цена не задана",
+      "row": 0,
+      "sheet": "Группы"
+    }
+  ],
+  "ok": true,
+  "plan_token": "99d9cb283fa8ae2de3e845da7ae79df2e702f819a09860f8d673403453046682",
+  "review": [
+    {
+      "chosen": "student:b336d5c0-0b6d-5c23-9785-854f9b712f48",
+      "chosen_by": "default",
+      "file_line": "телефон не указан · 7 класс",
+      "full_name": "Иванов Иван",
+      "group": "7-Б",
+      "note": "",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:b336d5c0-0b6d-5c23-9785-854f9b712f48",
+          "label": "Это он — из группы «7‑Б»"
+        },
+        {
+          "hint": "",
+          "key": "student:d535d775-ddad-536f-a99d-9202fd364d4a",
+          "label": "Это он — из группы «8‑В»"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Уже в этой группе — повторно не добавляем",
+      "row": 2,
+      "row_key": "46a341e1c45d956f977d",
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре 1",
+          "text": "7‑Б · телефон не указан · 7 класс · добавлен 21.10.2026"
+        },
+        {
+          "label": "В центре 2",
+          "text": "8‑В · телефон не указан · 7 класс · добавлен 21.10.2026"
+        }
+      ],
+      "situation": "already_here",
+      "situation_title": "Уже в этой группе: 1 — повторно не добавляем",
+      "summary": "Иванов Иван · строка 2 — уже в группе, повторно не добавляем",
+      "view": "compare"
+    },
+    {
+      "chosen": "new",
+      "chosen_by": "answer",
+      "file_line": "телефон не указан · 7 класс",
+      "full_name": "Иванов Иван",
+      "group": "8-В",
+      "note": "",
+      "options": [
+        {
+          "hint": "",
+          "key": "student:b336d5c0-0b6d-5c23-9785-854f9b712f48",
+          "label": "Это он — из группы «7‑Б»"
+        },
+        {
+          "hint": "",
+          "key": "student:d535d775-ddad-536f-a99d-9202fd364d4a",
+          "label": "Это он — из группы «8‑В»"
+        },
+        {
+          "hint": "",
+          "key": "row:2",
+          "label": "Тот же, что строка 2 — сейчас: Иванов Иван, 7‑Б"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": false,
+      "result": "Создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика",
+      "row": 3,
+      "row_key": "2f8be898fc964009c90f",
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре 1",
+          "text": "7‑Б · телефон не указан · 7 класс · добавлен 21.10.2026"
+        },
+        {
+          "label": "В центре 2",
+          "text": "8‑В · телефон не указан · 7 класс · добавлен 21.10.2026"
+        },
+        {
+          "label": "Строка 2",
+          "text": "7‑Б · телефон не указан · 7 класс"
+        }
+      ],
+      "situation": "similar",
+      "situation_title": "Похожий ученик уже есть в центре",
+      "summary": "Иванов Иван · строка 3 — новый ученик",
+      "view": "compare"
+    }
+  ],
+  "situations": [
+    {
+      "actions": [
+        {
+          "answers": {
+            "3": {
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "result_text": "Добавим 1 нового ученика",
+          "scope_text": "Для всех 1:"
+        }
+      ],
+      "count": 1,
+      "key": "similar",
+      "note": "",
+      "title": "Похожий ученик уже есть в центре"
+    },
+    {
+      "actions": [],
+      "count": 1,
+      "key": "already_here",
+      "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»",
+      "title": "Уже в этой группе: 1 — повторно не добавляем"
+    }
+  ],
+  "skipped": [
+    {
+      "code": "ALREADY_IN_GROUP",
+      "group": "7-Б",
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 2,
+      "sheet": "Ученики",
+      "student": "Иванов Иван"
+    }
+  ],
+  "students_preview": [
+    {
+      "action": "create",
+      "class_level": 7,
+      "group": "8-В",
+      "name": "Иванов Иван",
+      "phone": null
+    }
+  ],
+  "teachers_preview": []
+}

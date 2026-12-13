@@ -8,6 +8,18 @@ from .name_keys import phone_key
 from .payments_texts import money, plural
 
 NBSP = "\u00a0"
+NB_HYPHEN = "\u2011"
+
+
+def gname(name: str) -> str:
+    """48.11: a name of a group in a word the person reads: the hyphen and the spaces do not break the line («7‑Б» is never «7-» / «Б»)."""
+    return name.replace("-", NB_HYPHEN).replace(" ", NBSP)
+
+
+def row_no(n: int, word: str = "строка") -> str:
+    """48.11: «строка 5» is not broken between the word and the number (``word`` in the case the sentence needs: «Строка», «строки», «строку»)."""
+    return f"{word}{NBSP}{n}"
+
 
 # the words of a row the plan skips (the code of the skip is the key; ``{group}`` and the numbers are of the row)
 SKIP_TEXT = {
@@ -61,6 +73,9 @@ HINT_PHONES = "Телефоны разные. Если это он — испр�
 HINT_ROWS = "В файле несколько строк с этим именем в одной группе. Если это один человек — удалите лишнюю строку из файла"
 HINT_SPELLING = "Исправьте написание в карточке — и вопрос больше не появится"
 
+# 48.10: the folded line of an optional row without an answer (its group cannot take it now): «<name> · строка N — <this>»
+GATE_SUMMARY = {"LESSON_IN_PROGRESS": "не добавляем: идёт урок", "GROUP_FULL": "не добавляем: нет мест", "GROUP_ARCHIVED": "не добавляем: группа в архиве"}
+
 # the lines of the plan for the money of the rows (36.6, 36.7)
 GATE_SIMILAR = "Похожий ученик уже в группе; новых группа сейчас не принимает"
 
@@ -92,17 +107,21 @@ def note_second(all_groups: bool) -> str:
 
 
 def invalid_row(row: int) -> str:
-    return f"Ответ на строку {row} не подходит. Выберите вариант из списка"
+    return f"Ответ на {row_no(row, 'строку')} не подходит. Выберите вариант из списка"
 
 
 def quoted(names: List[str]) -> str:
     return ", ".join(f"«{n}»" for n in names)
 
 
+def quoted_groups(names: List[str]) -> str:
+    return quoted([gname(n) for n in names])
+
+
 def same_from(names: List[str]) -> str:
     if not names:
         return "Это он — без группы"
-    return f"Это он — из {'группы' if len(names) == 1 else 'групп'} {quoted(names)}"
+    return f"Это он — из {'группы' if len(names) == 1 else 'групп'} {quoted_groups(names)}"
 
 
 def same_numbered(i: int, detail: str) -> str:
@@ -111,21 +130,21 @@ def same_numbered(i: int, detail: str) -> str:
 
 
 def same_row(n: int) -> str:
-    return f"Тот же, что строка {n}"
+    return f"Тот же, что {row_no(n)}"
 
 
 def same_row_now(n: int, student: str, groups: str) -> str:
     """38.1 (а): a row that holds a default is offered by the name of its student."""
-    return f"Тот же, что строка {n} — сейчас: {student}, {groups}"
+    return f"Тот же, что {row_no(n)} — сейчас: {student}, {groups}"
 
 
 def inherited_note(student: str, row: int, group: str) -> str:
     """38.1 (в): the row of the class of rule 2 took the default of the first row of its class."""
-    return f"Это {student} — по строке {row} (уже в «{group}»). Если другой — измените строку {row}"
+    return f"Это {student} — по {row_no(row, 'строке')} (уже в «{gname(group)}»). Если другой — измените {row_no(row, 'строку')}"
 
 
 def opening_from(row: int) -> str:
-    return f"Оплата и долг взяты из строки {row}"
+    return f"Оплата и долг взяты из {row_no(row, 'строки')}"
 
 
 def opening_not_written(n: int) -> str:
@@ -143,15 +162,15 @@ def file_money(paid_until, debt_amount) -> str:
 
 
 def second_question(other: List[str], group: str, today_moved: str = "", file_groups: List[str] = ()) -> str:
-    text = f"Он уже ходит в {quoted(other)}. " + (f"{today_moved} " if today_moved else "")
-    text += f"Добавить и в «{group}»?"
+    text = f"Он уже ходит в {quoted_groups(other)}. " + (f"{today_moved} " if today_moved else "")
+    text += f"Добавить и в «{gname(group)}»?"
     if len(file_groups) > 1:
-        text += f" В файле он указан в группах {quoted(list(file_groups))}."
+        text += f" В файле он указан в группах {quoted_groups(list(file_groups))}."
     return text
 
 
 def moved_today(group: str, to: List[str]) -> str:
-    return f"Сегодня его перевели из «{group}» в {quoted(to)}."
+    return f"Сегодня его перевели из «{gname(group)}» в {quoted_groups(to)}."
 
 
 def centre_n(i: int, total: int) -> str:
@@ -159,27 +178,27 @@ def centre_n(i: int, total: int) -> str:
 
 
 def summary_who(full: str, row: int, what: str) -> str:
-    return f"{full} · строка {row} — {what}"
+    return f"{full} · {row_no(row)} — {what}"
 
 
 def result_added(group: str, add_mode: bool, tail: str = "") -> str:
-    return f"Добавим в «{group}»" + (". Платить будет за каждую группу" if add_mode else "") + (f". {tail}" if tail else "")
+    return f"Добавим в «{gname(group)}»" + (". Платить будет за каждую группу" if add_mode else "") + (f". {tail}" if tail else "")
 
 
 def result_declined(other: List[str]) -> str:
-    return f"Не добавляем — остаётся в {quoted(other)}"
+    return f"Не добавляем — остаётся в {quoted_groups(other)}"
 
 
 def result_second_pending(group: str) -> str:
-    return f"Выберите, добавлять ли в «{group}»"
+    return f"Выберите, добавлять ли в «{gname(group)}»"
 
 
 def result_waits(row: int) -> str:
-    return f"Зависит от строки {row} — ответьте на неё"
+    return f"Зависит от {row_no(row, 'строки')} — ответьте на неё"
 
 
 def duplicate_note(rows: List[int]) -> str:
-    return " ".join(f"Строка {r} — повтор, не учитываем." for r in rows)
+    return " ".join(f"{row_no(r, 'Строка')} — повтор, не учитываем." for r in rows)
 
 
 def scope_all(n: int) -> str:
@@ -197,11 +216,11 @@ def _acc(n: int, one: str, many: str) -> str:
 
 def scope_chosen(n: int) -> str:
     """41.2: the second step covers the rows whose answer is «Это он» (the rows with another answer or without one are not in it)."""
-    return f"Для {n} с ответом «Это он»:"
+    return f"Для {n}, у кого выбрано «Это он»:"
 
 
 def result_same_students(n: int) -> str:
-    return "Считаем этого ученика учеником центра" if n == 1 else f"Считаем этих {n} учениками центра"
+    return "Это ученик центра — новую карточку не создаём" if n == 1 else f"Это ученики центра ({n}) — новые карточки не создаём"
 
 
 def result_same_rows(n: int) -> str:
@@ -213,7 +232,7 @@ def result_new_students(n: int) -> str:
 
 
 def result_add_all(n: int) -> str:
-    return f"Добавим {n} {_acc(n, 'ученика', 'учеников')} и в группы из файла. Платить будут за каждую группу"
+    return f"Добавим {n} {_acc(n, 'ученика', 'учеников')} и в группы из файла. Оплата — за каждую группу отдельно"
 
 
 def result_add_none(n: int) -> str:

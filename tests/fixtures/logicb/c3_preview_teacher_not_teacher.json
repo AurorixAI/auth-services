@@ -28,6 +28,7 @@
       "teacher_email": ""
     }
   ],
+  "import_running": false,
   "issues": [
     {
       "code": "TEACHER_NOT_FOUND",

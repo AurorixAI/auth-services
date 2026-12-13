@@ -745,6 +745,7 @@ class ReviewRow(BaseModel):
     ``answer`` (the person), ``None`` (nothing chosen).  ``summary``: the folded line of an answered row; ``result``: what will happen to the row with the present choice."""
 
     row: int
+    row_key: str = ""      # SPEC 51.1: the fingerprint of the CLASSIFICATION of the row (the rule, the candidates and their state, the default) - the same description that goes into ``plan_token``; it does not depend on the answers.  The screen drops the answer of a row whose ``row_key`` changed
     full_name: str
     group: str      # the group of the row
     file_line: str      # «+998 90 123 45 67 · 7 класс»; ``short``: «Физика 9 → Английский 9»
@@ -790,6 +791,7 @@ class ImportPreviewResponseB(ImportReviewMixin, ImportPreviewResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
+    import_running: bool = False      # SPEC 51.2 (б): a write of THIS centre is going on right now - the picture of the preview is half of the truth; the screen says «Запись ещё идёт. Подождите и проверьте файл ещё раз»
 
 
 class ImportCommitResponseB(ImportReviewMixin, ImportCommitResponse):

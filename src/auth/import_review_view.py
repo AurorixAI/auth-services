@@ -88,7 +88,7 @@ class ReviewView:
     def row_text(r: "Row", st: "Row") -> str:
         klass = f" · {r.item['class_level']} класс" if r.item.get("class_level") else ""
         name = f"{r.full} · " if r.strict != st.strict else ""
-        return f"{name}{r.gname} · {show_phone(r.item['phone'])}{klass}"
+        return f"{name}{rt.gname(r.gname)} · {show_phone(r.item['phone'])}{klass}"
 
     @staticmethod
     def file_line(st: "Row") -> str:
@@ -126,18 +126,19 @@ class ReviewView:
         tail = {"earlier": rt.RETURN_EARLIER, "today": rt.RETURN_TODAY, "today_kept": rt.RETURN_TODAY_KEPT}.get(kind or "", "")
         return rt.result_added(st.gname, res["mode"] == "add", tail[:1].upper() + tail[1:] if tail else "")
 
-    @staticmethod
-    def summary(st: "Row", res: Dict[str, Any]) -> str:
+    def summary(self, st: "Row", res: Dict[str, Any]) -> str:
         if st.chosen_by == "default":
             return rt.summary_who(st.full, st.row, "уже в группе, повторно не добавляем")
+        if st.rule == 4 and st.chosen is None and res.get("gate") and st.row not in self.r.needed:      # 48.10: an optional row without an answer is folded too - its group cannot take it now
+            return rt.summary_who(st.full, st.row, rt.GATE_SUMMARY.get(res["code"], ""))
         if st.chosen_by != "answer" and st.rule == 4:
             return ""
         code = res["code"]
         if st.rule == 4 and st.chosen == "new":
             return rt.summary_who(st.full, st.row, "новый ученик")
         if st.rule == 4 and st.chosen.startswith("row:"):
-            return rt.summary_who(st.full, st.row, f"тот же, что строка {st.chosen[4:]}")
-        suffix = {"enrol": f", добавим в «{st.gname}»", "ALREADY_IN_GROUP": ", уже в группе", "SECOND_GROUP_DECLINED": f", в «{st.gname}» не добавляем", "STUDENT_ARCHIVED": ", он в архиве"}.get(code, "")
+            return rt.summary_who(st.full, st.row, f"тот же, что {rt.row_no(int(st.chosen[4:]))}")
+        suffix = {"enrol": f", добавим в «{rt.gname(st.gname)}»", "ALREADY_IN_GROUP": ", уже в группе", "SECOND_GROUP_DECLINED": f", в «{rt.gname(st.gname)}» не добавляем", "STUDENT_ARCHIVED": ", он в архиве"}.get(code, "")
         if st.rule != 4:
             suffix = suffix.lstrip(", ")
             return rt.summary_who(st.full, st.row, suffix) if suffix else ""
@@ -153,7 +154,7 @@ class ReviewView:
         return ReviewSecond(question=rt.second_question(res["others"], st.gname, moved, file_groups.get(r.pid(st.person), [])),
                             options=[ReviewSecondOption(key=f"add:{student.id}", label=rt.ADD if short else rt.ADD_LONG), ReviewSecondOption(key="skip", label=rt.SKIP)], chosen=chosen)
 
-    def card(self, st: "Row", res: Dict[str, Any], file_groups: Dict[str, List[str]]) -> ReviewRow:
+    def card(self, st: "Row", res: Dict[str, Any], file_groups: Dict[str, List[str]], row_key: str) -> ReviewRow:
         r = self.r
         compare = st.rule == 4
         second = self.second(st, res, not compare, file_groups) if "others" in res else None
@@ -165,13 +166,13 @@ class ReviewView:
             labels = self.centre_labels(st)
             students = [o for o in st.options if "student" in o]
             lines = [ReviewSimilar(label=rt.centre_n(i, len(students)), text=self.centre_text(o["student"], st)) for i, o in enumerate(students, 1)]
-            lines += [ReviewSimilar(label=f"Строка {o['row'].row}", text=self.row_text(o["row"], st)) for o in st.options if "row" in o]
+            lines += [ReviewSimilar(label=rt.row_no(o['row'].row, 'Строка'), text=self.row_text(o["row"], st)) for o in st.options if "row" in o]
             situation, title = ("already_here", "") if st.chosen_by == "default" else (("similar", rt.SIT_SIMILAR) if st.link_students else ("similar_row", rt.SIT_SIMILAR_ROW))      # 36.8
-            return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=self.file_line(st), view="compare", similar=lines, question=rt.QUESTION_STUDENT if students else rt.QUESTION_ROW,
+            return ReviewRow(row=st.row, row_key=row_key, full_name=st.full, group=st.gname, file_line=self.file_line(st), view="compare", similar=lines, question=rt.QUESTION_STUDENT if students else rt.QUESTION_ROW,
                              options=[ReviewOption(key=o["key"], label=self.label(st, o, labels), hint=self.hint(st, o["student"]) if "student" in o else "") for o in st.options], chosen=st.chosen,
                              chosen_by=st.chosen_by, second=second, required=required, situation=situation, situation_title=title, summary=self.summary(st, res), result=result)
         note = rt.inherited_note(student_name(st.person[1]), st.inherits.row, st.inherits.gname) if st.inherits is not None and st.person[0] == "s" else ""
-        return ReviewRow(row=st.row, full_name=st.full, group=st.gname, file_line=f"{', '.join(res['others'])} → {st.gname}", view="short", second=second, required=required, situation="second_group",
+        return ReviewRow(row=st.row, row_key=row_key, full_name=st.full, group=st.gname, file_line=f"{', '.join(rt.gname(n) for n in res['others'])} → {rt.gname(st.gname)}", view="short", second=second, required=required, situation="second_group",
                          situation_title=rt.SIT_SECOND, summary=self.summary(st, res) if second.chosen else "", result=result, note=note)
 
     # ------------------------------------------------------------------------------------------------------------------ the situations and their actions
