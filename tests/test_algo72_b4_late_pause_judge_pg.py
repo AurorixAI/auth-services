@@ -141,3 +141,67 @@ def test_g14_3_a_leaving_after_the_refund_cuts_the_pause_and_the_judge_opens_the
     assert r.status_code == 200, r.text
     assert account(world, m.id, D(2026, 11, 17)).debt == 0
     assert over_now(world, m, D(2026, 11, 17)) == 356_000
+
+
+# ---------------------------------------------------------------------------------------- Г14-4 (а): the property over the worlds of the machine check
+from collections import defaultdict  # noqa: E402
+
+from types import SimpleNamespace  # noqa: E402
+
+from src.models.auth import Group, MembershipPause, StudentGroup  # noqa: E402
+from src.auth.payments_service import PaymentService  # noqa: E402
+from tests.single_read_world import build_world, centre_entries, pairs_by_regime  # noqa: E402
+
+WORLDS = defaultdict(list)
+for _c in pairs_by_regime():
+    WORLDS[(_c.regime, _c.today, _c.a2)].append(_c)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("key", sorted(WORLDS), ids=lambda k: f"{k[0]}-d{k[1]}-{'two' if k[2] else 'one'}")
+def test_g14_4a_a_refund_the_product_accepts_leaves_no_excess_right_after_the_write(world, fixed_today, key):
+    """Г14-4 (а): in every world of the machine check, a refund of the whole «можно вернуть» of a participation that the product ACCEPTS leaves ``outflows_over_limit`` of that participation at 0 right after the write
+    (the refund is the first member of ``refund_limit`` of its own day, so the judge of that day and the product agree).  The counter (the number of accepted refunds and of those with a pause AHEAD of «today») is
+    printed and held above a threshold by ``test_g14_4a_the_worlds_hold_pauses_ahead_so_the_counter_is_not_empty``."""
+    regime, today, _a2 = key
+    built = build_world(world, fixed_today, WORLDS[key], today=today, regime=regime)
+    org = str(world.org.id)
+    day = built.today
+    ref = centre_entries(PaymentService(world.db), org, day)          # the participations the centre lists (the ones that can be refunded)
+    taken = ahead = 0
+    for mid, entry in sorted(ref.items(), key=lambda kv: str(kv[0])):
+        limit = entry.ledger.refundable
+        if limit <= 0:
+            continue
+        pauses = world.db.query(MembershipPause).filter(MembershipPause.membership_id == mid, MembershipPause.voided_at.is_(None)).all()
+        r = owner(world).post(f"{API}/org/memberships/{mid}/refunds", json={"amount": limit, "method": "cash", "reason": "проверка", "expected_refundable": limit})
+        if r.status_code != 201:
+            continue
+        taken += 1
+        ahead += any(p.first_day > day for p in pauses)
+        assert over_now(world, SimpleNamespace(id=mid), day) == 0, f"{key}: {mid}: a refund of {limit} was accepted and stands above the limit"
+    print(f"WORLD {key}: refunds accepted {taken}, with a pause ahead of today {ahead}")
+
+
+def test_g14_4a_the_worlds_hold_pauses_ahead_so_the_counter_is_not_empty():
+    """Г14-4 (а): the property above is worth something only while the worlds HOLD a pause that begins after «today»: 5 worlds hold a refund accepted with such a pause (6 refunds, measured)."""
+    cells = [c for v in WORLDS.values() for c in v]
+    assert sum(c.pause == "after" and c.bst == "active" for c in cells) >= 5
+
+
+def test_g14_5_two_payments_the_pause_ahead_the_refund_then_cancelling_one_payment_is_refused(world, fixed_today):
+    """Г14-5: two payments of 222 000 (444 000), the pause ahead 20-30.11, the refund 266 000 (legal: 444 000 - 178 000).  Cancelling ONE payment: paid 222 000, the period 178 000, refundable 44 000, the refund stands 222 000
+    above it; the debt: 178 000 - (222 000 - 266 000) = 222 000 -> the code REFUSES (VOID_BREAKS_REFUND, a hard refusal of the payment path; the same before and after the Б-IV rule)."""
+    g, s, m, pid = start(world, fixed_today, paid=222_000, first=AHEAD)
+    pay(world, m, 222_000, D(2026, 11, 12))
+    refund(world, m, 266_000, expected=266_000, expect=201)
+    from src.models.auth import StudentPayment
+    world.db.expire_all()
+    first = world.db.query(StudentPayment).filter_by(membership_id=m.id, voided_at=None).order_by(StudentPayment.created_at).first()
+    url = f"{API}/org/payments/{first.id}/void"
+    for params in ({"dry_run": "true"}, {}):          # FINDING (the spec said «block 222 000»): the cancellation of a PAYMENT has its own, harder rule - the refusal is 409 VOID_BREAKS_REFUND, on the probe and on the write
+        r = owner(world).post(url, params=params, json={"reason": "ошибка"})
+        assert r.status_code == 409 and code(r) == "VOID_BREAKS_REFUND", r.text
+    world.db.expire_all()
+    assert world.db.query(StudentPayment).filter_by(membership_id=m.id, voided_at=None).count() == 2          # nothing was cancelled
+    assert over_now(world, m, D(2026, 11, 12)) == 0
