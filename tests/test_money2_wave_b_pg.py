@@ -227,7 +227,7 @@ def test_t14_the_forgiveness_and_its_cancellation_name_the_pay_of_the_teacher_th
     mem2 = student_group(world, s2)
     url = f"{API}/org/memberships/{mem2.id}/writeoffs"
     dry = owner(world).post(url, params={"dry_run": "true"}, json={"all": True, "reason": "Договорённость с родителем"})
-    assert dry.status_code == 201, dry.text
+    assert dry.status_code == 200, dry.text                                                # ALGO-72 А1: the probe is 200, the write 201
     block = dry.json()["money_effects"]
     (line,) = block["payroll"]
     assert (line["changedBy"], line["state"]) == (125_000, "closed")

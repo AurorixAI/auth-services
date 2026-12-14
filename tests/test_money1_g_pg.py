@@ -456,7 +456,7 @@ def test_g4b_a_correction_to_a_smaller_sum_names_the_debt_that_appears_in_the_ne
     assert carried > 0 and in_b["unpaid"] == 0 and in_a["unpaid"] == 0
     body = {"amount": 100_000, "paid_on": p["paid_on"], "method": "cash", "reason": "Опечатка в сумме"}
     dry = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"}, json=body)
-    assert dry.status_code == 201, dry.text
+    assert dry.status_code == 200, dry.text                                                # ALGO-72 А1: the probe is 200, the write 201
     assert statement(two, two.second) == in_b                                              # the preview writes nothing
     real = owner(two).post(f"{PAY_URL}/{p['id']}/replace", json=body)
     assert real.status_code == 201, real.text
@@ -520,11 +520,11 @@ def _c1_replace(two, p, amount, paid_on=None, dry=False, expect=201):
     body = {"amount": amount, "paid_on": paid_on or p["paid_on"], "method": "cash", "reason": "Исправление суммы"}
     if not dry and expect == 201:          # LEDGER-FREEZE Б1: the money a transfer carried shrinks - the debt in the new group is a block the person CONFIRMS (the list of its own window), the rest of the check is as before
         window = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"}, json=body)
-        block = window.json().get("issued") if window.status_code == 201 else None
+        block = window.json().get("issued") if window.status_code == 200 else None
         if block:
             body["confirmDebts"] = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]
     r = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"} if dry else None, json=body)
-    assert r.status_code == expect, r.text
+    assert r.status_code == (200 if dry and expect == 201 else expect), r.text          # ALGO-72 А1: the probe of a correction is 200, the write 201
     return r.json() if expect == 201 else r.json()["detail"]
 
 
