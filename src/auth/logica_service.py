@@ -557,7 +557,7 @@ class PauseService(_Base):
         no trace: 409 ``PAUSE_BREAKS_REFUND`` with the growth of the excess.  When the excess grows by no more than the debt does, the old block of confirmation speaks."""
         grown = issued_check.over_growth(was.inp, now.inp)
         if grown > max(0, now.ledger.debt - was.ledger.debt):
-            raise PauseBreaksRefund(f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
+            raise PauseBreaksRefund(f"Сначала отмените возврат: без этой паузы оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
 
     def _lessons(self, membership: StudentGroup, first: date, last: date) -> Tuple[List[Tuple[date, Optional[str]]], List[Tuple[date, str]]]:
         """``(excluded, attended)``: the lessons of the group inside the pause where the student has a mark."""
