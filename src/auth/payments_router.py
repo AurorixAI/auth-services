@@ -249,6 +249,19 @@ def set_membership_fee_gone(membership_id: UUID, user: dict = Depends(require_pa
 # ---- group price and individual price (ROADMAP #105) ------------------------------------------------
 
 
+def _refuse_if_a_closed_month_moves(db, write) -> None:
+    """ALGO-72 А8 (+ В6): the window of a price that the write refuses with payments: does the same write move a saved sheet of a CLOSED month?  Yes - ``PERIOD_CLOSED`` (the real text, ``month``, ``can_reopen``) is
+    the answer of the window, the person reopens the month first; no (a teacher whose pay does not depend on this price, an open sheet) or the measure cannot be made - nothing is raised here, the old refusal stands.
+    Nothing is written (the write runs to its last line inside a transaction that is rolled back); the real write keeps its own order."""
+    try:
+        with money_effects.writes_rolled_back(db):
+            write(False, True, True, True)
+    except Exception as exc:                                    # noqa: BLE001
+        if getattr(exc, "code", None) == "PERIOD_CLOSED":
+            raise
+        logger.warning("the closed month of a refused backdated price could not be measured: %s", type(exc).__name__)
+
+
 def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, dry_run: bool, watch: issued_check.IssuedWatch):
     """Money-1 V9: a price write with the block of what it does to the saved sheets of the teachers (``money_effects``).  The window (``dry_run``) keeps its own answer (the impact and the
     ``warnings`` of an unusual sum) and measures the effect with a real write inside a transaction that is rolled back (the sum was asked about separately, so it is confirmed there);
@@ -257,7 +270,12 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
     owner = user.get("org_role") == "owner"
     if not dry_run:
         return watch.around(lambda: write(False, confirmed))(), None, watch.block      # the write itself runs once and in its own order (the lock of the group first: MN-39); the effects are the business of the window before it
-    out = write(True, confirmed)
+    try:
+        out = write(True, confirmed)
+    except pricing.PriceConflict as refused:
+        if refused.code == "PRICE_BACKDATE_WITH_PAYMENTS":      # ALGO-72 А8: «the month is closed» is told before «there are payments» - by the EXACT measure (the real write inside a rolled-back transaction, the refusal skipped), not by a range
+            _refuse_if_a_closed_month_moves(db, write)
+        raise
     preview = None
     try:
         preview, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, watch.around(lambda: write(False, True, True)), dry_run=True)
@@ -326,11 +344,11 @@ def set_group_price(
     try:
         service = pricing.PricingService(db)
         ids = service._money_ids(user["org_id"], group_id=group_id)
-        def write(dry: bool, confirmed: bool, measure: bool = False):
+        def write(dry: bool, confirmed: bool, measure: bool = False, skip_backdate: bool = False):
             return service.set_group_price(
                 user["org_id"], group_id, user["user_id"], amount=request.amount, valid_from=request.valid_from,
                 note=request.note, dry_run=dry, owner_view=user.get("org_role") == "owner",
-                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
+                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure, skip_backdate_refusal=skip_backdate)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts,
                                          what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)}, guard=pricing.write_guard)
@@ -387,12 +405,12 @@ def set_price_override(
     той же транзакции — она видна в ``history[].changes``. Повтор того же запроса (сумма, причина, ``valid_from``)
     ничего не меняет и аудит не дублирует."""
     try:
-        def write(dry: bool, confirmed: bool, measure: bool = False):
+        def write(dry: bool, confirmed: bool, measure: bool = False, skip_backdate: bool = False):
             return pricing.PricingService(db).set_override(
                 user["org_id"], membership_id, user["user_id"], amount=request.amount,
                 valid_from=request.valid_from, reason=request.reason, dry_run=dry,
                 owner_view=user.get("org_role") == "owner",
-                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
+                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure, skip_backdate_refusal=skip_backdate)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts,
                                          what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)}, guard=pricing.write_guard)
