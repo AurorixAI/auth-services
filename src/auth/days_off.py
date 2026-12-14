@@ -19,6 +19,8 @@ A day off cancels what EXISTS when it is given.  A WEEKLY lesson that appears la
 from __future__ import annotations
 
 import logging
+import random
+import time
 from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence
@@ -28,7 +30,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 import sqlalchemy as sa
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from src.models.auth import Group, GroupAttendance, GroupAttendanceAudit, GroupAudit, LessonTeacherAssignment, Organization, OrgDayOff, User
 
@@ -131,6 +133,14 @@ class DayOffOut(BaseModel):
     voidedAt: Optional[str] = None
     active: bool = True
     incomplete: bool = False          # W1 S10: the exam-service stopped the apply - some lessons wait for ``apply`` («Продолжить»); kept on the server, not in the tab
+
+
+FLAG_TRIES = 3
+
+
+def _flag_pause() -> None:
+    """The pause between the tries of the mark (ALGO-72 В11: 0.2-0.5 s); a test replaces it."""
+    time.sleep(random.uniform(0.2, 0.5))
 
 
 class DayOffApplied(BaseModel):
@@ -604,8 +614,8 @@ class DaysOffService:
         logger.info("day off applied org=%s id=%s %s..%s cancelled=%d blocked=%d converted=%d", org_id, day_off_id, date_from, date_to, len(cancelled), len(blocked), len(converted))
         row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
         if bool(row.incomplete) != down:                                  # W1 S10 (Д6): «не завершён» lives on the server, a reloaded panel still shows «Продолжить»
-            row.incomplete = down
-            self.db.commit()
+            self._set_incomplete(day_off_id, down)                        # ALGO-72 А4: written again when the database refuses (three tries); the answer below says ``complete`` by the step itself
+            row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
         return DayOffApplied(dayOff=self._out(row), cancelled=cancelled, blocked=blocked, converted=converted, keptWaiting=step.kept_waiting, alreadyCancelled=step.already, complete=not down,
                              summary=applied_summary(len(cancelled), len(converted), len(blocked)))
 
@@ -646,6 +656,25 @@ class DaysOffService:
                     step.down = step.down or why == EXAM_DOWN
                 (step.blocked if why else step.cancelled).append(self._item(group, occurrence, why))
         return step
+
+    def _write_incomplete(self, day_off_id: UUID, value: bool) -> None:
+        """One try to write the mark «not applied completely» (a test replaces it to make the database refuse)."""
+        self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).update({"incomplete": value})
+        self.db.commit()
+
+    def _set_incomplete(self, day_off_id: UUID, value: bool) -> bool:
+        """ALGO-72 А4: the ONE helper of both roads (``_apply``, ``apply_to_group``): up to ``FLAG_TRIES`` tries, a rollback and a pause of 0.2-0.5 s between them; after the last failure one ERROR line
+        (the day off is not marked, the person is told by the caller) - never a 500 for a mark.  Only a database failure (``OperationalError``) is retried."""
+        for attempt in range(1, FLAG_TRIES + 1):
+            try:
+                self._write_incomplete(day_off_id, value)
+                return True
+            except OperationalError:
+                self.db.rollback()
+                if attempt < FLAG_TRIES:
+                    _flag_pause()
+        logger.error("day off %s: the mark incomplete=%s was not written in %d tries (the database refused)", day_off_id, value, FLAG_TRIES)
+        return False
 
     def _reread(self, row_id: Optional[Any]) -> Optional[GroupAttendance]:
         """The journal row by its id as it is now (``None``: no row, or it is gone - the lesson was given back).  By the id, never through an object that may be stale (FIX2 Ф2-1)."""
@@ -695,8 +724,7 @@ class DaysOffService:
                 logger.exception("restore: the day off %s was not applied to group %s", day_off_id, group_id)
                 unfinished = True
             if unfinished:
-                self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).update({"incomplete": True})
-                self.db.commit()
+                self._set_incomplete(day_off_id, True)            # ALGO-72 А4: three tries; when all fail - an ERROR line, the person gets the same warning
                 warnings.append({"code": "DAY_OFF_NOT_APPLIED", "message": f"Выходной «{reason}» ({_dm(first_day)}–{_dm(last_day)}) не применён к урокам вернувшейся группы полностью: откройте «Выходные дни» и нажмите «Продолжить»"})
         return warnings
 
