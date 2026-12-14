@@ -7745,8 +7745,15 @@
             ]
           },
           "stale_payroll_sheets": {
-            "title": "Stale Payroll Sheets",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Payroll Sheets"
           },
           "stale_sheets": {
             "items": {
