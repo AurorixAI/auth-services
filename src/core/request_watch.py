@@ -85,7 +85,8 @@ def begin(scope: Dict[str, Any], waited: float, loop: Optional[asyncio.AbstractE
 
 def end(entry: Entry) -> None:
     """Take the request out of the registry; a request that was slow is one WARNING. Never raises: the journal must not break an answer."""
-    _ACTIVE.pop(id(entry), None)
+    if _ACTIVE.pop(id(entry), None) is None:           # ALGO-72 А3: already ended (at the answer; the second call, after the background tasks, writes nothing)
+        return
     try:
         worked = clock() - entry.started
         if entry.waited + worked > SLOW_SECONDS:

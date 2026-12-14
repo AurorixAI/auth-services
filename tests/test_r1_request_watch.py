@@ -58,6 +58,53 @@ def test_a_request_longer_than_five_seconds_is_one_warning_with_the_route_and_wi
     assert "4f1c9d2e" not in line and "secret-name" not in line
 
 
+def _app_with_background(clock, answer, background, limit=2):
+    from fastapi import BackgroundTasks
+
+    app = FastAPI()
+
+    @app.post("/org/payments/{payment_id}/notify")
+    async def notify(payment_id: str, tasks: BackgroundTasks):
+        clock.now += answer                              # the time until the answer is sent
+
+        def later():
+            clock.now += background                      # the work AFTER the answer (the person has the answer already)
+        tasks.add_task(later)
+        return {"ok": True}
+
+    app.add_middleware(overload.ConcurrencyFuse, settings=lambda: (limit, 3.0))
+    app.add_middleware(RequestIDMiddleware)
+    return app
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_a_slow_background_task_after_a_quick_answer_is_not_a_slow_request(clock, caplog, limit):
+    """ALGO-72 А3: the count stops when the answer is sent: answer 0.1 s + a background task of 6 s - no line; the place of the fuse goes back after the task as before."""
+    caplog.set_level(logging.INFO)
+    r = TestClient(_app_with_background(clock, answer=0.1, background=6.0, limit=limit)).post("/org/payments/p1/notify", headers={"X-Request-ID": "req-bg"})
+    assert r.status_code == 200
+    assert [rec for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING] == []
+    assert request_watch.in_work() == 0
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_a_request_that_answers_in_six_seconds_itself_is_still_one_line(clock, caplog, limit):
+    caplog.set_level(logging.INFO)
+    r = TestClient(_app_with_background(clock, answer=6.0, background=0.0, limit=limit)).post("/org/payments/p1/notify", headers={"X-Request-ID": "req-slow-answer"})
+    assert r.status_code == 200
+    lines = [rec.getMessage() for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING]
+    assert len(lines) == 1 and "request_id=req-slow-answer" in lines[0] and "in_work=6.0s" in lines[0], lines     # once, not twice (the end after the answer and after the task)
+
+
+def test_the_end_of_the_same_entry_twice_is_one_line(clock, caplog):
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "GET", "path": "/x", "state": {"request_id": "req-twice"}}, 0.0)
+    clock.now += 6.0
+    request_watch.end(entry)
+    request_watch.end(entry)
+    assert len([rec for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING]) == 1
+
+
 def test_a_quick_request_writes_nothing(clock, caplog):
     caplog.set_level(logging.INFO)
     assert TestClient(_app(clock, advance=4.9)).get("/org/students/1/card").status_code == 200

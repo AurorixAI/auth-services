@@ -201,6 +201,16 @@ async def _watch(receive: Receive, buffered: List[Message]) -> bool:
             return False
 
 
+def _ending_with_answer(send: Send, entry: "request_watch.Entry") -> Send:
+    """ALGO-72 А3: the count of a long request stops when the LAST part of the answer is sent, not after the background tasks (the person has the answer already). ``request_watch.end`` is
+    called again after the app returns and writes nothing the second time. The place of the fuse goes back after the tasks, as before."""
+    async def wrapped(message: Message) -> None:
+        await send(message)
+        if message.get("type") == "http.response.body" and not message.get("more_body", False):
+            request_watch.end(entry)
+    return wrapped
+
+
 class ConcurrencyFuse:
     def __init__(self, app: ASGIApp, settings: Optional[Callable[[], Tuple[int, float]]] = None, heavy: Optional[Callable[[], Tuple[int, float]]] = None) -> None:
         self.app = app
@@ -232,7 +242,7 @@ class ConcurrencyFuse:
             entry = request_watch.begin(scope, 0.0, asyncio.get_running_loop())
             marker = _COMMITS.set([])
             try:
-                await self.app(scope, receive, send)
+                await self.app(scope, receive, _ending_with_answer(send, entry))
             finally:
                 _COMMITS.reset(marker)
                 request_watch.end(entry)
@@ -265,7 +275,7 @@ class ConcurrencyFuse:
             entry = request_watch.begin(scope, request_watch.clock() - asked, gate.loop)   # READY-1: the journal of long requests and the watchdog see it from here
             marker = _COMMITS.set([])
             try:
-                await self.app(scope, _replaying(buffered, receive, waited), send)
+                await self.app(scope, _replaying(buffered, receive, waited), _ending_with_answer(send, entry))
             finally:
                 _COMMITS.reset(marker)
                 request_watch.end(entry)
