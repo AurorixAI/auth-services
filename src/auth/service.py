@@ -2768,14 +2768,15 @@ class AuthService:
             and not other_active_memberships
             and str(student.group_id) == str(group.id)
         ):
-            if price_override is not None and not dry_run:
+            if price_override is not None:      # ALGO-72 А9: the window (dry_run) measures the closed month like the write: the same call, rolled back below
                 # Nothing moves, but an authorised individual price is still the admin's intent.
                 pricing.write_override_measured(      # T4: a price with no price before it (a gap) moves the saved sheets: measured, a closed month refuses (PERIOD_CLOSED)
                     self.db, org_id, existing, actor_id, amount=override_amount,
                     valid_from=ps.business_today(), reason=override_reason,
                 )
-                self.db.commit()
-            elif dry_run:
+                if not dry_run:
+                    self.db.commit()
+            if dry_run:
                 self.db.rollback()
             return {
                 "student_id": str(student_id),
