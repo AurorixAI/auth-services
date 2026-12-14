@@ -34,9 +34,18 @@ def money(amount: int) -> str:
 REFUNDABLE_NOTHING_PAUSE = "Период уже идёт: пауза только сдвинула первый день. Вернуть нечего."
 
 
+# ALGO-72 Б3-4: part of the advance is the pay of a period that is already running (a pause only moved its first day), part can go back: «Вернуть можно N»
+REFUNDABLE_PART_PAUSE = "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день. Вернуть можно {}."
+
+
 def refundable_note(advance: int, refundable: int) -> Optional[str]:
-    """ALGO-72 В2: ``refundable_text`` of a row - the sentence only when the advance exists and none of it can be returned (the floor of a pause, ``billing_ledger._pause_floor``); otherwise ``None`` (the numbers speak)."""
-    return REFUNDABLE_NOTHING_PAUSE if advance > 0 and refundable <= 0 else None
+    """ALGO-72 В2 / Б3-4: ``refundable_text`` of a row - the sentence when the advance exists and a pause holds the sum of a running period (``billing_ledger._pause_floor``): none of the advance can go back
+    (``REFUNDABLE_NOTHING_PAUSE``) or only a part of it (``REFUNDABLE_PART_PAUSE``, the sum in the words); otherwise ``None`` (the numbers speak: the advance and what can go back are the same)."""
+    if advance > 0 and refundable <= 0:
+        return REFUNDABLE_NOTHING_PAUSE
+    if 0 < refundable < advance:
+        return REFUNDABLE_PART_PAUSE.format(money(refundable))
+    return None
 
 
 def refunded_total_text(total: int, from_earlier: int) -> str:

@@ -122,3 +122,20 @@ def test_a_membership_that_never_charged_anything(world, fixed_today):
     fixed_today(D(2026, 11, 5))
     leave(world, g, s)
     check("statement_no_charges", get(world, f"/org/memberships/{membership(world, s, g).id}/statement"))
+
+
+def test_the_status_row_of_an_advance_where_a_pause_holds_a_running_period_has_the_words(world, fixed_today):
+    """ALGO-72 Б3-4: the golden answer the screen of the window «Вернуть» is built on.  November 2026, Mon + Wed, 800 000; he is written down 12.11, pays 444 000, the pause 12 - 20.11 (the lessons 16, 18 are lost: the period
+    of 3 lessons = 267 000 is already running as for the money): advance 444 000, refundable 444 000 - 267 000 = 177 000 - part of the advance is the period, part can go back: the words name the sum."""
+    from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, pay as pay_in, put_pause
+
+    g = centre(world, fixed_today)
+    s = enrol(world, fixed_today, g)
+    m = membership(world, s, g)
+    pay_in(world, m, 444_000, D(2026, 11, 12))
+    put_pause(world, m, "2026-11-12", "2026-11-20")
+    answer = get(world, "/org/payments/status", bucket="advance", limit=50)
+    (row,) = [x for x in answer["items"] if x["membership_id"] == str(m.id)]
+    assert (row["advance"], row["refundable"]) == (444_000, 177_000)
+    assert row["refundable_text"] == "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день. Вернуть можно 177 000 сум."
+    check("advance_row_pause_part_refundable", answer)
