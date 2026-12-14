@@ -308,3 +308,26 @@ def test_s2_a_failed_row_is_counted_as_failed_and_the_counters_add_up(w, monkeyp
     kinds = {s["code"]: (s["kind"], s["reason"]) for s in cm["skipped"]}
     assert kinds["ROW_ERROR"] == ("failed", "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся")
     assert kinds["ALREADY_IN_GROUP"][0] == "info" and kinds["DUPLICATE_IN_FILE"][0] == "refused"
+
+
+def test_s3_no_text_of_a_skipped_row_names_an_exception_a_busy_database_is_a_row_in_words(w, monkeypatch):
+    """ALGO-72 А10 (п.30): the reason of a skipped row never carries the name of an exception (``OperationalError``, ``KeyError`` ...): a row that met a lock / a deadlock victim is ``ROW_LOCKED`` with its own
+    words, the others are the words of their codes.  Every text of the table AND the answer of a file whose one row fell with ``OperationalError`` are walked."""
+    from sqlalchemy.exc import OperationalError
+
+    from src.auth.service import AuthService
+
+    for code, text in {**import_ops.REASON_TEXT, **import_ops.SKIP_TEXT}.items():
+        assert "Error" not in text and "Exception" not in text and "Traceback" not in text, (code, text)
+    real = AuthService.add_student_to_group
+
+    def busy_for_one(self, org_id, group_id, student_id, **k):
+        if str(self.db.get(Student, student_id).last_name) == "Занятый":
+            raise OperationalError("INSERT INTO student_groups", {}, Exception("deadlock detected"))
+        return real(self, org_id, group_id, student_id, **k)
+
+    monkeypatch.setattr(AuthService, "add_student_to_group", busy_for_one)
+    cm = post(w, "commit", book([], [["Хороший", "Ученик", 7, None, "7-Б"], ["Занятый", "Ученик", 7, None, "7-Б"]])).json()
+    locked = [s for s in cm["skipped"] if s["code"] == "ROW_LOCKED"]
+    assert len(locked) == 1 and locked[0]["kind"] == "failed" and locked[0]["reason"]
+    assert "OperationalError" not in repr(cm) and "deadlock" not in repr(cm) and "INSERT" not in repr(cm)       # nowhere in the answer, not only in the reason
