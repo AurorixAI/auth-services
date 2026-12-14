@@ -107,6 +107,7 @@ def test_g14_2_two_pauses_cancelling_the_second_after_the_whole_refund_is_refuse
     for dry in (True, False):
         r = void(world, second, dry=dry)
         assert_refused(r, 444_000)
+        assert r.json()["detail"]["message"] == "Сначала отмените возврат: без этой паузы оплаченный период начнётся, а деньги за него уже возвращены (444\u00a0000\u00a0сум)"      # the cancellation: no «new pause» - the words say «without this pause»
     assert paused(world, m) == [("2026-11-12", "2026-11-15"), ("2026-11-16", "2026-11-30")]
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))

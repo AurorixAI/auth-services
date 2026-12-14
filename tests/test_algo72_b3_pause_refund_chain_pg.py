@@ -99,6 +99,7 @@ def test_obhod_1_the_pause_30_cut_to_the_first_day_after_the_whole_refund_is_ref
         r = patch(world, pid, "2026-11-12", "2026-11-12", dry=dry)
         print("OBHOD-1 dry" if dry else "OBHOD-1 write", r.status_code, code(r), str(r.json())[:300])
         assert_refused(r, 444_000)
+        assert r.json()["detail"]["message"] == f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены (444{NB}000{NB}сум)"      # edit: «a new pause» is there
     assert paused(world, m) == [("2026-11-12", "2026-11-30")]          # nothing written
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))
