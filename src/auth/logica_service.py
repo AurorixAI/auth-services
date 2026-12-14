@@ -550,6 +550,15 @@ class PauseService(_Base):
         if grown > 0:
             raise PauseBreaksRefund(f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
 
+    @classmethod
+    def _assert_void_refunds_hold(cls, was: Any, now: Any) -> None:
+        """ALGO-72 Б-IV (Г14-2): the cancellation of a pause gives its days back to the period.  The block of confirmation (``IssuedWatch``) can express a growth of the excess only up to the growth of the DEBT of today (``issued_check.grown_lines``);
+        a growth of the excess that is MORE than that (the period has not begun yet: two pauses, the second is taken off, the first holds the start) cannot be confirmed - there is nothing to confirm today - and the debt would come later with
+        no trace: 409 ``PAUSE_BREAKS_REFUND`` with the growth of the excess.  When the excess grows by no more than the debt does, the old block of confirmation speaks."""
+        grown = issued_check.over_growth(was.inp, now.inp)
+        if grown > max(0, now.ledger.debt - was.ledger.debt):
+            raise PauseBreaksRefund(f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
+
     def _lessons(self, membership: StudentGroup, first: date, last: date) -> Tuple[List[Tuple[date, Optional[str]]], List[Tuple[date, str]]]:
         """``(excluded, attended)``: the lessons of the group inside the pause where the student has a mark."""
         sid = str(membership.student_id)
@@ -834,8 +843,10 @@ class PauseService(_Base):
             self.db.flush()
             moved, text = self._others(org_id, family, was, membership.id, done=not dry_run)
             self._assert_moved_open(org_id, moved, today)
-            after = self.pay._entry_of(org_id, row.membership_id, today).ledger
+            after_entry = self.pay._entry_of(org_id, row.membership_id, today)
+            after = after_entry.ledger
             self.pay._family_check(org_id, [row.membership_id])
+            self._assert_void_refunds_hold(was[membership.id], after_entry)
             rows, later = pv.pause_charge_rows(before, after, today, _days(row.first_day, row.last_day), money=money, membership_id=membership.id, regimes=was[membership.id].inp.regimes)
             if dry_run:
                 out = PauseVoided(pause=self._out(row), impact=impact_of(before, after) if money else None, charge_rows=rows, charge_later=later, dry_run=True,

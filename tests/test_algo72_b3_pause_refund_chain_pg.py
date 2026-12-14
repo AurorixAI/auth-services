@@ -155,14 +155,8 @@ GIVEN = {"create": {"none": 0, "part": 150_000, "all": 300_000}, "void": {"none"
          "short_end": {"none": 0, "part": 222_000, "all": 444_000}, "extend": {"none": 0, "part": 88_000, "all": 177_000}, "shift": {"none": 0, "part": 88_000, "all": 177_000}}
 
 
-FALSE_REFUSAL = pytest.mark.xfail(strict=True, reason="FINDING Б3-1: by hand nothing is lost (the lessons 16.. stay in the pause, the charge today is 0 / 267 000 and the account holds it), but the judge of the refund's own day "
-                                  "(``stood_input``) does not know a pause that begins AFTER that day (14.11 > 12.11): it counts the period 444 000 as begun and the refund as over the limit - the same judge the night uses; "
-                                  "the rule refuses the edit with the excess (the sum in the words: 222 000 / 444 000 / 88 000 / 177 000)")
-ROW_MARKS = {("short_start", "part"), ("short_start", "all"), ("shift", "part"), ("shift", "all")}
-
-
 @pytest.mark.parametrize("action, kind, outcome, amount, advance, charged",
-                         [pytest.param(*r, id=f"{r[0]}-{r[1]}", marks=[FALSE_REFUSAL] if (r[0], r[1]) in ROW_MARKS else []) for r in ROWS])
+                         [pytest.param(*r, id=f"{r[0]}-{r[1]}") for r in ROWS])
 def test_the_table_action_x_money_handed_out(world, fixed_today, action, kind, outcome, amount, advance, charged):
     g, s, m, pid = start(world, fixed_today, paid=744_000 if action == "create" else 444_000, first=P0[action])
     given = GIVEN[action][kind]

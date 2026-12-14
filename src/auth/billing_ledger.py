@@ -2328,13 +2328,18 @@ class OverLimit:
 
 
 def stood_input(inp: LedgerInput, as_of: date, outflows: Sequence[Outflow], moment: Optional[datetime] = None) -> LedgerInput:
-    """The account AS IT STOOD on ``as_of``, with ``outflows`` taken off (the ones made before the one that is judged): later credits, lessons, cancellations and pauses are not there yet, the day is ``today`` (a period
-    that had not begun is not charged), a stay that ended later is still open; ``moment`` = the moment the outflow was made (a piece «Новые уроки» decided after it is not there, ``LedgerInput.as_of_moment``).  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) - here the student stays."""
+    """The account AS IT STOOD on ``as_of``, with ``outflows`` taken off (the ones made before the one that is judged): later credits, lessons and cancellations are not there yet, the day is ``today`` (a period
+    that had not begun is not charged), a stay that ended later is still open; ``moment`` = the moment the outflow was made (a piece «Новые уроки» decided after it is not there, ``LedgerInput.as_of_moment``).  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) and drops the pauses that begin after the day - here the student stays.
+    ALGO-72 Б-IV (Г13, Г14-6): ALL the pauses of the participation stay, with their PRESENT dates, whatever the day they begin or were made.  A pause has a history (``Pause.forms``), but the judge deliberately does not replay it: the
+    question is «was the refund more than could be returned on THAT day if the pauses had been what they are NOW» - for a refund of today that is the first member of ``refund_limit``, so the judge and the product agree, and a pause written
+    AFTER a refund is seen by the judge (a path that writes a pause measures the growth of the excess, ``issued_check.over_growth``, and would be blind otherwise).  A pause that begins after the day is not a «floor» in that world (the floor
+    needs the pause from the nominal first day of a period, which is on or before the day); it takes lessons out of the period that is already running.  Known limitation (Г14-3): a leaving or a transfer AFTER the refund cuts the pause and the
+    judge opens the stay again (a false excess; the night reconciliation of the participations with a pause stays off, ALGO-87)."""
     stays = [replace(s, last=None, left_at=None) if s.last is not None and s.last > as_of else s for s in inp.stays if s.first <= as_of]
     return replace(
         inp, today=as_of, stays=tuple(stays), credits=tuple(c for c in inp.credits if c.on <= as_of), outflows=tuple(outflows),
         counted_lessons=tuple(c for c in inp.counted_lessons if c.day <= as_of), centre_cancels=tuple(c for c in inp.centre_cancels if c.day <= as_of),
-        pauses=tuple(p for p in inp.pauses if p.first <= as_of), as_of_moment=moment)
+        pauses=inp.pauses, as_of_moment=moment)
 
 
 def outflows_over_limit(inp: LedgerInput) -> Tuple[OverLimit, ...]:
