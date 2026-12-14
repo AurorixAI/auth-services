@@ -4,7 +4,7 @@
     IDENTITY_SWEEP_REPORT_DIR=<folder> scripts/test_fast.sh tests/test_import_identity_sweep_p*_pg.py
     python3 scripts/identity_sweep_report.py <folder>
 
-Exit code 0 = six parts present, no violation, the whole is at least the size of 28.5 (300 scenarios, 1500 paths, 30 races of every kind of 43.3, 12 cases of every kind of the obstacle that is gone)."""
+Exit code 0 = six parts present, no violation, the whole is at least the size of 28.5 (300 scenarios, 1500 paths, 30 races of every kind of 43.3, 12 cases of every kind of the obstacle that is gone, the answers «Новый» and «строка N» of the rule (л) reached the repeat - 58.1; the exact numbers of every part are checked by the test of the part, 58.2)."""
 import json
 import sys
 from collections import defaultdict
@@ -25,11 +25,12 @@ def main(folder: str) -> int:
         print(f"{p['part']} | {s.get('scenarios', 0)} | {s.get('paths', 0)} | {s.get('commits', 0)} | {s.get('previews', 0)} | {s.get('permuted', 0)} | {sum(s.get('race_' + k, 0) for k in RACES)} | {sum(s.get('gone_' + k, 0) for k in GONE)} | {s.get('seconds', 0)} | {len(p['violations'])}")
     bad = sum(len(p["violations"]) for p in parts)
     print(f"ВСЕГО: частей {len(parts)}, сценариев {total['scenarios']}, путей {total['paths']}, записей {total['commits']}, предпросмотров {total['previews']}, перестановок {total['permuted']}, "
-          f"гонок {sum(total['race_' + k] for k in RACES)} ({', '.join(k + ' ' + str(total['race_' + k]) for k in RACES)}), препятствие исчезло ({', '.join(k + ' ' + str(total['gone_' + k]) for k in GONE)}), нарушений {bad}")
+          f"гонок {sum(total['race_' + k] for k in RACES)} ({', '.join(k + ' ' + str(total['race_' + k]) for k in RACES)}), препятствие исчезло ({', '.join(k + ' ' + str(total['gone_' + k]) for k in GONE)}), "
+          f"«л»: «Новый» дошёл до повторной записи {total['л_kept_new']}, «строка N» {total['л_kept_row']}, обрыв записи {total['л_cut']}, сосед сдвинул ученика {total['л_neighbour']}, сценариев без пути ответов {total['no_paths']}, вопросов повтора, оставленных под счётчиком (60) {total['д_held']}, нарушений {bad}")
     for p in parts:
         for v in p["violations"]:
             print(f"- [{v['rule']}] {v['text']} | {v['scenario']} | {v['path']}")
-    big = len(parts) == 6 and total["scenarios"] >= 300 and total["paths"] >= 1500 and all(total["race_" + k] >= 30 for k in RACES) and all(total["gone_" + k] >= 12 for k in GONE)
+    big = len(parts) == 6 and total["scenarios"] >= 300 and total["paths"] >= 1500 and all(total["race_" + k] >= 30 for k in RACES) and all(total["gone_" + k] >= 12 for k in GONE) and total["л_kept_new"] > 0 and total["л_kept_row"] > 0
     if not big:
         print("МАЛО: меньше шести частей или меньше размера 28.5")
     return 0 if big and bad == 0 else 1

@@ -59,6 +59,8 @@ def openings(w):
 
 @pytest.mark.parametrize("written", [1, 3, 5])
 def test_p1_a_write_cut_after_n_rows_and_the_same_file_again_makes_no_double_and_the_money_is_sum_for_sum(w, monkeypatch, written):
+    """The guard of the PARTIAL WRITE (not of the candidates in ``row_key``: the row that is written moves its own key by its own pool, default and consent, so this test stays green when the candidates are taken out of the key - checked by
+    the substitution of 14.12; the candidates are guarded by ``test_p1c`` and ``test_t8``)."""
     grant_money_right(w, True)
     data = book([], six_rows())
     shown = preview(w, data, None, "owner")
@@ -110,6 +112,83 @@ def test_p1_a_write_cut_after_n_rows_and_the_same_file_again_makes_no_double_and
     assert openings(w) == sorted((PAID[i], DEBT[i] or 0) for i in range(6))
     assert groups_of_centre(w) == groups
     assert cm["counts"]["students_enrolled"] == 6 - written and cm["counts"]["students_unchanged"] == written, cm["counts"]
+
+
+def test_p1b_an_answer_new_of_a_row_that_was_written_is_not_kept_when_the_key_of_the_row_moves_so_the_same_file_again_makes_no_double(w, monkeypatch):
+    """The guard of ``row_key`` (58.1): three persons of ONE name in one group, the answer of rows 3 and 4 is «Новый»; the write is cut after row 3 - rows 2 and 3 are in the centre.  The rows now have NO default (3 rows, 2 students: nobody
+    is chosen for them), so ONLY the candidates of the rows say that the world moved.  If the key of row 3 did not move, the screen would keep its answer «Новый» and the write would make a FOURTH person; the key moves, the answer is dropped, the
+    row asks again and the person says «that is the student who is in the centre»."""
+    data = book([], [["Иванов", "Иван", 7, None, "7-Б", None, None, None, None] for _ in range(3)])
+    d = empty()
+    d["plan_token"] = preview(w, data, None, "owner")["plan_token"]
+    for row in (3, 4):
+        put_answer(d, row, who="new")
+    pv = preview(w, data, d, "owner")
+    assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_total"] == 3, pv["counts"]
+    d["plan_token"] = pv["plan_token"]
+    before = active_memberships(w)
+    real, done = import_ops._enrol, []
+
+    def cut(*a, **kw):
+        if len(done) >= 2:
+            raise Crash()
+        out = real(*a, **kw)
+        done.append(out)
+        return out
+
+    monkeypatch.setattr(import_ops, "_enrol", cut)
+    with pytest.raises(BaseException) as crashed:
+        send(w, "commit", data, d, "owner")
+    assert isinstance(crashed.value, Crash) or "Crash" in repr(crashed.value), repr(crashed.value)
+    monkeypatch.setattr(import_ops, "_enrol", real)
+    w.db.rollback()
+    assert len(done) == 2 and active_memberships(w) == before + 2 and len(people(w, "Иванов")) == 2
+    again = preview(w, data, d, "owner")
+    assert all(e["chosen_by"] != "default" for e in again["review"]), [(e["row"], e["chosen_by"]) for e in again["review"]]      # the world of the test: no default, only the candidates move the keys
+    kept = kept_by_the_screen(d["answers"], pv, again)
+    assert "3" not in kept, kept      # the answer «Новый» of the row that was WRITTEN is not kept: its key moved with the candidates
+    d2 = {"plan_token": again["plan_token"], "answers": kept}
+    second = preview(w, data, d2, "owner")
+    d2["plan_token"] = second["plan_token"]
+    used = []
+    for e in second["review"]:      # the person: rows 2, 3 are the two who are in the centre (one each), row 4 is the third person
+        if e["required"] and e["view"] == "compare" and e["chosen"] is None:
+            if e["row"] == 4:
+                put_answer(d2, 4, who="new")
+                continue
+            key = next(o["key"] for o in e["options"] if o["key"].startswith("student:") and o["key"] not in used)
+            used.append(key)
+            put_answer(d2, e["row"], who=key)
+    final = preview(w, data, d2, "owner")
+    assert final["counts"]["students_pending"] == 0, final["counts"]
+    d2["plan_token"] = final["plan_token"]
+    cm = send(w, "commit", data, d2, "owner").json()
+    assert cm["ok"] is True, cm["issues"]
+    assert len(people(w, "Иванов")) == 3 and active_memberships(w) == before + 3, (len(people(w, "Иванов")), cm["counts"])      # three persons, none made twice
+
+
+def test_p1c_a_student_of_the_centre_moved_by_a_neighbour_moves_the_key_of_the_row_that_points_to_him_so_its_answer_is_not_kept(w):
+    """The guard of the CANDIDATES of ``row_key`` (58.1): nothing is written, a neighbour moves the student the row points to into a group the row has nothing to do with.  The group of the row, its pool and its default do not move - ONLY
+    the groups of the candidate say that the world moved; without them in the key the screen would keep an answer given about a student who is not where the person saw him.  (A partial write, ``test_p1`` and ``test_p1b``, cannot guard this:
+    the row that is written moves its own key by its own pool and default.)"""
+    from tests.ops_helpers import client
+
+    data = book([], [["Каримов", "Азиз", 8, None, "7-Б", None, None, None, None]])      # the student of the centre «Каримов Азиз» is in 8-В; the row asks for 7-Б
+    shown = preview(w, data, None, "owner")
+    row = next(e for e in shown["review"] if e["row"] == 2)
+    student = next(o["key"] for o in row["options"] if o["key"].startswith("student:"))
+    d = empty()
+    d["plan_token"] = shown["plan_token"]
+    put_answer(d, 2, who=student)
+    pv = preview(w, data, d, "owner")
+    other = new_group(w.db, w.org, w.ids, "G9", "10-Д", w.A, [])
+    w.db.commit()
+    moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{other.id}/students/{student.split(':')[1]}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
+    assert moved.status_code == 200, moved.text
+    again = preview(w, data, d, "owner")
+    was, now = next(e for e in pv["review"] if e["row"] == 2), next(e for e in again["review"] if e["row"] == 2)
+    assert now["row_key"] != was["row_key"], "the candidate went to another group and the key of the row stayed: its answer would be kept for a world that is gone"
+    assert kept_by_the_screen(d["answers"], pv, again) == {}
 
 
 # ------------------------------------------------------------------------------------------------------------------ 55.4 (а) the dashes of a copied name
