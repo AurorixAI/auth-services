@@ -272,6 +272,8 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
     if preview is not None:          # the sheets the window names are the ones the REAL write of the preview moved (``SheetFreeze``): the same write, rolled back
         for key in ("stale_payroll_sheets", "stale_sheets"):
             out["impact"][key] = preview["impact"][key]
+    else:                            # ALGO-72 А7: the pass of the measure fell - «not measured» is not «no sheets»: null in the window (the write keeps the number); the screen says it in words
+        out["impact"]["stale_payroll_sheets"] = None
     watch.refuse_without_right()
     return out, effects, watch.block
 
