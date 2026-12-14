@@ -105,7 +105,7 @@ def test_a_file_with_payments_and_debts_the_time_and_the_queries_of_the_preview_
     d = empty()
     for e in pv["review"]:
         if e["view"] == "compare" and e["chosen"] is None:
-            put_answer(d, e["row"], who="new")
+            put_answer(d, e["row"], key=e["row_key"], who="new")
     d["plan_token"] = pv["plan_token"]
     r, numbers["repeat_s"], numbers["repeat_queries"] = counted(w, lambda: post("preview", d))
     pv2 = r.json()

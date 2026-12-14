@@ -55,9 +55,9 @@ def measure(w, data, who="admin"):
     d = empty()
     for e in pv["review"]:
         if e["view"] == "compare" and e["chosen"] is None:
-            put_answer(d, e["row"], who="new")
+            put_answer(d, e["row"], key=e["row_key"], who="new")
         elif e["second"] is not None and e["second"]["chosen"] is None:
-            put_answer(d, e["row"], second_group="skip")
+            put_answer(d, e["row"], key=e["row_key"], second_group="skip")
     d["plan_token"] = pv["plan_token"]
     pv2, numbers["repeat"], numbers["repeat_queries"] = counted(lambda: preview(w, data, d, who))(w)
     assert pv2["counts"]["students_pending"] == 0 and pv2["counts"]["students_total"] == 300
