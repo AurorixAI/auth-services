@@ -1,4 +1,4 @@
-"""THE LIBRARY of the sweep (the four files ``test_import_identity_sweep_p1..p4_pg.py`` run its parts, SPEC 51.5; each part is its own worker under ``--dist loadfile``).
+"""THE LIBRARY of the sweep (the six files ``test_import_identity_sweep_p1..p6_pg.py`` run its parts, SPEC 51.5; each part is its own worker under ``--dist loadfile``).
 
 ALGO-80 step 5 / SPEC 34.12 and 36.9: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
 
@@ -41,6 +41,9 @@ of 36.1-36.2) and the kinds of the questions of a repeat in (д) (36.3).  After 
      change, the rows of the other groups keep their outcome and the memberships grew by what the write says it enrolled.
 (к) every preview, on every path: a row that WAITS for the row it refers to («Тот же, что строка N», its result says «Зависит от строки N») makes the end of the chain required while it has no answer (48.10); a referring row that its own group cannot take now waits for nothing
      (the reference is read when the obstacle is gone, 49 (3) - the rule (и)); an optional row without an answer is folded with a summary (48.10).
+(л) the repeat WITH THE ANSWERS THE SCREEN KEEPS (55.3 а): after the write the same file is checked again with the answers of the person; the screen keeps an answer only for a row whose ``row_key`` is the same as on the list the answer was given on; the rest is
+     answered «as in the centre»; the write with the fresh token creates NO second card of a row of the file (a card says its row by the class: the class of a row is its number, so one class is never on two cards) and adds a membership or a card only for a row
+     that the first write skipped for a TEMPORARY obstacle (a full group, a lesson that goes on, a row that was locked).  The expectation is from the world of the scenario (the numbers of the rows, the cards and the memberships of the database), not from any function of the server.
 A violation prints the whole scenario (rows, students of the centre, the answers).  The run is deterministic.  ``IDENTITY_SWEEP_REPORT_DIR=<folder>`` makes each part write its numbers and violations there (``part<n>.json``)."""
 import json
 import os
@@ -64,7 +67,7 @@ LEAVES_PER_SCENARIO = 14      # the walk of one scenario stops after so many com
 MAX_DEPTH = 14
 PERMUTED = int(os.environ.get("IDENTITY_SWEEP_PERMUTED", "24"))      # scenarios of the rule (е): every row answered in every way, in the order of the file and in the reverse order
 PERMUTED_LEAVES = 120
-PARTS = 4      # 51.5: the scenarios are split into four parts by the number of the scenario; each part is its own file (its own worker), the size of the sweep is the sum
+PARTS = 6      # 51.5 / 55.12: the scenarios are split into six parts (four: one part was 585 s under the load, the rule of the CI is 500 s) by the number of the scenario; each part is its own file (its own worker), the size of the sweep is the sum
 
 NAMES = {"M": ("Саидов", "Азиз"), "L": ("Saidov", "Aziz"), "P": ("Саидов", "Азиз Рустамович"), "O": ("Рашидов", "Бахром"), "E": ("Семёнов", "Пётр"), "F": ("Семенов", "Петр")}
 SOFT = {"M": "m", "L": "m", "P": "p", "O": "o", "E": "e", "F": "e"}      # the oracle: M and L are one name (Latin), P is M + a patronymic, E and F differ by «ё» / «е» (a soft match, never a confirmation)
@@ -76,6 +79,7 @@ PHONE_SHOWN = {k: v for k, v in PHONES.items()}
 
 
 RACE_KINDS = ("lesson", "seats", "group_archived", "candidate_archived", "candidate_moved")      # 43.3
+TEMPORARY_CODES = ("GROUP_FULL", "LESSON_IN_PROGRESS", "ROW_LOCKED")      # the skips that are temporary: the obstacle may go (55.3 а)
 GONE_KINDS = ("lesson", "seat")      # 51.3: the obstacle that goes between the preview and the write
 
 
@@ -585,7 +589,7 @@ class World(Walker):
         self.check_defaults(pv, decisions["answers"], self.facts0, "б", path)
         self.who(decisions, pv, cm, persons, before, after, new_ids, path)
         self.seats_and_money(cm, persons, after, new_ids, path)
-        self.again(cm, decisions, path)
+        self.again(cm, decisions, path, pv)
 
     def who(self, decisions, pv, cm, persons, before, after, new_ids, path) -> None:
         sc, n = self.sc, len(self.sc.rows)
@@ -724,7 +728,7 @@ class World(Walker):
         if not already and told:
             self.report("е", f"no row is «already in the group» but the write says {told}", path)
 
-    def again(self, cm: Dict[str, Any], decisions: Dict[str, Any], path) -> None:
+    def again(self, cm: Dict[str, Any], decisions: Dict[str, Any], path, pv: Dict[str, Any]) -> None:
         """(д) the same file again after the write asks a REQUIRED question only of the five kinds of 36.3; (д2) the repeat answered «as in the centre» changes nothing (36.4)."""
         first = decisions["answers"]
         repeat = self.prev({"plan_token": "", "answers": {}})
@@ -739,16 +743,15 @@ class World(Walker):
                 continue      # the kind 3 (the row was not written), or one of the kinds 1, 2, 4, 5
             self.report("д", f"[{'chain only: no student of the group is similar to the row directly' if facts.chain_only(r) else 'other'}] the same file again asks row {r} ({e['situation_title']}) and it is none of the five kinds of 36.3 (the first upload: {'already in the group' if r in {s['row'] for s in cm['skipped'] if s['code'] == 'ALREADY_IN_GROUP'} else 'added'})", path)
         self.repeat_changes_nothing(repeat, first, facts, path)
+        self.repeat_with_kept_answers(cm, decisions, pv, path)
 
-    def repeat_changes_nothing(self, repeat: Dict[str, Any], first: Dict[str, Any], facts: Facts, path) -> None:
-        """(д2): answer the rows that wait the way the centre already is (the student who is in the group; else the earlier answer), write, compare."""
+    def settle_as_in_the_centre(self, body: Dict[str, Any], decisions: Dict[str, Any], first: Dict[str, Any], facts: Facts) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        """Answer the rows that wait the way the centre already is (the student who is in the group; else the earlier answer) until none waits; ``(decisions, the last preview)`` or ``None`` when the rows do not settle."""
         by_id = {s.id: s for s in facts.studs}
-        decisions: Dict[str, Any] = {"plan_token": repeat["plan_token"], "answers": {}}
-        body = repeat
         for _ in range(8):
             waiting = [e for e in body["review"] if e["required"]]
             if not waiting:
-                break
+                return decisions, body
             for e in waiting:
                 answer = dict(decisions["answers"].get(str(e["row"]), {}))
                 group = self.sc.rows[e["row"] - 2][2]
@@ -768,12 +771,15 @@ class World(Walker):
                 decisions["answers"][str(e["row"])] = answer
             body = self.prev(decisions)
             decisions["plan_token"] = body["plan_token"]
-        else:
+        return (decisions, body) if not any(e["required"] for e in body["review"]) else None
+
+    def repeat_changes_nothing(self, repeat: Dict[str, Any], first: Dict[str, Any], facts: Facts, path) -> None:
+        """(д2): answer the rows that wait the way the centre already is (the student who is in the group; else the earlier answer), write, compare."""
+        settled = self.settle_as_in_the_centre(repeat, {"plan_token": repeat["plan_token"], "answers": {}}, first, facts)
+        if settled is None:
             self.report("д2", "the repeat does not settle with the answers «as in the centre»", path)
             return
-        if any(e["required"] for e in body["review"]):
-            self.report("д2", "the repeat does not settle with the answers «as in the centre»", path)
-            return
+        decisions, body = settled
         before = self.totals()
         cm = send(self.w, "commit", self.data, decisions, self.uploader).json()
         if cm["ok"] is not True:
@@ -781,6 +787,39 @@ class World(Walker):
             return
         if self.totals() != before:
             self.report("д2", f"the repeat with the defaults and the answers «as in the centre» CHANGED the centre: enrolled {cm['counts']['students_enrolled']}, new {cm['counts']['students_new']}, skipped {pairs(cm['skipped'])}", path)
+
+    def repeat_with_kept_answers(self, cm: Dict[str, Any], decisions: Dict[str, Any], pv: Dict[str, Any], path) -> None:
+        """(л) 55.3 (а): the file again after the write, with the answers the screen KEEPS (an answer stays only for a row whose ``row_key`` is the one of the list it was given on, ``dropChanged``), the rest answered «as in the centre», the write
+        with the fresh token.  The expectation is from the world of the scenario: a card says its row by the class (the class of a row is its number) - no class on two cards; the cards and the memberships grew only by the rows the first write
+        skipped for a TEMPORARY obstacle (``GROUP_FULL``, ``LESSON_IN_PROGRESS``, ``ROW_LOCKED``)."""
+        first = decisions["answers"]
+        shown = self.prev(decisions)      # what the screen does after a cut connection: the same file with the answers it has
+        was = {e["row"]: e["row_key"] for e in pv["review"]}
+        now = {e["row"]: e["row_key"] for e in shown["review"]}
+        kept = {r: dict(a) for r, a in first.items() if int(r) in now and now[int(r)] == was.get(int(r))}
+        facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
+        body = self.prev({"plan_token": shown["plan_token"], "answers": kept})
+        settled = self.settle_as_in_the_centre(body, {"plan_token": body["plan_token"], "answers": kept}, first, facts)
+        if settled is None:
+            self.report("л", "the repeat with the kept answers does not settle", path)
+            return
+        again, _body = settled
+        before = self.snapshot()
+        out = send(self.w, "commit", self.data, again, self.uploader).json()
+        self.stats["commits"] += 1
+        if out["ok"] is not True:
+            self.report("л", f"the write of the repeat with the kept answers is refused: {[(i['code'], i['message']) for i in out['issues']][:2]}", path)
+            return
+        after = self.snapshot()
+        temporary = sum(1 for s in cm["skipped"] if s["code"] in TEMPORARY_CODES)
+        new_cards = [k for k in after if k not in before]
+        grew = sum(len(v[2]) for v in after.values()) - sum(len(v[2]) for v in before.values())
+        if len(new_cards) > temporary or grew > temporary:
+            self.report("л", f"the repeat with the kept answers made {len(new_cards)} new cards and {grew} new memberships; the first write skipped {temporary} rows for a temporary obstacle (the answers kept: {sorted(kept, key=int)})", path)
+        classes = [after[k][0] for k in after if after[k][0] <= len(self.sc.rows)]      # the cards of the rows of the file (the cards of the centre are of the class 10)
+        twice = sorted({c for c in classes if classes.count(c) > 1})
+        if twice:
+            self.report("л", f"row {[c + 1 for c in twice]} of the file made two cards (the answer of the first write was kept: {sorted(kept, key=int)})", path)
 
     # ---------------------------------------------------------------------------------------------------------- the probes of the rule (г)
     def probe_pending(self, decisions: Dict[str, Any], path) -> None:
@@ -965,6 +1004,7 @@ class World(Walker):
         self.stats["gone_" + kind] += 1
         was_required = {e["row"]: e["required"] for e in pv["review"]}
         before = self.snapshot()
+        free = max(0, (w.G1.max_students or 0) - db.query(StudentGroup).filter(StudentGroup.group_id == w.G1.id, StudentGroup.is_active.is_(True)).count()) if kind == "seat" else 0      # the seats that are REALLY free now (a student of the centre may stand in the group over the limit: one transfer frees none)
         now = self.prev(decisions)      # the preview a screen repeats with the SAME answers, after the change
         if now["plan_token"] != pv["plan_token"]:
             self.report("и", f"gone {kind}: the plan_token moved - a lesson and the seats are not in the classification (43.1)", path)
@@ -1009,6 +1049,16 @@ class World(Walker):
         grew = sum(len(v[2]) for v in after.values()) - sum(len(v[2]) for v in before.values())
         if grew != cm["counts"]["students_enrolled"]:
             self.report("и", f"gone {kind}: the memberships grew by {grew}, the write says it enrolled {cm['counts']['students_enrolled']}", path)
+        if kind == "seat":      # 55.3 (в): the freed seat is TAKEN - a row of the full group that was «no seats» in the preview and has the seat now is enrolled (a membership of the database), the others stay «no seats»
+            full_rows = [r for r in range(2, len(sc.rows) + 2) if sc.rows[r - 2][2] == "C" and was.get(r) == "GROUP_FULL"]
+            took = [r for r in full_rows if r not in got]
+            in_c = lambda snap: sum(1 for v in snap.values() if "C" in v[2])      # noqa: E731
+            if in_c(after) - in_c(before) != len(took):
+                self.report("и", f"gone seat: rows {took} of 9-А are enrolled but the memberships of 9-А grew by {in_c(after) - in_c(before)}", path)
+            if full_rows and free > 0 and not took:
+                self.report("и", f"gone seat: {free} seat(s) of 9-А are free, rows {full_rows} were «no seats» in the preview and none of them is enrolled now (they are {sorted((r, got.get(r)) for r in full_rows)})", path)
+            if len(took) > free:
+                self.report("и", f"gone seat: {free} seat(s) of 9-А are free and {len(took)} rows of 9-А are enrolled: {took}", path)
 
     # ---------------------------------------------------------------------------------------------------------- the rule (е)
     def outcomes(self, cap: int) -> Optional[set]:
@@ -1150,15 +1200,16 @@ def swept(part: int, pg_session, clock) -> Dict[str, Any]:
 
 
 def check_big_enough(part: int, pg_session, clock) -> None:
-    """A part holds its quarter of the sample: at least 75 scenarios and 375 paths (the whole: 300 and 1500, 28.5), 5 permuted files (20 of all), 8 races of every kind of 43.3 (the whole: 30), 3 cases of every kind of the obstacle that is gone."""
+    """A part holds its sixth of the sample: at least 75 % of its scenarios and its share of the paths (the whole: 300 scenarios and 1500 paths, 28.5), 3 permuted files (24 of all), 4 races of every kind of 43.3 (the whole: 30, ``scripts/identity_sweep_report.py``
+    counts it), 2 cases of the freed seat."""
     r = swept(part, pg_session, clock)
-    assert r["stats"]["scenarios"] >= SCENARIOS // PARTS * 3 // 4 and r["stats"]["paths"] >= 375, r["summary"]
-    assert r["stats"]["permuted"] >= 5 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
-    assert all(r["stats"].get("race_" + kind, 0) >= 8 for kind in RACE_KINDS), r["summary"]      # every kind of the races of 43.3 was really applied (4 parts x 8 = 32 >= 30 of the whole)
-    assert all(r["stats"].get("gone_" + kind, 0) >= 3 for kind in GONE_KINDS), r["summary"]
+    assert r["stats"]["scenarios"] >= SCENARIOS // PARTS * 3 // 4 and r["stats"]["paths"] >= 1500 // PARTS, r["summary"]
+    assert r["stats"]["permuted"] >= 3 and r["stats"]["permuted_capped"] <= r["stats"]["permuted"] // 2, r["summary"]
+    assert all(r["stats"].get("race_" + kind, 0) >= 4 for kind in RACE_KINDS), r["summary"]      # every kind of the races of 43.3 was really applied
+    assert r["stats"].get("gone_seat", 0) >= 2, r["summary"]      # the cases of the obstacle that is gone are not even (a lesson: 0 to 18 a part); the whole (12 of each kind) is checked by ``scripts/identity_sweep_report.py``
 
 
-RULES = ["а", "б", "в", "г", "д", "д2", "е", "ж", "з", "и", "к"]
+RULES = ["а", "б", "в", "г", "д", "д2", "е", "ж", "з", "и", "к", "л"]
 
 
 def check_rule(part: int, rule: str, pg_session, clock) -> None:

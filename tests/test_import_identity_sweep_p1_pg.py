@@ -1,4 +1,4 @@
-"""The sweep of the answers of the import, PART 1 of 4 (SPEC 51.5): the scenarios of the number 0 (mod 4) of ``tests/import_identity_sweep.py``; one file = one worker under ``--dist loadfile``.  The time of a part on a free machine: at most 10 minutes."""
+"""The sweep of the answers of the import, PART 1 of 6 (SPEC 51.5): the scenarios of the number 0 (mod 6) of ``tests/import_identity_sweep.py``; one file = one worker under ``--dist loadfile``.  The time of a part on a free machine: at most 8 minutes."""
 import pytest
 
 from tests.import_identity_sweep import RULES, check_big_enough, check_rule
