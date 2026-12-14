@@ -7,7 +7,7 @@ import zlib
 from io import BytesIO
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024          # the upload itself (checked from Content-Length before the body is read)
-MAX_IMPORT_ROWS = 1000                       # data rows per sheet (blank rows do not count); 55.5: 1000 rows with the payments are ~37 s on a Mac, the proxy waits 120 s - it goes up after the measure on the stage
+MAX_IMPORT_ROWS = 1000                       # data rows per sheet (blank rows do not count); 55.5 / 58.7: 1000 rows with the payments were MEASURED at 48.3 s on a Mac (79 039 queries), the proxy waits 120 s; it is set first on the stage (rows written in 60 s)
 MAX_IMPORT_SHEETS = 10                       # sheets in the workbook
 MAX_SCANNED_ROWS = 50_000                    # raw rows a sheet may span (formatted blanks included): stops a file that "starts" a million rows away
 MAX_UNPACKED_BYTES = 40 * 1024 * 1024        # all parts of the xlsx (a zip) together once unpacked: the zip-bomb guard

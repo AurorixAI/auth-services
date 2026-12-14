@@ -35,6 +35,7 @@ SKIP_TEXT = {
     "GROUP_FULL": "В группе «{group}» нет мест: лимит {limit}, занято {taken}",
     "ROW_ERROR": "Строку не удалось обработать: {reason}",
     "DUPLICATE_ACTIVE_GROUP": "В центре несколько активных групп с названием «{name}». Переименуйте одну из них или отправьте лишнюю в архив.",
+    "DUPLICATE_ACTIVE_GROUP_DASH": "В центре две группы с названиями, которые отличаются только видом тире: «{a}» и «{b}». Переименуйте одну и загрузите файл снова.",
     "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
     "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
     "ROW_REFUSED": "{reason}",      # 15.2: the refusal of a rule of the enrolment, in its own words (a fault of the row is ROW_ERROR)

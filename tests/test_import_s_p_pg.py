@@ -6,6 +6,7 @@ Everything goes through the preview and the write of the product (the ways the s
 import inspect
 import json
 import threading
+import time
 from datetime import date
 
 import pytest
@@ -316,6 +317,10 @@ def test_p10_a_lock_that_cannot_be_let_go_invalidates_its_connection_so_it_does_
     broken = [p for p in made if p.invalidated]
     assert len(broken) == 1 and broken[0].closed, [(p.invalidated, p.closed) for p in made]
     monkeypatch.setattr(import_ops, "_lock_connection", real)
+    for _ in range(20):      # 58.6: the lock goes with the closed connection - the server may need a moment to see it: wait up to 1 s, asking pg_locks
+        if import_ops._import_running(w.db, w.org.id) is False:
+            break
+        time.sleep(0.05)
     assert import_ops._import_running(w.db, w.org.id) is False      # invalidating closed the session of the database: the lock is gone with it, the next write is not refused
     data2 = book([], [["Нодиров", "Бек", 7, None, "7-Б"]])
     assert send(w, "commit", data2, {"plan_token": preview(w, data2)["plan_token"], "answers": {}}).status_code == 200
@@ -357,4 +362,7 @@ def test_p12_the_description_of_the_write_says_the_rows_are_fixed_one_by_one():
 
 
 def test_p13_the_money_mode_of_the_plan_has_no_default():
-    assert inspect.signature(import_people.Resolver.__init__).parameters["money_mode"].default is inspect.Parameter.empty
+    """58.5: the BEHAVIOUR, not the signature: a plan asked without the mode is an error (the same for the flags ``money`` / ``opening_closed`` of the import: ``test_import_s_t_pg``)."""
+    every_other = dict(org_groups={}, group_by_key={}, live_of=lambda _x: {}, occupancy={}, busy=set(), file_hash="", today=date(2026, 10, 21), decisions=None)
+    with pytest.raises(TypeError, match="money_mode"):
+        import_people.resolve(None, None, None, [], **every_other)

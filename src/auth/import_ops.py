@@ -141,34 +141,49 @@ def _occupancy(db: Session, group_ids: List[Any]) -> Dict[Any, int]:
 _DASHES = ("\u2010", "\u2011", "\u2012", "\u2013", "\u2212")      # hyphen, no-break hyphen, figure dash, en dash, minus: what a copied «7-Б» may come with
 
 
-def match_key(name: Optional[str]) -> str:
-    """ONE key of a group name for the sheets and the centre (sample: ``regime_preview.name_key``): no-break space is a space, the dashes of 55.4 (а) are the hyphen, the edges are cut,
-    inner runs of spaces are one, ``casefold``, «ё» is «е».  Both sides of every match (the sheet of groups, the student rows, the groups of the centre) go through it."""
+def clean_group_name(name: Optional[str]) -> str:
+    """58.3: ONE way to bring a group name to the plain signs: every dash (``_DASHES``) is the hyphen, the no-break space is a space, the edges are cut.  ``match_key`` goes through it, and so does the name
+    of a group the import creates (a «9‑В» copied from the report must not become a group the search with the plain hyphen cannot find).  The names already in the base are not touched."""
     text_ = (name or "").replace("\u00a0", " ")
-    for dash in _DASHES:      # 55.4 (а): a name copied from the report or the screen carries the no-break hyphen (U+2011) or another dash: they are the hyphen of the key
+    for dash in _DASHES:      # 55.4 (а): a name copied from the report or the screen carries the no-break hyphen (U+2011) or another dash: they are the hyphen
         text_ = text_.replace(dash, "-")
-    return " ".join(text_.split()).casefold().replace("ё", "е")
+    return text_.strip()
 
 
-def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], set]:
+def match_key(name: Optional[str]) -> str:
+    """ONE key of a group name for the sheets and the centre (sample: ``regime_preview.name_key``): ``clean_group_name``, inner runs of spaces are one, ``casefold``, «ё» is «е».
+    Both sides of every match (the sheet of groups, the student rows, the groups of the centre) go through it."""
+    return " ".join(clean_group_name(name).split()).casefold().replace("ё", "е")
+
+
+def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], Dict[str, List[str]]]:
     """The groups of the centre by ``match_key(name)`` (keyed in Python, ONE query); when two groups share a key the active, then the older one wins.
-    The second value: the keys carried by MORE THAN ONE ACTIVE group (the file cannot say which one it means)."""
+    The second value: the keys carried by MORE THAN ONE ACTIVE group (the file cannot say which one it means) with the names of those groups AS THEY ARE IN THE BASE (58.4)."""
     out: Dict[str, Group] = {}
-    active_seen: set = set()
-    ambiguous: set = set()
+    active_names: Dict[str, List[str]] = {}
+    ambiguous: Dict[str, List[str]] = {}
     rows = db.query(Group).filter(Group.org_id == org_id).order_by((Group.status != "active"), Group.created_at, Group.id).all()
     for group in rows:
         key = match_key(group.name)
         out.setdefault(key, group)
         if group.status == "active":
-            if key in active_seen:
-                ambiguous.add(key)
-            active_seen.add(key)
+            active_names.setdefault(key, []).append(group.name)
+            if len(active_names[key]) > 1:
+                ambiguous[key] = active_names[key]
     return out, ambiguous
 
 
 _PHONE_SEPARATORS = re.compile(r"[,;/\r\n]+")
 MAX_NAME_LEN, MAX_GROUP_NAME_LEN, MAX_PHONE_LEN = 100, 200, 30      # the columns of ``students`` / ``groups``: a longer value must stop at the CHECK of the file, not at the write
+
+
+def ambiguous_group_text(names: List[str]) -> str:
+    """58.4: the words of the file that meets two active groups of one key: when the two names differ ONLY by the kind of the dash («7-Б» and «7–Б») they say so and name both AS THEY ARE IN THE BASE
+    (no ``gname``: it would turn the hyphens into no-break ones and the two names could look the same); else the old words."""
+    if len(names) == 2 and names[0] != names[1] and clean_group_name(names[0]) == clean_group_name(names[1]):
+        first, second = sorted(names)      # a fixed order (the plain hyphen first), not the order of creation: the same words every time
+        return SKIP_TEXT["DUPLICATE_ACTIVE_GROUP_DASH"].format(a=first, b=second)
+    return SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(names[0].strip()))
 
 
 def several_phones(raw: Optional[str]) -> List[str]:
@@ -196,7 +211,7 @@ OPENINGS_IGNORED_TEXT = {      # the name of the screen is the title of the open
 }
 
 
-def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, money: bool = True, opening_closed: bool = False, file_hash: str = "",
+def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, money: bool, opening_closed: bool, file_hash: str = "",
                decisions: Optional[ImportDecisions] = None) -> _Plan:
     """``money``: the caller may enter money (owner / an admin with the switch).  LOGIC-A: without it the opening-balance columns G-I are
     ignored with a warning."""
@@ -231,7 +246,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
         seen.add(key)
         known_names.add(key)
         if key in ambiguous_groups:
-            plan.err(legacy.SHEET_GROUPS, r.row, "Название", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(name)), "GROUP_NAME_AMBIGUOUS")
+            plan.err(legacy.SHEET_GROUPS, r.row, "Название", ambiguous_group_text(ambiguous_groups[key]), "GROUP_NAME_AMBIGUOUS")
             continue
         class_raw = d.get(legacy.K_CLASS, "")
         class_level = legacy._parse_class_level(class_raw)
@@ -267,7 +282,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             teacher_id = user.id
         existing = org_groups.get(key)
         entry_plan = {
-            "row": r.row, "name": name, "class_level": class_level, "teacher_id": teacher_id, "teacher_email": email,
+            "row": r.row, "name": clean_group_name(name), "class_level": class_level, "teacher_id": teacher_id, "teacher_email": email,
             "max": max_students, "max_given": max_students if max_raw else None, "action": "existing" if existing else "create", "id": str(existing.id) if existing else None,
             "group": existing, "key": key,
         }
@@ -321,7 +336,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             continue
         gk = match_key(group_name)
         if gk in ambiguous_groups:
-            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(group_name.strip())), "GROUP_NAME_AMBIGUOUS")
+            plan.err(legacy.SHEET_STUDENTS, r.row, "Группа", ambiguous_group_text(ambiguous_groups[gk]), "GROUP_NAME_AMBIGUOUS")
             continue
         in_db = org_groups.get(gk)
         if gk not in known_names and in_db is None:
@@ -402,7 +417,7 @@ def _questions_part(plan: _Plan) -> Dict[str, Any]:
     return {"plan_token": plan.plan_token, "review": plan.review, "situations": plan.situations}
 
 
-def preview(org_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False, decisions: Optional[ImportDecisions] = None) -> ImportPreviewResponseB:
+def preview(org_id: Any, data: bytes, db: Session, *, money: bool, opening_closed: bool, decisions: Optional[ImportDecisions] = None) -> ImportPreviewResponseB:
     parsed = legacy.parse_workbook(data)
     if parsed.fatal:
         return _fatal(parsed)
@@ -485,7 +500,7 @@ def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Option
                                  skipped=plan.skipped, **_questions_part(plan))
 
 
-def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: bool = True, opening_closed: bool = False, decisions: Optional[ImportDecisions] = None) -> ImportCommitResponseB:
+def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: bool, opening_closed: bool, decisions: Optional[ImportDecisions] = None) -> ImportCommitResponseB:
     from .service import AuthService
 
     parsed = legacy.parse_workbook(data)
