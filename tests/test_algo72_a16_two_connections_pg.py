@@ -167,8 +167,8 @@ def test_the_leaving_held_after_its_locks_and_a_mark_of_the_lesson_the_mark_wait
 HOLD_AT = 2          # the call of ``_check_seen`` the payment is held at (the pass of the endpoint that writes)
 
 
-def _cancel_world(world, fixed_today):
-    g = stand(world, fixed_today)
+def _cancel_world(world, fixed_today, recalc=False):
+    g = stand(world, fixed_today, **({"recalc_history": [{"from": "min", "on": True}]} if recalc else {}))
     s = student(world, fixed_today, g, "Платит", D(2026, 10, 28))
     fixed_today(DAY)
     return g, membership(world, s, g), {"org": str(world.org.id), "owner": str(world.owner.id)}
@@ -182,7 +182,7 @@ def _pay_body():
     return {"amount": 100_000, "paid_on": DAY.isoformat(), "method": "cash"}
 
 
-def _check(world, g, m, cancel, pay):
+def _check(world, g, m, cancel, pay, recalc=False):
     assert (cancel.status_code, pay.status_code) == (200, 201), (cancel.text[:300], pay.text[:300])
     world.db.expire_all()
     row = world.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-11-19", lesson_id=THU).one()
@@ -190,16 +190,20 @@ def _check(world, g, m, cancel, pay):
     live = [p.amount for p in world.db.query(StudentPayment).filter_by(membership_id=m.id).all() if p.voided_at is None]
     assert live == [100_000]
     ledger = account(world, m.id, DAY)
-    assert (ledger.charged, ledger.debt, ledger.advance) == (800_000, 700_000, 0)          # the common month 800 000 has begun; 100 000 paid; the cancelled lesson of 19.11 (by the centre) takes nothing off here
+    # hand (ALGO-72 Б3-3 д): the common month 800 000 has begun, 100 000 paid.  The centre does NOT recalculate: the cancelled lesson of 19.11 takes nothing off: debt 800 000 - 100 000 = 700 000.
+    # The centre recalculates: the lesson costs 800 000 / 8 = 100 000, it is deducted: debt 800 000 - 100 000 (deduction) - 100 000 (paid) = 600 000 - the same in both orders
+    want = (800_000, 600_000, 0, 100_000) if recalc else (800_000, 700_000, 0, 0)
+    assert (ledger.charged, ledger.debt, ledger.advance, ledger.recalculated) == want
     return ledger
 
 
-def test_a_payment_held_before_its_write_and_the_cancellation_of_a_lesson_the_cancellation_waits_both_succeed(world, fixed_today, engine, monkeypatch):
+@pytest.mark.parametrize("recalc", [False, True], ids=["no-recalc", "recalc"])
+def test_a_payment_held_before_its_write_and_the_cancellation_of_a_lesson_the_cancellation_waits_both_succeed(world, fixed_today, engine, monkeypatch, recalc):
     """ORDER 1: the payment is held after its calculation; the cancellation takes the group (FOR UPDATE) and WAITS for the payment (measured), after the payment commits it goes on; no cycle (the cancellation takes no membership).  Hand: 800 000 a month (the common month, begun), 100 000 paid: debt 700 000 - the lesson of 19.11 cancelled by the centre does not change the
-    charge here (no deduction is made when the centre does not count it; see the printed outcome)."""
+    charge here: without the recalculation of the centre debt 700 000, with it 600 000 (the deduction 100 000) - see ``_check``."""
     import src.auth.payments_service as svc
 
-    g, m, ids = _cancel_world(world, fixed_today)
+    g, m, ids = _cancel_world(world, fixed_today, recalc)
     holding, release, calls = threading.Event(), threading.Event(), []
     original = svc.PaymentService._check_seen
 
@@ -220,14 +224,15 @@ def test_a_payment_held_before_its_write_and_the_cancellation_of_a_lesson_the_ca
     release.set()
     _finish(t1, t2)
     assert "error" not in o1 and "error" not in o2, (o1.get("error"), o2.get("error"))
-    _check(world, g, m, o2["response"], o1["response"])
+    _check(world, g, m, o2["response"], o1["response"], recalc)
 
 
-def test_a_cancellation_held_after_its_lock_and_a_payment_of_the_group_the_payment_does_not_wait_both_succeed(world, fixed_today, engine, monkeypatch):
+@pytest.mark.parametrize("recalc", [False, True], ids=["no-recalc", "recalc"])
+def test_a_cancellation_held_after_its_lock_and_a_payment_of_the_group_the_payment_does_not_wait_both_succeed(world, fixed_today, engine, monkeypatch, recalc):
     """ORDER 2: the cancellation holds the group (FOR UPDATE) and the row of the lesson; the payment goes through while it is held (measured) and both end with the same books as in order 1: 800 000 charged, 100 000 paid, debt 700 000."""
     from src.auth.service import AuthService
 
-    g, m, ids = _cancel_world(world, fixed_today)
+    g, m, ids = _cancel_world(world, fixed_today, recalc)
     holding, release = threading.Event(), threading.Event()
     armed = {"on": False}          # a plain flag: the endpoint runs in a worker thread of the application, not in the thread of the test
     real = AuthService._resolved_occurrences_for_group
@@ -253,4 +258,4 @@ def test_a_cancellation_held_after_its_lock_and_a_payment_of_the_group_the_payme
     release.set()
     _finish(t1, t2)
     assert "error" not in o1 and "error" not in o2, (o1.get("error"), o2.get("error"))
-    _check(world, g, m, o1["response"], o2["response"])
+    _check(world, g, m, o1["response"], o2["response"], recalc)

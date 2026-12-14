@@ -6,7 +6,9 @@ A pause 12.11 - 12.11 loses no lesson (the sum is the same 444 000) but moves th
 advance.  Before Б2 ``refundable`` = that advance (444 000): the refund went through on 12.11 and on 13.11 the period began with the debt of 444 000.  The floor: a period whose NOMINAL first day (12.11) has come, and
 whose days up to the first billable one are ALL days of a pause of this stay, counts as begun for the sum to give back: refundable = max(0, covering - (charged + the sum of such periods)).
 """
+import random
 from dataclasses import replace
+from datetime import timedelta
 
 from src.auth import billing_ledger as bl
 from src.auth import payment_status as ps
@@ -163,3 +165,69 @@ def test_the_segment_carries_the_nominal_first_day():
     assert [(s.nominal_first, s.days[0]) for s in segs[:2]] == [(D(2026, 11, 12), D(2026, 11, 12)), (D(2026, 12, 12), D(2026, 12, 13))]
     first = [s for s in bl.run_ledger(personal(D(2026, 11, 12), [pay(D(2026, 11, 12), 800_000)], [P12])).segments if s.kind == "period"][0]
     assert (first.nominal_first, first.days[0]) == (D(2026, 11, 12), D(2026, 11, 13))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- ALGO-72 Б3-3 (г): the floor with the numbers counted by hand
+def test_b3_3_g1_an_honest_advance_over_the_period_stays_returnable_whole_444_000_plus_800_000_paid_the_pause_of_12_11_holds_only_the_period():
+    # paid 444 000 (the period 12.11 - 30.11) and 800 000 more (December) on 12.11, the pause 12.11: the period 444 000 has not begun (the floor 444 000), December is not due yet (the nominal first day 1.12 > today: no floor);
+    # advance 1 244 000 - 0 charged = 1 244 000, refundable 1 244 000 - 444 000 = 800 000: the money of December goes back whole, the money of the period that only the pause delays does not.
+    inp = common(D(2026, 11, 12), [PAID_12, pay(D(2026, 11, 12), 800_000, "q")], [P12])
+    assert figures(inp) == dict(charged=0, debt=0, advance=1_244_000, refundable=800_000)
+    assert bl.refund_limit(inp, D(2026, 11, 12)).amount == 800_000
+
+
+def test_b3_3_g2_a_pause_that_began_before_the_stay_holds_the_first_days_the_same_way():
+    # the pause 5.11 - 13.11 covers the days 12.11 and 13.11 of the stay: the first billable day is Sat 14.11, the lessons 16, 18, 23, 25, 30 = 5 of 9 = 444 000; the days 12.11 - 13.11 (up to it) are ALL pause days:
+    # the floor 444 000, advance 444 000: refundable 0
+    inp = common(D(2026, 11, 12), [PAID_12], [pause(D(2026, 11, 5), D(2026, 11, 13), D(2026, 11, 5))])
+    assert figures(inp) == dict(charged=0, debt=0, advance=444_000, refundable=0)
+
+
+def test_b3_3_g3_a_future_pause_the_period_not_yet_due_the_whole_payment_is_returnable():
+    # today 11.11 (the day before the stay), paid 444 000; the pause 12.11 - 20.11 is entered: the NOMINAL first day of the period 12.11 has not come (> today): no floor, refundable = the whole advance 444 000
+    inp = common(D(2026, 11, 11), [pay(D(2026, 11, 11), 444_000)], [pause(D(2026, 11, 12), D(2026, 11, 20), D(2026, 11, 11))])
+    assert figures(inp) == dict(charged=0, debt=0, advance=444_000, refundable=444_000)
+
+
+def test_b3_3_g4_two_pauses_with_a_day_between_the_free_day_begins_the_period_two_pauses_in_a_row_are_one():
+    # 12-13.11 and 15-16.11, the free day Sat 14.11: the period begins 14.11 with the lessons 18, 23, 25, 30 = 4 of 9 = 355 556 -> 356 000 (16.11 is a pause day: the lesson 16 is lost); the days up to 14.11 (12.11, 13.11) are pause days:
+    # floor 356 000, refundable 444 000 - 356 000 = 88 000.  12-13.11 and 14-15.11 (no free day) are ONE pause 12-15.11: the period begins Mon 16.11 with 5 lessons = 444 000: floor 444 000, refundable 0.
+    gap = common(D(2026, 11, 12), [PAID_12], [pause(D(2026, 11, 12), D(2026, 11, 13), D(2026, 11, 12)), pause(D(2026, 11, 15), D(2026, 11, 16), D(2026, 11, 12))])
+    assert figures(gap) == dict(charged=0, debt=0, advance=444_000, refundable=88_000)
+    joined = common(D(2026, 11, 12), [PAID_12], [pause(D(2026, 11, 12), D(2026, 11, 13), D(2026, 11, 12)), pause(D(2026, 11, 14), D(2026, 11, 15), D(2026, 11, 12))])
+    assert figures(joined) == dict(charged=0, debt=0, advance=444_000, refundable=0)
+
+
+# Б3-3 (г), finding 11 of the full check (a personal period + a leaving and a return «across the bridge» + a pause on the day of the return): NOT built as a pure test - the stays of the bridge are made by the real
+# leaving / return of a participation (``leave_undo``), which this pure input cannot make honestly; the case stays in the list of the walk of stage («пауза в день возврата», personal period) and in the report as «not checked».
+
+
+def _random_floor_world(rng):
+    start = D(2026, 11, 12) + timedelta(days=rng.randint(0, 3))
+    today = start + timedelta(days=rng.randint(0, 12))
+    first = start + timedelta(days=rng.randint(-2, 3))
+    last = first + timedelta(days=rng.randint(0, 11))
+    pauses = [pause(first, last, min(first, today))]
+    if rng.random() < 0.3:
+        f2 = last + timedelta(days=rng.randint(2, 4))
+        pauses.append(pause(f2, f2 + timedelta(days=rng.randint(0, 3)), min(f2, today), 5))
+    credits = [pay(start + timedelta(days=rng.randint(0, 2)), rng.choice([100_000, 267_000, 444_000, 800_000, 1_244_000]), f"c{i}") for i in range(rng.randint(1, 2))]
+    credits = [c for c in credits if c.on <= today]
+    stays = [bl.Stay(start)]
+    return replace(common(today, credits, pauses, stays=stays)), credits
+
+
+def test_b3_3_c_the_floor_never_leaves_the_bounds_and_the_property_is_not_empty():
+    # 0 <= refundable <= advance, the part of the advance the floor holds is at most the periods that have not begun, no pause - no floor; the counter says how many accounts really HAD a floor: the property is not empty
+    rng = random.Random(20261214)
+    floored = 0
+    for trial in range(800):
+        inp, credits = _random_floor_world(rng)
+        if not credits:
+            continue
+        led = bl.run_ledger(inp)
+        assert 0 <= led.refundable <= led.advance, (trial, led.refundable, led.advance)
+        assert led.advance - led.refundable <= sum(s.amount for s in led.segments if s.kind == "period" and not s.begun), trial
+        assert bl.refund_limit(inp, inp.today).amount == led.refundable, trial
+        floored += led.refundable < led.advance
+    assert floored >= 100, floored          # measured 143 of 800 on this seed

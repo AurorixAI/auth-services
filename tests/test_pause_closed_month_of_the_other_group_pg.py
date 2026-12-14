@@ -105,7 +105,7 @@ def test_d1_a_pause_over_two_months_judges_only_the_day_that_moves_a_sum_of_a_de
 
             r = owner(world).post(f"{API}/org/memberships/{membership(world, student, built.b).id}/pauses", params={"dry_run": "true"} if dry else None,
                                   json={"first_day": "2026-11-12", "last_day": "2026-12-31", "reason": "Болезнь"})
-        assert r.status_code in (200, 201), (dry, r.text[:300])
+        assert r.status_code == (200 if dry else 201), (dry, r.text[:300])          # ALGO-72 Б3-3 (е): the exact codes - the window answers 200, the write 201
     assert live_pauses(world, built) == 1 and sheets_of(world, "2026-12") == saved
 
 
@@ -146,3 +146,41 @@ def test_d1_taking_a_pause_off_gives_the_day_back_to_b_and_judges_only_that_day(
         r = owner(world).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "Ошибка в датах"})
     assert r.status_code == 200, r.text[:300]
     assert live_pauses(world, built) == 0 and sheets_of(world, "2026-12") == saved
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- ALGO-72 Б3-3 (е): the closed month refuses the EDIT and the CANCEL of a pause as well
+def story_paused(world, fixed_today):
+    """С1 up to 16.11, then the pause of Б 12.11 - 13.11 is put (10:30, 201): the lesson of А of 12.11 is UNPAID (the pause moved it, as in ``test_v9_basis_paid_...``); on 03.12 the November sheet of the teacher «2» is saved."""
+    built = build_world(world, fixed_today, [Cell("pk", "manual", "none", "absent", "active")], today=16, regime="pk", a_slots=A_SLOTS_1, a_teacher=world.teacher2)
+    world.db.add(PayrollRate(org_id=world.org.id, teacher_id=world.teacher2.id, lesson_type="group", percent=Decimal("50"), valid_from=D(2020, 1, 1), created_by=world.owner.id))
+    world.db.commit()
+    made = make_pause(world, built.people[0].student, built.b, D(2026, 11, 12), D(2026, 11, 13), "10:30")
+    assert made.status_code == 201, made.text[:300]
+    fixed_today(D(2026, 12, 3))
+    r = save_sheet(world, "2026-11", teacher=world.teacher2)
+    assert r.status_code in (200, 201), r.text[:300]
+    return built, made.json()["pause"]["id"]
+
+
+def test_b3_3_e_editing_the_pause_that_gives_the_day_back_is_refused_422_in_the_window_and_in_the_write(world, fixed_today):
+    """HAND: the pause 12-13.11 shortened to 13.11 gives 12.11 back to Б: the lesson of А of that day is PAID again - her closed November changes: 422 ``PAUSE_LOCKED`` (month 2026-11), the probe and the write say the same, the pause stays 12-13.11."""
+    from tests.test_pay2_api_pg import API, owner
+
+    built, pause_id = story_paused(world, fixed_today)
+    for dry in (True, False):
+        r = owner(world).patch(f"{API}/org/pauses/{pause_id}", params={"dry_run": "true"} if dry else None, json={"first_day": "2026-11-13", "reason": "Болезнь"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "PAUSE_LOCKED" and r.json()["detail"].get("month") == "2026-11", (dry, r.text[:300])
+    world.db.expire_all()
+    row = world.db.query(MembershipPause).filter_by(id=pause_id).one()
+    assert (row.first_day, row.last_day, row.voided_at) == (D(2026, 11, 12), D(2026, 11, 13), None)
+
+
+def test_b3_3_e_cancelling_the_pause_that_gives_the_day_back_is_refused_422_in_the_window_and_in_the_write(world, fixed_today):
+    """The same pause taken off: the same day goes back, the same closed November: 422 ``PAUSE_LOCKED`` in the window and in the write; the pause is alive."""
+    from tests.test_pay2_api_pg import API, owner
+
+    built, pause_id = story_paused(world, fixed_today)
+    for dry in (True, False):
+        r = owner(world).post(f"{API}/org/pauses/{pause_id}/void", params={"dry_run": "true"} if dry else None, json={"reason": "Ошибка в датах"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "PAUSE_LOCKED" and r.json()["detail"].get("month") == "2026-11", (dry, r.text[:300])
+    assert live_pauses(world, built) == 1

@@ -16,7 +16,7 @@ from datetime import date
 import pytest
 
 from src.auth.service import AuthService
-from src.models.auth import StudentRefund
+from src.models.auth import OrgMoneyAudit, StudentRefund
 from tests.money1b_helpers import account, add, fresh_student, set_schedule, slot
 from tests.pg_world import ensure_billing, give_group_price, make_client, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings_block  # noqa: F401  (fixtures)
@@ -26,6 +26,7 @@ pytestmark = needs_pg
 D = date
 MON_WED = [slot("mon", 1, "2026-10-01"), slot("wed", 3, "2026-10-01")]
 WORDS = "Период уже идёт: пауза только сдвинула первый день. Вернуть нечего."
+PART_WORDS = "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день. Вернуть можно 177\u00a0000\u00a0сум."
 
 
 @pytest.fixture(autouse=True)
@@ -113,7 +114,7 @@ def test_p15_3_the_pause_that_takes_lessons_away_177_000_goes_178_000_does_not(w
     pay(world, m, 444_000, D(2026, 11, 12))
     put_pause(world, m, "2026-11-12", "2026-11-20")
     row = row_of(world, m)
-    assert (row["advance"], row["refundable"]) == (444_000, 177_000) and row["refundable_text"] is None       # something can be given back: the numbers speak, no words
+    assert (row["advance"], row["refundable"]) == (444_000, 177_000) and row["refundable_text"] == PART_WORDS       # ALGO-72 Б3-4: part of the advance is the period that is already running: the words name what can go back
     over = refund(world, m, 178_000, dry=True, expected=177_000, expect=422).json()["detail"]
     assert over["code"] == "REFUND_EXCEEDS_ADVANCE" and over["refundable"] == 177_000
     ok = refund(world, m, 177_000, expected=177_000, expect=201).json()
@@ -133,10 +134,20 @@ def test_p15_6_taking_the_pause_off_after_the_allowed_refund_is_still_refused(wo
     pay(world, m, 444_000, D(2026, 11, 12))
     pause_id = put_pause(world, m, "2026-11-12", "2026-11-20")["pause"]["id"]
     refund(world, m, 177_000, expected=177_000, expect=201)
-    # without the pause the period began on 12.11 (444 000) and the account holds 267 000: a debt of 177 000 - the product asks / refuses, the pause stays
+    # without the pause the period began on 12.11 (444 000) and the account holds 267 000: a debt of 177 000 over the money handed out - the product ASKS (409 ISSUED_DEBTS_REQUIRED with the sum 177 000), the pause stays
     r = owner(world).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "ошибка"})
-    assert r.status_code == 409, r.text
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", r.text
+    block = r.json()["detail"]["issued"]
+    assert block["total"] == 177_000 and [d["debt"] for d in block["debts"]] == [177_000], block
     assert account(world, m.id, D(2026, 11, 12)).advance == 267_000       # the pause is alive
+    # with the confirmation of that very list: the pause is off, the debt 177 000 stands (444 000 charged - 267 000 held) and the journal says who confirmed it
+    done = owner(world).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "ошибка", "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    assert done.status_code == 200, done.text
+    led = account(world, m.id, D(2026, 11, 12))
+    assert (led.charged, led.debt, led.advance) == (444_000, 177_000, 0)
+    world.db.expire_all()
+    lines = world.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == world.org.id, OrgMoneyAudit.action == "debt_confirmed_after_correction").all()
+    assert [x.details["total"] for x in lines] == [177_000] and lines[0].details["what"].endswith("снята")
 
 
 def test_p15_4_the_personal_period_the_refund_of_800_000_is_refused(world, fixed_today):
