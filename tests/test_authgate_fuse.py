@@ -302,3 +302,62 @@ def test_a_quiet_server_writes_nothing(caplog):
         run(go())
         overload.STATS.flush()
     assert [r for r in caplog.records if "request fuse" in r.message] == []
+
+
+# ---- ALGO-72 А6: a burst of session refreshes against the fuse (a measure with a virtual clock; no change of the code) ---------------------------------------------------------------
+class VirtualLoop(asyncio.SelectorEventLoop):
+    """An event loop whose clock is the test's own: when nothing is ready it jumps to the next timer instead of waiting, so «3 seconds of waiting» take no time and the result is exact."""
+
+    def __init__(self):
+        super().__init__()
+        self._virtual_now = 0.0
+
+    def time(self):
+        return self._virtual_now
+
+    def _run_once(self):
+        if not self._ready and self._scheduled:
+            self._virtual_now = max(self._virtual_now, self._scheduled[0]._when)
+        super()._run_once()
+
+
+def run_virtual(coro):
+    loop = VirtualLoop()
+    try:
+        return loop.run_until_complete(coro), loop.time()
+    finally:
+        loop.close()
+
+
+REFRESH_SECONDS = 0.0056     # ONE real measure on PostgreSQL (ALGO-72, 14.12): the median of 120 refreshes of a session (claim + rotate + commit) through the whole application: 5.6 ms (5.4-5.7 in three runs of 40)
+PLACES, WAIT = 16, 3.0       # config.py: http_concurrency_limit, http_queue_wait_seconds
+
+
+def test_a_burst_of_150_refreshes_is_all_served_never_more_than_16_in_work():
+    """150 «at once» (a school opens in the morning), the real time of one refresh: 150 / 16 = 9.375 -> 10 turns, the last ends at 10 * 5.6 ms = 56 ms, far inside the 3 s of waiting: no 503."""
+    inner = Probe(delay=REFRESH_SECONDS)
+    fuse = fuse_of(inner, PLACES, WAIT)
+
+    async def go():
+        return await asyncio.gather(*[call(fuse, path="/api/v1/auth/refresh") for _ in range(150)])
+
+    results, ended = run_virtual(go())
+    assert [r[0] for r in results] == [200] * 150
+    assert inner.max_inside == PLACES and inner.entered == 150
+    assert ended == pytest.approx(10 * REFRESH_SECONDS, abs=1e-9)
+
+
+def test_the_border_a_refresh_that_takes_so_long_that_150_do_not_fit_in_3_seconds_gives_exactly_the_counted_number_of_503():
+    """By hand: t = 0.4 s, L = 16, W = 3 s. The places go at 0, 0.4, 0.8 ... 2.8 s (8 turns; the 9th would be at 3.2 s > 3 s): 8 * 16 = 128 served, 150 - 128 = 22 get 503 after exactly 3 s.
+    The formula: served = L * (floor(W / t) + 1) = 16 * (7 + 1) = 128; the border of «all served» is N * t / L > W (150 * 0.4 / 16 = 3.75 > 3)."""
+    inner = Probe(delay=0.4)
+    fuse = fuse_of(inner, PLACES, WAIT)
+
+    async def go():
+        return await asyncio.gather(*[call(fuse, path="/api/v1/auth/refresh") for _ in range(150)])
+
+    results, ended = run_virtual(go())
+    statuses = [r[0] for r in results]
+    assert statuses.count(200) == 128 and statuses.count(503) == 22 and inner.entered == 128
+    assert inner.max_inside == PLACES
+    assert ended == pytest.approx(3.2, abs=1e-6)                    # the last turn works until 3.2 s; the refused ones were answered at 3.0 s
