@@ -701,18 +701,28 @@ ISSUE_QUESTIONS_INVALID = "QUESTIONS_INVALID"      # an answer whose key is not 
 ISSUE_QUESTIONS_CHANGED = "QUESTIONS_CHANGED"      # another ``plan_token`` (the file or the centre changed since the preview) or no token: nothing written, the current list is in the answer
 
 
-class ReviewAnswer(BaseModel):
-    """An answer of the person to ONE row of the list (SPEC 30, 34.5).  ``who``: ``student:<id>`` / ``row:<n>`` / ``new`` (a key of ``options``); ``second_group``: ``add:<student id>`` / ``skip`` (a key of ``second.options``)."""
+class ReviewAnswerIn(BaseModel):
+    """An answer of the person to ONE row of the list, as it is SENT (SPEC 30, 34.5, 61.1, 62.1).  ``who``: ``student:<id>`` / ``row:<n>`` / ``new`` (a key of ``options``); ``second_group``: ``add:<student id>`` / ``skip`` (a key
+    of ``second.options``); ``key``: the ``row_key`` of the row from the answer of the server the person answered on - REQUIRED (no ``key`` is 422): the server counts an answer only for the version of the row it was given on."""
 
     who: Optional[str] = None
     second_group: Optional[str] = None
+    key: str
+
+
+class ReviewAnswerOut(BaseModel):
+    """A READY answer the server puts into the maps of ``situations[].actions[].answers`` (SPEC 62.3): the same fields, ``key`` = the ``row_key`` of that row in THIS answer; the screen sends it back as it is."""
+
+    who: Optional[str] = None
+    second_group: Optional[str] = None
+    key: str
 
 
 class ImportDecisions(BaseModel):
-    """The form field ``decisions`` of the preview and the write: JSON next to the file.  ``answers``: the number of the row of the file (as text) -> its answer.  Answers to rows that are not in the list are ignored."""
+    """The form field ``decisions`` of the preview and the write: JSON next to the file.  ``answers``: the number of the row of the file (as text) -> its answer.  An answer of a row that is not a student row of the file is ``QUESTIONS_INVALID``; an answer whose ``key`` is not the present ``row_key`` of its row is stale (SPEC 62.1)."""
 
     plan_token: str = ""
-    answers: Dict[str, ReviewAnswer] = Field(default_factory=dict)
+    answers: Dict[str, ReviewAnswerIn] = Field(default_factory=dict)
 
 
 class ReviewSimilar(BaseModel):
@@ -770,7 +780,7 @@ class SituationAction(BaseModel):
     label: str      # «Это они» / «Новые ученики» / «Не добавлять никого» / «Добавить всех 18»
     scope_text: str      # short, no brackets: «Для всех 3:» / «Для 2 из 3:»
     result_text: str = ""      # the line of the result after the mass answer (shown instead of the buttons, «Отменить» beside it): «Добавим 3 новых учеников»
-    answers: Dict[str, ReviewAnswer]      # the number of the row (as text) -> the answer
+    answers: Dict[str, ReviewAnswerOut]      # the number of the row (as text) -> the answer (with the ``key`` of that row)
 
 
 class Situation(BaseModel):
@@ -791,6 +801,7 @@ class ImportPreviewResponseB(ImportReviewMixin, ImportPreviewResponse):
     counts: ImportCountsB
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
+    dropped_rows: List[int] = Field(default_factory=list)      # SPEC 62.1: the rows whose answer is stale (its ``key`` is not the present ``row_key``) - the preview did NOT count those answers; sorted
     import_running: bool = False      # SPEC 51.2 (б): a write of THIS centre is going on right now - the picture of the preview is half of the truth; the screen says «Запись ещё идёт. Подождите и проверьте файл ещё раз»
 
 
@@ -799,6 +810,13 @@ class ImportCommitResponseB(ImportReviewMixin, ImportCommitResponse):
     issues: List[ImportIssueB]
     skipped: List[ImportSkipped] = Field(default_factory=list)
     created_groups: List[CreatedGroup] = Field(default_factory=list)
+    changed_rows: List[int] = Field(default_factory=list)      # SPEC 62.1: with ``QUESTIONS_CHANGED`` - the rows whose answer is stale (nothing was written); empty when only the token differs; sorted
+
+
+class ImportLimitsResponse(BaseModel):
+    """``GET /org/import/limits`` (SPEC 62.6): what the window says BEFORE a file is chosen."""
+
+    max_rows: int      # data rows per sheet (``import_limits.MAX_IMPORT_ROWS``)
 
 
 # ----------------------------------------------------------------------------------------- 4.8 students

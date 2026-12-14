@@ -51,6 +51,7 @@ from .ops_schemas import (
     GroupResponseB,
     ImportCommitResponseB,
     ImportDecisions,
+    ImportLimitsResponse,
     ImportPreviewResponseB,
     InvitationOut,
     InvitationSentOut,
@@ -1392,6 +1393,12 @@ def download_import_template(user: dict = Depends(require_org_admin)):
         media_type=_XLSX_MIME,
         headers=xlsx_style.attachment_headers(import_service.TEMPLATE_FILE_NAME),
     )
+
+
+@router.get("/org/import/limits", response_model=ImportLimitsResponse)
+def import_limits_info(user: dict = Depends(require_org_admin)):
+    """Пределы импорта, которые окно называет ДО выбора файла (SPEC 62.6): строк данных на лист. Право — как у предпросмотра."""
+    return ImportLimitsResponse(max_rows=import_limits.MAX_IMPORT_ROWS)
 
 
 def _openings_open_to(user: dict, db: Session) -> bool:

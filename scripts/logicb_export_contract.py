@@ -60,6 +60,7 @@ OPERATIONS = [
     ("get", "/invite/{code}"),
     ("post", "/invite/accept"),
     # import (O9)
+    ("get", "/org/import/limits"),
     ("post", "/org/import/preview"),
     ("post", "/org/import/commit"),
     # students (O12, O15)

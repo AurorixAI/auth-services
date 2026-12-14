@@ -14,6 +14,7 @@
     "teachers_existing": 0,
     "teachers_new": 0
   },
+  "dropped_rows": [],
   "groups_preview": [],
   "import_running": false,
   "issues": [
@@ -312,6 +313,7 @@
         {
           "answers": {
             "2": {
+              "key": "343d79c4352229c01ecf",
               "second_group": null,
               "who": "student:0a83b8bc-6b91-531f-8231-d9e2a7ab059e"
             }
@@ -323,10 +325,12 @@
         {
           "answers": {
             "2": {
+              "key": "343d79c4352229c01ecf",
               "second_group": null,
               "who": "new"
             },
             "3": {
+              "key": "e9d80beb0d9418ca806c",
               "second_group": null,
               "who": "new"
             }
@@ -346,6 +350,7 @@
         {
           "answers": {
             "7": {
+              "key": "281c6c1c3c9fd477872a",
               "second_group": null,
               "who": "row:6"
             }
@@ -357,6 +362,7 @@
         {
           "answers": {
             "7": {
+              "key": "281c6c1c3c9fd477872a",
               "second_group": null,
               "who": "new"
             }
@@ -376,10 +382,12 @@
         {
           "answers": {
             "4": {
+              "key": "1e664ca43b07480f0f6e",
               "second_group": "skip",
               "who": null
             },
             "5": {
+              "key": "5031b6bc8e29d061ff4f",
               "second_group": "skip",
               "who": null
             }
@@ -391,10 +399,12 @@
         {
           "answers": {
             "4": {
+              "key": "1e664ca43b07480f0f6e",
               "second_group": "add:4b6d123c-2761-5ef0-9907-1304600f860a",
               "who": null
             },
             "5": {
+              "key": "5031b6bc8e29d061ff4f",
               "second_group": "add:5c0fc152-85b8-5ff3-a704-7123d3095614",
               "who": null
             }

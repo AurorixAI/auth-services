@@ -1976,6 +1976,13 @@
       },
       "ImportCommitResponseB": {
         "properties": {
+          "changed_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Changed Rows",
+            "type": "array"
+          },
           "counts": {
             "$ref": "#/components/schemas/ImportCountsB"
           },
@@ -2162,10 +2169,31 @@
         "title": "ImportIssueB",
         "type": "object"
       },
+      "ImportLimitsResponse": {
+        "description": "``GET /org/import/limits`` (SPEC 62.6): what the window says BEFORE a file is chosen.",
+        "properties": {
+          "max_rows": {
+            "title": "Max Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_rows"
+        ],
+        "title": "ImportLimitsResponse",
+        "type": "object"
+      },
       "ImportPreviewResponseB": {
         "properties": {
           "counts": {
             "$ref": "#/components/schemas/ImportCountsB"
+          },
+          "dropped_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Dropped Rows",
+            "type": "array"
           },
           "groups_preview": {
             "default": [],
@@ -4037,9 +4065,13 @@
         "title": "RestoreMemberOut",
         "type": "object"
       },
-      "ReviewAnswer": {
-        "description": "An answer of the person to ONE row of the list (SPEC 30, 34.5).  ``who``: ``student:<id>`` / ``row:<n>`` / ``new`` (a key of ``options``); ``second_group``: ``add:<student id>`` / ``skip`` (a key of ``second.options``).",
+      "ReviewAnswerOut": {
+        "description": "A READY answer the server puts into the maps of ``situations[].actions[].answers`` (SPEC 62.3): the same fields, ``key`` = the ``row_key`` of that row in THIS answer; the screen sends it back as it is.",
         "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
           "second_group": {
             "anyOf": [
               {
@@ -4063,7 +4095,10 @@
             "title": "Who"
           }
         },
-        "title": "ReviewAnswer",
+        "required": [
+          "key"
+        ],
+        "title": "ReviewAnswerOut",
         "type": "object"
       },
       "ReviewOption": {
@@ -5081,7 +5116,7 @@
         "properties": {
           "answers": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/ReviewAnswer"
+              "$ref": "#/components/schemas/ReviewAnswerOut"
             },
             "title": "Answers",
             "type": "object"
@@ -6936,6 +6971,32 @@
           }
         ],
         "summary": "Import Commit",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/org/import/limits": {
+      "get": {
+        "description": "Пределы импорта, которые окно называет ДО выбора файла (SPEC 62.6): строк данных на лист. Право — как у предпросмотра.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportLimitsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Limits Info",
         "tags": [
           "Authentication"
         ]

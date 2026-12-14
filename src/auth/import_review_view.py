@@ -11,7 +11,7 @@ from . import import_review_texts as rt
 from .business_clock import utc_to_business_wall
 from .import_review_texts import show_phone, student_name
 from .models import Student
-from .ops_schemas import ReviewAnswer, ReviewOption, ReviewRow, ReviewSecond, ReviewSecondOption, ReviewSimilar, Situation, SituationAction
+from .ops_schemas import ReviewAnswerOut, ReviewOption, ReviewRow, ReviewSecond, ReviewSecondOption, ReviewSimilar, Situation, SituationAction
 
 if TYPE_CHECKING:
     from .import_people import Resolver, Row
@@ -193,19 +193,19 @@ class ReviewView:
                 if ones:
                     actions.append(SituationAction(label="Это они" if key == "similar" else "Это одни и те же", scope_text=rt.scope_some(len(ones), n),
                                                    result_text=rt.result_same_students(len(ones)) if key == "similar" else rt.result_same_rows(len(ones)),
-                                                   answers={str(r.row): ReviewAnswer(who=one[r.row][0]) for r in ones}))
-                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswer(who="new") for r in rows}))
+                                                   answers={str(r.row): ReviewAnswerOut(who=one[r.row][0], key=r.row_key) for r in ones}))
+                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswerOut(who="new", key=r.row_key) for r in rows}))
                 asked = [r for r in rows if r.chosen is not None and r.chosen.startswith("student:") and r.second is not None and r.second.chosen is None]      # 41.2: «Это он» is the answer, the consent of the second group is not
                 if asked:
                     k = len(asked)
                     actions.append(SituationAction(label=f"Добавить всех {k}", scope_text=rt.scope_chosen(k), result_text=rt.result_add_all(k),
-                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group=r.second.options[0].key) for r in asked}))
+                                                   answers={str(r.row): ReviewAnswerOut(who=r.chosen, second_group=r.second.options[0].key, key=r.row_key) for r in asked}))
                     actions.append(SituationAction(label="Не добавлять никого", scope_text=rt.scope_chosen(k), result_text=rt.result_add_none(k),
-                                                   answers={str(r.row): ReviewAnswer(who=r.chosen, second_group="skip") for r in asked}))
+                                                   answers={str(r.row): ReviewAnswerOut(who=r.chosen, second_group="skip", key=r.row_key) for r in asked}))
             elif key == "second_group":
                 note = rt.note_second(any(len(cards[r.row][1]["others"]) >= 2 for r in rows))
-                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswer(second_group="skip") for r in rows}),
-                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n), answers={str(r.row): ReviewAnswer(second_group=r.second.options[0].key) for r in rows})]
+                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswerOut(second_group="skip", key=r.row_key) for r in rows}),
+                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n), answers={str(r.row): ReviewAnswerOut(second_group=r.second.options[0].key, key=r.row_key) for r in rows})]
             else:
                 note = rt.NOTE_ALREADY
             title = rt.sit_already(n) if key == "already_here" else rows[0].situation_title

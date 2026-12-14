@@ -14,6 +14,7 @@
     "teachers_existing": 0,
     "teachers_new": 0
   },
+  "dropped_rows": [],
   "groups_preview": [],
   "import_running": false,
   "issues": [
@@ -108,6 +109,7 @@
         {
           "answers": {
             "3": {
+              "key": "2a1f9132222b7dfb9a31",
               "second_group": null,
               "who": "student:619b8a09-ba3b-5ea1-9941-5ced5ac2b3c9"
             }
@@ -119,6 +121,7 @@
         {
           "answers": {
             "3": {
+              "key": "2a1f9132222b7dfb9a31",
               "second_group": null,
               "who": "new"
             }

@@ -14,6 +14,7 @@
     "teachers_existing": 0,
     "teachers_new": 0
   },
+  "dropped_rows": [],
   "groups_preview": [],
   "import_running": false,
   "issues": [
@@ -225,6 +226,7 @@
         {
           "answers": {
             "2": {
+              "key": "f8e57bc1caa5c6482a1d",
               "second_group": null,
               "who": "student:e3452c92-dd81-5f1b-abfd-40e4a6a6b886"
             }
@@ -236,10 +238,12 @@
         {
           "answers": {
             "2": {
+              "key": "f8e57bc1caa5c6482a1d",
               "second_group": null,
               "who": "new"
             },
             "3": {
+              "key": "585a3246a9f7647f4aed",
               "second_group": null,
               "who": "new"
             }
@@ -259,6 +263,7 @@
         {
           "answers": {
             "7": {
+              "key": "3e3c9064e61714811dac",
               "second_group": null,
               "who": "row:6"
             }
@@ -270,6 +275,7 @@
         {
           "answers": {
             "7": {
+              "key": "3e3c9064e61714811dac",
               "second_group": null,
               "who": "new"
             }

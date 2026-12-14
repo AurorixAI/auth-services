@@ -29,7 +29,7 @@ from .import_review_view import ReviewView
 from .import_service import SHEET_STUDENTS
 from .models import Group, Student
 from .name_keys import name_key, name_key_strict, phone_key, similar
-from .ops_schemas import ImportDecisions, ReviewAnswer, ReviewRow, Situation
+from .ops_schemas import ImportDecisions, ReviewAnswerIn, ReviewRow, Situation
 
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
 OTHER_PERSON_ACTION = "import_other_student"
@@ -94,7 +94,7 @@ class Resolver:
         self.occupancy, self.busy = occupancy, busy      # the seats taken by group, the groups with an open lesson (read once for the whole file)
         self.c = Centre(db, org_id, live_of, today)      # the students of the centre: keys, living groups, history
         self.file_hash, self.today, self.money_mode = file_hash, today, money_mode      # 51.4: the right to enter money (read / closed / none) is in the token: the plan reads the cells of the opening only with it
-        self.answers: Dict[str, ReviewAnswer] = dict(decisions.answers) if decisions else {}
+        self.answers: Dict[str, ReviewAnswerIn] = dict(decisions.answers) if decisions else {}
         self.out = Resolved()
         self.rows = [self._row(item) for item in rows]
         self.by_no = {st.row: st for st in self.rows}

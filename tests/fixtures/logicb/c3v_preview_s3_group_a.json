@@ -14,6 +14,7 @@
     "teachers_existing": 0,
     "teachers_new": 0
   },
+  "dropped_rows": [],
   "groups_preview": [],
   "import_running": false,
   "issues": [
@@ -304,6 +305,7 @@
         {
           "answers": {
             "2": {
+              "key": "5f4a24daa6fb362661dd",
               "second_group": null,
               "who": "student:48536206-1ffb-5ddd-9698-06070ed90678"
             }
@@ -315,10 +317,12 @@
         {
           "answers": {
             "2": {
+              "key": "5f4a24daa6fb362661dd",
               "second_group": null,
               "who": "new"
             },
             "3": {
+              "key": "923c06c33acf0d10c457",
               "second_group": null,
               "who": "new"
             }
@@ -330,6 +334,7 @@
         {
           "answers": {
             "2": {
+              "key": "5f4a24daa6fb362661dd",
               "second_group": "add:48536206-1ffb-5ddd-9698-06070ed90678",
               "who": "student:48536206-1ffb-5ddd-9698-06070ed90678"
             }
@@ -341,6 +346,7 @@
         {
           "answers": {
             "2": {
+              "key": "5f4a24daa6fb362661dd",
               "second_group": "skip",
               "who": "student:48536206-1ffb-5ddd-9698-06070ed90678"
             }
@@ -360,6 +366,7 @@
         {
           "answers": {
             "7": {
+              "key": "ed6209957da6150ac4d9",
               "second_group": null,
               "who": "row:6"
             }
@@ -371,6 +378,7 @@
         {
           "answers": {
             "7": {
+              "key": "ed6209957da6150ac4d9",
               "second_group": null,
               "who": "new"
             }
@@ -390,10 +398,12 @@
         {
           "answers": {
             "4": {
+              "key": "bdf75241a112b3bb2a07",
               "second_group": "skip",
               "who": null
             },
             "5": {
+              "key": "87bc80385289282213d2",
               "second_group": "skip",
               "who": null
             }
@@ -405,10 +415,12 @@
         {
           "answers": {
             "4": {
+              "key": "bdf75241a112b3bb2a07",
               "second_group": "add:1d15fd5e-1ded-5378-935b-95c5af0062fb",
               "who": null
             },
             "5": {
+              "key": "87bc80385289282213d2",
               "second_group": "add:02b635e2-92bd-55a4-9a24-ee61b1b1d55c",
               "who": null
             }

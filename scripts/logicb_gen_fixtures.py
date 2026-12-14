@@ -135,8 +135,14 @@ def put(name: str, model: str, content: Any) -> None:
     if model in IMPORT_MODELS:
         content = {**QUESTIONS_DEFAULT, **content}
         content["review"] = [{"row_key": f"{int(e['row']):020x}", **e} for e in content["review"]]      # 51.1: the fingerprint of the classification of a row (the real one is a hash; the hand-written samples carry a fixed one)
+        for sit in content["situations"]:      # 62.3: a ready answer carries the ``row_key`` of its row
+            for act in sit["actions"]:
+                for row, ans in act["answers"].items():
+                    ans.setdefault("key", f"{int(row):020x}")
         if model == "ImportPreviewResponseB":
-            content = {"import_running": False, **content}      # 51.2 (б)
+            content = {"import_running": False, "dropped_rows": [], **content}      # 51.2 (б); 62.1
+        else:
+            content = {"changed_rows": [], **content}      # 62.1
     FILES[name] = content
     MODEL[name] = model
 
