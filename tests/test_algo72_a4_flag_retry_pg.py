@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError
 
 from src.auth import days_off
 from src.auth.days_off import DaysOffService
+from src.auth.service import AuthService
 from src.models.auth import OrgDayOff
 from tests.b2_helpers import API, clock, needs_pg, pg_session  # noqa: F401  (fixtures)
 from tests.ops_helpers import client, new_group, new_slot
@@ -103,3 +104,20 @@ def test_the_pause_between_the_tries_is_between_a_fifth_and_a_half_of_a_second()
     finally:
         real_time.sleep = original
     assert len(seen) == 50 and all(0.2 <= s <= 0.5 for s in seen)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("something else"), ValueError("not a database failure")], ids=["RuntimeError", "ValueError"])
+def test_any_other_error_than_a_lost_connection_is_not_retried_and_goes_the_old_way(w, monkeypatch, error):
+    """ALGO-72 А4 (remark of the lead): only ``OperationalError`` is retried.  Any other error of the write goes up AT ONCE as before - one call, no pause, no rollback-and-retry, and no ERROR line of «not written» (it is not
+    a refused database); the mark is not written."""
+    calls = {"n": 0, "pauses": 0}
+
+    def broken(service, day_off_id, value):
+        calls["n"] += 1
+        raise error
+
+    monkeypatch.setattr(DaysOffService, "_write_incomplete", broken)
+    monkeypatch.setattr(days_off, "_flag_pause", lambda: calls.__setitem__("pauses", calls["pauses"] + 1))
+    with pytest.raises(type(error)):
+        DaysOffService(AuthService(w.db))._set_incomplete(UUID(int=1), True)
+    assert calls == {"n": 1, "pauses": 0}
