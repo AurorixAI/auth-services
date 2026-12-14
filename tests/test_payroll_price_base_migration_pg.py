@@ -1,5 +1,5 @@
-"""Revision ``pp1a2b3c4d5e`` (ALGO-64): ``payroll_sheets.price_base`` (``student`` | ``group``, NOT NULL, default ``student``, CHECK); up, down and up again; no money table is written; the rule values of the settings and their lines of the
-journal go with the downgrade, the basis of the payroll stays."""
+"""Revision ``pp1a2b3c4d5e`` (ALGO-64): ``payroll_sheets.price_base`` (``student`` | ``group``, NOT NULL, default ``student``, CHECK); up, down and up again; no money table is written; the rule values of the settings go with the downgrade, their lines of the
+journal STAY (ALGO-72 А2), the basis of the payroll stays."""
 import pytest
 from alembic import command
 from sqlalchemy import inspect, text
@@ -44,9 +44,13 @@ def test_up_down_up_the_column_the_check_and_the_rule_values(engine):
     with engine.connect() as c:
         settings = c.execute(text(f"SELECT settings FROM organizations WHERE id = '{ORG}'")).scalar()
         keys = [r[0] for r in c.execute(text(f"SELECT details ->> 'key' FROM org_money_audit WHERE org_id = '{ORG}'"))]
-    assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"] and keys == ["payroll_basis"]
+    assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"]
+    assert sorted(keys) == ["payroll_basis", "payroll_price_base"]                      # the journal of the choice is not erased by the rollback
     command.upgrade(cfg, "head")
     assert version(engine) == REVISION and check_exists(engine)
+    with engine.connect() as c:
+        again = sorted(r[0] for r in c.execute(text(f"SELECT details ->> 'key' FROM org_money_audit WHERE org_id = '{ORG}'")))
+    assert again == ["payroll_basis", "payroll_price_base"]                              # and the second roll-up does not duplicate it
     command.upgrade(cfg, "head")                                                       # repeating is harmless
     command.stamp(cfg, BEFORE)
     command.upgrade(cfg, "head")                                                       # the revision runs again over the column that is there
