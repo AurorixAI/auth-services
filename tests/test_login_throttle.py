@@ -1066,7 +1066,19 @@ def test_with_redis_down_the_limits_still_hold_in_process_and_the_outage_is_logg
     other = [post_login(client, f"u{i}@x.kz", ip="198.51.100.9").status_code for i in range(31)]
     assert other == [401] * 30 + [429]  # the address limit as well
     outage = [r for r in caplog.records if "Redis unavailable" in r.getMessage()]
-    assert len(outage) == 1  # one line per outage, not one per request
+    assert len(outage) == 1 and outage[0].levelno == logging.ERROR  # one line per outage, not one per request; ERROR: ALGO-68 puts its alert rule on it (ALGO-72 А5)
+
+
+def test_redis_back_and_down_again_is_a_second_error_line_a_request_inside_the_outage_is_not(monkeypatch, clock, caplog):
+    caplog.set_level(logging.WARNING)
+    redis_client.reset_for_tests()
+    redis_client.mark_down(ConnectionError("first"))
+    redis_client.mark_down(ConnectionError("same outage"))                        # inside the pause: no new line
+    redis_client.mark_down(ConnectionError("same outage, again"))
+    assert [r.levelno for r in caplog.records if "Redis unavailable" in r.getMessage()] == [logging.ERROR]
+    clock.advance(redis_client.RETRY_AFTER_FAILURE_SECONDS + 1)                   # the pause is over: Redis is tried again
+    redis_client.mark_down(ConnectionError("down again"))
+    assert [r.levelno for r in caplog.records if "Redis unavailable" in r.getMessage()] == [logging.ERROR, logging.ERROR]
 
 
 def test_the_redis_client_is_retried_after_the_pause_not_on_every_request(monkeypatch, clock):
