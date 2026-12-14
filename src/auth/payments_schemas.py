@@ -418,7 +418,7 @@ class MembershipPaymentRow(UnpaidFields):
     price_missing: bool = False
     lessons_unpaid: int = 0
     refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число")
-    # ALGO-72 В2: the words of the server at «Можно вернуть» when advance > 0 and refundable = 0 («Период уже идёт: пауза только сдвинула первый день. Вернуть нечего.»); null = no words (the numbers speak)
+    # ALGO-72 В2: the words of the server at «Можно вернуть» when advance > 0 and refundable = 0 («Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком.»); null = no words (the numbers speak)
     refundable_text: Optional[str] = None
     writeoff_allowed: bool = False
     # LOGIC-A.  ``paused``: today lies inside a live pause (status ``paused``); ``opening``: the live "opening balance" of

@@ -5,7 +5,7 @@ November 2026 (1.11 is a Sunday): Mon 2 9 16 23 30, Wed 4 11 18 25 = 9 lessons; 
 = 800 000 x 5 / 9 = 444 444 -> 444 000.
 
 П15-1  pause 12.11 - 12.11 (no lesson lost, the sum stays 444 000): the period has not begun on 12.11 -> advance 444 000, ``refundable`` 0 (the floor), a refund of 444 000 is refused, the window gets the words
-       «Период уже идёт: пауза только сдвинула первый день. Вернуть нечего.»; 13.11: the period began, charged 444 000 = the payment, debt 0 (nothing was handed out).
+       «Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком.»; 13.11: the period began, charged 444 000 = the payment, debt 0 (nothing was handed out).
 П15-3  pause 12.11 - 20.11 (the lessons 16, 18 inside): billable 21 - 30.11, the lessons 23, 25, 30 = 3 of 9 = 266 667 -> 267 000; refundable 444 000 - 267 000 = 177 000: 177 000 goes, 178 000 is refused with the number 177 000;
        after it the account holds 267 000 = the sum of the period: refundable 0; 21.11 charged 267 000, debt 0.
 П15-4  the personal period 800 000 paid 12.11, the pause 12.11: advance 800 000, refundable 0, the refund of 800 000 is refused; 13.11: debt 0.
@@ -25,7 +25,7 @@ from tests.pay_due_helpers import status_page
 pytestmark = needs_pg
 D = date
 MON_WED = [slot("mon", 1, "2026-10-01"), slot("wed", 3, "2026-10-01")]
-WORDS = "Период уже идёт: пауза только сдвинула первый день. Вернуть нечего."
+WORDS = "Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком."
 PART_WORDS = "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день."
 
 

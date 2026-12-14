@@ -31,7 +31,7 @@ def money(amount: int) -> str:
 
 
 # ALGO-72 Б2 В2: the words at «Можно вернуть» when there is an advance and nothing of it can be given back: the period is already running (the NOMINAL first day has come), a pause only moved its first billable day
-REFUNDABLE_NOTHING_PAUSE = "Период уже идёт: пауза только сдвинула первый день. Вернуть нечего."
+REFUNDABLE_NOTHING_PAUSE = "Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком."
 
 
 # ALGO-72 Б3-4: part of the advance is the pay of a period that is already running (a pause only moved its first day), part can go back: (the sum «Можно вернуть» stands in the row above, not repeated in the words)
