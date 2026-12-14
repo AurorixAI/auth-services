@@ -23,6 +23,7 @@ from datetime import date
 from typing import Any, Callable, ContextManager, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, Organization, StudentGroup, StudentRefund
@@ -52,18 +53,24 @@ def codes(values: Iterable[Any]) -> List[UUID]:
     return out
 
 
-def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld], *, debt_back: bool = False) -> List[ri.IssuedLine]:
+def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld], *, debt_back: bool = False, confirmed: Optional[Mapping[str, Mapping[str, int]]] = None) -> List[ri.IssuedLine]:
     """The money handed out that stands above «можно вернуть» in ``now`` and did not (or stood less) in ``was``: per membership the outflows whose excess GREW (a refund; a transfer carries less), in the order they
     were made; the debt of a membership is never above the growth of its own debt (a transfer: of the debt of the account the money went to).  A membership with no outflow costs nothing (no ledger run).
     ``debt_back`` (ALGO-72 В5, the cancellation of a forgiveness): a forgiveness is not in the world of the day a refund was made, so the excess of an outflow does NOT grow when the forgiveness comes back - the DEBT does: the whole excess
-    that stands now is what the returned debt can lie on (the sum of the lines is still never above the growth of the debt)."""
+    that stands now is what the returned debt can lie on, LESS what was already confirmed and still stood before the action (``confirmed``: ``{membership: {line|outflow: the part that stands}}``, ALGO-72 Б3-2 - the forgiveness
+    of a part left it untouched, so its cancellation asks nothing about it); the sum of the lines is still never above the growth of the debt."""
     out: List[ri.IssuedLine] = []
     left_of_dest: Dict[str, int] = {}
     for mid, after in now.items():
         before = was.get(mid)
         if before is None or not after.inp.outflows:
             continue
-        had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows and not debt_back else {}
+        if debt_back:
+            had = {}
+            for key, part in (confirmed or {}).get(mid, {}).items():
+                had[key.split("|", 1)[1]] = had.get(key.split("|", 1)[1], 0) + part
+        else:
+            had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows else {}
         grown = [bl.OverLimit(x.outflow, x.over - had.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.over - had.get(x.outflow.id, 0) > 0]
         for line, part in ri._allot(grown, max(0, after.debt - before.debt)):
             out.append(ri.IssuedLine(mid, mid, before.student_id, line.outflow, part))
@@ -78,6 +85,16 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
                 out.append(ri.IssuedLine(mid, dest, before.student_id, line.outflow, part))
                 left_of_dest[dest] -= part
     return out
+
+
+def over_growth(before: bl.LedgerInput, after: bl.LedgerInput) -> int:
+    """ALGO-72 Б3-1: by how much the excess of the money handed out over «можно вернуть» (``bl.outflows_over_limit``, the floor of a pause included) GREW between two worlds of ONE membership: per outflow, what stands above the
+    limit now minus what stood before (an outflow whose excess fell is not subtracted from another).  The measure of a pause written after a refund - never the growth of the charge or of the debt «today» (a period that has not begun
+    yet has none).  A membership with no outflow costs nothing (no ledger run)."""
+    if not after.outflows:
+        return 0
+    had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before)} if before.outflows else {}
+    return sum(max(0, x.over - had.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after))
 
 
 class IssuedWatch:
@@ -154,7 +171,7 @@ class IssuedWatch:
     def measure(self) -> Optional[Dict[str, Any]]:
         """AFTER the action (flushed, not committed): the world again, the block of what the action leaves above «можно вернуть» (``None`` when nothing)."""
         self.now = ri.worlds_of(self.db, self.org_id, [UUID(m) for m in self.was], transfers=True)
-        self.lines = grown_lines(self.was, self.now, debt_back=self.debt_back)
+        self.lines = grown_lines(self.was, self.now, debt_back=self.debt_back, confirmed=self._standing_before)
         self.measured = True
         self.block = ri.issued_block(self.db, self.lines)
         return self.block
@@ -217,9 +234,43 @@ class IssuedWatch:
                        "actorRole": self.actor_role, **({"mark": {"lessonId": self.mark.get("lessonId"), "lessonDate": self.mark.get("lessonDate"), "before": (self.mark.get("before") or {}).get(rows[0]["studentId"]),
                                                                   "after": (self.mark.get("after") or {}).get(rows[0]["studentId"])}} if self.record_only else {}),
                        "students": [{"studentId": r["studentId"], "membershipId": member, "sourceMembershipId": r["sourceMembershipId"], "outflowId": r["outflowId"], "kind": r["kind"], "date": r["date"],
-                                     "amount": r["amount"], "debt": r["debt"]} for r in rows]}
+                                     "amount": r["amount"], "debt": part, **origin} for r in rows for part, origin in self._again(member, r)]}
             self.db.add(OrgMoneyAudit(org_id=UUID(str(self.org_id)), actor_id=UUID(str(self.actor_id)) if self.actor_id else None, action=DEBT_AFTER_MARK if self.record_only else DEBT_CONFIRMED,
                                       occurred_at=bc.utc_now(), details=details))
+
+    def _again(self, member: str, row: Mapping[str, Any]) -> List[Tuple[int, Dict[str, str]]]:
+        """ALGO-72 Б3-2: the sums of one row of the block with the origin of each: for the cancellation of a forgiveness the part that was confirmed BEFORE and was taken back by the forgiveness (the lines ``debt_confirmed_undone``
+        of this membership and outflow, the oldest first, less what a later line already took over: ``returnOf``) comes back under the day of its first confirmation (``since``); the rest is a new confirmation of today.  Other actions: the whole row, no origin."""
+        debt = int(row["debt"])
+        if not self.debt_back:
+            return [(debt, {})]
+        outflow = row["outflowId"]
+        rows = (self.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == UUID(str(self.org_id)), OrgMoneyAudit.action.in_((DEBT_CONFIRMED_UNDONE, *ri.DEBT_LINES)),
+                                                      or_(OrgMoneyAudit.details["membershipId"].astext == member, OrgMoneyAudit.details["debts"].contains([{"membershipId": member}])))
+                .order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all())
+        undone: Dict[str, int] = {}
+        given: Dict[str, int] = {}
+        day_of: Dict[str, str] = {}
+        for entry in rows:
+            d = entry.details or {}
+            if entry.action == DEBT_CONFIRMED_UNDONE:
+                if str(d.get("outflowId")) == outflow:
+                    undone[str(d.get("of"))] = undone.get(str(d.get("of")), 0) + int(d.get("debt") or 0)
+                continue
+            for st in d.get("students", []):
+                if st.get("membershipId") == member and st.get("outflowId") == outflow:
+                    day_of[str(entry.id)] = str(st.get("since") or bc.utc_to_business_date(entry.occurred_at).isoformat())
+                    if st.get("returnOf"):
+                        given[str(st["returnOf"])] = given.get(str(st["returnOf"]), 0) + int(st["debt"])
+        out: List[Tuple[int, Dict[str, str]]] = []
+        for of in sorted((o for o in undone if o in day_of), key=lambda o: (day_of[o], o)):
+            take = min(debt, undone[of] - given.get(of, 0))
+            if take > 0:
+                out.append((take, {"since": day_of[of], "returnOf": of}))
+                debt -= take
+        if debt > 0:
+            out.append((debt, {}))
+        return out
 
     def _standing(self, worlds: Mapping[str, ri.MoneyWorld]) -> Dict[str, Dict[str, int]]:
         """``{membership: {line id: the part of it that still stands}}`` of the confirmed debts of the memberships of ``worlds`` (the one rule ``recalc_issued.standing``)."""

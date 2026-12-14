@@ -266,6 +266,7 @@ class ConfirmedLine:
     outflow_id: str
     debt: int
     lead: str = "Перерасчёт снят"          # how the statement names the line: the deduction taken away / a correction of the past / a mark of attendance
+    since: str = ""          # ALGO-72 Б3-2: the day (ISO) the debt was FIRST confirmed, when this line confirms it AGAIN (the cancellation of a forgiveness): the term of the debt runs from it, not from the day of this line
 
 
 LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки"}
@@ -301,21 +302,21 @@ def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> D
             if debt - back <= 0:
                 continue
             out.setdefault(st["membershipId"], []).append(ConfirmedLine(str(row.id), row.occurred_at, d.get("what") or "", d.get("groupId") or "", d.get("lessonId") or "", d.get("lessonDate") or "",
-                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], debt - back, LEADS.get(row.action, "Перерасчёт снят")))
+                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], debt - back, LEADS.get(row.action, "Перерасчёт снят"), str(st.get("since") or "")))
     return out
 
 
 def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]]:
     """LEDGER-FREEZE Б2: ``{debt membership: [(the business day of the line, the sum still confirmed)]}`` - what the term of a debt (``pay_due.classify``) counts from.  One line of the journal is one entry (the sums of its outflows
     added), the opposite lines are already taken off (``confirmed_lines``)."""
-    per_entry: Dict[Tuple[str, str], Tuple[date, int]] = {}
+    per_entry: Dict[Tuple[str, str, str], Tuple[date, int]] = {}
     for mid, lines in confirmed_lines(db, org_id).items():
         for line in lines:
-            key = (mid, line.entry_id)
-            day, total = per_entry.get(key, (bc.utc_to_business_date(line.occurred_at), 0))
+            key = (mid, line.entry_id, line.since)          # ALGO-72 Б3-2: a debt confirmed AGAIN keeps the day of its first confirmation
+            day, total = per_entry.get(key, (date.fromisoformat(line.since) if line.since else bc.utc_to_business_date(line.occurred_at), 0))
             per_entry[key] = (day, total + line.debt)
     out: Dict[str, List[Tuple[date, int]]] = {}
-    for (mid, _entry), value in per_entry.items():
+    for (mid, _entry, _since), value in per_entry.items():
         out.setdefault(mid, []).append(value)
     return out
 
