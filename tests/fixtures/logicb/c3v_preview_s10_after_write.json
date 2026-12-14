@@ -3,30 +3,23 @@
     "groups_existing": 0,
     "groups_new": 0,
     "openings": 0,
-    "students_enrolled": 1,
-    "students_existing": 1,
+    "students_enrolled": 0,
+    "students_existing": 2,
     "students_failed": 0,
-    "students_new": 1,
+    "students_new": 0,
     "students_pending": 0,
     "students_skipped": 0,
     "students_total": 2,
-    "students_unchanged": 1,
+    "students_unchanged": 2,
     "teachers_existing": 0,
     "teachers_new": 0
   },
-  "dropped_rows": [],
+  "dropped_rows": [
+    3
+  ],
   "groups_preview": [],
   "import_running": false,
-  "issues": [
-    {
-      "code": "GROUP_NO_PRICE",
-      "field": "Название",
-      "level": "warning",
-      "message": "8-В: у группы нет цены — оплата не считается, пока цена не задана",
-      "row": 0,
-      "sheet": "Группы"
-    }
-  ],
+  "issues": [],
   "ok": true,
   "plan_token": "99d9cb283fa8ae2de3e845da7ae79df2e702f819a09860f8d673403453046682",
   "review": [
@@ -71,13 +64,13 @@
         }
       ],
       "situation": "already_here",
-      "situation_title": "Уже в этой группе: 1 — повторно не добавляем",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
       "summary": "Иванов Иван · строка 2 — уже в группе, повторно не добавляем",
       "view": "compare"
     },
     {
-      "chosen": "new",
-      "chosen_by": "answer",
+      "chosen": "student:d535d775-ddad-536f-a99d-9202fd364d4a",
+      "chosen_by": "default",
       "file_line": "телефон не указан · 7 класс",
       "full_name": "Иванов Иван",
       "group": "8-В",
@@ -106,7 +99,7 @@
       ],
       "question": "Это он или новый ученик?",
       "required": false,
-      "result": "Создадим новую карточку. В группе будет два ученика с одинаковым именем; на экзамене они вводят свой ID ученика",
+      "result": "Уже в этой группе — повторно не добавляем",
       "row": 3,
       "row_key": "2f8be898fc964009c90f",
       "second": null,
@@ -124,39 +117,19 @@
           "text": "7‑Б · телефон не указан · 7 класс"
         }
       ],
-      "situation": "similar",
-      "situation_title": "Похожий ученик уже есть в центре",
-      "summary": "Иванов Иван · строка 3 — новый ученик",
+      "situation": "already_here",
+      "situation_title": "Уже в этой группе: 2 — повторно не добавляем",
+      "summary": "Иванов Иван · строка 3 — уже в группе, повторно не добавляем",
       "view": "compare"
     }
   ],
   "situations": [
     {
-      "actions": [
-        {
-          "answers": {
-            "3": {
-              "key": "2f8be898fc964009c90f",
-              "second_group": null,
-              "who": "new"
-            }
-          },
-          "label": "Новые ученики",
-          "result_text": "Добавим 1 нового ученика",
-          "scope_text": "Для всех 1:"
-        }
-      ],
-      "count": 1,
-      "key": "similar",
-      "note": "",
-      "title": "Похожий ученик уже есть в центре"
-    },
-    {
       "actions": [],
-      "count": 1,
+      "count": 2,
       "key": "already_here",
       "note": "Имя совпало, а телефон в файле или в карточке не указан (или в имени лишние слова при том же телефоне). Если это другой человек — выберите «Новый ученик»",
-      "title": "Уже в этой группе: 1 — повторно не добавляем"
+      "title": "Уже в этой группе: 2 — повторно не добавляем"
     }
   ],
   "skipped": [
@@ -169,16 +142,18 @@
       "row": 2,
       "sheet": "Ученики",
       "student": "Иванов Иван"
-    }
-  ],
-  "students_preview": [
+    },
     {
-      "action": "create",
-      "class_level": 7,
+      "code": "ALREADY_IN_GROUP",
       "group": "8-В",
-      "name": "Иванов Иван",
-      "phone": null
+      "kind": "info",
+      "message": "Уже в этой группе",
+      "reason": "уже в этой группе",
+      "row": 3,
+      "sheet": "Ученики",
+      "student": "Иванов Иван"
     }
   ],
+  "students_preview": [],
   "teachers_preview": []
 }

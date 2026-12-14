@@ -82,7 +82,8 @@ class Resolved:
     situations: List[Situation] = field(default_factory=list)
     plan_token: str = ""
     added_to: Dict[Any, Group] = field(default_factory=dict)
-    invalid: Optional[Tuple[int, str]] = None      # the first row whose answer is not one of its options (34.5): the write is ``QUESTIONS_INVALID``
+    invalid: Optional[Tuple[int, str]] = None      # the first row whose answer is not one of its options (34.5), or an answer of a row that is not a row of the file (62.1): the write is ``QUESTIONS_INVALID``
+    dropped: List[int] = field(default_factory=list)      # 62.1 (2): the rows whose answer carries a stale ``key`` (not the present ``row_key`` of the row) - not counted; the preview says them, the write refuses by them; sorted
 
 
 class Resolver:
@@ -94,7 +95,9 @@ class Resolver:
         self.occupancy, self.busy = occupancy, busy      # the seats taken by group, the groups with an open lesson (read once for the whole file)
         self.c = Centre(db, org_id, live_of, today)      # the students of the centre: keys, living groups, history
         self.file_hash, self.today, self.money_mode = file_hash, today, money_mode      # 51.4: the right to enter money (read / closed / none) is in the token: the plan reads the cells of the opening only with it
-        self.answers: Dict[str, ReviewAnswerIn] = dict(decisions.answers) if decisions else {}
+        self.answers: Dict[str, ReviewAnswerIn] = dict(decisions.answers) if decisions else {}      # ``_drop_stale`` leaves only the answers of the versions of their rows that stand
+        self.keys: Dict[int, str] = {}      # the ``row_key`` of EVERY row of the file (62.1: not only of the rows of the list), read once after ``_prepare``
+        self.descriptors: Dict[int, List[Any]] = {}
         self.out = Resolved()
         self.rows = [self._row(item) for item in rows]
         self.by_no = {st.row: st for st in self.rows}
@@ -280,8 +283,29 @@ class Resolver:
 
     def _invalid(self, st: Row) -> None:
         self.invalid_rows.add(st.row)
-        if self.out.invalid is None or st.row < self.out.invalid[0]:
-            self.out.invalid = (st.row, rt.invalid_row(st.row))
+        self._invalid_at(st.row, st.row)
+
+    def _invalid_at(self, order: int, label: Any) -> None:
+        """The first (the lowest) row whose answer does not suit names the refusal (``label``: the number of the row, or the text of a key of ``answers`` that is no row)."""
+        if self.out.invalid is None or order < self.out.invalid[0]:
+            self.out.invalid = (order, rt.invalid_row(label))
+
+    def _drop_stale(self) -> None:
+        """SPEC 62.1 - ONE rule for the preview and the write, right after ``_prepare`` and before any person is chosen: (1) a key of ``answers`` that is not a student row of this file is ``QUESTIONS_INVALID`` (the answer is not
+        counted); (2) an answer whose ``key`` is not the ``row_key`` of ITS row now - of ANY row of the file, a question or not - is stale: it is not counted and the row is in ``dropped``.  (3) a right key of a row that is no question in
+        the plan counted WITH the answers of this request (the question went away by the person's own answer) is simply not read by ``_person`` / ``_consent`` - no refusal, no list; (4) a right key and an answer that is not an
+        option of the row is ``QUESTIONS_INVALID`` there (``_person``, ``_consent``).  The keys do not depend on the answers: a key never changes by an answer of the person."""
+        kept: Dict[str, ReviewAnswerIn] = {}
+        for raw, given in self.answers.items():
+            number = int(raw) if raw.isascii() and raw.isdigit() and str(int(raw)) == raw else None
+            if number is None or number not in self.by_no:
+                self._invalid_at(number if number is not None else 0, raw)
+            elif given.key != self.keys[number]:
+                self.out.dropped.append(number)
+            else:
+                kept[raw] = given
+        self.out.dropped.sort()
+        self.answers = kept
 
     # ------------------------------------------------------------------------------------------------------------------ 4. the outcomes
     @staticmethod
@@ -418,13 +442,16 @@ class Resolver:
 
     # ------------------------------------------------------------------------------------------------------------------ 5. the list, the situations, the token
     def _descriptor(self, st: Row) -> List[Any]:
-        """What the row is BEFORE any answer: who it may be, what it is offered, the default; the ARCHIVE of its group (it hides the row) - and no lesson, no seat (34.6, 43.1)."""
+        """What the row is BEFORE any answer: who it may be, what it is offered, the default; the ARCHIVE of its group (it hides the row) - and no lesson, no seat (34.6, 43.1); 62.2: the inputs of the compatibility of every
+        student of the link and the cells of the row."""
         cands = []
         for s in st.link_students:
             kind, undone = self.c.return_kind(s, st.group)
-            cands.append([str(s.id), s.status == "archived", [str(i) for i in self.c.live_ids(s)], self.c.in_group(s, st.group), kind in ("today", "transferred_today"), undone])
+            cands.append([str(s.id), s.status == "archived", [str(i) for i in self.c.live_ids(s)], self.c.in_group(s, st.group), kind in ("today", "transferred_today"), undone,
+                          self.c.skey[s.id], self.c.sstrict[s.id], self.c.spk[s.id]])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
         return [st.row, st.rule, str(st.sure.id) if st.sure is not None else None, st.leader.row if st.leader is not None else None, st.hidden, [o["row"].row for o in st.options if "row" in o], cands,
-                str(st.default.id) if st.default is not None else None, str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over]
+                str(st.default.id) if st.default is not None else None, str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over,
+                [st.fio, st.strict, st.pk, st.gkey]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row
 
     def _finish(self) -> None:
         out, plan = self.out, self.plan
@@ -441,9 +468,9 @@ class Resolver:
             while end.leader is not None or (end.chosen or "").startswith("row:"):
                 end = end.leader if end.leader is not None else self.by_no[int(end.chosen[4:])]
             self.needed.add(end.row)
-        descriptors = {st.row: self._descriptor(st) for st in self.rows}      # 51.1: ONE description of a row: the token reads all of them, ``row_key`` of the list reads its own (no answer is in it)
+        descriptors = self.descriptors      # 51.1: ONE description of a row (made once after ``_prepare``): the token reads all of them, ``row_key`` of the list and of the ready answers reads its own (no answer is in it)
         view = ReviewView(self)
-        out.review = [view.card(st, res, file_groups, hid(descriptors[st.row])[:20]) for st, res in (self.cards[k] for k in sorted(self.cards))]
+        out.review = [view.card(st, res, file_groups, self.keys[st.row]) for st, res in (self.cards[k] for k in sorted(self.cards))]
         out.situations = view.situations(out.review, self.cards)
         out.plan_token = hid(self.file_hash, self.today.isoformat(), self.money_mode, [descriptors[st.row] for st in self.rows])
 
@@ -452,6 +479,9 @@ class Resolver:
         self.c.classes(self.rows)
         self.c.load_state([s for st in self.rows for s in st.link_students], [st.group.id for st in self.rows if st.group is not None])
         self._prepare()
+        self.descriptors = {st.row: self._descriptor(st) for st in self.rows}
+        self.keys = {row: hid(d)[:20] for row, d in self.descriptors.items()}
+        self._drop_stale()
         for st in self.rows:
             self._person(st)
             res = self._outcome(st)

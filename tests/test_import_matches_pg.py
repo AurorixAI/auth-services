@@ -8,7 +8,7 @@ import pytest
 
 from src.models.auth import Group, Student, StudentAudit, StudentGroup
 
-from tests.import_q_helpers import answer_with, both_q, empty, preview, put_answer, send, settle
+from tests.import_q_helpers import answer_with, both_q, empty, preview, put_answer, row_keys, send, settle
 from tests.ops_helpers import client, new_group, new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
     active_memberships, book, build_d0, clock, in_group, needs_pg, open_lesson, pairs, pg_session, post, w,
@@ -231,7 +231,9 @@ def test_d_one_similar_student_already_in_the_group_is_the_default_and_the_repea
     (e,) = pv["review"]
     assert (e["chosen"], e["chosen_by"], e["required"], e["situation"], e["situation_title"]) == (f"student:{w.s4.id}", "default", False, "already_here", "Уже в этой группе: 1 — повторно не добавляем")
     assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_unchanged"] == 1 and e["result"] == "Уже в этой группе — повторно не добавляем"
-    cm = send(w, "commit", data).json()      # no token and only a default row: the write goes on and writes nothing
+    refused = send(w, "commit", data).json()      # 62.3: no token while the list is not empty (even if it holds only a default row) is refused: «check the file first»
+    assert refused["ok"] is False and [i["code"] for i in refused["issues"]] == ["QUESTIONS_CHANGED"] and refused["issues"][0]["message"] == "Сначала проверьте файл ещё раз: ответы на вопросы не получены"
+    cm = send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {}}).json()      # with the token of the preview the write goes on and writes nothing
     assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "ALREADY_IN_GROUP")]
 
 
@@ -406,8 +408,12 @@ def test_f_an_answer_that_is_not_an_option_of_its_row_is_invalid_and_writes_noth
     before = active_memberships(w)
     cm = send(w, "commit", data, d).json()
     assert cm["ok"] is False and cm["issues"][0]["code"] == "QUESTIONS_INVALID" and active_memberships(w) == before
-    d = put_answer(d, 2, who="new")      # an answer to a row that is not in the list is ignored
-    put_answer(d, 9, who="new")
+    d = put_answer(d, 2, who="new")
+    put_answer(d, 9, who="new")      # 62.1 (1): an answer of a row that is not a student row of the file (the file has row 2 only) is QUESTIONS_INVALID - it used to be ignored; the ghost answer is not counted by the preview
+    assert preview(w, data, d)["review"][0]["chosen"] == "new"
+    ghost = send(w, "commit", data, d).json()
+    assert ghost["ok"] is False and ghost["issues"][0]["code"] == "QUESTIONS_INVALID" and active_memberships(w) == before
+    del d["answers"]["9"]
     assert send(w, "commit", data, d).json()["ok"] is True
 
 
@@ -793,7 +799,7 @@ def test_t_the_repeat_of_a_file_asks_nothing_when_every_row_is_in_the_group_by_t
     again = preview(w, data)
     assert [e["required"] for e in again["review"]] == [False, False, False] and again["counts"]["students_pending"] == 0
     before = totals(w)
-    assert send(w, "commit", data).json()["ok"] is True and totals(w) == before
+    assert send(w, "commit", data, {"plan_token": again["plan_token"], "answers": {}}).json()["ok"] is True and totals(w) == before      # 62.3: the list is not empty (all defaults), so the write carries the token of the preview
 
 
 # ------------------------------------------------------------------------------------------------------------------ the order of the rows (36.6)
@@ -957,8 +963,9 @@ def test_x_after_this_is_he_for_three_rows_the_second_step_has_two_actions_with_
     add_all, add_none = s["actions"][2], s["actions"][3]
     assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Добавим 3 учеников и в группы из файла. Оплата — за каждую группу отдельно")
     assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Никого из 3 не добавляем в группы из файла")
-    assert clean(add_all["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": f"add:{k.id}"} for i, k in enumerate(kids)}
-    assert clean(add_none["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": "skip"} for i, k in enumerate(kids)}
+    keys = row_keys(after)      # 62.3: a ready answer carries the ``row_key`` of its row in THIS answer
+    assert clean(add_all["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": f"add:{k.id}", "key": keys[str(i + 2)]} for i, k in enumerate(kids)}
+    assert clean(add_none["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": "skip", "key": keys[str(i + 2)]} for i, k in enumerate(kids)}
     assert after["plan_token"] == first["plan_token"]      # the actions are not in the token: the answers do not change it
 
 
@@ -995,7 +1002,8 @@ def test_x_a_row_answered_new_and_a_row_with_the_consent_are_not_in_the_map(w):
     (s,) = preview(w, data, d)["situations"]
     add_all = next(a for a in s["actions"] if a["label"].startswith("Добавить всех"))
     assert add_all["label"] == "Добавить всех 2" and add_all["scope_text"] == "Для 2, у кого выбрано «Это он»:" and add_all["result_text"].startswith("Добавим 2 учеников")
-    assert clean(add_all["answers"]) == {"4": {"who": f"student:{kids[2].id}", "second_group": f"add:{kids[2].id}"}, "5": {"who": f"student:{extra.id}", "second_group": f"add:{extra.id}"}}
+    keys = row_keys(preview(w, data, d))
+    assert clean(add_all["answers"]) == {"4": {"who": f"student:{kids[2].id}", "second_group": f"add:{kids[2].id}", "key": keys["4"]}, "5": {"who": f"student:{extra.id}", "second_group": f"add:{extra.id}", "key": keys["5"]}}
     assert next(a for a in s["actions"] if a["label"] == "Не добавлять никого")["result_text"] == "Никого из 2 не добавляем в группы из файла"
 
 
@@ -1126,7 +1134,7 @@ def test_k43_a_student_in_two_groups_and_a_third_group_of_the_file_the_question_
     assert e["view"] == "short" and e["file_line"] == "7\u2011Б, 8\u2011В → 6\u2011Г" and e["second"]["question"] == "Он уже ходит в «7\u2011Б», «8\u2011В». Добавить и в «6\u2011Г»?"
     assert [o["key"] for o in e["second"]["options"]] == [f"add:{x.id}", "skip"] and pv["situations"][0]["note"] == "Каждый, кого добавите, будет ходить во все свои группы и платить за каждую"
     _pv, cm, d = both_q(w, data, answer_with(second="add"))
-    assert d["answers"] == {"2": {"second_group": f"add:{x.id}"}} and live_groups(w, "Рахимов") == ["6-Г", "7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 1
+    assert {r: {k: v for k, v in a.items() if k != "key"} for r, a in d["answers"].items()} == {"2": {"second_group": f"add:{x.id}"}} and live_groups(w, "Рахимов") == ["6-Г", "7-Б", "8-В"] and cm["counts"]["students_enrolled"] == 1
 
 
 def test_k43_a_student_who_left_the_group_today_comes_back_and_the_leave_is_cancelled(w):

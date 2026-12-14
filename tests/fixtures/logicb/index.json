@@ -20,6 +20,7 @@
   "c3_preview_ok.json": "ImportPreviewResponseB",
   "c3_preview_teacher_not_teacher.json": "ImportPreviewResponseB",
   "c3v_commit_questions_changed.json": "ImportCommitResponseB",
+  "c3v_commit_questions_changed_rows.json": "ImportCommitResponseB",
   "c3v_commit_questions_invalid.json": "ImportCommitResponseB",
   "c3v_commit_questions_pending.json": "ImportCommitResponseB",
   "c3v_preview_s10_after_write.json": "ImportPreviewResponseB",

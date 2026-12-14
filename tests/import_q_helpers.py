@@ -106,7 +106,7 @@ def settle(w, data: bytes, rule: Callable[[Dict[str, Any]], Optional[Dict[str, A
         for e in waiting:
             answer = rule(e)
             if answer is not None:
-                put_answer(decisions, e["row"], **answer)
+                put_answer(decisions, e["row"], key=e["row_key"], **answer)      # the key of the row on the list the person answered on
                 moved = True
         assert moved, [(e["row"], e["view"]) for e in waiting]
     raise AssertionError("the rows do not settle")

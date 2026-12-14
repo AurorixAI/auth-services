@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from src.models.auth import Student, StudentGroup
-from tests.import_q_helpers import answer_with, empty, preview, put_answer, send, settle
+from tests.import_q_helpers import answer_with, empty, preview, put_answer, row_keys, send, settle
 from tests.ops_helpers import new_student  # noqa: F401
 from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and helpers of the matrix)
     book, build_d0, clock, client, needs_pg, pg_session, w,
@@ -46,6 +46,10 @@ def check(name, body, label, students):
     body = json.loads(json.dumps(body))
     for e in body.get("review", []):      # 51.1: ``row_key`` is a hash of the ids of the run - replaced by a stable one by the number of the row
         e["row_key"] = hid(f"{label}-rowkey-{e['row']}")[:20]
+    for situation in body.get("situations", []):      # 62.3: the ready answers carry the ``row_key`` of their row: the same stable key
+        for action in situation["actions"]:
+            for row, ready in action["answers"].items():
+                ready["key"] = hid(f"{label}-rowkey-{row}")[:20]
     clean = stable(body, label, students)
     text = json.dumps(clean, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     path = OUT / name
@@ -117,6 +121,9 @@ def test_s7_the_refusals_of_the_write(w):
     d["plan_token"] = pv["plan_token"]
     invalid = send(w, "commit", data, d).json()
     check("c3v_commit_questions_invalid.json", invalid, "invalid", students)
+    stale = send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {"2": {"who": "new", "key": "0" * 20}}}).json()      # 62.1: the answer of another version of row 2 - nothing is written, ``changed_rows`` names the row
+    assert stale["changed_rows"] == [2]
+    check("c3v_commit_questions_changed_rows.json", stale, "changedrows", students)
 
 
 def test_s9_a_lesson_in_a_group_of_the_file_is_in_the_outcome_of_its_rows_only(w):
@@ -131,7 +138,7 @@ def test_s10_after_the_write_the_file_checked_again_with_the_old_answer_new(w):
     each, the students of the file are the candidates, and the answer «Новый» is still a valid key (the screen drops it by ``row_key``)."""
     data = book([], [["Иванов", "Иван", 7, None, "7-Б"], ["Иванов", "Иван", 7, None, "8-В"]])
     first = preview(w, data)
-    d = put_answer(empty(), 3, who="new")
+    d = put_answer(empty(), 3, who="new", key=row_keys(first)["3"])      # the key of the list the person answered on (the screen keeps it with the answer)
     d["plan_token"] = first["plan_token"]
     assert send(w, "commit", data, d).json()["ok"] is True
     w.db.expire_all()
@@ -144,4 +151,5 @@ def test_s10_after_the_write_the_file_checked_again_with_the_old_answer_new(w):
     w.db.commit()
     body = preview(w, data, d)
     assert [e["row_key"] for e in body["review"]] != [e["row_key"] for e in first["review"]]
+    assert body["dropped_rows"] == [3]      # 62.1: the old key of row 3 is not its key now: the preview does not count the answer and says the row
     check("c3v_preview_s10_after_write.json", body, "s10", made)

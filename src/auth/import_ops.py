@@ -75,6 +75,7 @@ class _Plan:
         self.review: List[Any] = []      # the list «Проверьте совпадения» (SPEC 30)
         self.situations: List[Any] = []
         self.plan_token = ""
+        self.dropped_rows: List[int] = []      # 62.1: the rows whose answer carries a stale key
         self.invalid: Optional[Tuple[int, str]] = None      # 34.5: the first row whose answer is not one of its options
 
     @property
@@ -372,6 +373,7 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
                        file_hash=file_hash, today=enrol_day, decisions=decisions,
                        money_mode="read" if money else ("closed" if opening_closed else "none"))
     plan.students, plan.review, plan.situations, plan.plan_token, plan.invalid = resolved.students, resolved.review, resolved.situations, resolved.plan_token, resolved.invalid
+    plan.dropped_rows = resolved.dropped
     _group_warnings(db, plan, resolved.added_to, group_by_key)
     created = [g["name"] for g in plan.groups if g["action"] != "existing"]
     if created:      # 12.6: a group the file creates has neither a price nor a schedule: the owner is told once
@@ -436,6 +438,7 @@ def preview(org_id: Any, data: bytes, db: Session, *, money: bool, opening_close
              "action": "existing" if s["existing"] is not None else "create"} for s in plan.students[:50]
         ],
         import_running=_import_running(db, org_id),
+        dropped_rows=plan.dropped_rows,
         **_questions_part(plan),
     )
 
@@ -485,10 +488,12 @@ def _org_lock(db: Session, org_id: Any):
 
 
 def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Optional[ImportCommitResponseB]:
-    """SPEC 30: the write stops, writes NOTHING and answers with the list as it is now: another ``plan_token`` (the file or the centre changed since the preview; no token while a row of the list is not a default one)
-    is ``QUESTIONS_CHANGED``; an answer that is not one of the options of its row (or a consent for another student) is ``QUESTIONS_INVALID``; a row that still needs an answer is ``QUESTIONS_PENDING``."""
+    """SPEC 30, 62.1, 62.3: the write stops, writes NOTHING and answers with the list as it is now.  The ORDER of the codes: ``QUESTIONS_CHANGED`` (an answer whose ``key`` is not the present ``row_key`` of its row - ``changed_rows``
+    are those rows; or another ``plan_token``: the file or the centre changed since the preview, the list may be empty; or no token while the list of questions is not empty - «check the file first») -> ``QUESTIONS_INVALID`` (an
+    answer that is not one of the options of its row, a consent for another student, a key of ``answers`` that is no row of the file) -> ``QUESTIONS_PENDING`` (a row that still needs an answer)."""
     token = decisions.plan_token if decisions is not None else ""
-    if token != plan.plan_token and (token or any(r.chosen_by != "default" for r in plan.review)):
+    changed = bool(plan.dropped_rows) or (token != plan.plan_token if token else bool(plan.review))
+    if changed:
         code, message = ISSUE_QUESTIONS_CHANGED, qt.CHANGED_TEXT if token else qt.EMPTY_TOKEN_TEXT      # no token at all is «check the file first», not «the data changed»
     elif plan.invalid is not None:
         code, message = ISSUE_QUESTIONS_INVALID, plan.invalid[1]
@@ -497,7 +502,7 @@ def _questions_stop(plan: _Plan, decisions: Optional[ImportDecisions]) -> Option
     else:
         return None
     return ImportCommitResponseB(ok=False, counts=plan.counts, issues=[ImportIssueB(sheet="-", row=0, level="error", message=message, code=code)],
-                                 skipped=plan.skipped, **_questions_part(plan))
+                                 skipped=plan.skipped, changed_rows=plan.dropped_rows if code == ISSUE_QUESTIONS_CHANGED else [], **_questions_part(plan))
 
 
 def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: bool, opening_closed: bool, decisions: Optional[ImportDecisions] = None) -> ImportCommitResponseB:

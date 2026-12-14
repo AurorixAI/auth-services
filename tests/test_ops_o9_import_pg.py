@@ -66,6 +66,11 @@ def real_ids(expected, actual, student, day):
     expected["plan_token"] = actual["plan_token"]
     for shown, real in zip(expected.get("review", []), actual.get("review", [])):      # 51.1: ``row_key`` is a hash of the ids of the run
         shown["row_key"] = real["row_key"]
+    keys = {str(e["row"]): e["row_key"] for e in actual.get("review", [])}
+    for situation in expected.get("situations", []):      # 62.3: the ready answers carry the ``row_key`` of their row
+        for action in situation["actions"]:
+            for row, ready in action["answers"].items():
+                ready["key"] = keys[row]
     text = json.dumps(expected, ensure_ascii=False).replace("STUDENT_ID", str(student.id)).replace("ADDED_ON", day(student))
     return json.loads(text)
 
@@ -88,7 +93,7 @@ def test_chain3_preview_commit_and_repeat_golden(w):
     before = w.db.query(Student).filter_by(org_id=w.org.id).count()
     assert before == 6                                                               # a preview writes nothing
     (row,) = r.json()["review"]      # «Иванов Иван» of 9-А, no phone, is in the file for 6-Д: «Это он» (6-Д has two seats, the rows above take them: the row is skipped with the reason, nobody asks the consent)
-    decisions = {"plan_token": r.json()["plan_token"], "answers": {"6": {"who": f"student:{w.s3.id}"}}}
+    decisions = {"plan_token": r.json()["plan_token"], "answers": {"6": {"who": f"student:{w.s3.id}", "key": r.json()["review"][0]["row_key"]}}}
     assert row["row"] == 6
     done = post(w, "commit", data, decisions=decisions)
     assert done.status_code == 200, done.text
@@ -174,7 +179,7 @@ def test_r9_new_students_are_active_at_once_and_a_student_without_a_group_is_enr
     w.db.commit()
     data = book([["7-Б", 9, None, None]], [["Свободный", "Ученик", 9, None, "7-Б", None], ["Свежий", "Ученик", 9, "+998911111111", "7-Б", None]])
     pv = post(w, "preview", data).json()      # no phone on either side: «is it he?» - yes
-    decisions = {"plan_token": pv["plan_token"], "answers": {str(e["row"]): {"who": e["options"][0]["key"]} for e in pv["review"] if e["required"]}}
+    decisions = {"plan_token": pv["plan_token"], "answers": {str(e["row"]): {"who": e["options"][0]["key"], "key": e["row_key"]} for e in pv["review"] if e["required"]}}
     r = post(w, "commit", data, decisions=decisions).json()
     assert r["counts"]["students_enrolled"] == 2 and r["counts"]["students_new"] == 1
     w.db.expire_all()

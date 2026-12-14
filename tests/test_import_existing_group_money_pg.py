@@ -48,7 +48,7 @@ def import_file(w, rows):
         body = c.post("/api/v1/auth/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
         decisions["plan_token"] = body["plan_token"]
         for e in required_rows(body):
-            put_answer(decisions, e["row"], **rule(e))
+            put_answer(decisions, e["row"], key=e["row_key"], **rule(e))
     r = c.post("/api/v1/auth/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True and r.json()["counts"]["students_enrolled"] == len(rows), r.text
     return r.json()

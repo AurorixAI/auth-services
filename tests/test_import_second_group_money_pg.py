@@ -59,7 +59,7 @@ def import_all(w, rows):
         decisions["plan_token"] = body["plan_token"]
         for e in required_rows(body):
             assert e["view"] == "short"
-            put_answer(decisions, e["row"], second_group=e["second"]["options"][0]["key"])
+            put_answer(decisions, e["row"], key=e["row_key"], second_group=e["second"]["options"][0]["key"])
     assert not required_rows(body)
     r = c.post(f"{API}/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
@@ -154,7 +154,7 @@ def run_import(w, rows, rule):
         body = c.post(f"{API}/org/import/preview", files=files, data={"decisions": json.dumps(decisions)}).json()
         decisions["plan_token"] = body["plan_token"]
         for e in required_rows(body):
-            put_answer(decisions, e["row"], **rule(e))
+            put_answer(decisions, e["row"], key=e["row_key"], **rule(e))
     r = c.post(f"{API}/org/import/commit", files=files, data={"decisions": json.dumps(decisions)})
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     return body, r.json()
@@ -232,7 +232,8 @@ def test_r3_the_same_for_a_student_whose_name_alone_is_known(world, fixed_today)
     s0.student_phone = None
     w.db.commit()
     data = book([[s0.last_name, s0.first_name, 9, None, a.name]])
-    d = put_answer(empty(), 2, who=f"student:{s0.id}")
+    first = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", data, MIME)}).json()
+    d = put_answer(empty(), 2, key=first["review"][0]["row_key"], who=f"student:{s0.id}")      # the key of the row on the list the person answered on
     body = owner(w).post(f"{API}/org/import/preview", files={"file": ("import.xlsx", data, MIME)}, data={"decisions": json.dumps(d)}).json()
     (e,) = body["review"]
     assert e["view"] == "compare" and e["second"]["question"] == f"Он уже ходит в «{b.name}». Сегодня его перевели из «{a.name}» в «{b.name}». Добавить и в «{a.name}»?"

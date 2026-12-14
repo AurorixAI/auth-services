@@ -100,16 +100,17 @@ def test_v4_a_row_that_is_not_a_question_now_is_named_too_when_its_key_is_stale(
 def test_v5_a_write_with_a_stale_key_writes_nothing_names_the_rows_and_the_same_answers_with_the_right_key_are_written(w):
     x1, _x2 = two_same(w)
     data = book([], [["Рахимов", "Жасур", 9, P1, "7-Б"], ["Новиков", "Олим", 7, None, "7-Б", None, date(2026, 11, 5)]])      # row 3: a new student with a payment (rule 3, never asked)
-    pv = preview(w, data)
+    pv = preview(w, data, None, "owner")      # the money right is in the token: the same person previews and writes
     key = row_keys(pv)["2"]
     before = tables(w)
     cm = send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {"2": answer(BAD, who=f"student:{x1.id}")}}, "owner").json()
     assert cm["ok"] is False and [i["code"] for i in cm["issues"]] == ["QUESTIONS_CHANGED"] and cm["changed_rows"] == [2], cm["issues"]
     assert tables(w) == before      # no student, no membership, no period, no payment, no opening, no journal line
     ok = send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {"2": answer(key, who=f"student:{x1.id}")}}, "owner").json()
-    assert ok["ok"] is True and ok["changed_rows"] == [] and ok["counts"]["students_enrolled"] == 2 and ok["counts"]["students_new"] == 1
+    assert ok["ok"] is True, [i["message"] for i in ok["issues"]]
+    assert ok["changed_rows"] == [] and ok["counts"]["students_enrolled"] == 2 and ok["counts"]["students_new"] == 1
     after = tables(w)
-    assert after["students"] == before["students"] + 1 and after["student_groups"] == before["student_groups"] + 2      # the file DID have something to write: the control of the nothing above
+    assert after["students"] == before["students"] + 1 and after["student_groups"] == before["student_groups"] + 2 and after["membership_opening_balances"] == before["membership_opening_balances"] + 1      # the file DID have something to write: the control of the nothing above
 
 
 def test_v6_the_order_of_the_codes_is_changed_then_invalid_then_pending(w):
@@ -212,7 +213,7 @@ def test_v12_the_same_number_of_the_row_with_another_person_is_another_key(w):
         body = preview(w, book([], [[last, first, 9, P1, "7-Б"]]))
         assert [(e["row"], len(e["options"])) for e in body["review"]] == [(2, 3)], (label, body["review"])      # the same card in the three files
         keys[label] = row_keys(body)["2"]
-    assert len(set(keys.values())) == 3, keys
+    assert keys["patronymic"] != keys["plain"] and keys["latin"] == keys["plain"], keys      # «Азиз Рустамович» is another person at the same number of the row; the same name in Latin has the same strict key (it is the same person)
     stale = send(w, "commit", book([], [["Саидов", "Азиз Рустамович", 9, P1, "7-Б"]]), {"plan_token": "", "answers": {"2": answer(keys["plain"], who="new")}}).json()      # the answer given on the file of «Саидов Азиз» is not valid for «Азиз Рустамович»
     assert [i["code"] for i in stale["issues"]] == ["QUESTIONS_CHANGED"] and stale["changed_rows"] == [2]
 
@@ -223,3 +224,4 @@ def test_v13_the_formatting_of_the_phone_is_not_another_person(w):
     a = row_keys(preview(w, book([], [["Саидов", "Азиз", 9, "+998 90 555 44 33", "7-Б"]])))
     b = row_keys(preview(w, book([], [["Саидов", "Азиз", 9, "998905554433", "7-Б"]])))
     assert a == b and a
+
