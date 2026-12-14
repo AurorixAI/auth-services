@@ -56,6 +56,14 @@ def report(found):
     return "\n".join(rows + sample)
 
 
+def test_the_worlds_hold_enough_cells_of_a_pause_taken_off_so_the_counter_is_not_empty():
+    """ALGO-72 Б3-3 (б): the counter «the cell reached its state» of the test below is worth something only while the worlds HOLD such cells: 17 cells of «pause taken off» in 19 worlds (measured), 3 of them with the
+    50 000 of А returned - the very cells whose taking-off the product asks to confirm (they used to be excused by an allowed refusal on the whole axis)."""
+    cells = [c for v in WORLDS.values() for c in v]
+    assert sum(c.pause == "voided" for c in cells) >= 15
+    assert sum(c.pause == "voided" and c.a_money == "refunded" for c in cells) >= 3
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("key", sorted(WORLDS), ids=lambda k: f"{k[0]}-d{k[1]}-{'two' if k[2] else 'one'}")
 def test_pairs_every_single_read_equals_the_row_of_the_centre(world, fixed_today, monkeypatch, key):
@@ -71,6 +79,10 @@ def test_pairs_every_single_read_equals_the_row_of_the_centre(world, fixed_today
         print("   refused:", line[:200])
     print(report(found))
     assert not unexpected_refusals(built), f"{key}: the product refused a step that the cell does not allow (the cell is another state):\n" + "\n".join(unexpected_refusals(built))
+    wanted = [p for p in built.people if p.cell.pause == "voided" and not any(r.startswith(("pause", "late-pause")) for r in p.refused)]
+    reached = sum(1 for p in wanted if p.voided)
+    print(f"WORLD {key}: cells of «pause taken off» that reached their state: {reached} of {len(wanted)}")
+    assert reached == len(wanted), f"{key}: {len(wanted) - reached} cells of «pause taken off» did not reach their state (the product refused the taking off)"
     assert not bad, f"{key}: single reads differ from the centre:\n{report(found)}"
 
 

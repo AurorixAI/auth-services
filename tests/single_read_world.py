@@ -152,6 +152,17 @@ class Person:
     student: Any
     group_b: Any
     refused: List[str] = field(default_factory=list)       # what the product refused while the state was built: the cell is a different state then (reported, not hidden)
+    voided: bool = False       # ALGO-72 Б3-3 (б): the pause of a cell «pause taken off» WAS taken off (the cell reached its state; the debt the product asked to confirm was confirmed, as a person does)
+
+
+def void_confirmed(w, pause_id):
+    """Taking a pause off the way a person does: when the product says the cancellation creates a debt over the money handed out (409 ``ISSUED_DEBTS_REQUIRED``), the person looks at the list and confirms it
+    (``confirmDebts``: the list the server named); any other answer is the answer."""
+    r = owner(w).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "ошибка"})
+    if r.status_code == 409 and r.json().get("detail", {}).get("code") == "ISSUED_DEBTS_REQUIRED":
+        block = r.json()["detail"]["issued"]
+        r = owner(w).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "ошибка", "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    return r
 
 
 @dataclass
@@ -264,7 +275,8 @@ def build_world(w, fixed_today, cells: Sequence[Cell], *, today: int, regime: st
             if r.status_code != 201:
                 p.refused.append(f"pause {r.status_code} {r.text[:80]}")
             elif c.pause == "voided":
-                r = owner(w).post(f"{API}/org/pauses/{r.json()['pause']['id']}/void", json={"reason": "ошибка"})
+                r = void_confirmed(w, r.json()["pause"]["id"])
+                p.voided = r.status_code == 200
                 if r.status_code != 200:
                     p.refused.append(f"void {r.status_code}")
     if unmarked_d:                                                  # nobody marked the lesson of Б: the owner says «Урока не было» (the product does not let a package student leave while it waits for a mark)
@@ -327,7 +339,8 @@ def build_world(w, fixed_today, cells: Sequence[Cell], *, today: int, regime: st
                     if r.status_code != 201:
                         p.refused.append(f"late-pause {r.status_code} {r.text[:100]}")
                     elif c.pause == "voided":
-                        r = owner(w).post(f"{API}/org/pauses/{r.json()['pause']['id']}/void", json={"reason": "ошибка"})
+                        r = void_confirmed(w, r.json()["pause"]["id"])
+                        p.voided = r.status_code == 200
                         if r.status_code != 200:
                             p.refused.append(f"void {r.status_code} {r.text[:80]}")
             elif c.bst == "arch_student":
@@ -750,7 +763,7 @@ def allowed_refusals(c: Cell) -> set:
     """ALGO-72 Д2: the refusals of the product the BUILDING of a cell may meet, by the cell itself (anything else turns the cell into another state without a word): the return of the 50 000 of А that the account does not hold
     (``a_money == "refunded"``: ``a-refund 422 REFUND_EXCEEDS_ADVANCE``) and the archive of a student who has a lesson that waits for its mark (``bst == "arch_student"``: ``archive-student 409 LESSON_NOT_MARKED``)."""
     return (({"a-refund 422 REFUND_EXCEEDS_ADVANCE"} if c.a_money == "refunded" else set()) | ({"archive-student 409 LESSON_NOT_MARKED"} if c.bst == "arch_student" else set())
-            | ({"void 409 ISSUED_DEBTS_REQUIRED"} if c.pause == "voided" and c.a_money == "refunded" else set()))          # taking the pause of Б off would hand a debt over the money of А that was returned: the product asks the confirmation, the pause stays
+)          # the refusal of taking the pause off is NOT allowed any more: the builder confirms the debt (``void_confirmed``) - a cell that did not reach its state is counted (``voided``)
 
 
 def refusal_kind(text: str) -> str:
