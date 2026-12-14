@@ -138,10 +138,16 @@ def _occupancy(db: Session, group_ids: List[Any]) -> Dict[Any, int]:
     return {group_id: count for group_id, count in rows}
 
 
+_DASHES = ("\u2010", "\u2011", "\u2012", "\u2013", "\u2212")      # hyphen, no-break hyphen, figure dash, en dash, minus: what a copied «7-Б» may come with
+
+
 def match_key(name: Optional[str]) -> str:
-    """ONE key of a group name for the sheets and the centre (sample: ``regime_preview.name_key``): no-break space is a space, the edges are cut,
+    """ONE key of a group name for the sheets and the centre (sample: ``regime_preview.name_key``): no-break space is a space, the dashes of 55.4 (а) are the hyphen, the edges are cut,
     inner runs of spaces are one, ``casefold``, «ё» is «е».  Both sides of every match (the sheet of groups, the student rows, the groups of the centre) go through it."""
-    return " ".join((name or "").replace("\u00a0", " ").split()).casefold().replace("ё", "е")
+    text_ = (name or "").replace("\u00a0", " ")
+    for dash in _DASHES:      # 55.4 (а): a name copied from the report or the screen carries the no-break hyphen (U+2011) or another dash: they are the hyphen of the key
+        text_ = text_.replace(dash, "-")
+    return " ".join(text_.split()).casefold().replace("ё", "е")
 
 
 def _groups_by_key(db: Session, org_id: Any) -> Tuple[Dict[str, Group], set]:
@@ -427,17 +433,20 @@ def _lock_connection(db: Session):
 _LOCK_KEY = text("SELECT hashtextextended(:k, 0)")
 
 
+# 55.6: the sign «a write goes on» LOOKS at ``pg_locks``, it never takes the lock (a write that began in the same millisecond used to find the lock taken by the look and was refused with a false 409).  The row of the lock:
+# an advisory lock of a bigint key is ``classid`` = the high 32 bits, ``objid`` = the low 32 bits, ``objsubid`` = 1, in the database of the connection; the key is the one ``_org_lock`` takes, ``hashtextextended('import:<org>', 0)`` -
+# a key of ANOTHER centre is another pair of numbers, so another centre's write is never «this centre's write».
+_LOCK_HELD = text(
+    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1"
+    " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+    " AND classid::bigint = ((:i)::bigint >> 32) & 4294967295 AND objid::bigint = (:i)::bigint & 4294967295)"
+)
+
+
 def _import_running(db: Session, org_id: Any) -> bool:
-    """51.2 (б): a write of THIS centre is going on now - the same advisory lock as ``_org_lock``, taken and let go at once."""
-    conn = _lock_connection(db)
-    try:
-        lock_id = conn.execute(_LOCK_KEY, {"k": f"import:{org_id}"}).scalar()
-        if not conn.execute(text("SELECT pg_try_advisory_lock(:i)"), {"i": lock_id}).scalar():
-            return True
-        conn.execute(text("SELECT pg_advisory_unlock(:i)"), {"i": lock_id})
-        return False
-    finally:
-        conn.close()
+    """51.2 (б) / 55.6: a write of THIS centre is going on now - the advisory lock of ``_org_lock`` is held (seen in ``pg_locks``, not taken)."""
+    lock_id = db.execute(_LOCK_KEY, {"k": f"import:{org_id}"}).scalar()
+    return bool(db.execute(_LOCK_HELD, {"i": lock_id}).scalar())
 
 
 @contextmanager
@@ -451,7 +460,11 @@ def _org_lock(db: Session, org_id: Any):
         try:
             yield
         finally:
-            conn.execute(text("SELECT pg_advisory_unlock(:i)"), {"i": lock_id})
+            try:
+                conn.execute(text("SELECT pg_advisory_unlock(:i)"), {"i": lock_id})
+            except Exception:  # noqa: BLE001 - the lock is a SESSION lock: a connection that could not let it go must not return to the pool with it (55.6); closing the database session frees it
+                logger.exception("import: the lock of the centre was not let go, the connection is dropped")
+                conn.invalidate()
     finally:
         conn.close()
 

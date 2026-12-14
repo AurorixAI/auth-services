@@ -1426,7 +1426,7 @@ async def import_commit(
     user: dict = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ):
-    """Записать данные из файла в базу транзакционно (всё или ничего)."""
+    """Записать данные из файла в базу: строки фиксируются по одной (каждая в своей транзакции) — оборванная запись оставляет записанные строки, повторная проверка файла видит их."""
     data = await _read_import_upload(file)
     return await run_in_threadpool(_import_commit_work, user, data, db, _read_import_decisions(decisions))
 

@@ -1,4 +1,4 @@
-"""ALGO-80 step 5 / SPEC 51.2 (а): a file of 300 and of 2000 rows WITH the columns «Оплачено до» and «Долг» (the owner, the accounting is open, the groups have a price and a schedule - the path of ``IssuedWatch`` and of the opening
+"""ALGO-80 step 5 / SPEC 51.2 (а): a file of 300 and of 1000 rows (the limit of 55.5; it was 2000) WITH the columns «Оплачено до» and «Долг» (the owner, the accounting is open, the groups have a price and a schedule - the path of ``IssuedWatch`` and of the opening
 balances is walked, which the file of 43.6 without the columns did not): the time and the queries of the preview, of the repeat of the preview with every answer, and of the write; the size of every answer.
 
 The numbers depend on the load of the machine: the test is marked ``load`` and is not in the general run (rule 206).  Run alone, ``LOAD_PAID_REPORT=<file>`` writes the numbers to the file (the output of a worker is not shown):
@@ -27,7 +27,7 @@ LETTERS = "абвгдежзиклмнопрстуфхцчшэюя"
 
 
 def suffix(i: int) -> str:
-    """A unique tail of a first name (letters only): the names of 2000 rows differ by it."""
+    """A unique tail of a first name (letters only): the names of 1000 rows differ by it."""
     out = ""
     while True:
         out = LETTERS[i % len(LETTERS)] + out
@@ -84,7 +84,7 @@ def kb(body) -> int:
     return round(len(json.dumps(body, ensure_ascii=False).encode("utf-8")) / 1024)
 
 
-@pytest.mark.parametrize("n", [300, 2000])
+@pytest.mark.parametrize("n", [300, 1000])
 def test_a_file_with_payments_and_debts_the_time_and_the_queries_of_the_preview_the_repeat_and_the_write(n, world, fixed_today):
     w = world
     fixed_today(TODAY)
@@ -122,4 +122,4 @@ def test_a_file_with_payments_and_debts_the_time_and_the_queries_of_the_preview_
     if report:
         with open(report, "a", encoding="utf-8") as f:
             f.write(json.dumps(numbers, ensure_ascii=False) + "\n")
-    assert numbers["write_s"] <= 30 or n > 300, numbers      # the bound of nginx (30 s) is asked for the file of 300; for the 2000 it is a number for the lead
+    assert numbers["write_s"] <= 30 or n > 300, numbers      # the bound of nginx (30 s) is asked for the file of 300; for the 1000 it is a number for the lead

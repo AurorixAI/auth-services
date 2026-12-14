@@ -11,9 +11,13 @@ NBSP = "\u00a0"
 NB_HYPHEN = "\u2011"
 
 
+SHORT_GROUP_NAME = 12      # 55.4 (б): a name up to so many signs does not break at all; a longer one («IELTS Intensive 7.0 Evening») wraps by its spaces, or the line would be one long word
+
+
 def gname(name: str) -> str:
-    """48.11: a name of a group in a word the person reads: the hyphen and the spaces do not break the line («7‑Б» is never «7-» / «Б»)."""
-    return name.replace("-", NB_HYPHEN).replace(" ", NBSP)
+    """48.11 / 55.4 (б): a name of a group in a word the person reads: the hyphen never breaks the line («7‑Б» is never «7-» / «Б»); the spaces do not break it only in a SHORT name (up to ``SHORT_GROUP_NAME`` signs)."""
+    out = name.replace("-", NB_HYPHEN)
+    return out.replace(" ", NBSP) if len(name) <= SHORT_GROUP_NAME else out
 
 
 def row_no(n: int, word: str = "строка") -> str:

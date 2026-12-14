@@ -88,7 +88,7 @@ class Resolved:
 class Resolver:
     def __init__(self, plan: Any, db: Session, org_id: Any, rows: List[Dict[str, Any]], *, org_groups: Dict[str, Group], group_by_key: Dict[str, Dict[str, Any]],
                  live_of: Callable[[List[Any]], Dict[Any, List[Group]]], occupancy: Dict[Any, int], busy: Set[Any], file_hash: str, today: date,
-                 decisions: Optional[ImportDecisions], money_mode: str = "read") -> None:
+                 decisions: Optional[ImportDecisions], money_mode: str) -> None:
         self.plan = plan
         self.org_groups, self.group_by_key = org_groups, group_by_key
         self.occupancy, self.busy = occupancy, busy      # the seats taken by group, the groups with an open lesson (read once for the whole file)
