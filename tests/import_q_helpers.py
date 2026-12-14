@@ -24,10 +24,32 @@ def pairs(items):
 COUNT_FIELDS = ("students_total", "students_new", "students_enrolled", "students_skipped", "students_unchanged", "openings")
 
 
+def row_keys(body: Dict[str, Any]) -> Dict[str, str]:
+    """The keys a person can answer with: the ``row_key`` of every row of ``review`` of an answer of the server (SPEC 61.1, 62.1)."""
+    return {str(e["row"]): e["row_key"] for e in body["review"]}
+
+
+def keyed(w, data: bytes, decisions: Dict[str, Any], who: str = "admin") -> Dict[str, Any]:
+    """SPEC 62.1: every answer carries the ``key`` of the row it was given on.  The tests write the answers by the row number (``put_answer``); the key is the one a person has - the ``row_key`` of that row in the
+    answer of the server to the SAME file (a preview without answers) - put in here for the answers that have none.  An answer with a ``key`` of its own (a test of a stale one) is sent as it is; an answer of a row
+    that the list does not show (a person cannot answer it) gets the key ``"-"`` - the one that is never a ``row_key``."""
+    answers = decisions.get("answers", {})
+    if not any("key" not in a for a in answers.values()):
+        return decisions
+    keys: Dict[str, str] = {}
+    for _ in range(6):      # a row shows up in ``review`` only after the answers before it (the consent of a follower): the keys are read until no new row appears
+        probe = {**decisions, "answers": {row: {**a, "key": a["key"] if "key" in a else keys.get(row, "-")} for row, a in answers.items()}}
+        found = row_keys(preview(w, data, probe, who))
+        if all(found.get(row) == keys.get(row) for row in answers if "key" not in answers[row] and row in found):
+            break
+        keys.update(found)
+    return {**decisions, "answers": {row: {**a, "key": a["key"] if "key" in a else keys.get(row, "-")} for row, a in answers.items()}}
+
+
 def send(w, kind: str, data: bytes, decisions: Optional[Dict[str, Any]] = None, who: str = "admin"):
     payload = {"files": {"file": ("import.xlsx", data, MIME)}}
     if decisions is not None:
-        payload["data"] = {"decisions": json.dumps(decisions)}
+        payload["data"] = {"decisions": json.dumps(keyed(w, data, decisions, who))}
     return client(w, who).post(f"{IMP}/{kind}", **payload)
 
 
