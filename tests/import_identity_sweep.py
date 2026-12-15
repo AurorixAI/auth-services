@@ -1,4 +1,4 @@
-"""THE LIBRARY of the sweep (the six files ``test_import_identity_sweep_p1..p6_pg.py`` run its parts, SPEC 51.5; each part is its own worker under ``--dist loadfile``).
+"""THE LIBRARY of the sweep (the eight files ``test_import_identity_sweep_p1..p8_pg.py`` run its parts, SPEC 51.5; each part is its own worker under ``--dist loadfile``).
 
 ALGO-80 step 5 / SPEC 34.12 and 36.9: the machine search of combinations against the rules of the owner on «is it the same student?» for the SIMPLE variant of the check of the matches (SPEC 29, 34).
 
@@ -54,10 +54,11 @@ from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.models.auth import Group, GroupAttendance, MembershipOpeningBalance, Student, StudentAudit, StudentGroup
-from tests.import_q_helpers import COUNT_FIELDS, pairs, preview, send
+from tests.import_q_helpers import COUNT_FIELDS, pairs, send as _send
 from tests.ops_helpers import build_d0, new_student
 from tests.test_import_existing_group_pg import book, open_lesson
 
@@ -67,7 +68,7 @@ LEAVES_PER_SCENARIO = 14      # the walk of one scenario stops after so many com
 MAX_DEPTH = 14
 PERMUTED = int(os.environ.get("IDENTITY_SWEEP_PERMUTED", "24"))      # scenarios of the rule (е): every row answered in every way, in the order of the file and in the reverse order
 PERMUTED_LEAVES = 120
-PARTS = 6      # 51.5 / 55.12: the scenarios are split into six parts (four: one part was 585 s under the load, the rule of the CI is 500 s) by the number of the scenario; each part is its own file (its own worker), the size of the sweep is the sum
+PARTS = 8      # 51.5 / 55.12 / S-V2: the scenarios are split into eight parts (six: with the rule (м) of 62.4 one part was 706 s under the load; four: 585 s; the rule of the CI is 500 s) by the number of the scenario; each part is its own file (its own worker), the size of the sweep is the sum
 
 NAMES = {"M": ("Саидов", "Азиз"), "L": ("Saidov", "Aziz"), "P": ("Саидов", "Азиз Рустамович"), "O": ("Рашидов", "Бахром"), "E": ("Семёнов", "Пётр"), "F": ("Семенов", "Петр")}
 SOFT = {"M": "m", "L": "m", "P": "p", "O": "o", "E": "e", "F": "e"}      # the oracle: M and L are one name (Latin), P is M + a patronymic, E and F differ by «ё» / «е» (a soft match, never a confirmation)
@@ -78,9 +79,24 @@ PHONES_BACK = {v: k for k, v in PHONES.items() if v is not None}
 PHONE_SHOWN = {k: v for k, v in PHONES.items()}
 
 
+M_TABLES = ("students", "student_groups", "student_group_periods", "student_audit", "group_audit", "student_payments", "student_writeoffs", "membership_opening_balances", "org_money_audit")      # 62.4 (2): the rows of these tables are counted before and after a refused write
 RACE_KINDS = ("lesson", "seats", "group_archived", "candidate_archived", "candidate_moved")      # 43.3
 TEMPORARY_CODES = ("GROUP_FULL", "LESSON_IN_PROGRESS", "ROW_LOCKED")      # the skips that are temporary: the obstacle may go (55.3 а)
 GONE_KINDS = ("lesson", "seat")      # 51.3: the obstacle that goes between the preview and the write
+
+
+def send(w, kind: str, data: bytes, decisions: Optional[Dict[str, Any]] = None, who: str = "admin"):
+    """SPEC 62.1: the sweep is a person with a screen - EVERY answer it sends carries the ``key`` of the row it was given on (the helper of the other tests puts a key in for an answer that has none; here that would hide the very thing the rule (м) looks at)."""
+    if decisions is not None:
+        missing = sorted(r for r, a in decisions["answers"].items() if "key" not in a)
+        assert not missing, f"the sweep sent answers of the rows {missing} without a key"
+    return _send(w, kind, data, decisions, who)
+
+
+def preview(w, data: bytes, decisions: Optional[Dict[str, Any]] = None, who: str = "admin") -> Dict[str, Any]:
+    r = send(w, "preview", data, decisions, who)
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 def send_transfer(w, student_id, to_group_id, from_group_id) -> int:
@@ -222,8 +238,6 @@ class Facts:
         """The five kinds of 36.3 that make a question of this row right on a repeat (the kind 3, «not written the last time», is judged by the caller)."""
         _r, a, pa, g = next(x for x in self.rows if x[0] == r)
         L = self.link[r]
-        info = self.pairs[(L, g)]
-        pool = [s for s in self.studs if s.id in info["pool"]]
         sims = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and compatible(a, pa, s)]      # the students of the group the row can be (the phones do not contradict)
         simil = [s for s in self.studs if self.slink[s.id] == L and not s.arch and g in s.groups and related(a, pa, s.name, s.phone)]
         out = []
@@ -234,7 +248,8 @@ class Facts:
             out.append("2 more rows than students")
         if any(SOFT[a] == SOFT[s.name] and not strict_eq(a, s.name) for s in simil):
             out.append("4 yo/e/ae")
-        if sum(1 for s in pool if compatible(a, pa, s)) > 1 and self.other_group_row(r):
+        candidates = [s for s in self.studs if self.slink[s.id] == L and not s.arch and compatible(a, pa, s)]      # 64: the candidates of the row are those of its LINK (the students of every group of the link), not of the group of the row alone
+        if len(candidates) > 1 and self.other_group_row(r):
             out.append("5 two students and the person in another group")
         return out
 
@@ -400,9 +415,12 @@ class Walker:
         return [(o["key"].split(":")[0], o["key"]) for o in e["second"]["options"]]
 
     @staticmethod
-    def put(decisions: Dict[str, Any], row: int, part: str, key: str) -> Dict[str, Any]:
+    def put(decisions: Dict[str, Any], row: int, part: str, key: str, row_key: str) -> Dict[str, Any]:
+        """The answer of a row with the ``row_key`` of the row on the list the person answered on (SPEC 61.1: the key stays with the answer and is not rewritten when the list is made again)."""
         answers = {k: dict(v) for k, v in decisions["answers"].items()}
-        answers.setdefault(str(row), {})["who" if part == "who" else "second_group"] = key
+        given = answers.setdefault(str(row), {})
+        given["who" if part == "who" else "second_group"] = key
+        given.setdefault("key", row_key)
         return {**decisions, "answers": answers}
 
     def walk(self, decisions: Dict[str, Any], path: List[Tuple[int, str, str]], out: List[List[Tuple[int, str, str]]], rng: random.Random, mode: str, cap: int) -> None:
@@ -426,7 +444,7 @@ class Walker:
         options = self.choices(e, part)
         rng.shuffle(options)
         for label, key in options:
-            self.walk(self.put(decisions, e["row"], part, key), path + [(e["row"], part, label)], out, rng, mode, cap)
+            self.walk(self.put(decisions, e["row"], part, key, e["row_key"]), path + [(e["row"], part, label)], out, rng, mode, cap)
 
     def bulk_branches(self, body: Dict[str, Any], decisions: Dict[str, Any], path, out, rng, mode: str) -> None:
         """41.2: the actions of the SECOND step («Добавить всех N» / «Не добавлять никого») are pressed once of each kind in a scenario.  The map has to hold only rows with «Это он» chosen and the consent not given, the consent has to be
@@ -472,7 +490,7 @@ class Walker:
             decisions["plan_token"] = body["plan_token"]
             e = next(x for x in body["review"] if x["row"] == row)
             key = label_key(e, label) if part == "who" else next(o["key"] for o in e["second"]["options"] if o["key"].split(":")[0] == label)
-            decisions = self.put(decisions, row, part, key)
+            decisions = self.put(decisions, row, part, key, e["row_key"])
         body = self.prev(decisions)
         decisions["plan_token"] = body["plan_token"]
         return decisions, body
@@ -486,7 +504,6 @@ class World(Walker):
         self.db, self.sc, self.violations = db, sc, violations
         w = build_d0(db, salt, with_history=False)
         self.reported: set = set()
-        self.held_d = False
         super().__init__(w, b"", self.report)
         self.stats = stats
         self.uploader = "owner" if sc.money else "admin"
@@ -738,6 +755,8 @@ class World(Walker):
     def again(self, cm: Dict[str, Any], decisions: Dict[str, Any], path, pv: Dict[str, Any]) -> None:
         """(д) the same file again after the write asks a REQUIRED question only of the five kinds of 36.3; (д2) the repeat answered «as in the centre» changes nothing (36.4)."""
         first = decisions["answers"]
+        n = len(self.sc.rows)
+        self.m_write("lost", decisions, path, room=n - cm["counts"]["students_enrolled"], persons=self.persons(pv))      # (м): the answer of the write was lost: the same answers with the same keys go again
         repeat = self.prev({"plan_token": "", "answers": {}})
         facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
         self.check_defaults(repeat, {}, facts, "д", path)
@@ -748,9 +767,6 @@ class World(Walker):
             r = e["row"]
             if not e["required"] or r in not_written or (r in dups and self.sc.rows[r - 2][2] in reason_groups) or facts.kinds(r):
                 continue      # the kind 3 (the row was not written), or one of the kinds 1, 2, 4, 5
-            if self.held_d:
-                self.stats["д_held"] += 1
-                continue
             self.report("д", f"[{'chain only: no student of the group is similar to the row directly' if facts.chain_only(r) else 'other'}] the same file again asks row {r} ({e['situation_title']}) and it is none of the five kinds of 36.3 (the first upload: {'already in the group' if r in {s['row'] for s in cm['skipped'] if s['code'] == 'ALREADY_IN_GROUP'} else 'added'})", path)
         self.repeat_changes_nothing(repeat, first, facts, path)
         temporary = sum(1 for s in cm["skipped"] if s["code"] in TEMPORARY_CODES)
@@ -765,6 +781,7 @@ class World(Walker):
                 return decisions, body
             for e in waiting:
                 answer = dict(decisions["answers"].get(str(e["row"]), {}))
+                answer.setdefault("key", e["row_key"])
                 group = self.sc.rows[e["row"] - 2][2]
                 if e["view"] == "compare" and e["chosen"] is None:
                     keys = [o["key"] for o in e["options"]]
@@ -800,15 +817,26 @@ class World(Walker):
             self.report("д2", f"the repeat with the defaults and the answers «as in the centre» CHANGED the centre: enrolled {cm['counts']['students_enrolled']}, new {cm['counts']['students_new']}, skipped {pairs(cm['skipped'])}", path)
 
     def repeat_with_kept_answers(self, decisions: Dict[str, Any], pv: Dict[str, Any], path, room: int, why: str) -> None:
-        """(л) 55.3 (а): the file again after the write, with the answers the screen KEEPS (an answer stays only for a row whose ``row_key`` is the one of the list it was given on, ``dropChanged``), the rest answered «as in the centre», the write
-        with the fresh token.  The expectation is from the world of the scenario: a card says its row by the class (the class of a row is its number) - no class on two cards; the cards and the memberships grew only by the rows the first write
-        skipped for a TEMPORARY obstacle (``GROUP_FULL``, ``LESSON_IN_PROGRESS``, ``ROW_LOCKED``) or did not reach (a write cut in half, 58.1): ``room`` of them, ``why`` says so in the words of the report."""
+        """(л) 55.3 (а), 62.5: the file again after the write, the way the SCREEN does it now: it sends ALL the answers it has WITH the keys they were given on, the SERVER names the rows it does not count (``dropped_rows``) and the
+        screen takes off exactly those (no rule of its own); the rest is answered «as in the centre» and the write goes with the fresh token.  The expectation is from the world of the scenario: a row the server names is not counted (its
+        card does not say «answer»); a row it does not name keeps its answer when that answer is an option of the row; a card says its row by the class (the class of a row is its number) - no class on two cards; the cards and the
+        memberships grew only by the rows the first write skipped for a TEMPORARY obstacle (``GROUP_FULL``, ``LESSON_IN_PROGRESS``, ``ROW_LOCKED``) or did not reach (a write cut in half, 58.1): ``room`` of them, ``why`` says so in
+        the words of the report.  (The rule (м) is the other side: nobody takes the answers off, the server alone keeps the centre whole.)"""
         first = decisions["answers"]
-        shown = self.prev(decisions)      # what the screen does after a cut connection: the same file with the answers it has
-        was = {e["row"]: e["row_key"] for e in pv["review"]}
-        now = {e["row"]: e["row_key"] for e in shown["review"]}
+        shown = self.prev(decisions)      # what the screen does after a cut connection: the same file with the answers it has, every one with its key
+        dropped = shown["dropped_rows"]
+        if dropped != sorted(set(dropped)) or not set(dropped) <= set(range(2, len(self.sc.rows) + 2)):
+            self.report("л", f"dropped_rows {dropped} is not a sorted list of rows of the file", path)
+        review = {e["row"]: e for e in shown["review"]}
+        for r in dropped:      # a row the server names is NOT counted
+            if r in review and review[r]["chosen_by"] == "answer":
+                self.report("л", f"row {r} is named in dropped_rows but the list counts its answer ({review[r]['chosen']})", path)
+        for r, a in first.items():      # a row the server does not name keeps its answer when it is an option of the row
+            e = review.get(int(r))
+            if int(r) not in dropped and e is not None and a.get("who") in {o["key"] for o in e["options"]} and e["chosen"] != a["who"]:
+                self.report("л", f"row {r} is not in dropped_rows and keeps its answer «{a['who']}», the list says «{e['chosen']}»", path)
         self.key_stays_with_the_row(pv, shown, path)
-        kept = {r: dict(a) for r, a in first.items() if int(r) in now and now[int(r)] == was.get(int(r))}
+        kept = {r: dict(a) for r, a in first.items() if int(r) not in dropped}
         facts = Facts([(i + 2, n, p, g) for i, (n, p, g) in enumerate(self.sc.rows)], self.state())
         body = self.prev({"plan_token": shown["plan_token"], "answers": kept})
         settled = self.settle_as_in_the_centre(body, {"plan_token": body["plan_token"], "answers": kept}, first, facts)
@@ -856,6 +884,7 @@ class World(Walker):
                 continue
             self.stats["л_neighbour"] += 1
             self.key_stays_with_the_row(pv, self.prev(decisions), path)
+            self.m_write("moved", decisions, path, persons=self.persons(pv))      # (м): a candidate was moved to another group by a colleague: the old answers go to the write
             return
 
     def probe_cut(self, decisions: Dict[str, Any], pv: Dict[str, Any], path, after_rows: int) -> None:
@@ -863,10 +892,11 @@ class World(Walker):
         answers (their ``row_key`` did not move), and the repeat must not make a second card for a row of the file."""
         from src.auth import import_ops
 
-        real, done = import_ops._enrol, []
+        real, done, cut_now = import_ops._enrol, [], []
 
         def cut(*a, **kw):
             if len(done) >= after_rows:
+                cut_now.append(1)
                 raise _Crash()
             out = real(*a, **kw)
             done.append(out)
@@ -883,7 +913,122 @@ class World(Walker):
             import_ops._enrol = real
             self.db.rollback()
         left = len(self.sc.rows) - len(done)
+        if cut_now:      # 62.4: a path «the write was cut» is a write that WAS cut: the cut point is reached only when the write enrols more than ``after_rows`` rows; a write that enrolled fewer (rows skipped by words of their group, rows that make no card) was not cut and is counted apart, never as a cut of (л) or of (м)
+            self.m_write("cut", decisions, path, room=left, persons=self.persons(pv))      # (м): the write was cut, the old answers go again with the fresh token
+        else:
+            self.stats["л_cut_missed"] += 1
+            self.stats["л_cut_missed_first" if after_rows == 0 else "л_cut_missed_later"] += 1      # at the point 0 the write enrolled NOTHING (all the rows are skipped or wait); later - it enrolled fewer rows than the point
         self.repeat_with_kept_answers(decisions, pv, path, left, f"the write was cut after {len(done)} rows, {left} rows were not reached")
+
+    # ---------------------------------------------------------------------------------------------------------- the rule (м): a write with the OLD answers and their OLD keys (SPEC 61.4, 62.4)
+    def deep(self) -> Tuple[Any, ...]:
+        """Everything a refused write must leave as it was (62.4 (2)): the students and their groups, and the number of rows of every table the import writes (memberships, periods = the charges, payments, openings, the journals)."""
+        self.db.expire_all()
+        return (self.snapshot(), tuple(self.db.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in M_TABLES))
+
+    def m_write(self, kind: str, decisions: Dict[str, Any], path, *, room: Optional[int] = None, persons=None) -> None:
+        """The screen FORGOT to take the old answers off (61.4): after the change of the world ALL the old answers go to the write with their OLD keys and the FRESH token (the old token would refuse by itself: only the key stands between
+        the old answers and the centre)."""
+        fresh = self.prev({"plan_token": "", "answers": {}})["plan_token"]
+        sent = {"plan_token": fresh, "answers": {r: dict(a) for r, a in decisions["answers"].items()}}
+        before = self.deep()
+        response = send(self.w, "commit", self.data, sent, self.uploader)
+        self.stats["commits"] += 1
+        self.m_account(kind, response, before, sent, path, fresh=True, room=room, persons=persons)
+
+    def m_account(self, kind: str, response, before, sent: Dict[str, Any], path, *, fresh: bool, room: Optional[int] = None, persons=None, allow_changed: bool = True) -> None:
+        """The checks of the rule (м), made from the WORLD of the scenario (the cards and the memberships of the database, their numbers) and not from any function of the server: (1) a person of the file has at most one card, a pair
+        «person + group» at most one membership; (2) a refusal changes nothing; (3) an accepted write writes only rows the first write did not write (``room``); (4) the two counters (``м_refused``, ``м_accepted``) are exact (``check_big_enough``)."""
+        self.stats["м_writes"] += 1
+        self.stats["м_" + kind] += 1
+        with_new = any(a.get("who") == "new" for a in sent["answers"].values())      # 268: how many writes of (м) carry an answer «Новый» (not pinned: the rule (л) reaches «Новый» seldom since 62.2, this counter says how often (м) does)
+        self.stats["м_with_new"] += with_new
+        if response.status_code != 200:
+            self.report("м", f"{kind}: the write with the old answers answered HTTP {response.status_code}", path)
+            return
+        cm = response.json()
+        after = self.deep()
+        codes = [i["code"] for i in cm["issues"]]
+        if cm["ok"] is not True:
+            self.stats["м_refused"] += 1
+            self.stats["м_with_new_refused"] += with_new
+            rows = cm["changed_rows"]
+            if codes[:1] not in (["QUESTIONS_CHANGED"], ["QUESTIONS_PENDING"]) or (codes[:1] == ["QUESTIONS_CHANGED"] and not allow_changed):
+                self.report("м", f"{kind}: the write with the old answers (every one with the key it was given on) is refused with {codes[:2]}: only QUESTIONS_CHANGED (a stale answer) or QUESTIONS_PENDING (a row waits) may be", path)
+            if codes[:1] == ["QUESTIONS_CHANGED"] and (rows != sorted(set(rows)) or not set(rows) <= {int(r) for r in sent["answers"]} or (fresh and not rows)):
+                self.report("м", f"{kind}: QUESTIONS_CHANGED with the fresh token names {rows} as the stale rows; they must be a sorted, not empty list of the rows that were answered ({sorted(int(r) for r in sent['answers'])})", path)
+            if codes[:1] != ["QUESTIONS_CHANGED"] and rows:
+                self.report("м", f"{kind}: changed_rows {rows} without QUESTIONS_CHANGED ({codes[:2]})", path)
+            if after != before:
+                self.report("м", f"{kind}: a REFUSED write ({codes[:1]}) CHANGED the centre", path)
+            return
+        self.stats["м_accepted"] += 1
+        n = len(self.sc.rows)
+        self.db.expire_all()
+        cards = [st.class_level for st in self.db.query(Student).filter(Student.org_id == self.w.org.id).all() if st.class_level <= n]      # the cards of the rows of the file (the class of a card is the number of its row less one; the cards of the centre are of the class 10)
+        twice = sorted({c for c in cards if cards.count(c) > 1})
+        if twice:
+            self.report("м", f"{kind}: row(s) {[c + 1 for c in twice]} of the file made two cards - the write with the old answers was accepted", path)
+        by_person: Dict[Any, set] = defaultdict(set)
+        for r, person in (persons or {}).items():
+            if person is not None and person[0] == "N":
+                by_person[person].add(r - 1)
+        for person, classes in by_person.items():
+            if sum(cards.count(c) for c in classes) > 1:
+                self.report("м", f"{kind}: ONE new person (the row {person[1]} and the rows that are the same person) has {sum(cards.count(c) for c in classes)} cards", path)
+        if room is not None and cm["counts"]["students_enrolled"] > room:
+            self.report("м", f"{kind}: the accepted write with the old answers enrolled {cm['counts']['students_enrolled']} rows, the first write left {room} rows unwritten", path)
+
+    def probe_edit(self, decisions: Dict[str, Any], pv: Dict[str, Any], path, which: str) -> None:
+        """62.2: a colleague edits the CARD of a student of the centre (the phone or the name, by the route of the product); the old answers and their keys go to the write."""
+        for i, (name, phone, where) in enumerate(self.sc.centre):
+            if where == "arch":
+                continue
+            body = {"student_phone": PHONES["Q"] if PHONES[phone] is None else None} if which == "phone" else {"first_name": NAMES[name][1] + " Иванович"}
+            from tests.ops_helpers import client
+
+            if client(self.w, "owner").put(f"/api/v1/auth/org/students/{self.w.ids(f'c{i}')}", json=body).status_code != 200:
+                continue
+            self.m_write("edit_" + which, decisions, path, persons=self.persons(pv))
+            return
+        self.stats["м_na_edit"] += 1
+
+    def probe_same_file(self, decisions: Dict[str, Any], pv: Dict[str, Any], path, other_path, other_decisions: Dict[str, Any]) -> None:
+        """A neighbour writes the SAME file (with his answers), then the old answers of this person go to the write: and then the state before the last answer (a mass action and «Отменить» gave the old answers back, with their old keys)."""
+        n = len(self.sc.rows)
+        done = send(self.w, "commit", self.data, other_decisions, self.uploader).json()
+        self.stats["commits"] += 1
+        if done["ok"] is not True:
+            self.stats["м_na_same"] += 1
+            return
+        room = n - done["counts"]["students_enrolled"]
+        persons = self.persons(pv)
+        self.m_write("same", decisions, path, room=room, persons=persons)
+        if path:
+            row, part, _label = path[-1]
+            undone = {r: dict(a) for r, a in decisions["answers"].items()}
+            undone.get(str(row), {}).pop("who" if part == "who" else "second_group", None)
+            if not any(k in undone.get(str(row), {}) for k in ("who", "second_group")):
+                undone.pop(str(row), None)
+            self.m_write("undo", {**decisions, "answers": undone}, path, room=room, persons=persons)
+
+    def probe_own_answer(self, decisions: Dict[str, Any], pv: Dict[str, Any], path) -> None:
+        """62.1 (3): the person changes one answer «this is the student X» to «Новый» and keeps all the others (a consent of a row that follows may go away by that): a key never moves by an answer of the person, so the preview names NO row
+        and the write is not QUESTIONS_CHANGED / QUESTIONS_INVALID (it goes on, or a row waits for its answer)."""
+        for row, a in sorted(decisions["answers"].items(), key=lambda kv: int(kv[0])):
+            if not str(a.get("who", "")).startswith(("student:", "row:")):
+                continue
+            changed = {**decisions, "answers": {**decisions["answers"], row: {**a, "who": "new"}}}
+            body = self.prev(changed)
+            if body["dropped_rows"]:
+                self.report("м", f"own answer: row {row} was changed to «Новый» and the preview names {body['dropped_rows']} as stale - a key must not move by an answer of the person", path)
+            before = self.deep()
+            sent = {**changed, "plan_token": body["plan_token"]}
+            response = send(self.w, "commit", self.data, sent, self.uploader)
+            self.stats["commits"] += 1
+            self.m_account("own", response, before, sent, path, fresh=True, allow_changed=False)
+            return
+        self.stats["м_na_own"] += 1
 
     # ---------------------------------------------------------------------------------------------------------- the probes of the rule (г)
     def probe_pending(self, decisions: Dict[str, Any], path) -> None:
@@ -912,6 +1057,7 @@ class World(Walker):
                 self.report("г", f"a candidate appeared between the preview and the write: the write is refused with {[i['code'] for i in cm['issues']]}, not QUESTIONS_CHANGED", path)
             if self.snapshot() != before:
                 self.report("г", "a refused write (a candidate appeared) CHANGED the database", path)
+            self.m_write("late", decisions, path, persons=self.persons(pv))      # (м): a colleague wrote another file with a similar student: the old answers with the fresh token
         elif cm["counts"]["students_enrolled"] != pv["counts"]["students_enrolled"] or pairs(cm["skipped"]) != pairs(pv["skipped"]):
             self.report("г", "a candidate appeared between the preview and the write: the write went on and its outcome is not the preview's", path)
 
@@ -924,7 +1070,7 @@ class World(Walker):
             others = [o["key"] for o in e["options"] if o["key"].startswith("student:") and o["key"] != given.get("who") and "архиве" not in o["label"]]
             if not others:
                 continue
-            changed = {**decisions, "answers": {**decisions["answers"], str(e["row"]): {"who": others[0], "second_group": given["second_group"]}}}
+            changed = {**decisions, "answers": {**decisions["answers"], str(e["row"]): {"who": others[0], "second_group": given["second_group"], "key": given["key"]}}}
             body = self.prev(changed)
             row = next((x for x in body["review"] if x["row"] == e["row"]), None)
             if row is not None and row["second"] is not None and row["second"]["chosen"] is not None:
@@ -1017,15 +1163,19 @@ class World(Walker):
                 self.report("з", f"{kind}: the plan_token moved - a lesson and the seats of a group are not in the classification (43.1)", path)
             if now["counts"]["students_pending"] != pv["counts"]["students_pending"]:
                 self.report("з", f"{kind}: the preview with the same answers waits for {now['counts']['students_pending']} rows, before the change {pv['counts']['students_pending']}", path)
-        cm = send(self.w, "commit", self.data, {**decisions, "plan_token": decisions["plan_token"]}, self.uploader).json()
+        deep_before = self.deep()
+        resp = send(self.w, "commit", self.data, {**decisions, "plan_token": decisions["plan_token"]}, self.uploader)
+        cm = resp.json()
         self.stats["commits"] += 1
         after = self.snapshot()
         codes = [i["code"] for i in cm["issues"]]
+        self.m_account("race", resp, deep_before, decisions, path, fresh=False)      # (м): the write is one with the answers and the keys of the list before the change
         if cm["ok"] is not True:
             if codes[:1] != ["QUESTIONS_CHANGED"] or reason in ("LESSON_IN_PROGRESS", "GROUP_FULL"):
                 self.report("з", f"{kind}: the write is refused with {codes[:2]} (only a changed candidate or an archived group may be QUESTIONS_CHANGED)", path)
             if after != before:
                 self.report("з", f"{kind}: a refused write CHANGED the database", path)
+            self.m_write("race", decisions, path)      # (м): the same old answers with the FRESH token: only the keys stand between them and the centre
             return
         was = {s["row"]: s["code"] for s in pv["skipped"]}
         got = {s["row"]: s["code"] for s in cm["skipped"]}
@@ -1070,10 +1220,13 @@ class World(Walker):
         now = self.prev(decisions)      # the preview a screen repeats with the SAME answers, after the change
         if now["plan_token"] != pv["plan_token"]:
             self.report("и", f"gone {kind}: the plan_token moved - a lesson and the seats are not in the classification (43.1)", path)
-        cm = send(w, "commit", self.data, decisions, self.uploader).json()
+        deep_before = self.deep()
+        resp = send(w, "commit", self.data, decisions, self.uploader)
+        cm = resp.json()
         self.stats["commits"] += 1
         after = self.snapshot()
         codes = [i["code"] for i in cm["issues"]]
+        self.m_account("gone", resp, deep_before, decisions, path, fresh=False)      # (м): the obstacle is gone, the keys did not move: the old answers are right - the write is accepted (or a row waits for its answer)
         if now["counts"]["students_pending"] > 0:
             if cm["ok"] is not False or codes[:1] != ["QUESTIONS_PENDING"]:
                 self.report("и", f"gone {kind}: a row waits for its answer now but the write answered ok={cm['ok']} {codes[:2]}, not QUESTIONS_PENDING", path)
@@ -1170,6 +1323,9 @@ def race_possible(sc: Scenario, kind: str) -> bool:
             "candidate_archived": any(wh != "arch" for _n, _p, wh in sc.centre), "candidate_moved": any(wh in ("A", "B") for _n, _p, wh in sc.centre)}[kind]
 
 
+M_KINDS = ("lost", "cut", "moved", "late", "edit_phone", "edit_name", "race", "gone", "same", "undo", "own")      # the kinds of the writes of the rule (м)
+
+
 def expected_cases(part: int) -> Dict[str, int]:
     """58.2: from the generator alone (the seed is fixed, the base is not read): how many cases of every kind THIS part must account for.  ``race_<kind>``: the scenarios whose number has the remainder of that kind (``index % 5``) - ALL of
     them; ``race_possible_<kind>``: of them, those where the race can be made in the world (``race_possible``); ``gone_<kind>``: the scenarios that have the kind of the obstacle that is gone.  The test: made + not possible + refused is the
@@ -1206,13 +1362,11 @@ def run_sweep(pg_session, part: int) -> Dict[str, Any]:
         if body["counts"]["students_pending"] > 0:      # 43.1: a row in a group that cannot take it now is listed and required but waits for nothing - the write skips it by the words of its group; only a row that really waits stops the write
             walker.probe_pending({**root, "plan_token": body["plan_token"]}, [])
         defaults = [e for e in body["review"] if e["chosen_by"] == "default" and len(e["options"]) > 1]
-        consent_only = any(e["required"] for e in body["review"]) and not any(e["required"] and e["options"] for e in body["review"])      # 60: no row asks «who is it», only the consent to a second group
-        held_from = len(paths)
         if defaults and paths:      # a path that changes a default: the person may always say «another student»
             e = defaults[0]
             for o in e["options"]:
                 if o["key"] != e["chosen"]:
-                    walker.walk(Walker.put({**root, "plan_token": body["plan_token"]}, e["row"], "who", o["key"]), [(e["row"], "who", option_label(e, o["key"]))], paths, walker.rng, "req", LEAVES_PER_SCENARIO + 2)
+                    walker.walk(Walker.put({**root, "plan_token": body["plan_token"]}, e["row"], "who", o["key"], e["row_key"]), [(e["row"], "who", option_label(e, o["key"]))], paths, walker.rng, "req", LEAVES_PER_SCENARIO + 2)
                     break
         stats["t_walk"] += int((time.time() - t0) * 1000)
         if not paths:      # a scenario the walk gives no path: counted, and the test of the part requires none (58.2: every case of the generator is made or counted)
@@ -1223,7 +1377,6 @@ def run_sweep(pg_session, part: int) -> Dict[str, Any]:
         for k, path in enumerate(paths):
             t0 = time.time()
             world = World(pg_session, sc, f"sw{index}p{k}", violations, stats)      # the same file in a world of its own
-            world.held_d = consent_only and k >= held_from      # 60 (open question 14.12): a path of «another student» in a consent-only file; a question of the repeat that the rule (д) does not name is COUNTED (``д_held``), not hidden
             world.reported = walker.reported
             decisions, pv = world.replay(path)
             stats["paths"] += 1
@@ -1244,7 +1397,9 @@ def run_sweep(pg_session, part: int) -> Dict[str, Any]:
                 other = World(pg_session, sc, f"sw{index}x{k}", violations, stats)
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
-                other.probe_cut(d2, pv2, path, 1 + k // 6 % max(1, len(sc.rows) - 1))
+                stats["л_cut_planned"] += 1
+                spots = sorted({0, len(sc.rows) // 2, len(sc.rows) - 1})      # 62.4: the write is cut before the first row, in the middle, before the last
+                other.probe_cut(d2, pv2, path, spots[k // 6 % len(spots)])
             if k == race_path:      # 43.3: the race between the preview and the write; ONE kind a scenario (58.2: the number of the cases is counted from the generator, without the base)
                 other = World(pg_session, sc, f"sw{index}r{k}", violations, stats)
                 other.reported = walker.reported
@@ -1266,6 +1421,20 @@ def run_sweep(pg_session, part: int) -> Dict[str, Any]:
                 other.reported = walker.reported
                 d2, pv2 = other.replay(path)
                 other.probe_who_changed(d2, pv2, path)
+                if sc.centre:      # 62.2: the card of a student of the centre is edited (the phone, then the name): the old answers go to the write; the world is as the previous probe left it (a refused write changes nothing)
+                    other.probe_edit(d2, pv2, path, "phone" if k % 16 == 1 else "name")
+            if k % 8 == 5:      # 62.4: a neighbour writes the SAME file (with the answers of another path), then the old answers and the state before «Отменить»
+                other = World(pg_session, sc, f"sw{index}s{k}", violations, stats)
+                other.reported = walker.reported
+                d2, pv2 = other.replay(path)
+                other_path = paths[(k + 1) % len(paths)]
+                od, _opv = other.replay(other_path)
+                other.probe_same_file(d2, pv2, path, other_path, od)
+            if k % 8 == 3:      # 62.1 (3): the person changes his own answer and the question of a row that follows goes away
+                other = World(pg_session, sc, f"sw{index}o{k}", violations, stats)
+                other.reported = walker.reported
+                d2, pv2 = other.replay(path)
+                other.probe_own_answer(d2, pv2, path)
             stats["t_probe"] += int((time.time() - t0) * 1000)
         stats["scenarios"] += 1
     # (е) the order of the rows does not change the set of the reachable outcomes
@@ -1318,19 +1487,23 @@ def swept(part: int, pg_session, clock) -> Dict[str, Any]:
 
 # 58.1, 58.2: the numbers of a part are EXACT - the seed is fixed and the product is deterministic, so a case that disappears (the generator, the walk or a probe stopped giving it) turns the test red.  ``(л)``: how many times a kept
 # answer «Новый» / «строка N» reaches the write of the repeat, how many writes were cut, how many times a neighbour moved a student; ``refused``: the cases the world allows but the product's own change (the transfer) refused;
-# ``held``: the question of a repeat that the rule (д) does not name, in a file where no row asks «who is it» (60) - counted, with the report of the lead.
+# 64: there is no ``held`` counter any more - a question of a repeat that the rule (д) does not name is a violation on every path (the candidates of a row are those of its LINK, 64).
+# S-V (62.2): the numbers are of EIGHT parts (400 scenarios, 2289 paths).  Against the six parts of S-T (the sums «Новый» 36, «строка N» 220) the sums are «Новый» 8, «строка N» 207: the key of a row now carries the inputs of the whole link and the cells of the row (62.2), the server drops
+# every answer whose key moved (62.1), so a kept answer reaches the repeat less often; «Новый» (a row with a link, whose key moves with the first write) suffers most.  The cases of «Новый» are held by (м): its writes send every old answer with its old key.  The counters of (м): ``м_refused`` / ``м_accepted`` and the kinds of the writes.
 PINNED: Dict[int, Dict[str, int]] = {
-    1: {'race_refused_candidate_moved': 0, 'д_held': 2, 'л_kept_new': 5, 'л_kept_row': 39, 'л_cut': 24, 'л_neighbour': 71},
-    2: {'race_refused_candidate_moved': 1, 'д_held': 0, 'л_kept_new': 9, 'л_kept_row': 33, 'л_cut': 33, 'л_neighbour': 72},
-    3: {'race_refused_candidate_moved': 0, 'д_held': 0, 'л_kept_new': 9, 'л_kept_row': 35, 'л_cut': 26, 'л_neighbour': 67},
-    4: {'race_refused_candidate_moved': 2, 'д_held': 0, 'л_kept_new': 5, 'л_kept_row': 32, 'л_cut': 17, 'л_neighbour': 58},
-    5: {'race_refused_candidate_moved': 0, 'д_held': 0, 'л_kept_new': 6, 'л_kept_row': 35, 'л_cut': 16, 'л_neighbour': 74},
-    6: {'race_refused_candidate_moved': 0, 'д_held': 0, 'л_kept_new': 2, 'л_kept_row': 46, 'л_cut': 22, 'л_neighbour': 66},
+    1: {'race_refused_candidate_moved': 0, 'л_kept_new': 1, 'л_kept_row': 23, 'л_cut': 32, 'л_cut_missed': 10, 'л_neighbour': 60, 'м_refused': 472, 'м_accepted': 168, 'м_late': 39, 'м_edit_phone': 34, 'м_edit_name': 13, 'м_race': 61, 'м_gone': 18, 'м_same': 28, 'м_undo': 28, 'м_own': 35, 'м_na_own': 4, 'м_na_edit': 3},
+    2: {'race_refused_candidate_moved': 1, 'л_kept_new': 0, 'л_kept_row': 46, 'л_cut': 31, 'л_cut_missed': 19, 'л_neighbour': 66, 'м_refused': 534, 'м_accepted': 197, 'м_late': 44, 'м_edit_phone': 35, 'м_edit_name': 14, 'м_race': 65, 'м_gone': 18, 'м_same': 39, 'м_undo': 39, 'м_own': 40, 'м_na_own': 3, 'м_na_edit': 3},
+    3: {'race_refused_candidate_moved': 0, 'л_kept_new': 0, 'л_kept_row': 21, 'л_cut': 32, 'л_cut_missed': 11, 'л_neighbour': 51, 'м_refused': 437, 'м_accepted': 178, 'м_late': 39, 'м_edit_phone': 30, 'м_edit_name': 11, 'м_race': 59, 'м_gone': 18, 'м_same': 27, 'м_undo': 27, 'м_own': 33, 'м_na_own': 5, 'м_na_edit': 1},
+    4: {'race_refused_candidate_moved': 1, 'л_kept_new': 0, 'л_kept_row': 8, 'л_cut': 26, 'л_cut_missed': 10, 'л_neighbour': 47, 'м_refused': 481, 'м_accepted': 139, 'м_late': 37, 'м_edit_phone': 35, 'м_edit_name': 12, 'м_race': 68, 'м_gone': 19, 'м_same': 30, 'м_undo': 30, 'м_own': 33, 'м_na_own': 1, 'м_na_edit': 0},
+    5: {'race_refused_candidate_moved': 0, 'л_kept_new': 3, 'л_kept_row': 19, 'л_cut': 24, 'л_cut_missed': 13, 'л_neighbour': 47, 'м_refused': 415, 'м_accepted': 164, 'м_late': 34, 'м_edit_phone': 29, 'м_edit_name': 10, 'м_race': 62, 'м_gone': 16, 'м_same': 28, 'м_undo': 28, 'м_own': 31, 'м_na_own': 2, 'м_na_edit': 3},
+    6: {'race_refused_candidate_moved': 0, 'л_kept_new': 3, 'л_kept_row': 30, 'л_cut': 26, 'л_cut_missed': 7, 'л_neighbour': 35, 'м_refused': 350, 'м_accepted': 159, 'м_late': 32, 'м_edit_phone': 26, 'м_edit_name': 7, 'м_race': 63, 'м_gone': 15, 'м_same': 20, 'м_undo': 20, 'м_own': 29, 'м_na_own': 2, 'м_na_edit': 7},
+    7: {'race_refused_candidate_moved': 0, 'л_kept_new': 1, 'л_kept_row': 39, 'л_cut': 26, 'л_cut_missed': 11, 'л_neighbour': 54, 'м_refused': 446, 'м_accepted': 175, 'м_late': 36, 'м_edit_phone': 29, 'м_edit_name': 13, 'м_race': 63, 'м_gone': 13, 'м_same': 32, 'м_undo': 32, 'м_own': 33, 'м_na_own': 2, 'м_na_edit': 2},
+    8: {'race_refused_candidate_moved': 1, 'л_kept_new': 0, 'л_kept_row': 21, 'л_cut': 32, 'л_cut_missed': 11, 'л_neighbour': 48, 'м_refused': 440, 'м_accepted': 179, 'м_late': 37, 'м_edit_phone': 33, 'м_edit_name': 12, 'м_race': 54, 'м_gone': 17, 'м_same': 30, 'м_undo': 30, 'м_own': 36, 'м_na_own': 1, 'м_na_edit': 1},
 }
 
 
 def check_big_enough(part: int, pg_session, clock) -> None:
-    """A part holds its sixth of the sample: at least 75 % of its scenarios and its share of the paths (the whole: 300 scenarios and 1500 paths, 28.5), 3 permuted files (24 of all), and (58.2) EXACTLY the cases the generator promises:
+    """A part holds its eighth of the sample: at least 75 % of its scenarios and its share of the paths (the whole: 300 scenarios and 1500 paths, 28.5), 3 permuted files (24 of all), and (58.2) EXACTLY the cases the generator promises:
     ``expected_cases`` counts them from the seed without the base; of every kind of the races of 43.3 (one scenario - one race of the kind of its number) the made ones + the refused ones are exactly the scenarios where the world allows the
     race (``race_possible``) and the others are counted as not possible; the obstacle that is gone (51.3) is made for every scenario that has it; no scenario is without a path of answers."""
     r = swept(part, pg_session, clock)
@@ -1346,13 +1519,18 @@ def check_big_enough(part: int, pg_session, clock) -> None:
         want, made, refused = promised.get("gone_" + kind, 0), st.get("gone_" + kind, 0), st.get("gone_refused_" + kind, 0)
         assert made + refused == want, f"gone {kind}: the generator promises {want} cases; made {made}, refused {refused}: {r['summary']}"
     assert all(st.get(key, 0) == 0 for key in st if key.split("_")[0] in ("race", "gone") and key.split("_")[1] not in ("na", "refused") and key[key.index("_") + 1:] not in RACE_KINDS + GONE_KINDS), r["summary"]      # no case of a kind nobody promised
+    kinds = {k: st.get("м_" + k, 0) for k in M_KINDS}      # 62.4 (4): the cases of the rule (м) are counted EXACTLY: the numbers that the other counters of the same part promise (a write after the write that was lost = every path; the cut writes = the cut writes of (л); the moved
+    assert kinds["lost"] == st["paths"] and kinds["cut"] == st.get("л_cut", 0) and kinds["moved"] == st.get("л_neighbour", 0), f"the cases of (м) do not match the cases they ride on: {kinds}; paths {st['paths']}, cut {st.get('л_cut', 0)}, moved {st.get('л_neighbour', 0)}: {r['summary']}"      # the moved ones of (л) are the moved candidates of (м)
+    assert st.get("л_cut", 0) + st.get("л_cut_missed", 0) == st.get("л_cut_planned", 0), f"the cuts: made {st.get('л_cut', 0)} + the cut point not reached {st.get('л_cut_missed', 0)} are not the planned {st.get('л_cut_planned', 0)}: {r['summary']}"      # 62.4: a cut is a write that WAS cut; the write that enrolled fewer rows than the cut point is counted apart
+    assert all(kinds[k] > 0 for k in M_KINDS), f"a kind of the writes of (м) is not made in the part: {kinds}: {r['summary']}"
+    assert st.get("м_writes", 0) == sum(kinds.values()) == st.get("м_refused", 0) + st.get("м_accepted", 0), f"the writes of (м) {st.get('м_writes', 0)} are not refused {st.get('м_refused', 0)} + accepted {st.get('м_accepted', 0)} = the sum of the kinds {sum(kinds.values())}: {r['summary']}"
     pinned = PINNED.get(part)
-    assert pinned is not None, f"part {part} has no pinned numbers: {sorted((k, v) for k, v in st.items() if k.startswith(('race_refused', 'gone_refused', 'л_', 'д_held')))}"
+    assert pinned is not None, f"part {part} has no pinned numbers: {sorted((k, v) for k, v in st.items() if k.startswith(('race_refused', 'gone_refused', 'л_')))}"
     got = {k: st.get(k, 0) for k in pinned}
     assert got == pinned, f"the exact numbers of part {part} moved: {got} instead of {pinned}: {r['summary']}"
 
 
-RULES = ["а", "б", "в", "г", "д", "д2", "е", "ж", "з", "и", "к", "л"]
+RULES = ["а", "б", "в", "г", "д", "д2", "е", "ж", "з", "и", "к", "л", "м"]
 
 
 def check_rule(part: int, rule: str, pg_session, clock) -> None:
