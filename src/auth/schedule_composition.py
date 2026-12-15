@@ -18,7 +18,7 @@ a series (part В) such a lesson behaves like an additional lesson that waits fo
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -53,13 +53,17 @@ class GroupFacts:
     stops: Dict[str, Tuple[Tuple[datetime, str], ...]]            # lesson id -> ``(written at, effective date)`` of every line ``recurring_end`` of the slot, in time
     revisions: Dict[str, Tuple[Any, ...]]                          # lesson id -> the ``recurring`` revisions (``GroupScheduleOverride`` rows) by their dates
     first_recorded: Optional[datetime]                             # when the EARLIEST slot of the group was written down
+    # Р1 (MONEY-ISSUED Д-Р): the lines of the journal of the revisions - lesson id -> effective date -> ``(written at, payload after)`` in time.  A revision of the SAME date is rewritten in place (the row has only the last
+    # payload); what was known at a moment is read from here, a revision with no line (written before the journal, by hand) from the row itself
+    lines: Dict[str, Dict[str, Tuple[Tuple[datetime, Any], ...]]] = field(default_factory=dict)
+    intervals: Tuple[Tuple[datetime, Optional[datetime]], ...] = ()        # the intervals in which the group is archived: no lesson of the slots in them
 
     @property
     def ids(self) -> Set[str]:
         return {s.lesson_id for s in self.slots}
 
 
-def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any]) -> GroupFacts:
+def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any], lines: Optional[Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = None) -> GroupFacts:
     """The facts of ``group``: ``added`` = ``{lesson id: when the line lesson_added was written}``, ``stops`` = the lines ``recurring_end`` of its slots, ``overrides`` = its schedule overrides (the ``recurring`` ones are kept)."""
     from .service import AuthService  # lazy: service is heavy
 
@@ -80,7 +84,33 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
             stops[o.lesson_id] = [(datetime.min, o.effective_date)]      # a stop with no line of the journal (written before the journal / by hand): known always
     return GroupFacts(
         tuple(slots), {k: tuple(sorted(v)) for k, v in stops.items()}, {k: tuple(sorted(v, key=lambda o: (o.effective_date, o.created_at or datetime.min))) for k, v in revisions.items()},
-        min((s.recorded_at for s in slots), default=None))
+        min((s.recorded_at for s in slots), default=None),
+        {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)))
+
+
+@dataclass(frozen=True)
+class Revision:
+    """A revision of a weekly slot AS KNOWN at a moment: the date it acts from, the payload and when that version was written (``schedule_rules.revised_payload`` reads ``effective_date`` and ``payload``)."""
+
+    effective_date: str
+    payload: Any
+    written: datetime
+
+
+def known_revisions(facts: GroupFacts, lesson_id: str, moment: datetime) -> List[Revision]:
+    """Р1: the revisions of a slot as they stood at ``moment``.  By the JOURNAL: for every date a revision acts from, the last line written not after the moment (a date written only later is not known; a date rewritten in place
+    is read in the version it had).  A revision with no line of the journal (before the journal, by hand) is read from its row (``created_at``, ``payload``)."""
+    out: List[Revision] = []
+    by_day = facts.lines.get(lesson_id, {})
+    for row in facts.revisions.get(lesson_id, ()):
+        rows = by_day.get(row.effective_date)
+        if rows:
+            seen = [x for x in rows if x[0] <= moment]
+            if seen:
+                out.append(Revision(row.effective_date, seen[-1][1], seen[-1][0]))
+        elif (row.created_at or datetime.min) <= moment:
+            out.append(Revision(row.effective_date, row.payload, row.created_at or datetime.min))
+    return out
 
 
 def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[datetime], lessons: Callable[[date, date, bool, bool], Sequence[Dict[str, Any]]],
@@ -112,13 +142,13 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
 
     def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
         if lesson_id not in state:
-            state[lesson_id] = (_stop_at(facts.stops.get(lesson_id, ()), moment), [r for r in facts.revisions.get(lesson_id, ()) if (r.created_at or datetime.min) <= moment])
+            state[lesson_id] = (_stop_at(facts.stops.get(lesson_id, ()), moment), known_revisions(facts, lesson_id, moment))
         return state[lesson_id]
 
     def _template(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
         key = None
         if shared is not None:          # the same group, window and kept slots with the same stops and the same known revisions give the same lessons (the revisions known only grow with the moment: their number says which)
-            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, known_of(s.lesson_id)[0], len(known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
+            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
             if key in shared:
                 return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
@@ -141,7 +171,41 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
             shared[key] = answer
         return answer
 
-    return bl.Composition(holds=holds, starts=real, pattern=template)
+    def agreed(a: date, b: date, regular: bool = False) -> Sequence[Tuple[date, Optional[datetime]]]:
+        if ("agreed", a, b, regular) not in memo:
+            memo["agreed", a, b, regular] = _agreed(a, b, regular)
+        return memo["agreed", a, b, regular]
+
+    def _agreed(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
+        """Р1: the AGREED lessons - those of the kept slots by the schedule written at the moment of the agreement (the revisions of the journal known then), counted from the REAL start of the slot (``validFrom``, the original ones too),
+        up to the stop that stands NOW (a stop moves only earlier, so it only takes lessons away; the stop known at the moment too), without the lessons that fall into an archive of the group (as ``starts``).  The ordinary one-off
+        lessons (a cell before ``REGULAR_SCHEDULE_FROM``) are the same facts as in ``starts``.  Always inside ``pattern``: the same slots, the same revisions, a stop that is not later."""
+        key = None
+        if shared is not None:
+            key = ("agreed", group_key, a, b, regular, tuple((s.lesson_id, tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
+            if key in shared:
+                return shared[key]
+        found: List[Tuple[date, Optional[datetime]]] = []
+        for slot in facts.slots:
+            if slot.lesson_id not in kept:
+                continue
+            known_stop, known = known_of(slot.lesson_id)
+            stop = min((x for x in (known_stop, _stop_at(facts.stops.get(slot.lesson_id, ()), datetime.max)) if x), default=None)
+            day = max(a, date.fromisoformat(slot.valid_from))
+            while day <= b:
+                if stop is None or day.isoformat() < stop:
+                    payload = schedule_rules.revised_payload(dict(slot.base), known, day.isoformat())
+                    if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload) and not schedule_rules.lesson_is_inactive(facts.intervals, day.isoformat(), payload.get("startTime")):
+                        found.append((day, occurrence_start(day, payload)))
+                day += timedelta(days=1)
+        if not regular:
+            found.extend((date.fromisoformat(item["occurrenceDate"]), start_of(item)) for item in lessons(a, b, False, False) if item.get("isOneOff"))
+        answer = tuple(sorted(found, key=lambda x: (x[0], x[1] or datetime.min)))
+        if key is not None:
+            shared[key] = answer
+        return answer
+
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed)
 
 
 def _stop_at(lines: Sequence[Tuple[datetime, str]], moment: datetime) -> Optional[str]:

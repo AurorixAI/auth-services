@@ -231,6 +231,21 @@ class Composition:
     holds: Callable[[str], bool]
     starts: Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]
     pattern: Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]
+    # MONEY-ISSUED Д-Р (Р1): the AGREED lessons of the composition in ``a .. b`` - the lessons of its slots by the schedule written at the moment of the agreement, up to the stop that stands now (``schedule_composition``);
+    # ``None`` = the input has no such function (a pure input: the real lessons are the numerator, as before)
+    agreed: Optional[Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]] = None
+    # the participation of the student in the period is CLOSED inside it (his last stay ended not later than the last day of the period): the numerator is then the smaller of the real and the agreed lessons
+    shut: bool = False
+
+    def counted(self, a: date, b: date, regular: bool, keep: Callable[[date, Optional[datetime]], bool] = lambda day, at: True) -> Sequence[Tuple[date, Optional[datetime]]]:
+        """THE numerator of every share by lessons (Р1): the lessons of the student in ``a .. b`` that ``keep`` lets through (his days, the moments of coming and leaving).  A participation that is still open or was closed after the
+        period: the AGREED lessons - a later change of the day moves nothing; a participation closed inside the period: the smaller of the two sets, the real ones when they are equal (he does not pay for lessons he did not get).
+        Dates, the number and the units of a charge always come from this one set."""
+        real = [x for x in self.starts(a, b, regular) if keep(*x)]
+        if self.agreed is None:
+            return real
+        agreed = [x for x in self.agreed(a, b, regular) if keep(*x)]
+        return agreed if not self.shut or len(agreed) < len(real) else real
 
 
 @dataclass(frozen=True)

@@ -592,7 +592,7 @@ class LedgerLoader:
         self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
         self._template_memo: Dict[Any, Any] = {}      # READY1-FIX-B 4.4: the patterns of the windows of this loader (``sc.composition_of``); lives and dies with the loader
         self._audited: Set[UUID] = set()
-        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]]]] = {}
+        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]], Dict[str, Dict[str, List[Tuple[datetime, Any]]]]]] = {}
         self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
         self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
         self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
@@ -1054,14 +1054,20 @@ class LedgerLoader:
                     if lesson_id and at is not None:
                         at = membership_periods.naive_utc(at)
                         added[group_id][lesson_id] = min(at, added[group_id].get(lesson_id, at))
-                for group_id, lesson_id, effective, at in self.db.query(GroupScheduleAudit.group_id, GroupScheduleAudit.lesson_id, GroupScheduleAudit.effective_date, GroupScheduleAudit.created_at).filter(
-                        GroupScheduleAudit.org_id == self.org_id, GroupScheduleAudit.scope == "recurring_end", GroupScheduleAudit.group_id.in_(wanted)):
-                    stops[group_id].setdefault(lesson_id, []).append((membership_periods.naive_utc(at) if at is not None else datetime.min, effective))
+                lines: Dict[UUID, Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = {gid: {} for gid in wanted}
+                for group_id, lesson_id, scope, effective, at, after in self.db.query(GroupScheduleAudit.group_id, GroupScheduleAudit.lesson_id, GroupScheduleAudit.scope, GroupScheduleAudit.effective_date, GroupScheduleAudit.created_at,
+                                                                                        GroupScheduleAudit.after_payload).filter(
+                        GroupScheduleAudit.org_id == self.org_id, GroupScheduleAudit.scope.in_(("recurring_end", "recurring")), GroupScheduleAudit.group_id.in_(wanted)):
+                    written = membership_periods.naive_utc(at) if at is not None else datetime.min
+                    if scope == "recurring_end":
+                        stops[group_id].setdefault(lesson_id, []).append((written, effective))
+                    else:           # Р1: the revisions of the day / the time of a slot as they were WRITTEN (the row of a date is rewritten in place; the journal keeps every version)
+                        lines[group_id].setdefault(lesson_id, {}).setdefault(effective, []).append((written, after))
                 self._audited.update(wanted)
-                self._audit_rows.update({gid: (added[gid], stops[gid]) for gid in wanted})
-            added_of, stops_of = self._audit_rows.get(group.id, ({}, {}))
+                self._audit_rows.update({gid: (added[gid], stops[gid], lines[gid]) for gid in wanted})
+            added_of, stops_of, lines_of = self._audit_rows.get(group.id, ({}, {}, {}))
             overrides = self._schedule.overrides.get(group.id, []) if self._schedule is not None else []
-            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides)
+            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides, lines_of)
         return self._group_facts[group.id]
 
     def series_rows(self, group: Group) -> Dict[str, Tuple[str, Optional[datetime]]]:
