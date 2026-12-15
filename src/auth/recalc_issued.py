@@ -333,6 +333,18 @@ def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> D
     return out
 
 
+def standing_days(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, ledger: bl.Ledger) -> List[Tuple[date, int]]:
+    """LEDGER-FREEZE Б2 / Д-1.5: ``[(the day a confirmation counts from, the sum of it that STANDS)]`` - what the term of a debt (``pay_due.classify``) counts from.  One line of the journal is one entry (the standing sums of its
+    parts added; a part confirmed AGAIN keeps the day of its first confirmation), the parts that do not stand are not there."""
+    per_entry: Dict[Tuple[str, str], Tuple[date, int]] = {}
+    for line, part in standing(db, lines, inp, int(ledger.debt), ledger):
+        if part > 0:
+            key = (line.entry_id, line.since)
+            day, total = per_entry.get(key, (line.day, 0))
+            per_entry[key] = (day, total + part)
+    return list(per_entry.values())
+
+
 def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]]:
     """LEDGER-FREEZE Б2: ``{debt membership: [(the business day of the line, the sum still confirmed)]}`` - what the term of a debt (``pay_due.classify``) counts from.  One line of the journal is one entry (the sums of its outflows
     added), the opposite lines are already taken off (``confirmed_lines``)."""

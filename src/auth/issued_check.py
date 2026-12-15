@@ -68,7 +68,8 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
         if debt_back:
             had = {}
             for key, part in (confirmed or {}).get(mid, {}).items():
-                had[key.split("|", 1)[1]] = had.get(key.split("|", 1)[1], 0) + part
+                outflow = key.split("|")[1]          # Д-1.6: the key of a part is record | return | returnOf
+                had[outflow] = had.get(outflow, 0) + part
         else:
             had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows else {}
         grown = [bl.OverLimit(x.outflow, x.over - had.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.over - had.get(x.outflow.id, 0) > 0]
