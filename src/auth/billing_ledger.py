@@ -2320,14 +2320,19 @@ class RefundLimit:
 
 
 def refund_limit(inp: LedgerInput, effective_on: date) -> RefundLimit:
-    """Money-1 G-13 (N13): what a refund DATED ``effective_on`` may take - the one number of «можно вернуть» for a date.  A refund is judged on its own day, on today, and on the day of every outflow
-    dated after it (the later refund was made when the account held more: this one comes before it)."""
-    limit = min(run_ledger(inp).refundable, refundable_at(inp, effective_on))
+    """Money-1 G-13 (N13) / MONEY-ISSUED Д-1.3: what a refund DATED ``effective_on`` may take - the least of three: «можно вернуть» TODAY; the JUDGE of that date (``stood_input`` - the very world the night will judge the refund in:
+    the moment is ``PROBE_MOMENT``, a refund that is already written is judged at its own ``created_at``); and for every outflow made LATER (by day and moment) the judge of ITS day less its sum, not below 0 (that outflow was
+    made when the account held more: this refund comes before it and must leave it its money).  ``refundable_at`` / ``sliced_input`` stay for a leaving and a transfer."""
+    ordered = sorted(inp.outflows, key=_credit_key)
+    earlier = [o for o in ordered if o.on <= effective_on]
+    limit = min(run_ledger(inp).refundable, run_ledger(stood_input(inp, effective_on, earlier, PROBE_MOMENT)).refundable)
     blocked_by: Optional[Outflow] = None
-    for outflow in sorted((o for o in inp.outflows if o.on > effective_on), key=lambda o: (o.on, o.created_at)):
-        at_that_day = refundable_at(inp, outflow.on)
-        if at_that_day < limit:
-            limit, blocked_by = at_that_day, outflow
+    for i, outflow in enumerate(ordered):
+        if outflow.on <= effective_on:
+            continue
+        room = max(0, run_ledger(stood_input(inp, outflow.on, ordered[:i], outflow.created_at)).refundable - outflow.amount)
+        if room < limit:
+            limit, blocked_by = room, outflow
     return RefundLimit(limit, blocked_by)
 
 
@@ -2339,18 +2344,21 @@ class OverLimit:
 
 
 def stood_input(inp: LedgerInput, as_of: date, outflows: Sequence[Outflow], moment: Optional[datetime] = None) -> LedgerInput:
-    """The account AS IT STOOD on ``as_of``, with ``outflows`` taken off (the ones made before the one that is judged): later credits, lessons and cancellations are not there yet, the day is ``today`` (a period
-    that had not begun is not charged), a stay that ended later is still open; ``moment`` = the moment the outflow was made (a piece «Новые уроки» decided after it is not there, ``LedgerInput.as_of_moment``).  Not ``sliced_input``: that one CLOSES the stays (the account of a student who leaves that day) and drops the pauses that begin after the day - here the student stays.
-    ALGO-72 Б-IV (Г13, Г14-6): ALL the pauses of the participation stay, with their PRESENT dates, whatever the day they begin or were made.  A pause has a history (``Pause.forms``), but the judge deliberately does not replay it: the
-    question is «was the refund more than could be returned on THAT day if the pauses had been what they are NOW» - for a refund of today that is the first member of ``refund_limit``, so the judge and the product agree, and a pause written
-    AFTER a refund is seen by the judge (a path that writes a pause measures the growth of the excess, ``issued_check.over_growth``, and would be blind otherwise).  A pause that begins after the day is not a «floor» in that world (the floor
-    needs the pause from the nominal first day of a period, which is on or before the day); it takes lessons out of the period that is already running.  Known limitation (Г14-3): a leaving or a transfer AFTER the refund cuts the pause and the
-    judge opens the stay again (a false excess; the night reconciliation of the participations with a pause stays off, ALGO-87)."""
-    stays = [replace(s, last=None, left_at=None) if s.last is not None and s.last > as_of else s for s in inp.stays if s.first <= as_of]
+    """MONEY-ISSUED Д-1.2 (П7): the JUDGE of the day of a refund - the account of ``as_of`` with ``outflows`` (the ones made before the judged one) taken off: ``today`` is the day, the payments and the forgivenesses are those
+    dated up to it, the transfers IN (like the outflows) are those that came BEFORE it by (day, moment), the lessons of a package are those held up to it; ``moment`` = the moment of the refund (``LedgerInput.as_of_moment``: a piece
+    «Новые уроки» decided after it is not there).  Everything else is as it is KNOWN NOW: the pauses, the cancellations of the centre (also of the lessons after the day), the prices, the schedule.  The participation is NOT opened
+    again: a stay that ended after the day stays ended (a student who left afterwards left), a stay that began after the day or the moment is not there; a piece opened by the CANCEL of a leaving is taken when the first piece of its
+    chain was there (``Stay.chain``): the pieces are not merged, but the cancelled leaving did not happen."""
+    cut = (as_of, PROBE_MOMENT if moment is None else moment)
+
+    def there(s: Stay) -> bool:
+        day, at = s.chain if s.chain is not None else (s.first, s.joined_at or datetime.min)
+        return day <= as_of and (moment is None or at <= moment)
+
     return replace(
-        inp, today=as_of, stays=tuple(stays), credits=tuple(c for c in inp.credits if c.on <= as_of), outflows=tuple(outflows),
-        counted_lessons=tuple(c for c in inp.counted_lessons if c.day <= as_of), centre_cancels=tuple(c for c in inp.centre_cancels if c.day <= as_of),
-        pauses=inp.pauses, as_of_moment=moment)
+        inp, today=as_of, stays=tuple(s for s in inp.stays if there(s)),
+        credits=tuple(c for c in inp.credits if ((c.on, c.created_at) < cut if c.kind == TRANSFER_IN else c.on <= as_of)), outflows=tuple(outflows),
+        counted_lessons=tuple(c for c in inp.counted_lessons if c.day <= as_of), as_of_moment=moment)
 
 
 def outflows_over_limit(inp: LedgerInput) -> Tuple[OverLimit, ...]:

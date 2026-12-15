@@ -235,10 +235,17 @@ def stays_of_membership(membership: StudentGroup, periods: Sequence, marked: Cal
     nothing: R3 №2).  ``undone_at(membership id)``: the moments of the leavings of the membership that a cancel took back (Б11.14 п. 1), asked ONLY when a piece falls out; the default - none, the moment is not carried.
     The readers of the DAYS (the left days, the first day) do not pass it: the carried moment moves no day."""
     spans: List[bl.Stay] = []
+    chain: Optional[Tuple[date, datetime]] = None          # MONEY-ISSUED Д-1.2: the chain of the previous PERIOD (kept or dropped: a one-day piece that was thrown out still began the participation)
+    previous = None
     for p in periods:
+        mine = None
+        if previous is not None and previous.left_at is not None and p.joined_at is not None and ps.business_date(previous.left_at) == ps.business_date(p.joined_at) \
+                and membership_periods.naive_utc(previous.left_at) in undone_at(membership.id):
+            mine = chain or (first_day_of_period(previous), previous.joined_at)          # opened by the CANCEL of the leaving of the previous period: it continues that chain (two cancels in a row carry the first one)
+        chain, previous = mine, p
         stay = stay_of_period(p, marked, close_on, close_at)
         if stay is not None:
-            spans.append(stay)
+            spans.append(replace(stay, chain=mine) if mine is not None else stay)
         elif spans:
             spans[-1] = _carry_leaving(spans[-1], p, lambda: undone_at(membership.id))
     if not periods and membership.joined_at:
