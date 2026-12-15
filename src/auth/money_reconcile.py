@@ -546,7 +546,7 @@ def reconcile_org(db, org_id: Any, today: Optional[date] = None, *, snapshots: O
             if info is not None:
                 info.extend(check_info(org_uuid, mid, ledger))
                 if not (entry.inp.pauses or entry.inp.past_pauses or any(st.last is not None for st in entry.inp.stays)) and not any(g == entry.membership.group_id for g, _d, _l in loader.makeups):          # a pause, a leaving and a make-up have windows of their own
-                    acting = sum(part for _line, part in ri.standing(db, confirmed[str(mid)], entry.inp, int(ledger.debt))) if str(mid) in confirmed else 0          # the ONE rule «a confirmed debt acts»
+                    acting = sum(part for _line, part in ri.standing(db, confirmed[str(mid)], entry.inp, int(ledger.debt), ledger)) if str(mid) in confirmed else 0          # the ONE rule «a confirmed debt acts»
                     info.extend(check_issued(org_uuid, mid, entry.inp, ledger, acting))
             found.extend(check_probes(org_uuid, mid, entry.inp, ledger))
             now = coverage_of(ledger)

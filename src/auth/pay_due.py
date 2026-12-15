@@ -42,6 +42,10 @@ class DuePart:
     term: Optional[date] = None         # period: the day ``D`` the term ended / ends (``None`` when the term is 0 days: a debt from the first day; the opening balance and packages have none)
     lapsed: Optional[date] = None       # a package DEBT: the last day of the term of its oldest lesson (words only: «срок был ...» of a statement row)
     confirmed_on: Optional[date] = None  # LEDGER-FREEZE Б2: the day the debt of this part was CONFIRMED (a correction of the past left it): its term runs from that day, not from the period
+    # MONEY-ISSUED Д-1.5 (П6): TWO different days.  ``opens`` = the first day of the period BEFORE a pause (``Segment.nominal_first``; a package: its start) - ONLY for choosing the parts a record may lie on (``opens`` <= the day of the record);
+    # ``first`` = the first charged day (``_first_day``: the first lesson after a pause) - ONLY for the term (the term of a piece of a record is ``max(first, the day of the record)``).  One day for both would bring the term nearer
+    opens: Optional[date] = None
+    first: Optional[date] = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,7 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
         return NOTHING
     pauses = ledger.real_pauses
     parts: List[DuePart] = []
+    started: Dict[str, date] = {}                       # a package: its start (``opens`` of its parts)
     lessons: List[Tuple[date, int, str]] = []          # the unpaid lessons of the packages, oldest first: (day, unpaid cost, segment id)
     closed_pkg: Dict[str, bool] = {}
     for seg in ledger.segments:
@@ -131,6 +136,7 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
         if seg.kind == "package":
             costs = ledger.package_costs.get(seg.id, ())
             closed_pkg[seg.id] = _package_closed(ledger, seg, today, closed)
+            started[seg.id] = seg.period_start
             for i in range(seg.covered_days, len(seg.days)):
                 cost = costs[i] if i < len(costs) else 0
                 if i == seg.covered_days:
@@ -147,8 +153,8 @@ def classify(ledger: bl.Ledger, today: date, pay_due_days: int, pay_due_lessons:
         if seg.kind == "series":       # LEDGER-FREEZE В2.2: «Новые уроки» is a charge of the DAY OF THE DECISION - the term runs from it (the same device as a confirmed debt, Б2); it is no part of the debt that a confirmation takes over
             parts.append(replace(_period_part(seg.id, seg.unpaid, seg.decided_on or _first_day(seg), today, pay_due_days, pauses, in_centre), confirmed_on=seg.decided_on))
             continue
-        parts.append(_period_part(seg.id, seg.unpaid, _first_day(seg), today, pay_due_days, pauses, in_centre))
-    parts.extend(_package_parts(lessons, closed_pkg, today, pay_due_lessons, in_centre))
+        parts.append(replace(_period_part(seg.id, seg.unpaid, _first_day(seg), today, pay_due_days, pauses, in_centre), opens=seg.nominal_first or _first_day(seg)))
+    parts.extend(replace(p, opens=started.get(p.segment_id)) for p in _package_parts(lessons, closed_pkg, today, pay_due_lessons, in_centre))
     parts = _fit(parts, ledger.debt)
     if confirmed:
         parts = _renew(parts, confirmed, today, pay_due_days, pauses)
@@ -173,9 +179,9 @@ def _period_part(segment_id: str, unpaid: int, first: date, today: date, pay_due
     else a debt with the days it is overdue (counted from the term, ``0`` when the term is 0 days: from the first day)."""
     term = term_day(first, pay_due_days, pauses)
     if in_centre and today <= term:
-        return DuePart(segment_id, "period", unpaid, DUE, term, term=term)
+        return DuePart(segment_id, "period", unpaid, DUE, term, term=term, first=first)
     through = term if pay_due_days > 0 else first      # term 0: the first charged day is a debt without «просрочено» (K = 0), from the next day K = 1 (17.5)
-    return DuePart(segment_id, "period", unpaid, DEBT, None, bl.overdue_days(through, today, pauses) if today > through else 0, term=term if pay_due_days > 0 else None)
+    return DuePart(segment_id, "period", unpaid, DEBT, None, bl.overdue_days(through, today, pauses) if today > through else 0, term=term if pay_due_days > 0 else None, first=first)
 
 
 def _renew(parts: List[DuePart], confirmed: Sequence[Tuple[date, int]], today: date, pay_due_days: int, pauses: Sequence[Tuple[date, date]]) -> List[DuePart]:
@@ -191,16 +197,18 @@ def _renew(parts: List[DuePart], confirmed: Sequence[Tuple[date, int]], today: d
                 break
             if p.unpaid <= 0 or p.confirmed_on is not None or not (p.kind == "period" or (p.kind == "package" and p.name == DEBT)):
                 continue
+            if p.opens is not None and p.opens > day:          # Д-1.5: a record lies on the periods that were there by its day (their first day BEFORE a pause is not after it)
+                continue
             take = min(left, p.unpaid)
             left -= take
             if p.kind == "package":
                 # Б2 for a package part (decision Р4, acceptance Б п. 3): the confirmed sum of a stay that is closed is a debt FROM THE DAY OF THE LINE - «просрочено» counts from that day (0 on the day), not from the lesson + 15 days
                 lessons_taken = None if p.lessons is None else (p.lessons if take == p.unpaid else min(p.lessons, max(0, round(p.lessons * take / p.unpaid))))
-                piece = DuePart(p.segment_id, "package", take, DEBT, None, bl.overdue_days(day, today, pauses) if today > day else 0, lessons_taken, None, None, day)
+                piece = replace(DuePart(p.segment_id, "package", take, DEBT, None, bl.overdue_days(day, today, pauses) if today > day else 0, lessons_taken, None, None, day), opens=p.opens)
                 rest = replace(p, unpaid=p.unpaid - take, lessons=None if p.lessons is None else p.lessons - (lessons_taken or 0))
                 out[i:i + 1] = ([rest] if rest.unpaid > 0 else []) + [piece]
                 continue
-            piece = replace(_period_part(p.segment_id, take, day, today, pay_due_days, pauses, True), confirmed_on=day)
+            piece = replace(_period_part(p.segment_id, take, max(p.first or day, day), today, pay_due_days, pauses, True), confirmed_on=day, opens=p.opens)          # П6: the later of the two days: a record can only move the term away
             out[i:i + 1] = ([replace(p, unpaid=p.unpaid - take)] if p.unpaid - take > 0 else []) + [piece]
     return out
 
@@ -256,6 +264,6 @@ def _fit(parts: List[DuePart], debt: int) -> List[DuePart]:
             if p.name != name:
                 continue
             cut = min(excess, p.unpaid)
-            out[i] = DuePart(p.segment_id, p.kind, p.unpaid - cut, p.name, p.due_until, p.overdue_days, p.lessons, p.term, p.lapsed)
+            out[i] = replace(p, unpaid=p.unpaid - cut)
             excess -= cut
     return [p for p in out if p.unpaid > 0]

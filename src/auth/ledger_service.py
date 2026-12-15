@@ -235,10 +235,17 @@ def stays_of_membership(membership: StudentGroup, periods: Sequence, marked: Cal
     nothing: R3 №2).  ``undone_at(membership id)``: the moments of the leavings of the membership that a cancel took back (Б11.14 п. 1), asked ONLY when a piece falls out; the default - none, the moment is not carried.
     The readers of the DAYS (the left days, the first day) do not pass it: the carried moment moves no day."""
     spans: List[bl.Stay] = []
+    chain: Optional[Tuple[date, datetime]] = None          # MONEY-ISSUED Д-1.2: the chain of the previous PERIOD (kept or dropped: a one-day piece that was thrown out still began the participation)
+    previous = None
     for p in periods:
+        mine = None
+        if previous is not None and previous.left_at is not None and p.joined_at is not None and ps.business_date(previous.left_at) == ps.business_date(p.joined_at) \
+                and membership_periods.naive_utc(previous.left_at) in undone_at(membership.id):
+            mine = chain or (first_day_of_period(previous), previous.joined_at)          # opened by the CANCEL of the leaving of the previous period: it continues that chain (two cancels in a row carry the first one)
+        chain, previous = mine, p
         stay = stay_of_period(p, marked, close_on, close_at)
         if stay is not None:
-            spans.append(stay)
+            spans.append(replace(stay, chain=mine) if mine is not None else stay)
         elif spans:
             spans[-1] = _carry_leaving(spans[-1], p, lambda: undone_at(membership.id))
     if not periods and membership.joined_at:
@@ -541,7 +548,7 @@ class LedgerLoader:
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
         self.terms = terms          # False: the caller does not read the TERM of a debt (the coverage of a lesson for payroll): the journal of the confirmed debts is not read for it
-        self._confirmed: Optional[Dict[str, List[Tuple[date, int]]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
+        self._confirmed: Optional[Dict[str, List[Any]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
         self.cancels: Dict[UUID, List[bl.CentreCancel]] = {}      # group id -> lessons the centre cancelled (kind ``centre``)
         self._cancels_loaded: Set[UUID] = set()
         self.makeups: Dict[Tuple[UUID, date, str], MakeupFacts] = {}       # #154: (group, day, lesson) of a cancelled lesson that has a make-up -> its facts
@@ -1636,7 +1643,7 @@ class LedgerLoader:
             out.append(
                 MembershipLedger(
                     membership=membership, student=student, group=group, teacher=teacher, inp=inp,
-                    ledger=ledger, due=self.classify(ledger, student.id, mid), price=self.books.price(mid, membership.group_id, self.today),
+                    ledger=ledger, due=self.classify(ledger, student.id, mid, inp), price=self.books.price(mid, membership.group_id, self.today),
                     payments=sorted(self.payments.get(mid, []), key=lambda p: (p.paid_on, p.created_at or datetime.min)),
                     writeoffs=list(self.writeoffs.get(mid, [])), refunds=list(self.refunds.get(mid, [])),
                     transfers_in=list(self.t_in.get(mid, [])), transfers_out=list(self.t_out.get(mid, [])),
@@ -1668,19 +1675,28 @@ class LedgerLoader:
         for sid in wanted:
             self._centre[sid] = sid in found
 
-    def classify(self, ledger: bl.Ledger, student_id: Any, membership_id: Any = None) -> pay_due.DueResult:
-        """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched)."""
+    def classify(self, ledger: bl.Ledger, student_id: Any, membership_id: Any = None, inp: Optional[bl.LedgerInput] = None) -> pay_due.DueResult:
+        """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched).  MONEY-ISSUED Д-1.5: ``inp`` = the input of the SAME world as ``ledger`` (in
+        the probe of a payment the world «after»); the standing sum of a record is measured in it.  No input: the membership as it stands now."""
         return pay_due.classify(ledger, self.today, self.settings.pay_due_days, self.settings.pay_due_lessons, self.in_centre(student_id),
                                 closed=membership_id is not None and UUID(str(membership_id)) in self.closing,
-                                confirmed=self.confirmed_days(membership_id) if self.terms and ledger.debt > 0 and membership_id is not None else ())
+                                confirmed=self.confirmed_days(membership_id, ledger, inp) if self.terms and ledger.debt > 0 and membership_id is not None else ())
 
-    def confirmed_days(self, membership_id: Any) -> List[Tuple[date, int]]:
-        """LEDGER-FREEZE Б2: the days the debts of this membership were confirmed on (the journal of money, read ONCE per loader, and only when a debt is looked at)."""
+    def confirmed_days(self, membership_id: Any, ledger: bl.Ledger, inp: Optional[bl.LedgerInput] = None) -> List[Tuple[date, int]]:
+        """LEDGER-FREEZE Б2 / MONEY-ISSUED Д-1.5: ``[(the day a part of a record was confirmed, the sum of it that STANDS)]`` of this membership in the world of ``ledger`` / ``inp``.  The journal of money is read ONCE per loader and only
+        when a debt is looked at; the excess of the returns (the judge) is measured only for a membership that has records."""
         if self._confirmed is None:
             from . import recalc_issued
 
-            self._confirmed = recalc_issued.confirmed_days(self.db, self.org_id)
-        return self._confirmed.get(str(membership_id), [])
+            self._confirmed = recalc_issued.confirmed_lines(self.db, self.org_id)
+        lines = self._confirmed.get(str(membership_id))
+        if not lines:
+            return []
+        from . import recalc_issued
+
+        mid = UUID(str(membership_id))
+        world = inp if inp is not None else self.build_input(mid)
+        return recalc_issued.standing_days(self.db, lines, world, ledger)
 
     def load(self, **select_kwargs) -> List[MembershipLedger]:
         return self.run(self.select(**select_kwargs))

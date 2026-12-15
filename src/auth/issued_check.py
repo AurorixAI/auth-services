@@ -68,7 +68,8 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
         if debt_back:
             had = {}
             for key, part in (confirmed or {}).get(mid, {}).items():
-                had[key.split("|", 1)[1]] = had.get(key.split("|", 1)[1], 0) + part
+                outflow = key.split("|")[1]          # Д-1.6: the key of a part is record | return | returnOf
+                had[outflow] = had.get(outflow, 0) + part
         else:
             had = {x.outflow.id: x.over for x in bl.outflows_over_limit(before.inp)} if before.inp.outflows else {}
         grown = [bl.OverLimit(x.outflow, x.over - had.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.over - had.get(x.outflow.id, 0) > 0]
@@ -278,7 +279,7 @@ class IssuedWatch:
         out: Dict[str, Dict[str, int]] = {}
         for mid, world in worlds.items():
             if mid in lines:
-                out[mid] = {line.entry_id + "|" + line.outflow_id: part for line, part in ri.standing(self.db, lines[mid], world.inp, world.debt)}
+                out[mid] = {line.key: part for line, part in ri.standing(self.db, lines[mid], world.inp, world.debt)}
         return out
 
     def _retire(self) -> None:
@@ -289,12 +290,12 @@ class IssuedWatch:
         lines = self._lines
         for mid, parts in self._standing_before.items():
             for line in lines.get(mid, []):
-                key = line.entry_id + "|" + line.outflow_id
+                key = line.key          # Д-1.6: the key of a PART (record | return | returnOf)
                 gone = parts.get(key, 0) - after.get(mid, {}).get(key, 0)
                 if gone <= 0:
                     continue
                 self.db.add(OrgMoneyAudit(org_id=UUID(str(self.org_id)), actor_id=UUID(str(self.actor_id)) if self.actor_id else None, action=DEBT_CONFIRMED_UNDONE, occurred_at=bc.utc_now(), details={
-                    "text": f"Долг после исправления снят: {self.what}, {num(gone)}{NBSP}сум", "what": self.what, "of": line.entry_id, "membershipId": mid, "outflowId": line.outflow_id, "debt": gone, "before": parts.get(key, 0), "after": after.get(mid, {}).get(key, 0),
+                    "text": f"Долг после исправления снят: {self.what}, {num(gone)}{NBSP}сум", "what": self.what, "of": line.entry_id, "membershipId": mid, "outflowId": line.outflow_id, "part": line.return_of, "debt": gone, "before": parts.get(key, 0), "after": after.get(mid, {}).get(key, 0),
                     "studentId": (self.was.get(mid).student_id if self.was.get(mid) else None), "groupId": line.group_id or (self.was[mid].group_id if mid in self.was else None), "source": self.source}))
 
 

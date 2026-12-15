@@ -2498,7 +2498,7 @@ class PaymentService:
         inp = loader.build_input(membership_id, exclude_payment=exclude)
         before = bl.run_ledger(inp)
         price = loader.books.price(membership_id, membership.group_id, today)
-        due_before = loader.classify(before, membership.student_id, membership_id)
+        due_before = loader.classify(before, membership.student_id, membership_id, inp)
         preview = PaymentPreview(
             as_of=today, mode=before.mode, price=PriceOut(**pricing.price_dict(price)), due=pv.due_block(before, due_before, today, archived),
             suggested_amount=self._correction_ceiling(org_id, before.debt, old_payment) if archived else self._suggested(loader, membership, before, price.amount), amount=amount, result=None,
@@ -2513,10 +2513,11 @@ class PaymentService:
             warnings.append(PaymentWarningOut(code="left_debt_only", message=message))
         if amount is not None:
             if old_payment is not None:        # К1 (круг 3): a correction is read on books where the NEW sum stands instead of the old one - also in the slices that fix what a transfer carried
-                after = bl.run_ledger(self._replaced_input(org_id, today, membership, old_payment, amount, paid_on))
+                after_inp = self._replaced_input(org_id, today, membership, old_payment, amount, paid_on)
             else:
-                after = bl.run_ledger(ls.with_probe(inp, bl.PAYMENT, paid_on, amount))
-            preview.result = pv.preview_result(before, after, "preview", price.amount, due_before, loader.classify(after, membership.student_id, membership_id), today, archived)
+                after_inp = ls.with_probe(inp, bl.PAYMENT, paid_on, amount)
+            after = bl.run_ledger(after_inp)
+            preview.result = pv.preview_result(before, after, "preview", price.amount, due_before, loader.classify(after, membership.student_id, membership_id, after_inp), today, archived)
             more = self._warnings(after, "preview", paid_on, today, price.amount, archived=False)
             seen = {w.code for w in warnings}
             warnings.extend(w for w in more if w.code not in seen or w.code == "price_change_ahead")

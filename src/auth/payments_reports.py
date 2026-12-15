@@ -218,7 +218,7 @@ class PaymentsReports:
         if not lines:
             return []
         per_entry: Dict[str, List[Any]] = {}
-        for line, part in ri.standing(self.db, lines, entry.inp, int(ledger.debt)):
+        for line, part in ri.standing(self.db, lines, entry.inp, int(ledger.debt), ledger):
             if part > 0:
                 per_entry.setdefault(line.entry_id, []).append((line, part))
         out = []
