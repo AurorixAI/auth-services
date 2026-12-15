@@ -304,32 +304,45 @@ class IssuedWatch:
         return {"lessonId": src["lessonId"], "lessonDate": src.get("lessonDate"), "lessonGroupId": src.get("groupId")} if src.get("lessonId") else {}
 
     def _again(self, member: str, row: Mapping[str, Any]) -> List[Tuple[int, Dict[str, str]]]:
-        """ALGO-72 Б3-2 / Д-2а П10 (for EVERY action): the sums of one row of the block with the origin of each: the part that was confirmed BEFORE and was taken back («снято»: the lines ``debt_confirmed_undone`` of this membership
-        and outflow, the oldest first, less what a later line already took over: ``returnOf``) comes back under the day of its first confirmation (``since``) - «внёс и отменил» does not zero the term; the rest is a new confirmation of today."""
+        """ALGO-72 Б3-2 / Д-2а П10 / Д-1.6 (for EVERY action): the sums of one row of the block with the origin of each.  «Снято» is read PER PART (the key of a part is record | outflow | returnOf; the line «снято» names it in
+        ``part``; an old line without it is shared out among the parts of its record by seniority, as ``confirmed_lines`` does): every part that was taken back comes back under ITS OWN first day (``since``), the oldest first;
+        ``returnOf`` of the new part is the KEY of the part it continues.  What is not a returning part is a new confirmation of today."""
         debt = int(row["debt"])
         outflow = row["outflowId"]
         rows = (self.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == UUID(str(self.org_id)), OrgMoneyAudit.action.in_((DEBT_CONFIRMED_UNDONE, *ri.DEBT_LINES)),
                                                       or_(OrgMoneyAudit.details["membershipId"].astext == member, OrgMoneyAudit.details["debts"].contains([{"membershipId": member}])))
                 .order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all())
-        undone: Dict[str, int] = {}
-        given: Dict[str, int] = {}
-        day_of: Dict[str, str] = {}
+        exact: Dict[str, int] = {}          # part key -> the sum taken back from exactly that part
+        loose: Dict[str, int] = {}          # record id -> the sum of an old line that does not name the part
+        parts: Dict[str, Tuple[str, str, int]] = {}          # part key -> (day, record id, its sum)
+        given: Dict[str, int] = {}          # part key -> what later parts already took over from it
         for entry in rows:
             d = entry.details or {}
             if entry.action == DEBT_CONFIRMED_UNDONE:
-                if str(d.get("outflowId")) == outflow:
-                    undone[str(d.get("of"))] = undone.get(str(d.get("of")), 0) + int(d.get("debt") or 0)
+                if str(d.get("outflowId")) == outflow and str(d.get("membershipId")) == member:
+                    if d.get("part") is None:
+                        loose[str(d.get("of"))] = loose.get(str(d.get("of")), 0) + int(d.get("debt") or 0)
+                    else:
+                        key = f"{d.get('of')}|{outflow}|{d['part']}"
+                        exact[key] = exact.get(key, 0) + int(d.get("debt") or 0)
                 continue
             for st in d.get("students", []):
                 if st.get("membershipId") == member and st.get("outflowId") == outflow:
-                    day_of[str(entry.id)] = str(st.get("since") or bc.utc_to_business_date(entry.occurred_at).isoformat())
+                    key = f"{entry.id}|{outflow}|{st.get('returnOf') or ''}"
+                    parts[key] = (str(st.get("since") or bc.utc_to_business_date(entry.occurred_at).isoformat()), str(entry.id), int(st["debt"]))
                     if st.get("returnOf"):
                         given[str(st["returnOf"])] = given.get(str(st["returnOf"]), 0) + int(st["debt"])
+        back: Dict[str, int] = {}
+        for key, (day, record, total) in sorted(parts.items(), key=lambda kv: (kv[1][0], kv[0])):          # an old line without a part: the part first confirmed is taken back first
+            mine = min(total, exact.get(key, 0))
+            extra = min(total - mine, loose.get(record, 0))
+            loose[record] = loose.get(record, 0) - extra
+            back[key] = mine + extra
         out: List[Tuple[int, Dict[str, str]]] = []
-        for of in sorted((o for o in undone if o in day_of), key=lambda o: (day_of[o], o)):
-            take = min(debt, undone[of] - given.get(of, 0))
+        for key in sorted((k for k in back if back[k] - given.get(k, 0) > 0), key=lambda k: (parts[k][0], k)):
+            take = min(debt, back[key] - given.get(key, 0))
             if take > 0:
-                out.append((take, {"since": day_of[of], "returnOf": of}))
+                out.append((take, {"since": parts[key][0], "returnOf": key}))
                 debt -= take
         if debt > 0:
             out.append((debt, {}))

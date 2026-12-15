@@ -376,14 +376,13 @@ def standing_parts(items: Sequence[StandingItem], over: Mapping[str, int], *, ow
     return out
 
 
-def standing(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, debt: int, ledger: Optional[bl.Ledger] = None, *, acting: bool = False) -> List[Tuple[ConfirmedLine, int]]:
+def standing(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, debt: int, ledger: bl.Ledger, *, acting: bool = False) -> List[Tuple[ConfirmedLine, int]]:
     """THE rule «a confirmed debt acts» (the night, the statement, the term and the watcher all ask it; nobody reads the raw sum of a record): per part of ONE membership (oldest first) the part of its debt that still stands
-    (``standing_parts``).  ``ledger`` = the account of ``inp`` (``owed`` and ``held_from`` come from it; run here when the caller has not got it).  The excess of a return is asked of the judge only when a part stands on a refund.
+    (``standing_parts``).  ``ledger`` = the account of ``inp`` (``owed`` and ``held_from`` come from it; REQUIRED - the caller has the account already, ``standing`` never runs one).  The excess of a return is asked of the judge only when a part stands on a refund.
     ``acting`` (MONEY-ISSUED Д-2а П5): the part that ACTS, whatever has become a debt yet - the least of the sum, the excess and ``owed`` with NOTHING taken off for a period a pause still holds and no cap of the debt of today:
     the measure of the watcher («непризнанное превышение», «снято»); the statement and the night ask the other one (what has already become a debt)."""
     if not lines:
         return []
-    ledger = ledger or bl.run_ledger(inp)
     over = {x.outflow.id: x.over for x in bl.outflows_over_limit(inp)} if any(not ln.outflow_id.startswith("tr:") for ln in lines) else {}
     alive = {}
     for line in lines:
