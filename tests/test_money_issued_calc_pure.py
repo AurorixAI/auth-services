@@ -237,3 +237,53 @@ def test_the_term_of_a_record_runs_from_the_first_lesson_after_the_pause_not_fro
     assert [p.term for p in later.parts if p.confirmed_on is not None] == [D(2026, 11, 29)]          # a record of a day AFTER the first lesson moves the term to its own day
     early = pay_due.classify(led, D(2026, 11, 21), 5, 2, True, confirmed=[(D(2026, 11, 11), 100_000)])
     assert [p.confirmed_on for p in early.parts] == [None]          # the record of 11.11 is before ``opens`` (12.11): it does not lie on the period
+
+
+# ---------------------------------------------------------------------------------------------------- С1 over the worlds (pure)
+def _c1_worlds():
+    pkg_reg = bl.Regime(mode=bl.LESSONS, package_size=10)
+    held = [bl.CountedLesson(d, f"l{i}") for i, d in enumerate([D(2026, 11, 3), D(2026, 11, 5), D(2026, 11, 6)])]
+    month = world(D(2026, 11, 18), credits=[pay(D(2026, 11, 12), 444_000)], pauses=[P12_20])
+    personal = world(D(2026, 11, 18), credits=[pay(D(2026, 11, 12), 800_000, "x"), pay(D(2026, 11, 12), 800_000, "y")], pauses=[P12_20], regime=PERSONAL)
+    package = replace(make(today=D(2026, 11, 10), stays=[bl.Stay(D(2026, 11, 1))], price_at=flat(500_000), regimes=[pkg_reg], start=D(2026, 10, 1), credits=[pay(D(2026, 11, 1), 500_000, "x"), pay(D(2026, 11, 1), 500_000, "y")],
+                           counted=held))
+    left = world(D(2026, 11, 18), stays=[bl.Stay(D(2026, 11, 12), D(2026, 11, 16))], credits=[pay(D(2026, 11, 12), 444_000)], pauses=[P12_20])          # the stay was left on 16.11: a date before the leaving
+    return [("month", month, 2), ("personal", personal, 4), ("package", package, 4), ("left", left, 4)]
+
+
+@pytest.mark.parametrize("kind,inp,expected", _c1_worlds(), ids=[w[0] for w in _c1_worlds()])
+def test_c1_every_accepted_refund_has_no_excess_pure_and_the_counts_are_exact(kind, inp, expected):
+    """Asked in turn: today, a day back, 5 days back, today again (the second refund of the day); 100 000 each, accepted when the limit allows it.  After EVERY accepted one the excess of all the refunds is 0.
+    By hand: month 177 000 returnable -> 100 000 + 77 000 + 0 + 0 = 2 accepted; personal 1 600 000 - held 800 000 = 800 000 -> all four; package 1 000 000 - 150 000 (three lessons; 100 000 on 5.11) -> all four; left: the stay
+    12-16 lies wholly in the pause: nothing is charged, 444 000 returnable -> all four."""
+    today = inp.today
+    taken = 0
+    for k, back in enumerate((0, 1, 5, 0)):
+        on = today - timedelta(days=back)
+        limit = bl.refund_limit(inp, on).amount
+        if limit <= 0:
+            continue
+        inp = replace(inp, outflows=(*inp.outflows, bl.Outflow(f"r{k}", REFUND, on, at(today, 120 + k), min(limit, 100_000))))
+        taken += 1
+        assert bl.outflows_over_limit(inp) == (), (kind, on)
+    assert taken == expected, (kind, taken)
+
+
+def test_c2_two_forms_of_a_pause_a_forgiveness_and_a_cancel_ahead_free_is_the_same_on_both_sides_of_the_last_pause_day():
+    """The pause was entered 12.11 as 12-30 and EDITED 13.11 to 12-20 (two forms); a forgiveness 100 000 entered 14.11 (on the period that is going to begin); the lesson 23.11 is cancelled by the centre AHEAD (a deduction 89 000
+    for a period that has not begun).  The evening of 20.11 (waiting) and the morning of 21.11 (the period has begun) say the same ``free``: by hand 444 000 paid; the period 23 25 30 = 267 000; the deduction of one lesson 800 000 / 9
+    -> 89 000; the forgiveness lies on the period only by the world in which the period was going when it was entered (12-30 then: it was NOT) - so it burns; free = 444 000 + 89 000 - 267 000 = 266 000 on both days."""
+    two_forms = bl.Pause(D(2026, 11, 12), D(2026, 11, 20), forms=((at(D(2026, 11, 12)), D(2026, 11, 12), D(2026, 11, 30)), (at(D(2026, 11, 13)), D(2026, 11, 12), D(2026, 11, 20))))
+    kw = dict(credits=[pay(D(2026, 11, 12), 444_000), credit("w", D(2026, 11, 14), 100_000, WO, 5)], pauses=[two_forms], cancels=[D(2026, 11, 23)])
+    evening, morning = bl.run_ledger(world(D(2026, 11, 20), **kw)), bl.run_ledger(world(D(2026, 11, 21), **kw))
+    assert (evening.free, morning.free) == (266_000, 266_000), (evening.free, morning.free)
+
+
+def test_judge_sees_a_cancel_of_the_centre_of_a_lesson_after_the_day_of_the_refund():
+    """444 000 paid 12.11; 20.11 the centre cancels the lesson 23.11 (a deduction 89 000 on the running period); the refund 89 000 of 20.11 is legal today (free 89 000) and the judge of 20.11 sees the same cancel (it is
+    known NOW whatever the day of the lesson): excess 0.  The old judge dropped the cancels after the day: excess 89 000 at once."""
+    day = D(2026, 11, 20)
+    inp = world(day, credits=[pay(D(2026, 11, 12), 444_000)], cancels=[D(2026, 11, 23)])
+    assert free(inp) == 89_000 and bl.refund_limit(inp, day).amount == 89_000
+    done = replace(inp, outflows=(refund(day, 89_000),))
+    assert free(done) == 0 and bl.outflows_over_limit(done) == ()
