@@ -358,6 +358,8 @@ class Segment:
     # (a package, the debt of an opening, a pure input).  ``holds(lesson id)`` = the lesson belongs to the composition (see ``outside_composition``)
     contract: Optional[Tuple[datetime, Optional[datetime]]] = field(default=None, repr=False, compare=False)
     holds: Optional[Callable[[str], bool]] = field(default=None, repr=False, compare=False)
+    # Р1 (MONEY-ISSUED Д-Р): the participation of the student in this period is closed inside it (``closed_inside``): its numerator is the smaller of the real and the agreed lessons (``Composition.counted``)
+    shut: bool = field(default=False, repr=False, compare=False)
     # LEDGER-FREEZE В2: the lessons of a period of its composition (``M``), asked LAZILY: the price of a lesson of «Новые уроки» = ``round_1000(the full price of the period / M)``
     series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
     # ALGO-72 Б2 / В1: the NOMINAL first day of a period - the first day of the student's participation in it BEFORE a pause moved the first billable day (``days[0]``): a cell of the common month - the first day he is in the cell
@@ -726,6 +728,13 @@ def agreement(stays: Sequence[Stay], start: date, end: date) -> Tuple[datetime, 
     return max(ps.day_start(start), joined), (None if not ends or None in ends else max(ends))
 
 
+def closed_inside(stays: Sequence[Stay], start: date, end: date) -> bool:
+    """Р1: the participation of the student in the period ``start .. end`` is CLOSED inside it: he has stays in it and the last of them ended NOT LATER than the last day of the period.  By the DAYS of the stays - not by the
+    moment of the closing (``agreement``), which names the leaving for every period he lived: a leaving in March would otherwise recount November."""
+    inside = [s for s in stays if s.first <= end and (s.last is None or s.last >= start)]
+    return bool(inside) and all(s.last is not None and s.last <= end for s in inside)
+
+
 def outside_composition(seg: Optional["Segment"], lesson_id: Optional[str]) -> bool:
     """LEDGER-FREEZE А1.7 - THE SEAM «a lesson outside the composition of this student's period»: the lesson belongs to a weekly slot that was written down after the agreement of the period (``Segment.holds``).  The period does
     not count it (neither in the numerator nor in the denominator, no deduction for its cancellation).  Until the decision of a series (part В) such a lesson behaves like an additional lesson that waits for a decision: free for the
@@ -738,7 +747,9 @@ def period_lessons(inp: LedgerInput, seg: "Segment") -> Tuple[Tuple[date, ...], 
     period, the template over the whole period.  An input with no composition: the lessons of the group as they are."""
     if inp.composition is not None and seg.contract is not None:
         comp = inp.composition(*seg.contract)
-        return tuple(d for d, _ in comp.starts(seg.period_start, seg.period_end, False)), tuple(d for d, _ in comp.pattern(seg.period_start, seg.period_end, False))
+        if seg.shut:
+            comp = replace(comp, shut=True)
+        return tuple(d for d, _ in comp.counted(seg.period_start, seg.period_end, False)), tuple(d for d, _ in comp.pattern(seg.period_start, seg.period_end, False))
     return tuple(inp.lesson_days(seg.period_start, seg.period_end)), tuple((inp.pattern_days or inp.lesson_days)(seg.period_start, seg.period_end))
 
 
@@ -852,6 +863,9 @@ class _Gen:
         seg_id = f"seg:{chain}:{start.isoformat()}"
         contract = self.contract(start, end)
         comp = self.composition(contract)
+        shut = closed_inside(self.inp.stays, start, end)
+        if comp is not None and shut:
+            comp = replace(comp, shut=True)
         def whole_lessons() -> int:
             """LEDGER-FREEZE В2: ``M`` - the lessons of the composition in the whole period (the denominator of the share; a cell of the common month: the whole cell, a personal period: its days without the pauses)."""
             if comp is None:
@@ -863,7 +877,7 @@ class _Gen:
             return sum(1 for d, _ in comp.pattern(min(whole), max(whole), True) if d in inside) if whole else 0
 
         common = dict(id=seg_id, kind="period", period_start=start, period_end=end, days=tuple(days),
-                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, nominal_first=nominal_first, contract=contract, holds=comp.holds if comp is not None else None,
+                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, nominal_first=nominal_first, contract=contract, holds=comp.holds if comp is not None else None, shut=shut and comp is not None,
                       series_m=whole_lessons if comp is not None else None)
         if price.amount is None:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, unpriced=True, **common)
@@ -881,17 +895,19 @@ class _Gen:
                 if not by_lessons:
                     return amount, "full", None, None, None, None, None
                 def whole_month() -> Tuple[date, ...]:
-                    held = [d for d, _ in comp.starts(*cell, self.regular(cell[0]))] if comp is not None else self.lesson_days(*cell, regular=self.regular(cell[0]))
                     inside = set(day_list)
-                    return tuple(d for d in held if d in inside)
+                    if comp is not None:
+                        return tuple(d for d, _ in comp.counted(*cell, self.regular(cell[0]), lambda d, at: d in inside))
+                    return tuple(d for d in self.lesson_days(*cell, regular=self.regular(cell[0])) if d in inside)
                 return amount, "full", None, None, None, whole_month, None
             if by_lessons:
                 regular = self.regular(cell[0])             # PAY-F: from the cut-over day only the regular schedule is counted, in both
-                held = comp.starts(*cell, regular) if comp is not None else self.starts(*cell, regular=regular)             # REAL lessons of the composition: the numerator
                 whole = comp.pattern(*cell, regular) if comp is not None else self.pattern_days(*cell, regular=regular)            # lessons of a full month by the composition: the denominator (А1.4)
                 if whole:
                     inside = set(day_list)
-                    dates = tuple(d for d, at in held if d in inside and self.inside(d, at))       # TRANSFER-PRORATION А0: a lesson of the day of the leaving that began after the moment is not the stay's
+                    keep = lambda d, at: d in inside and self.inside(d, at)       # TRANSFER-PRORATION А0: a lesson of the day of the leaving that began after the moment is not the stay's
+                    # Р1: the numerator is the AGREED lessons of the composition (a participation closed inside the period: the smaller of them and the real ones); the old input (no composition): the real ones
+                    dates = tuple(d for d, _ in comp.counted(*cell, regular, keep)) if comp is not None else tuple(d for d, at in self.starts(*cell, regular=regular) if keep(d, at))
                     return (ps.prorated(amount, len(dates), len(whole)), "lessons", len(dates), len(whole), min(dates, default=None), lambda: dates, dates)
             elif leave_day is not None and nominal_days:
                 share = self._leave_share(amount, day_list, nominal_days, leave_day, comp)
@@ -915,7 +931,7 @@ class _Gen:
         inside = set(day_list)
         whole = set(whole_days)
         if comp is not None:
-            took = [(d, at) for d, at in comp.starts(min(day_list), max(day_list), True) if d in inside and self.inside(d, at)]
+            took = comp.counted(min(day_list), max(day_list), True, lambda d, at: d in inside and self.inside(d, at))          # Р1: the agreed lessons (closed inside the period: the smaller of them and the real ones)
             total = max(len(took), sum(1 for d, _ in comp.pattern(min(whole_days), max(whole_days), True) if d in whole))       # А1.5: N <= M
         else:
             took = [(d, at) for d, at in self.starts(min(day_list), max(day_list), regular=True) if d in inside and self.inside(d, at)]
