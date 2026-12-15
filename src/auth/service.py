@@ -22,6 +22,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from . import payment_status as ps
+from . import issued_check
 from . import lesson_not_marked
 from . import student_identity
 from . import user_sessions
@@ -2668,6 +2669,7 @@ class AuthService:
         expected_carried: Optional[int] = None,
         expected_as_of: Optional[date] = None,
         batch_common: bool = False,
+        single: bool = False,
     ) -> dict:
         """Enrol a student in a group.
 
@@ -2803,6 +2805,8 @@ class AuthService:
             cache_now = getattr(self, "_billing_cache", None)
             if pay_from == billing_start.default_pay_from(self.db, group, ps.business_date(now_dt), billing_start.accounting_start_of(self.db, org_id, cache_now), cache_now, naive_utc(now_dt))["default_pay_from"]:
                 pay_from = None
+        if will_undo and not single and issued_check.student_holds_money(self.db, org_id, student.id):      # Д-2а 2.6: a bulk request and an import measure nothing - the cancel of a leaving that brings the stay (and its debt) back over money handed out goes the SINGLE road, where the window asks
+            raise ops_rules.unprocessable("LEAVE_UNDO_SINGLE_ONLY", "Ученика убрали сегодня, и ему уже возвращали деньги — добавьте ученика отдельно: там окно покажет, что изменится")
         if will_undo and batch_common:
             pay_from = price_override = override_amount = override_reason = None
         if will_undo and (pay_from is not None or opening_balance is not None or price_override is not None):      # R3 П1 + stage 7 М3: the stay goes on as if he had not left - no new start, no new opening, no new individual price; refused BEFORE the cancel writes anything

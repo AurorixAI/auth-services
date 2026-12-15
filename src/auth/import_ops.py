@@ -58,6 +58,7 @@ SKIP_TEXT = {
     "DUPLICATE_ACTIVE_GROUP": "В центре несколько активных групп с названием «{name}». Переименуйте одну из них или отправьте лишнюю в архив.",
     "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
     "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
+    "LEAVE_UNDO_SINGLE_ONLY": "Ученика убрали сегодня, и ему уже возвращали деньги — добавьте ученика отдельно: там окно покажет, что изменится",
 }
 # 12.11: the short reason of a skipped row for the line «{group} — {reason} · N» of the screen (no student, no group of the row in it)
 REASON_TEXT = {
@@ -73,6 +74,7 @@ REASON_TEXT = {
     "ROW_ERROR": "сбой при обработке, загрузите файл ещё раз — уже добавленные ученики пропустятся",
     "LESSON_IN_PROGRESS": "идёт урок, загрузите файл после урока",
     "ROW_LOCKED": "группа или ученик заняты другой операцией, загрузите файл ещё раз",
+    "LEAVE_UNDO_SINGLE_ONLY": "ученика убрали сегодня, и ему уже возвращали деньги: добавьте его отдельно",
 }
 FAILED_CODES = ("ROW_ERROR", "ROW_LOCKED")
 
@@ -701,6 +703,8 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, item: Dict[str, Any],
         return ("skipped", "LESSON_IN_PROGRESS", SKIP_TEXT["LESSON_IN_PROGRESS"].format(group=name), name, {})
     except OpsError as exc:      # the student joined another group between the check above and the enrolment: his transfer is money (and an import names no source), an import does not make it - the row's line, never the file's end
         db.rollback()
+        if exc.code == "LEAVE_UNDO_SINGLE_ONLY":          # Д-2а 2.6: an import measures nothing - the cancel of a leaving of today over money handed out goes the single road; the row is skipped, the file goes on
+            return ("skipped", "LEAVE_UNDO_SINGLE_ONLY", SKIP_TEXT["LEAVE_UNDO_SINGLE_ONLY"], name, {})
         if exc.code not in ("MONEY_RIGHT_REQUIRED", "TRANSFER_SOURCE_REQUIRED"):
             raise
         other = next(iter(_live_groups_of(db, org_id, [student.id]).get(student.id, [])), None)

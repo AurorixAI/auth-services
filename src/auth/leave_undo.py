@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.models.auth import Group, GroupAudit, MembershipPriceOverride, MembershipTransfer, StudentGroup, StudentRefund, StudentWriteoff
@@ -49,10 +50,13 @@ def left_today(left_at: Optional[datetime], today: date) -> bool:
 
 def _blocker(db: Session, membership: StudentGroup, since: datetime, coming_from: Sequence[Any], money: bool) -> Optional[str]:
     """What forbids the cancel: ``None`` when nothing does, else the sentence for the window."""
-    refund = db.query(StudentRefund).filter(StudentRefund.membership_id == membership.id, StudentRefund.voided_at.is_(None), StudentRefund.created_at >= since).first()
+    mine = select(StudentGroup.id).where(StudentGroup.student_id == membership.student_id)          # Д-2а 2.6: a refund in ANY group of the student after the leaving forbids the cancel (the money left the centre against the whole account)
+    refund = db.query(StudentRefund, Group.name).join(StudentGroup, StudentGroup.id == StudentRefund.membership_id).join(Group, Group.id == StudentGroup.group_id).filter(
+        StudentRefund.membership_id.in_(mine), StudentRefund.voided_at.is_(None), StudentRefund.created_at >= since).first()
     if refund is not None:
-        what = f"вернули аванс {tx.money(int(refund.amount))}" if money else "вернули аванс"
-        return f"Ученика убрали сегодня, но после этого ему {what} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+        row, group_name = refund
+        what = f"вернули аванс {tx.money(int(row.amount))}" if money else "вернули аванс"
+        return f"Ученика убрали сегодня, но после этого ему {what} в группе «{group_name}» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
     forgiven = db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == membership.id, StudentWriteoff.voided_at.is_(None), StudentWriteoff.created_at >= since).first()
     if forgiven is not None:
         what = f"прощено {tx.money(int(forgiven.amount))}" if money else "прощена неоплаченная сумма"
