@@ -216,7 +216,7 @@
     {
       "chosen": "student:0af0dc30-bd7a-5c48-adb2-b1dcf6f09d90",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Ахмедов Тимур",
       "group": "7-Б",
       "note": "",
@@ -252,7 +252,7 @@
     {
       "chosen": "student:c3cd7852-f799-5c20-ae7b-9ec70fda201a",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Рашидова Малика",
       "group": "7-Б",
       "note": "",
@@ -326,18 +326,6 @@
     },
     {
       "actions": [
-        {
-          "answers": {
-            "7": {
-              "key": "bd7a4964c9a71ab41481",
-              "second_group": null,
-              "who": "row:6"
-            }
-          },
-          "label": "Это одни и те же",
-          "result_text": "Считаем эту строку повтором строки выше",
-          "scope_text": "Для всех 1:"
-        },
         {
           "answers": {
             "7": {

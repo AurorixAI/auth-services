@@ -13,7 +13,7 @@ from . import leave_undo
 from src.models.auth import Group, MembershipTransfer, Student, StudentGroup
 
 from .import_review_texts import gname
-from .name_keys import name_key, name_key_strict, phone_key, similar
+from .name_keys import name_key_strict, phone_key, readings, similarity
 
 if TYPE_CHECKING:
     from .import_people import Row
@@ -24,9 +24,10 @@ class Centre:
         self.db, self.live_of, self.today = db, live_of, today
         self.students: List[Student] = db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all()
         self.order = {s.id: i for i, s in enumerate(self.students)}
-        self.skey = {s.id: name_key(s.last_name, s.first_name) for s in self.students}
+        self.srd = {s.id: readings(s.last_name, s.first_name) for s in self.students}      # the readings of the names (IMPORT_NAMES_THEORY §8): the ONE degree of likeness is ``name_keys.similarity``
         self.sstrict = {s.id: name_key_strict(s.last_name, s.first_name) for s in self.students}
         self.spk = {s.id: phone_key(s.student_phone) for s in self.students}
+        self.rows_of: Dict[Any, List["Row"]] = defaultdict(list)      # a student -> the rows of the file that are alike to him DIRECTLY (any degree), read by the mass buttons (SPEC 70.1, theory §5)
         self.by_phone: Dict[str, List[Student]] = defaultdict(list)      # 36.8: the students of one phone, for the calm line PHONE_SHARED
         for s in self.students:
             if self.spk[s.id] is not None:
@@ -38,7 +39,8 @@ class Centre:
         self._returns: Dict[Tuple[Any, Any], Tuple[Optional[str], bool]] = {}
 
     def link(self, rows: List["Row"]) -> None:
-        """The LINKS (34.1): the connected components of the rows of the file and the students of the centre joined by ``name_keys.similar``; every row learns its link, the other rows and the students of it."""
+        """The LINKS (34.1): the connected components of the rows of the file and the students of the centre joined by ``name_keys.similarity`` (any degree); every row learns its link, the other rows and the students of it, and
+        the rows and the students it is alike to DIRECTLY with the degree of each (``direct_rows``, ``direct``).  The candidates are found by the readings they share (``Readings.buckets``), then asked ONE rule."""
         n = len(rows)
         parent = list(range(n + len(self.students)))
 
@@ -48,26 +50,32 @@ class Centre:
                 x = parent[x]
             return x
 
-        row_by_key: Dict[str, List[int]] = defaultdict(list)
-        row_by_phone: Dict[str, List[int]] = defaultdict(list)
-        stu_by_key: Dict[str, List[int]] = defaultdict(list)
-        stu_by_phone: Dict[str, List[int]] = defaultdict(list)
+        by_reading: Dict[str, List[int]] = defaultdict(list)      # a reading -> the rows (0..n-1) and the students (n..) that have it
+        by_phone: Dict[str, List[int]] = defaultdict(list)      # a phone -> the same (names that differ only by extra words are alike with an equal phone, 20.8)
         for i, st in enumerate(rows):
-            row_by_key[st.fio].append(i)
+            for reading in st.rd.buckets:
+                by_reading[reading].append(i)
             if st.pk is not None:
-                row_by_phone[st.pk].append(i)
+                by_phone[st.pk].append(i)
         for j, s in enumerate(self.students):
-            stu_by_key[self.skey[s.id]].append(j)
+            for reading in self.srd[s.id].buckets:
+                by_reading[reading].append(n + j)
             if self.spk[s.id] is not None:
-                stu_by_phone[self.spk[s.id]].append(j)
+                by_phone[self.spk[s.id]].append(n + j)
         for i, st in enumerate(rows):
-            for j in set(row_by_key[st.fio]) | set(row_by_phone.get(st.pk, [])):
-                if j != i and similar(st.fio, st.pk, rows[j].fio, rows[j].pk):
-                    parent[find(i)] = find(j)
-            for j in set(stu_by_key[st.fio]) | set(stu_by_phone.get(st.pk, [])):
-                s = self.students[j]
-                if similar(st.fio, st.pk, self.skey[s.id], self.spk[s.id]):
-                    parent[find(i)] = find(n + j)
+            for k in ({k for reading in st.rd.buckets for k in by_reading[reading]} | set(by_phone.get(st.pk, []))) - {i}:
+                if k < n:
+                    degree = similarity(st.rd, rows[k].rd, st.pk is not None and st.pk == rows[k].pk)
+                    if degree is not None:
+                        parent[find(i)] = find(k)
+                        st.direct_rows[rows[k].row] = degree
+                else:
+                    s = self.students[k - n]
+                    degree = similarity(st.rd, self.srd[s.id], st.pk is not None and st.pk == self.spk[s.id])
+                    if degree is not None:
+                        parent[find(i)] = find(k)
+                        st.direct[s.id] = degree
+                        self.rows_of[s.id].append(st)
         comp_rows: Dict[int, List[Row]] = defaultdict(list)
         comp_students: Dict[int, List[Student]] = defaultdict(list)
         for i, st in enumerate(rows):

@@ -1,12 +1,11 @@
-"""ONE key of a person's name and ONE key of a phone (ALGO-80 step 4, SPEC 16.1-16.2, 20.7-20.8): the import asks a student of the centre «is it the same person?» through these functions.
+"""ONE key of a person's name, the READINGS of a name and ONE key of a phone (ALGO-80 step 4, ALGO-78 S-V5; SPEC 16.1-16.2, 20.7-20.8, 70.1; ``IMPORT_NAMES_THEORY.md``): the import asks a student of the centre «is it the same person?» through these functions.
 
-The key of a name: the words of the surname and the first name, Latin letters read as Cyrillic (Uzbek and Russian Latin), then the normaliser of the exam entry
-(``student_identity.normalize_name``: apostrophes, dashes, Uzbek Cyrillic, ``ё`` = ``е``), the order of the words does not matter.  Two names are candidates for «the same person» only when
-the SETS of words are equal; a phone is the other half of the proof (``same_person``).  ``normalize_name`` itself and the exam entry are not touched.
-A vowel + «йе» is read as the vowel + «е» in both scripts (Aliyev = Алиев, Abdullayev = Абдуллаев, Musayev, Boboyev, Gʻaniyev); «Mariya» = «Мария», «Yevgeniy» = «Евгений», «Aliya» = «Алия» do not change.
-TWO levels (21.5): the SOFT key (``name_key``) folds ё = е and э = е and makes two names a CANDIDATE; the STRICT key (``name_key_strict``) does not fold them, the rest of the normalisation is the same, and only
-an equal strict key together with an equal phone CONFIRMS the person («Ёркин» / «Эркин», «Ёлкина» / «Елкина» with one family phone are a question, never a confirmation).  Latin «yo» is «ё» in the strict key; a Latin «e» at the start of a word is «э» in it: «Evgeniy» / «Евгений», «Ekaterina» / «Екатерина», «Egor» / «Егор» are a QUESTION (a candidate with the same phone), never a confirmation.
-Not covered (accepted): a double name written together or apart (Abdulaziz / Abdul Aziz).
+The STRICT key of a name (``name_key_strict``): the words of the surname and the first name, Latin letters read as Cyrillic (Uzbek and Russian Latin), then the normaliser of the exam entry (``student_identity.normalize_name``: apostrophes,
+dashes, Uzbek Cyrillic), the order of the words does not matter; it keeps «ё» apart from «е» and «э» from «е».  Only an equal strict key together with an equal phone CONFIRMS a person (``same_person``): «Ёркин» / «Эркин» with one
+family phone are a question, never a confirmation.  Latin «yo» is «ё» in the strict key; a Latin «e» at the start of a word is «э» in it.  A vowel + «йе» is read as the vowel + «е» in both scripts (Aliyev = Алиев).
+``normalize_name`` itself and the exam entry are not touched.
+
+«Written otherwise» is another question: ``readings`` and ``similarity`` (below) say whether two names are one name written in another way, or alike only by a guess; the person is ASKED, never merged by this.
 """
 from __future__ import annotations
 
@@ -68,47 +67,30 @@ def latin_to_cyrillic(raw: Optional[str], strict: bool = False) -> str:
     return "".join(out)
 
 
-def _words(part: Optional[str], strict: bool) -> list:
-    text = latin_to_cyrillic(part, strict)
-    if strict:
-        text = normalize_name(text.replace("ё", _KEPT_YO)).replace("дж", "ж").translate(_REMOVED_STRICT)
-    else:
-        text = normalize_name(text).replace("дж", "ж").translate(_REMOVED_AFTER)
+def _words(part: Optional[str]) -> list:
+    text = normalize_name(latin_to_cyrillic(part, True).replace("ё", _KEPT_YO)).replace("дж", "ж").translate(_REMOVED_STRICT)
     return _VOWEL_YE.sub(r"\1е", text).split()      # the surnames of the type Aliyev / Abdullayev / Boboyev: vowel + «йе» = vowel + «е» on BOTH sides (Алиев, Абдуллаев)
 
 
-def name_words(*parts: Optional[str], strict: bool = False) -> Tuple[str, ...]:
+def name_words(*parts: Optional[str]) -> Tuple[str, ...]:
     """The distinct words of the name parts, comparable across scripts, sorted (so the order of the words and of the parts never matters)."""
     words = set()
     for part in parts:
-        words.update(_words(part, strict))
+        words.update(_words(part))
     return tuple(sorted(words))
 
 
-def name_key(last: Optional[str], first: Optional[str]) -> str:
-    """ONE key of the name of a person (the file's «Фамилия» + «Имя», or the card's ``last_name`` + ``first_name``): the sorted words joined by a space; empty = no name."""
+def name_key_strict(last: Optional[str], first: Optional[str]) -> str:
+    """21.5: the STRICT key of the name of a person (the file's «Фамилия» + «Имя», or the card's ``last_name`` + ``first_name``): the sorted words joined by a space; empty = no name.  Only an equal strict key and an equal phone CONFIRM a person."""
     return " ".join(name_words(last, first))
 
 
-def name_key_strict(last: Optional[str], first: Optional[str]) -> str:
-    """21.5: the STRICT key - ``name_key`` without the folding of «ё» = «е» and «э» = «е».  Only an equal strict key and an equal phone CONFIRM a person."""
-    return " ".join(name_words(last, first, strict=True))
-
-
 def extra_words_only(key_a: str, key_b: str) -> bool:
-    """20.8: the two names differ ONLY by extra words (a patronymic, «угли», «кизи»): one set of words holds the other (at least two common words) and the rest are 1..``MAX_EXTRA_NAME_WORDS`` words.
-    Such a pair is a candidate only together with an equal phone, and always WITH a question."""
+    """20.8: the two STRICT keys differ ONLY by extra words (a patronymic, «угли», «кизи»): one set of words holds the other (at least two common words) and the rest are 1..``MAX_EXTRA_NAME_WORDS`` words.
+    With an equal phone such a pair is the default «this is he» (still a question when the person asks); without it only a guess (``similarity``)."""
     a, b = set(key_a.split()), set(key_b.split())
     small, big = (a, b) if len(a) <= len(b) else (b, a)
     return len(small) >= 2 and small < big and len(big - small) <= MAX_EXTRA_NAME_WORDS
-
-
-def similar(key_a: str, phone_a: Optional[str], key_b: str, phone_b: Optional[str]) -> bool:
-    """SPEC 29 / 34.1 (ONE place of «similar», next to «confirmed» = ``same_person``): two people may be one person when the SOFT keys of the names are equal, or when the names differ only by extra words and the phone is the same and not empty.
-    Only a chain of such pairs makes a link of rows of the file and students of the centre; the person is asked, never merged by this."""
-    if not key_a or not key_b:
-        return False
-    return key_a == key_b or (phone_a is not None and phone_a == phone_b and extra_words_only(key_a, key_b))
 
 
 def phone_key(raw: Optional[str]) -> Optional[str]:
@@ -137,7 +119,6 @@ def same_person(name_a: str, phone_a: Optional[str], name_b: str, phone_b: Optio
 # «no seats», the hints and the mass buttons all read it.  Nothing here confirms a person (that is ``same_person`` with the strict key and a phone) and nothing here changes the strict key or ``normalize_name``.
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 SPELLING, GUESS = "spelling", "guess"      # the degrees (the worse is the later); no likeness = ``None``
-_WORSE = (SPELLING, GUESS)
 _LATIN = re.compile("[a-z]")
 _DELIMITERS = re.compile(r"[\s\-‐‑‒–—,.]+")
 _BARE_O = re.compile("([oOоО])[" + re.escape(_APOSTROPHE) + "]")      # «o'» read as «o»: the apostrophe was not typed
@@ -155,6 +136,7 @@ _SON = {"угли", "агли", "кизи"}      # «ўғли / оғли / қи�
 _PATRONYMIC = re.compile("(авич|евич|авна|евна)$")
 _ENDINGS = ("жан", "бек", "хан")      # -жон / -бек / -хон after the folds (guess б)
 _MIN_STEM = 3
+_CACHE = 20_000      # the words and the names are remembered for a file (3000 people: 0.05 s); the server serves many centres, so the memory is bounded
 
 
 class Readings(NamedTuple):
@@ -173,7 +155,7 @@ def _combine(parts: Iterable[FrozenSet[str]]) -> Set[str]:
     return {" ".join(sorted(set(combo))) for combo in itertools.product(*parts)}
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=_CACHE)
 def _fold(word: str) -> str:
     text = latin_to_cyrillic(word)
     if not _LATIN.search(word.lower()):
@@ -187,7 +169,7 @@ def _fold(word: str) -> str:
     return _LLOH.sub("ла", text)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=_CACHE)
 def _read(word: str) -> Tuple[FrozenSet[str], FrozenSet[str]]:
     """``(plain, with the guess «o» = «ў»)`` readings of ONE word (§4.9: a missed apostrophe gives the word two readings)."""
     plain = frozenset({_fold(word), _fold(_BARE_O.sub(r"\1", word).replace("ў", "о").replace("Ў", "О"))})
@@ -219,7 +201,7 @@ def _without_ending(reading: str) -> Optional[str]:
     return next((reading[:-len(e)] for e in _ENDINGS if reading.endswith(e) and len(reading) >= len(e) + _MIN_STEM), None)
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=_CACHE)
 def readings(last: Optional[str], first: Optional[str]) -> Readings:
     """The readings of a person's name (the surname and the first name, each as the cell holds it); the words of one cell written together or apart are one."""
     last_words = [w for w in _DELIMITERS.split(last or "") if w]
@@ -251,16 +233,25 @@ def readings(last: Optional[str], first: Optional[str]) -> Readings:
     return Readings(frozenset(plain), frozenset(guess), guess_o, latin, patronymic, every, digest)
 
 
-def similarity(a: Readings, b: Readings) -> Optional[str]:
+def _extra_words_only(a: Readings, b: Readings) -> bool:
+    """20.8: some reading of one name holds the words of a reading of the other, at least two common words, and the rest are 1..``MAX_EXTRA_NAME_WORDS`` words (in any cell, at any place)."""
+    for x in a.plain:
+        for y in b.plain:
+            small, big = sorted((set(x.split()), set(y.split())), key=len)
+            if len(small) >= 2 and small < big and len(big - small) <= MAX_EXTRA_NAME_WORDS:
+                return True
+    return False
+
+
+def similarity(a: Readings, b: Readings, same_phone: bool = False) -> Optional[str]:
     """THE rule of «written otherwise» (§3): ``SPELLING`` = one name written in another way (or a patronymic on one side only), ``GUESS`` = alike only by a guess, ``None`` = not alike.
     A guess is compared with the plain reading of the other side, never with another guess; «o» = «ў» only against a name written in Cyrillic.  Patronymics on both sides must meet.
-    Several rules at work (a patronymic on one side AND a guess in the name): the WORSE degree stands."""
+    ``same_phone`` (the phones are equal and not empty): names that differ ONLY by extra words are a guess too (20.8: no pair that was a question before the rule stops being one).
+    When several rules work at once (a patronymic on one side AND a guess in the name) the pair is as bad as its WORST rule: a spelling never makes a guess a spelling."""
     if not a.plain or not b.plain or (a.patronymic is not None and b.patronymic is not None and not a.patronymic & b.patronymic):
         return None
     if a.plain & b.plain:
-        name = SPELLING
-    elif (a.guess | (frozenset() if b.latin else a.guess_o)) & b.plain or (b.guess | (frozenset() if a.latin else b.guess_o)) & a.plain:
-        name = GUESS
-    else:
-        return None
-    return max([name] + ([SPELLING] if (a.patronymic is None) != (b.patronymic is None) else []), key=_WORSE.index)
+        return SPELLING
+    if (a.guess | (frozenset() if b.latin else a.guess_o)) & b.plain or (b.guess | (frozenset() if a.latin else b.guess_o)) & a.plain:
+        return GUESS
+    return GUESS if same_phone and _extra_words_only(a, b) else None

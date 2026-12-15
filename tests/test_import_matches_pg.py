@@ -325,7 +325,9 @@ def test_r5_he_was_moved_out_of_the_group_today_and_the_question_says_so(w):
 # ------------------------------------------------------------------------------------------------------------------ the second file of «another subject» and the actions of the situations
 def test_a_second_file_for_another_subject_is_one_situation_and_its_actions_answer_every_row(w):
     names = [("Ахмедов", "Тимур"), ("Рашидова", "Малика")]
-    data = book([], [[a, b, 7, None, "8-В"] for a, b in names])
+    far = preview(w, book([], [[a, b, 7, None, "8-В"] for a, b in names]))      # theory §5 (б): the class of the file (7) is two away from the class of the cards (9) - the button «Это они» does not take them
+    assert [a["label"] for a in far["situations"][0]["actions"]] == ["Новые ученики"]
+    data = book([], [[a, b, 9, None, "8-В"] for a, b in names])
     pv = preview(w, data)
     assert {e["situation"] for e in pv["review"]} == {"similar"} and pv["situations"][0]["count"] == 2 and [a["label"] for a in pv["situations"][0]["actions"]] == ["Это они", "Новые ученики"]
     assert pv["situations"][0]["actions"][0]["scope_text"] == "Для всех 2:"
@@ -889,12 +891,12 @@ def test_w_a_row_without_a_default_that_has_a_similar_student_in_a_group_that_ca
 # ------------------------------------------------------------------------------------------------------------------ the actions of the situations (the lead's addition to S-H)
 def test_x_the_actions_of_the_situations_have_short_scope_texts_and_the_words_of_the_result(w):
     names = [("Ахмедов", "Тимур"), ("Рашидова", "Малика")]
-    pv = preview(w, book([], [[a, b, 7, None, "8-В"] for a, b in names]))
+    pv = preview(w, book([], [[a, b, 9, None, "8-В"] for a, b in names]))
     (s,) = pv["situations"]
     assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для всех 2:", "Это ученики центра (2) — новые карточки не создаём"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
     stranger(w, "x", "Орлов", "Тимур", w.G2, None)
     stranger(w, "y", "Орлов", "Тимур", w.G2, None)
-    mixed = preview(w, book([], [["Орлов", "Тимур", 7, None, "8-В"], ["Ахмедов", "Тимур", 7, None, "8-В"]]))      # row 2 has two students to choose from, row 3 has one
+    mixed = preview(w, book([], [["Орлов", "Тимур", 9, None, "8-В"], ["Ахмедов", "Тимур", 9, None, "8-В"]]))      # row 2 has two students to choose from, row 3 has one
     (s,) = mixed["situations"]
     assert [(a["label"], a["scope_text"], a["result_text"]) for a in s["actions"]] == [("Это они", "Для 1 из 2:", "Это ученик центра — новую карточку не создаём"), ("Новые ученики", "Для всех 2:", "Добавим 2 новых учеников")]
 
@@ -938,7 +940,7 @@ def test_w_two_students_without_groups_added_on_the_same_day_are_told_apart_by_t
 def three_in_the_other_group(w):
     """Three students of 8-В without a phone and a file that puts the same names into 7-Б: three comparison rows (rows 2-4)."""
     kids = [stranger(w, k, last, first, w.G3, None) for k, last, first in (("a", "Орлов", "Тимур"), ("b", "Орлова", "Лола"), ("c", "Орлов", "Жасур"))]
-    return kids, book([], [[k.last_name, k.first_name, 7, None, "7-Б"] for k in kids])
+    return kids, book([], [[k.last_name, k.first_name, 9, None, "7-Б"] for k in kids])
 
 
 def clean(answers):
@@ -959,8 +961,8 @@ def test_x_after_this_is_he_for_three_rows_the_second_step_has_two_actions_with_
     apply_action(d, s0["actions"][0])
     after = preview(w, data, d)
     (s,) = after["situations"]
-    assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики", "Добавить всех 3", "Не добавлять никого"]
-    add_all, add_none = s["actions"][2], s["actions"][3]
+    assert [a["label"] for a in s["actions"]] == ["Добавить всех 3", "Не добавлять никого"]      # theory §5 (г): the three rows are answered now, the first step is not offered again (it would overwrite the answers)
+    add_all, add_none = s["actions"][0], s["actions"][1]
     assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Добавим 3 учеников и в группы из файла. Оплата — за каждую группу отдельно")
     assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Никого из 3 не добавляем в группы из файла")
     keys = row_keys(after)      # 62.3: a ready answer carries the ``row_key`` of its row in THIS answer
@@ -976,14 +978,14 @@ def test_x_add_all_writes_three_memberships_with_the_consent_and_add_none_writes
     (s,) = preview(w, data, d)["situations"]
     before = active_memberships(w)
     none_d = empty()
-    apply_action(none_d, s["actions"][3])
+    apply_action(none_d, s["actions"][1])
     pv = preview(w, data, none_d)
     assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_enrolled"] == 0
     cm = send(w, "commit", data, {**none_d, "plan_token": pv["plan_token"]}).json()
     assert cm["ok"] is True and cm["counts"]["students_enrolled"] == 0 and pairs(cm["skipped"]) == [(2, "SECOND_GROUP_DECLINED"), (3, "SECOND_GROUP_DECLINED"), (4, "SECOND_GROUP_DECLINED")]
     assert active_memberships(w) == before and all(live_groups(w, k.last_name, k.first_name) == ["8-В"] for k in kids)
     all_d = empty()
-    apply_action(all_d, s["actions"][2])
+    apply_action(all_d, s["actions"][0])
     pv = preview(w, data, all_d)
     assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_enrolled"] == 3
     cm = send(w, "commit", data, {**all_d, "plan_token": pv["plan_token"]}).json()
@@ -1013,7 +1015,7 @@ def test_x_the_second_step_is_not_offered_when_every_second_question_is_answered
     for i, k in enumerate(kids):
         put_answer(d, i + 2, who=f"student:{k.id}", second_group=f"add:{k.id}")
     (s,) = preview(w, data, d)["situations"]
-    assert [a["label"] for a in s["actions"]] == ["Это они", "Новые ученики"]
+    assert s["actions"] == []      # theory §5 (г): every row is answered by the person, no button may overwrite an answer - nothing is offered (before: the two buttons of the situation)
 
 
 # ------------------------------------------------------------------------------------------------------------------ SPEC 43.1: a lesson or a full group is a TEMPORARY obstacle - it is in the outcome of the row only

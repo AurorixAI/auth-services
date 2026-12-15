@@ -55,9 +55,9 @@ class ReviewView:
             return ""
         if st.pk is not None and r.c.spk[s.id] is not None and st.pk != r.c.spk[s.id]:
             return rt.HINT_PHONES
-        if st.fio == r.c.skey[s.id] and st.strict != r.c.sstrict[s.id]:
-            return rt.HINT_SPELLING
-        return rt.HINT_ROWS if st.over else ""
+        if st.over:      # more rows than students: a changed spelling would not settle the row, the lines of the file would still be too many
+            return rt.HINT_ROWS
+        return rt.HINT_SPELLING if st.direct.get(s.id) is not None and st.strict != r.c.sstrict[s.id] else ""
 
     def label(self, st: "Row", option: Dict[str, Any], labels: Dict[Any, str]) -> str:
         if "student" in option:
@@ -144,6 +144,17 @@ class ReviewView:
         return rt.summary_who(st.full, st.row, "это он" + suffix)
 
     # ------------------------------------------------------------------------------------------------------------------ the cards
+    def situation_of(self, st: "Row") -> Tuple[str, str]:
+        """36.8, theory §5: ``already_here`` (the default), ``similar`` (a student alike DIRECTLY with the same strict key), ``similar_spelling`` (a student alike by another writing or a guess, or only through another row),
+        ``similar_row`` (no student, a row of the file)."""
+        if st.chosen_by == "default":
+            return "already_here", ""
+        if not st.link_students:
+            return "similar_row", rt.SIT_SIMILAR_ROW
+        if any(s.id in st.direct and self.r.c.sstrict[s.id] == st.strict for s in st.link_students):
+            return "similar", rt.SIT_SIMILAR
+        return "similar_spelling", rt.SIT_SIMILAR_SPELLING
+
     def second(self, st: "Row", res: Dict[str, Any], short: bool, file_groups: Dict[str, List[str]]) -> ReviewSecond:
         r = self.r
         student = st.person[1]
@@ -166,7 +177,7 @@ class ReviewView:
             students = [o for o in st.options if "student" in o]
             lines = [ReviewSimilar(label=rt.centre_n(i, len(students)), text=self.centre_text(o["student"], st)) for i, o in enumerate(students, 1)]
             lines += [ReviewSimilar(label=rt.row_no(o['row'].row, 'Строка'), text=self.row_text(o["row"], st)) for o in st.options if "row" in o]
-            situation, title = ("already_here", "") if st.chosen_by == "default" else (("similar", rt.SIT_SIMILAR) if st.link_students else ("similar_row", rt.SIT_SIMILAR_ROW))      # 36.8
+            situation, title = self.situation_of(st)
             return ReviewRow(row=st.row, row_key=row_key, full_name=st.full, group=st.gname, file_line=self.file_line(st), view="compare", similar=lines, question=rt.QUESTION_STUDENT if students else rt.QUESTION_ROW,
                              options=[ReviewOption(key=o["key"], label=self.label(st, o, labels), hint=self.hint(st, o["student"]) if "student" in o else "") for o in st.options], chosen=st.chosen,
                              chosen_by=st.chosen_by, second=second, required=required, situation=situation, situation_title=title, summary=self.summary(st, res), result=result)
@@ -175,26 +186,35 @@ class ReviewView:
                          situation_title=rt.SIT_SECOND, summary=self.summary(st, res) if second.chosen else "", result=result, note=note)
 
     # ------------------------------------------------------------------------------------------------------------------ the situations and their actions
-    @staticmethod
-    def situations(review: List[ReviewRow], cards: Dict[int, Tuple["Row", Dict[str, Any]]]) -> List[Situation]:
+    def same_answers(self, key: str, rows: List[ReviewRow], cards: Dict[int, Tuple["Row", Dict[str, Any]]]) -> Dict[str, ReviewAnswerOut]:
+        """The ready answers of «Это они» / «Это одни и те же»: only the rows that the rule of theory §5 lets (the server decides, ``Resolver.bulk_student`` / ``bulk_row``)."""
+        out: Dict[str, ReviewAnswerOut] = {}
+        for r in rows:
+            st = cards[r.row][0]
+            target = self.r.bulk_row(st) if key == "similar_row" else self.r.bulk_student(st)
+            if target is not None:
+                out[str(r.row)] = ReviewAnswerOut(who=f"row:{target.row}" if key == "similar_row" else f"student:{target.id}", key=r.row_key)
+        return out
+
+    def situations(self, review: List[ReviewRow], cards: Dict[int, Tuple["Row", Dict[str, Any]]]) -> List[Situation]:
         by: Dict[str, List[ReviewRow]] = defaultdict(list)
         for r in review:
             by[r.situation].append(r)
         out: List[Situation] = []
-        for key in ("similar", "similar_row", "second_group", "already_here"):
+        for key in ("similar", "similar_spelling", "similar_row", "second_group", "already_here"):
             rows = by.get(key, [])
             if not rows:
                 continue
             n, actions, note = len(rows), [], ""
-            if key in ("similar", "similar_row"):
-                pick = "student:" if key == "similar" else "row:"
-                one = {r.row: [o.key for o in r.options if o.key.startswith(pick) and o.label != rt.ARCHIVED_OPTION] for r in rows}
-                ones = [r for r in rows if len(one[r.row]) == 1]
-                if ones:
-                    actions.append(SituationAction(label="Это они" if key == "similar" else "Это одни и те же", scope_text=rt.scope_some(len(ones), n),
-                                                   result_text=rt.result_same_students(len(ones)) if key == "similar" else rt.result_same_rows(len(ones)),
-                                                   answers={str(r.row): ReviewAnswerOut(who=one[r.row][0], key=r.row_key) for r in ones}))
-                actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_all(n), result_text=rt.result_new_students(n), answers={str(r.row): ReviewAnswerOut(who="new", key=r.row_key) for r in rows}))
+            if key != "second_group" and key != "already_here":
+                same = self.same_answers(key, rows, cards)
+                if same:
+                    actions.append(SituationAction(label="Это одни и те же" if key == "similar_row" else "Это они", scope_text=rt.scope_some(len(same), n),
+                                                   result_text=rt.result_same_rows(len(same)) if key == "similar_row" else rt.result_same_students(len(same)), answers=same))
+                fresh = [r for r in rows if r.chosen_by != "answer"]      # theory §5 (г): the answer of the person is never overwritten by a button
+                if fresh:
+                    actions.append(SituationAction(label="Новые ученики", scope_text=rt.scope_some(len(fresh), n), result_text=rt.result_new_students(len(fresh)),
+                                                   answers={str(r.row): ReviewAnswerOut(who="new", key=r.row_key) for r in fresh}))
                 asked = [r for r in rows if r.chosen is not None and r.chosen.startswith("student:") and r.second is not None and r.second.chosen is None]      # 41.2: «Это он» is the answer, the consent of the second group is not
                 if asked:
                     k = len(asked)

@@ -33,7 +33,7 @@
     {
       "chosen": "student:edb191b1-4e89-5362-88dc-1670a7c8cd73",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Ахмедов Тимур",
       "group": "7-Б",
       "note": "",
@@ -69,7 +69,7 @@
     {
       "chosen": "new",
       "chosen_by": "answer",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Рашидова Малика",
       "group": "7-Б",
       "note": "",
@@ -105,32 +105,7 @@
   ],
   "situations": [
     {
-      "actions": [
-        {
-          "answers": {
-            "3": {
-              "key": "2a1f9132222b7dfb9a31",
-              "second_group": null,
-              "who": "student:619b8a09-ba3b-5ea1-9941-5ced5ac2b3c9"
-            }
-          },
-          "label": "Это они",
-          "result_text": "Это ученик центра — новую карточку не создаём",
-          "scope_text": "Для всех 1:"
-        },
-        {
-          "answers": {
-            "3": {
-              "key": "2a1f9132222b7dfb9a31",
-              "second_group": null,
-              "who": "new"
-            }
-          },
-          "label": "Новые ученики",
-          "result_text": "Добавим 1 нового ученика",
-          "scope_text": "Для всех 1:"
-        }
-      ],
+      "actions": [],
       "count": 1,
       "key": "similar",
       "note": "",
@@ -159,7 +134,7 @@
   "students_preview": [
     {
       "action": "create",
-      "class_level": 7,
+      "class_level": 9,
       "group": "7-Б",
       "name": "Рашидова Малика",
       "phone": null

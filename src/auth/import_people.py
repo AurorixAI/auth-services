@@ -1,7 +1,7 @@
 """«Это он или другой?» in the import - the SIMPLE variant (ALGO-80 step 5, SPEC 29, 34, 43): who the student rows of the file are and what each row becomes.
 
 ``resolve`` is ONE path for the preview and the write: the same file and the same ``decisions`` give the same counters, skips, list and rows to write.  It does not write.  The order of the work (34.11, 43.2):
- 1. LINKS - the connected components of the rows of the file and the students of the centre joined by ``name_keys.similar``; a class of rule 2 = the rows with one strict key and one phone;
+ 1. LINKS - the connected components of the rows of the file and the students of the centre joined by ``name_keys.similarity``; a class of rule 2 = the rows with one strict key and one phone;
  2. the ONE STATIC CLASSIFICATION of every row (``_prepare``): rule 1 one live student of the centre with the same strict key and phone (live ones first, then one archived) = he; rule 2 a row above with the same strict
     key and phone = the same person; rule 3 nobody similar (no student in the link, no row above) = a new student; rule 4 otherwise the person is ASKED: a student of the link, a row of the link ABOVE, «Новый ученик»;
     the default «Это он» (36.1, 36.2, 38) is the MATCHING of the rows of a link in one group to the students of the link already in it.  The options, the rule, the default and the token read THIS and nothing else;
@@ -28,7 +28,7 @@ from .import_review_texts import student_name
 from .import_review_view import ReviewView
 from .import_service import SHEET_STUDENTS
 from .models import Group, Student
-from .name_keys import name_key, name_key_strict, phone_key, similar
+from .name_keys import SPELLING, Readings, extra_words_only, name_key_strict, phone_key, readings
 from .ops_schemas import ImportDecisions, ReviewAnswerIn, ReviewRow, Situation
 
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
@@ -41,6 +41,11 @@ def hid(*parts: Any) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
+def agree(phone_a: Optional[str], phone_b: Optional[str], class_a: Optional[int], class_b: Optional[int], gap: int = 1) -> bool:
+    """Two people are NOT contradicted by their cells: a phone one side lacks or both have equal, and a class that is missing or differs by ``gap`` at most (theory §5 (б))."""
+    return (phone_a is None or phone_b is None or phone_a == phone_b) and (class_a is None or class_b is None or abs(class_a - class_b) <= gap)
+
+
 @dataclass
 class Row:
     """One student row of the file with what the plan knows about it."""
@@ -48,7 +53,7 @@ class Row:
     item: Dict[str, Any]
     row: int
     full: str
-    fio: str
+    rd: Readings      # the readings of the name (IMPORT_NAMES_THEORY §8): ``name_keys.similarity`` is the ONE rule of «written otherwise»
     strict: str
     pk: Optional[str]
     gkey: str
@@ -57,14 +62,16 @@ class Row:
     target: Optional[Dict[str, Any]]
     link_students: List[Student] = field(default_factory=list)      # the students of the centre of the link, in the order of their cards
     link_rows: List["Row"] = field(default_factory=list)      # the other rows of the link
+    direct: Dict[Any, str] = field(default_factory=dict)      # the students of the centre this row is alike to DIRECTLY (not through a link) -> the degree (``name_keys.SPELLING`` / ``GUESS``)
+    direct_rows: Dict[int, str] = field(default_factory=dict)      # the same for the other rows of the file: the number of the row -> the degree
     mates: List["Row"] = field(default_factory=list)      # the rows of rule 2: the same strict key and the same phone (this row included), by the number of the row
     sure: Optional[Student] = None      # rule 1
     leader: Optional["Row"] = None      # rule 2: the row whose person this row is
     gate: Gate = None      # the PERMANENT obstacle of the group (its archive): a row that is asked is hidden by it (43.1: a lesson and the seats are read at the outcome only)
     default: Optional[Student] = None      # 36.1: the student the matching gives the row (the person «already in the group»)
-    ncompat: int = 0      # the number of the students the row is compatible with in its pair (38.1: a default with ONE may be offered as «строка N»)
+    ncompat: int = 0      # the number of the students the row may take as a DEFAULT in its pair (38.1: a default with ONE may be offered as «строка N»)
     over: bool = False      # the pair has more rows than students (the hint of 36.3 (2))
-    similar_in_group: bool = False      # a compatible live student of the link is in the group of the row (the words of 38.6)
+    similar_in_group: bool = False      # a live student of the link who is alike to the row (any degree) and not contradicted by the phone is in the group of the row (the words of 38.6)
     inherits: Optional["Row"] = None      # 38.1 (в): the first row of the class whose default this row took
     link: int = -1
     hidden: bool = False
@@ -124,7 +131,7 @@ class Resolver:
         target = self.group_by_key.get(item["key"])
         group = target["group"] if target else self.org_groups.get(item["key"])
         name = group.name if group is not None else item["group_name"].strip()
-        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", fio=name_key(item["last"], item["first"]), strict=name_key_strict(item["last"], item["first"]),
+        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", rd=readings(item["last"], item["first"]), strict=name_key_strict(item["last"], item["first"]),
                    pk=phone_key(item["phone"]), gkey=item["key"], gname=name, group=group, target=target)
 
     def inside(self, st: Row) -> List[Student]:
@@ -148,20 +155,56 @@ class Resolver:
         taken = (self.occupancy.get(group.id, 0) if group is not None else 0) + self.planned_seats.get(st.gkey, 0)
         return ("GROUP_FULL", {"limit": limit, "taken": taken}) if taken >= limit else None
 
-    def compatible(self, st: Row, s: Student) -> bool:
-        """36.1 (а, б, в): the phones do not contradict (one side has none, or they are equal); the strict keys are equal or the names differ only by extra words with an equal phone («ё» / «е» / «э» is NOT compatible: a
-        question, never a default); the row and the student are similar DIRECTLY."""
+    def near(self, st: Row, s: Student) -> bool:
+        """The row and the student are alike DIRECTLY (any degree, ``name_keys.similarity``) and the phones do not contradict (one side has none, or they are equal)."""
         spk = self.c.spk[s.id]
-        if st.pk is not None and spk is not None and st.pk != spk:
+        return s.id in st.direct and (st.pk is None or spk is None or st.pk == spk)
+
+    def default_ok(self, st: Row, s: Student) -> bool:
+        """36.1 (а, б, в), theory §6: the DEFAULT «это он» only for an equal STRICT key, or for the names that differ only by extra words with an equal non-empty phone; a name written otherwise («ё» / «е» / «э», a patronymic,
+        the Latin for the Cyrillic) is a question, never a default."""
+        if not self.near(st, s):
             return False
-        if not similar(st.fio, st.pk, self.c.skey[s.id], spk):
-            return False
-        return st.strict == self.c.sstrict[s.id] or st.fio != self.c.skey[s.id]
+        sstrict = self.c.sstrict[s.id]
+        return st.strict == sstrict or (st.pk is not None and st.pk == self.c.spk[s.id] and extra_words_only(st.strict, sstrict))
+
+    # ------------------------------------------------------------------------------------------------------------------ the mass buttons (theory §5)
+    def one_child(self, st: Row, other: Row) -> bool:
+        """§5 (в): another row of the file that is alike to the same student (or row) and still does not make the button a doubt: the rows of rule 2 in ONE group are one row; the same strict key, the same class and
+        phones that do not contradict in ANOTHER group are one child in two groups of the file."""
+        if other in st.mates and other.gkey == st.gkey:
+            return True
+        return other.gkey != st.gkey and other.strict == st.strict and other.item["class_level"] == st.item["class_level"] and agree(st.pk, other.pk, None, None)
+
+    def bulk_student(self, st: Row) -> Optional[Student]:
+        """«Это они»: the student the button may put the row on - ONLY when (а) the row is alike to him DIRECTLY and not by a guess, (б) neither the phones nor the classes (by more than one) contradict, (в) no other row of the
+        file is alike to him (the confirmed ones, the ones «already in the group» and the ones answered by hand count) and the row has no other alike student (the archived ones count), (г) the person has not answered the row."""
+        if st.chosen_by == "answer" or len(st.link_students) != 1:
+            return None
+        s = st.link_students[0]
+        if s.status == "archived" or st.direct.get(s.id) != SPELLING or not agree(st.pk, self.c.spk[s.id], st.item["class_level"], s.class_level):
+            return None
+        return None if any(not self.one_child(st, r) for r in self.c.rows_of[s.id] if r is not st) else s
+
+    def bulk_row(self, st: Row) -> Optional[Row]:
+        """«Это одни и те же»: the same conditions, where the «student» is the ONE row above, in ANOTHER group, with the same class; no other row of the file is alike to either of the two."""
+        if st.chosen_by == "answer" or st.link_students:
+            return None
+        above = [o["row"] for o in st.options if "row" in o]
+        if len(above) != 1:
+            return None
+        up = above[0]
+        if st.direct_rows.get(up.row) != SPELLING or up.gkey == st.gkey or not agree(st.pk, up.pk, None, None) or st.item["class_level"] != up.item["class_level"]:
+            return None
+        for mine, other in ((st, up), (up, st)):
+            if any(not self.one_child(mine, self.by_no[no]) for no in mine.direct_rows if no != other.row):
+                return None
+        return up
 
     def _match(self) -> None:
         """36.1, 36.2, 38.1, 38.2: for every pair (link, group) the rows (the first row of a class of rule 2 only) are matched to the live students of the link who are in the group and not taken by rule 1; no default at all when more rows
-        are compatible with someone than there are students; the order of the match gives the most: (1) an equal non-empty phone, (2) the rows with a phone to the students without one, (3) the rows without a phone to any left;
-        in a step the equal strict key first, then the earlier card; a row with more than one compatible student and a row of its link in ANOTHER group has no default (the person says who)."""
+        may take a default of someone than there are students; the order of the match gives the most: (1) an equal non-empty phone, (2) the rows with a phone to the students without one, (3) the rows without a phone to any left;
+        in a step the equal strict key first, then the earlier card; a row that may take more than one student and a row of its link in ANOTHER group has no default (the person says who)."""
         pairs: Dict[Tuple[int, Any], List[Row]] = defaultdict(list)
         for st in self.rows:
             if st.group is not None and st.sure is None and self.leads(st):
@@ -170,7 +213,7 @@ class Resolver:
             first = rows[0]
             taken = {r.sure.id for r in self.rows if r.link == link and r.group is not None and r.group.id == gid and r.sure is not None}
             pool = [s for s in self.inside(first) if s.id not in taken]
-            compat = {r.row: [s for s in pool if self.compatible(r, s)] for r in rows}
+            compat = {r.row: [s for s in pool if self.default_ok(r, s)] for r in rows}
             for r in rows:
                 r.ncompat = len(compat[r.row])
             if sum(1 for c in compat.values() if c) > len(pool):      # more rows than students: every row of the pair asks, and says why (36.3 (2))
@@ -215,7 +258,7 @@ class Resolver:
 
     @staticmethod
     def offerable(r: Row) -> bool:
-        """38.1 (а): a row that holds a default is offered to the other rows as «Тот же, что строка N» only when it has exactly ONE compatible student."""
+        """38.1 (а): a row that holds a default is offered to the other rows as «Тот же, что строка N» only when it has exactly ONE student it may take."""
         return r.default is None or r.ncompat == 1
 
     def offered(self, st: Row) -> List[Row]:
@@ -227,12 +270,12 @@ class Resolver:
         the students of the group only through another row of the file (no student of the group is similar to it directly)."""
         if st.group is None:
             return False
-        sims = [s for s in self.inside(st) if self.compatible(st, s)]
-        near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or similar(st.fio, st.pk, r.fio, r.pk)) and self.first_in_group(r)]
+        sims = [s for s in self.inside(st) if self.near(st, s)]
+        near = [r for r in [st] + st.link_rows if r.group is not None and r.group.id == st.group.id and (r is st or r.row in st.direct_rows) and self.first_in_group(r)]
         if bool(sims) and len(near) > len(sims):
             return True
         inside = self.inside(st)
-        return bool(inside) and not any(similar(st.fio, st.pk, self.c.skey[s.id], self.c.spk[s.id]) for s in inside)      # 40.1: the row is like the students of the group only through ANOTHER row of the file
+        return bool(inside) and not any(s.id in st.direct for s in inside)      # 40.1: the row is like the students of the group only through ANOTHER row of the file
 
     def _option_list(self, st: Row) -> List[Dict[str, Any]]:
         """The options of the row in the order of the screen: the live students of the link, the archived ones, the rows above, «Новый ученик» (the words: ``ReviewView.label``)."""
@@ -246,7 +289,7 @@ class Resolver:
         for st in self.rows:
             st.gate = self._gate(st, permanent=True)
             st.over = self._over(st)
-            st.similar_in_group = any(self.compatible(st, s) for s in self.inside(st))
+            st.similar_in_group = any(self.near(st, s) for s in self.inside(st))
         self._match()
         for st in self.rows:
             st.options = self._option_list(st)
@@ -315,7 +358,7 @@ class Resolver:
         return res
 
     def _blocked(self, res: Dict[str, Any], st: Row, gate: Tuple[str, Dict[str, Any]]) -> Dict[str, Any]:
-        """38.6: a row that has a compatible student in the group (and no default) is not «no seats»: the student is there."""
+        """38.6: a row that has an alike student in the group (any degree, the phone not contradicting; and no default) is not «no seats»: the student is there."""
         return {**self._skip(res, gate[0], rt.GATE_SIMILAR if st.similar_in_group else None, **gate[1]), "gate": True, "similar": st.similar_in_group}
 
     def _consent(self, st: Row, student: Student) -> Tuple[Optional[str], bool]:
@@ -344,7 +387,7 @@ class Resolver:
         res["item"] = item
         res["count"].append("students_enrolled")
         if st.pk is not None:      # the same phone at a student with ANOTHER name: a calm line, never a question
-            names = [student_name(s) for s in self.c.by_phone.get(st.pk, []) if self.c.skey[s.id] != st.fio and s not in st.link_students and s.status != "archived"]      # 43.4: an archived student is not named
+            names = [student_name(s) for s in self.c.by_phone.get(st.pk, []) if s not in st.link_students and s.status != "archived"]      # 43.4: an archived student is not named
             if names:
                 res["warns"].append(("Телефон", f"Этот телефон уже указан у {'ученика' if len(names) == 1 else 'учеников'} {rt.quoted(names[:3])}", "PHONE_SHARED"))
         return item
@@ -448,10 +491,10 @@ class Resolver:
         for s in st.link_students:
             kind, undone = self.c.return_kind(s, st.group)
             cands.append([str(s.id), s.status == "archived", [str(i) for i in self.c.live_ids(s)], self.c.in_group(s, st.group), kind in ("today", "transferred_today"), undone,
-                          self.c.skey[s.id], self.c.sstrict[s.id], self.c.spk[s.id]])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
+                          self.c.srd[s.id].digest, self.c.sstrict[s.id], self.c.spk[s.id], s.class_level])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
         return [st.row, st.rule, str(st.sure.id) if st.sure is not None else None, st.leader.row if st.leader is not None else None, st.hidden, [o["row"].row for o in st.options if "row" in o], cands,
                 str(st.default.id) if st.default is not None else None, str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over,
-                [st.fio, st.strict, st.pk, st.gkey]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row
+                [st.rd.digest, st.strict, st.pk, st.gkey, st.item["class_level"]]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row
 
     def _finish(self) -> None:
         out, plan = self.out, self.plan

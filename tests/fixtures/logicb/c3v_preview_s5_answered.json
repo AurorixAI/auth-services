@@ -237,7 +237,7 @@
     {
       "chosen": "student:5da237c3-d5c5-567a-be27-51a3ce8de666",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Ахмедов Тимур",
       "group": "7-Б",
       "note": "",
@@ -273,7 +273,7 @@
     {
       "chosen": "student:0bbc96b4-25ba-5646-be4a-2237020a6201",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Рашидова Малика",
       "group": "7-Б",
       "note": "",
@@ -309,69 +309,14 @@
   ],
   "situations": [
     {
-      "actions": [
-        {
-          "answers": {
-            "2": {
-              "key": "343d79c4352229c01ecf",
-              "second_group": null,
-              "who": "student:0a83b8bc-6b91-531f-8231-d9e2a7ab059e"
-            }
-          },
-          "label": "Это они",
-          "result_text": "Это ученик центра — новую карточку не создаём",
-          "scope_text": "Для 1 из 2:"
-        },
-        {
-          "answers": {
-            "2": {
-              "key": "343d79c4352229c01ecf",
-              "second_group": null,
-              "who": "new"
-            },
-            "3": {
-              "key": "e9d80beb0d9418ca806c",
-              "second_group": null,
-              "who": "new"
-            }
-          },
-          "label": "Новые ученики",
-          "result_text": "Добавим 2 новых учеников",
-          "scope_text": "Для всех 2:"
-        }
-      ],
+      "actions": [],
       "count": 2,
       "key": "similar",
       "note": "",
       "title": "Похожий ученик уже есть в центре"
     },
     {
-      "actions": [
-        {
-          "answers": {
-            "7": {
-              "key": "281c6c1c3c9fd477872a",
-              "second_group": null,
-              "who": "row:6"
-            }
-          },
-          "label": "Это одни и те же",
-          "result_text": "Считаем эту строку повтором строки выше",
-          "scope_text": "Для всех 1:"
-        },
-        {
-          "answers": {
-            "7": {
-              "key": "281c6c1c3c9fd477872a",
-              "second_group": null,
-              "who": "new"
-            }
-          },
-          "label": "Новые ученики",
-          "result_text": "Добавим 1 нового ученика",
-          "scope_text": "Для всех 1:"
-        }
-      ],
+      "actions": [],
       "count": 1,
       "key": "similar_row",
       "note": "",

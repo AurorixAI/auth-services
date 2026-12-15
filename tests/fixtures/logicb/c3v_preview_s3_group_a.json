@@ -229,7 +229,7 @@
     {
       "chosen": "student:1655d013-667e-5fa9-b1eb-4b82463d30e5",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Ахмедов Тимур",
       "group": "7-Б",
       "note": "",
@@ -265,7 +265,7 @@
     {
       "chosen": "student:415ed88f-b38d-5174-af2a-e8d59a3f4973",
       "chosen_by": "default",
-      "file_line": "телефон не указан · 7 класс",
+      "file_line": "телефон не указан · 9 класс",
       "full_name": "Рашидова Малика",
       "group": "7-Б",
       "note": "",
@@ -304,23 +304,6 @@
       "actions": [
         {
           "answers": {
-            "2": {
-              "key": "5f4a24daa6fb362661dd",
-              "second_group": null,
-              "who": "student:48536206-1ffb-5ddd-9698-06070ed90678"
-            }
-          },
-          "label": "Это они",
-          "result_text": "Это ученик центра — новую карточку не создаём",
-          "scope_text": "Для 1 из 2:"
-        },
-        {
-          "answers": {
-            "2": {
-              "key": "5f4a24daa6fb362661dd",
-              "second_group": null,
-              "who": "new"
-            },
             "3": {
               "key": "923c06c33acf0d10c457",
               "second_group": null,
@@ -328,8 +311,8 @@
             }
           },
           "label": "Новые ученики",
-          "result_text": "Добавим 2 новых учеников",
-          "scope_text": "Для всех 2:"
+          "result_text": "Добавим 1 нового ученика",
+          "scope_text": "Для 1 из 2:"
         },
         {
           "answers": {
@@ -363,18 +346,6 @@
     },
     {
       "actions": [
-        {
-          "answers": {
-            "7": {
-              "key": "ed6209957da6150ac4d9",
-              "second_group": null,
-              "who": "row:6"
-            }
-          },
-          "label": "Это одни и те же",
-          "result_text": "Считаем эту строку повтором строки выше",
-          "scope_text": "Для всех 1:"
-        },
         {
           "answers": {
             "7": {

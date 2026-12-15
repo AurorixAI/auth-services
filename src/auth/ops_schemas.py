@@ -784,7 +784,7 @@ class SituationAction(BaseModel):
 
 
 class Situation(BaseModel):
-    key: str = Field(description="CLOSED list: `similar` (a similar student of the centre), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)")
+    key: str = Field(description="CLOSED list: `similar` (a similar student of the centre, the same strict key), `similar_spelling` (a similar student whose name is written otherwise), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)")
     title: str      # «Похожий ученик уже есть в центре»
     note: str = ""      # «Каждый, кого добавите, будет ходить в обе свои группы и платить за каждую»
     count: int

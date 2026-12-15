@@ -7,6 +7,7 @@ import pytest
 from src.auth import name_keys as nk
 from src.auth.student_identity import normalize_name
 from tests import name_pair_tables as tables
+from tests.name_old_similar_table import OLD_SIMILAR
 
 
 def key_strict_of(full_name):      # one string typed in one field
@@ -274,3 +275,15 @@ def test_n10_the_readings_are_a_value_of_the_name_alone_a_second_ask_is_the_same
     assert nk.readings("Karimov", "Aziz") is nk.readings("Karimov", "Aziz")
     assert nk.readings("Каримов", "Уктам").digest != nk.readings("Каримов", "Ўктам").digest      # the strict key is equal, the readings are not: the token must move
     assert nk.readings("Karimov", "Aziz").buckets >= nk.readings("Karimov", "Aziz").plain
+
+
+def test_n11_no_pair_that_was_alike_before_the_rule_stops_being_alike():
+    """20.8 / theory §4 (в): the table of the OLD rule (c82f1f3: the soft key equal, or extra words with an equal phone) - every pair of it is alike now, with the phone it needed."""
+    assert len(OLD_SIMILAR) > 300 and any(phone for *_, phone in OLD_SIMILAR) and not all(phone for *_, phone in OLD_SIMILAR)
+    lost = [(a, b, phone) for a, b, phone in OLD_SIMILAR if nk.similarity(nk.readings(*a), nk.readings(*b), phone) is None]
+    assert lost == []
+
+
+def test_n12_extra_words_with_an_equal_phone_are_a_guess_and_without_a_phone_only_in_the_first_name():
+    a, b = ("Каримов", "Азиз"), ("Мирзо Каримов", "Азиз")      # an extra word in the SURNAME cell
+    assert nk.similarity(nk.readings(*a), nk.readings(*b)) is None and nk.similarity(nk.readings(*a), nk.readings(*b), True) == nk.GUESS
