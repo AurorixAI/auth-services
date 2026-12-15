@@ -1166,6 +1166,13 @@ class LedgerLoader:
             self._lesson_days_cache[key] = out
         return self._lesson_days_cache[key]
 
+    def series_plan(self, group: Group, slot: str, moment: datetime, start: date, end: date) -> List[Tuple[date, Optional[datetime]]]:
+        """Р1: the lessons of the slot ``slot`` of ``group`` in ``start .. end`` by the schedule that stood at ``moment`` (the decision «платно»): the journal of the revisions and of the stops (``schedule_composition.slot_lessons``)."""
+        key = ("plan", group.id, slot, moment, start, end)
+        if key not in self._lesson_days_cache:
+            self._lesson_days_cache[key] = sc.slot_lessons(self._facts_of(group), slot, moment, start, end, occurrence_start)
+        return self._lesson_days_cache[key]
+
     def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
         """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
         and the cancellations of regular lessons are read from.  Memoised by the agreement."""
@@ -1581,6 +1588,7 @@ class LedgerLoader:
             regular_lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b, regular=True),
             composition=lambda moment, closed, _g=group: self.composition(_g, moment, closed),
             series=lambda a, b, _g=group: self.series_lessons(_g, a, b),
+            series_plan=lambda slot, moment, a, b, _g=group: self.series_plan(_g, slot, moment, a, b),
             regular_only_from=bl.REGULAR_SCHEDULE_FROM,
             counted_lessons=tuple(self.counted.get(mid, [])),
             expiring_days=self.settings.expiring_days,

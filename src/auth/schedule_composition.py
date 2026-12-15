@@ -191,13 +191,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
                 continue
             known_stop, known = known_of(slot.lesson_id)
             stop = min((x for x in (known_stop, _stop_at(facts.stops.get(slot.lesson_id, ()), datetime.max)) if x), default=None)
-            day = max(a, date.fromisoformat(slot.valid_from))
-            while day <= b:
-                if stop is None or day.isoformat() < stop:
-                    payload = schedule_rules.revised_payload(dict(slot.base), known, day.isoformat())
-                    if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload) and not schedule_rules.lesson_is_inactive(facts.intervals, day.isoformat(), payload.get("startTime")):
-                        found.append((day, occurrence_start(day, payload)))
-                day += timedelta(days=1)
+            found.extend(_slot_days(slot, a, b, stop, known, facts.intervals, occurrence_start))
         if not regular:
             found.extend((date.fromisoformat(item["occurrenceDate"]), start_of(item)) for item in lessons(a, b, False, False) if item.get("isOneOff"))
         answer = tuple(sorted(found, key=lambda x: (x[0], x[1] or datetime.min)))
@@ -206,6 +200,29 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         return answer
 
     return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed)
+
+
+def _slot_days(slot: Slot, a: date, b: date, stop: Optional[str], known: Sequence[Any], intervals: Sequence[Tuple[datetime, Optional[datetime]]],
+               occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]]) -> List[Tuple[date, Optional[datetime]]]:
+    """The lessons of ONE weekly slot in ``a .. b`` by the schedule ``known`` (the revisions laid over by their dates), from its real ``validFrom`` up to ``stop`` (exclusive), outside the archive of the group."""
+    found: List[Tuple[date, Optional[datetime]]] = []
+    day = max(a, date.fromisoformat(slot.valid_from))
+    while day <= b:
+        if stop is None or day.isoformat() < stop:
+            payload = schedule_rules.revised_payload(dict(slot.base), known, day.isoformat())
+            if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload) and not schedule_rules.lesson_is_inactive(intervals, day.isoformat(), payload.get("startTime")):
+                found.append((day, occurrence_start(day, payload)))
+        day += timedelta(days=1)
+    return found
+
+
+def slot_lessons(facts: GroupFacts, lesson_id: str, moment: datetime, a: date, b: date, occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]]) -> List[Tuple[date, Optional[datetime]]]:
+    """Р1, «Новые уроки»: the lessons of the slot ``lesson_id`` in ``a .. b`` by the schedule that stood at ``moment`` (the moment of the decision «платно»): the revisions and the stop known then.  The number of the lessons
+    a student of a period can be charged for does not grow when the day of the series is changed later."""
+    slot = next((s for s in facts.slots if s.lesson_id == lesson_id), None)
+    if slot is None:
+        return []
+    return _slot_days(slot, a, b, _stop_at(facts.stops.get(lesson_id, ()), moment), known_revisions(facts, lesson_id, moment), facts.intervals, occurrence_start)
 
 
 def _stop_at(lines: Sequence[Tuple[datetime, str]], moment: datetime) -> Optional[str]:

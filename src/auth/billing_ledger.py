@@ -300,6 +300,9 @@ class LedgerInput:
     composition: Optional[Callable[[datetime, Optional[datetime]], Composition]] = None
     # LEDGER-FREEZE В2: ``series(a, b)`` = the lessons in ``a .. b`` of the weekly series whose decision for the students is «платно» (``SeriesLesson``); ``None`` = the input knows no series (every lesson is as the composition says)
     series: Optional[Callable[[date, date], Sequence[SeriesLesson]]] = None
+    # Р1 (MONEY-ISSUED Д-Р): ``series_plan(slot id, moment of the decision, a, b)`` = the lessons ``(day, start)`` of the slot by the schedule that stood at the moment of the decision «платно» - the number of the lessons of a piece
+    # of «Новые уроки» is not above it (a change of the day of the series later does not add lessons to the bill); ``None`` = no cap (a pure input)
+    series_plan: Optional[Callable[[str, datetime, date, date], Sequence[Tuple[date, Optional[datetime]]]]] = None
     # LEDGER-FREEZE В, п. 7а: the world of an OUTFLOW (``stood_input``) is the account as it stood at the MOMENT the money left; a piece «Новые уроки» does not exist in it before the moment of its decision (``SeriesLesson.since``), and this rule
     # REPLACES the rule of the day (``today``).  ``datetime.min`` = an outflow without a stamp: before everything, no piece.  ``None`` = the ordinary world (the piece exists from the DAY of its decision)
     as_of_moment: Optional[datetime] = None
@@ -946,6 +949,17 @@ class _Gen:
 
     # ---------------------------------------------------------------- «Новые уроки» (LEDGER-FREEZE В2)
 
+    def _capped(self, seg: Segment, inside_days: set, lessons: List[SeriesLesson]) -> List[SeriesLesson]:
+        """Р1: of the lessons of ONE decision, per slot, the FIRST ones by date - as many as the slot had in the days of the student after the decision by the schedule of the moment of the decision (``series_plan``)."""
+        out: List[SeriesLesson] = []
+        for slot in dict.fromkeys(l.series_id for l in lessons):
+            mine = sorted((l for l in lessons if l.series_id == slot), key=lambda l: (l.day, l.start or datetime.min, l.lesson_id))
+            since = mine[0].since
+            planned = sum(1 for day, at in self.inp.series_plan(slot, since, min(seg.days), max(seg.days))
+                          if day in inside_days and self.inside(day, at) and not ((at is not None and at < since) or (at is None and day <= ps.business_date(since))))
+            out.extend(mine[:planned])
+        return out
+
     def series_pieces(self, periods: Sequence[Segment]) -> List[Segment]:
         """LEDGER-FREEZE В2: the piece of the book ``series`` («Новые уроки») of every period of a student that is charged for the lessons of a weekly series written down AFTER the agreement of the period (not in its composition,
         А1.3) when the centre decided «платно» for the students.  The price of a lesson = ``round_1000(the FULL price of the period / M)`` (the price of the month, not the share of it); ``k`` = the lessons of such series inside the stay
@@ -971,6 +985,8 @@ class _Gen:
                 by_decision.setdefault(decided, []).append(lesson)
             if not by_decision:
                 continue
+            if self.inp.series_plan is not None:
+                by_decision = {decided: self._capped(seg, inside_days, lessons) for decided, lessons in by_decision.items()}
             whole = seg.series_m()
             if whole <= 0:
                 continue        # no lessons in the composition (an empty composition, every slot stopped): the period has no price of a lesson, the piece is none
