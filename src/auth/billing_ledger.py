@@ -80,6 +80,9 @@ class Stay:
     # TRANSFER-PRORATION А0/А3: the moment a stay that BEGAN by a transfer / a removal and an adding of one day (the old group has the day up to this moment) opened: the lessons of its first day that began EARLIER are not its own.
     # ``None`` (an ordinary stay, an old entry) = the whole first day is the stay's, as before
     from_at: Optional[datetime] = None
+    # MONEY-ISSUED Д-1.2: ``(first day, moment of joining)`` of the piece of the participation this one CONTINUES after the cancel of a leaving (the pieces are not merged: the account reads them as they are); the judge of the day of a
+    # refund takes the piece when the first of the chain was there by then.  ``None`` = an ordinary piece (its own day and moment); the account of today does not read it
+    chain: Optional[Tuple[date, datetime]] = None
 
 
 @dataclass(frozen=True)
@@ -344,7 +347,7 @@ class Segment:
     series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
     # ALGO-72 Б2 / В1: the NOMINAL first day of a period - the first day of the student's participation in it BEFORE a pause moved the first billable day (``days[0]``): a cell of the common month - the first day he is in the cell
     # (``fixed_day_cells``), a personal period - the first day of the stay for the first period of a piece (``payment_date_chain`` starts after the pause) and the start of the period for the next ones; ``None`` = not a period
-    # that a pause can shift (a package, the opening debt, «Новые уроки»).  It decides only the floor of «можно вернуть» (``_pause_floor``), never a charge.
+    # that a pause can shift (a package, the opening debt, «Новые уроки»).  It decides only the held periods of the account of waiting (``_Gen.held``), never a charge.
     nominal_first: Optional[date] = field(default=None, repr=False)
     # LEDGER-FREEZE В2 (kind ``series``): the day the students' decision «платно» was made - the term of payment runs from it; ``of_period``: the id of the period the piece belongs to
     decided_on: Optional[date] = None
@@ -518,6 +521,11 @@ class Ledger:
     cover_partial: Optional[Tuple[int, int, int]] = field(default=None, repr=False)      # ``(money, forgiven, charge)`` of the period that is covered only in part (the date lies INSIDE it: the words say sums, not a day)
     cover_ahead: Optional[Tuple[Optional[date], int]] = field(default=None, repr=False)      # PAY-TAILS Б6.4: ``(border, paid ahead)`` when the date of ``status.paid_until`` lies inside a period that has NOT begun and is paid only in part: the words name the border (the last day of the last period covered in full; ``None`` when no period is) and the sum paid ahead, never the day inside
     real_pauses: Tuple[Tuple[date, date], ...] = field(default=(), repr=False)      # PAY-DUE: the pauses the student asked for (the gap of a bridged return is not one): they move the term of payment
+    # MONEY-ISSUED Д-1.1: the account of WAITING - the same account with the periods that a pause alone keeps from beginning counted as begun (only when today is a day of a pause; else the ordinary account):
+    # ``free`` = coverage - charged (with the sign), ``owed`` = max(0, -free), ``refundable`` = max(0, free), ``held_from`` = the first day (before the pause) of the earliest held period
+    free: int = field(default=0, repr=False)
+    owed: int = field(default=0, repr=False)
+    held_from: Optional[date] = field(default=None, repr=False)
     open_now: bool = field(default=False, repr=False)                     # PAY-DUE: the stay is open today (a closed participation owes at once: package, transfer)
     _cache: Dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -733,9 +741,11 @@ def lesson_price(inp: LedgerInput, day: date) -> PriceInfo:
 class _Gen:
     """Builds the segments; keeps the horizon bookkeeping."""
 
-    def __init__(self, inp: LedgerInput, total_credit: int, flags: set):
+    def __init__(self, inp: LedgerInput, total_credit: int, flags: set, waiting: bool = False):
         self.inp = inp
         self.today = inp.today
+        self.waiting = waiting          # MONEY-ISSUED Д-1.1: the period that a pause alone keeps from beginning is counted as begun (``held``)
+        self._real_pauses = _merge_pauses(inp.pauses) if waiting else []
         self.total_credit = total_credit
         self.flags = flags
         self.chain = 0
@@ -743,6 +753,12 @@ class _Gen:
         self._lesson_days_cache: Dict[tuple, Sequence[date]] = {}
         # TRANSFER-PRORATION А1: the moments at the two ends of every run of the stay: ``day -> (the moment the run opened that day, the moment it was closed that day)`` - a lesson of that day that began outside them is not the run's
         self.edges: Dict[date, Tuple[Optional[datetime], Optional[datetime]]] = {}
+
+    def held(self, nominal_first: Optional[date], first: date) -> bool:
+        """MONEY-ISSUED Д-1.1: a period of the account of waiting that has NOT begun only because a pause of this stay moved its first billable day: its nominal first day has come and EVERY day from it up to the first billable
+        day is a day of a pause (a shift for another reason - the day another group was left, «Оплата с» - has no pause on those days and is not held)."""
+        return (self.waiting and nominal_first is not None and nominal_first <= self.today < first
+                and all(_is_paused(self._real_pauses, day) for day in _day_range(nominal_first, first - timedelta(days=1))))
 
     def contract(self, start: date, end: date) -> Optional[Tuple[datetime, Optional[datetime]]]:
         """LEDGER-FREEZE А1.1: the agreement of the period ``start .. end`` of the student: ``(T, closed)``.  ``T`` = the later of the start of the period (00:00 of the business day) and the moment the student was written down
@@ -817,7 +833,7 @@ class _Gen:
             # Money-1 Г-2: the FIRST price of a group acts from the start of the period it begins in (the rule «B2» lives here, in the calculation, not at the
             # moment the price is typed): no price on the first day and one at the end of the period = it began inside this period, which it then prices whole.
             price = self._earliest_price(first, end)
-        begun = first <= self.today
+        begun = first <= self.today or self.held(nominal_first, first)
         seg_id = f"seg:{chain}:{start.isoformat()}"
         contract = self.contract(start, end)
         comp = self.composition(contract)
@@ -952,7 +968,8 @@ class _Gen:
                 if not days:
                     break
                 end = min(end, hi)
-            if start > self.today:
+            nominal = (piece or lo) if k == 0 else start
+            if start > self.today and not self.held(nominal, days[0] if days else start):          # MONEY-ISSUED Д-1.1: a held period is not «future»: it is generated whether or not there is money for it
                 if hi is None:
                     if cum >= self.total_credit:
                         break
@@ -962,7 +979,7 @@ class _Gen:
                         break
                 future += 1
             seg = self.segment(chain, start, end, days, length, by_lessons=False, cell=None, nominal_days=whole_days, slot=("p", piece or lo, k), leave_day=hi if leaving else None,
-                               nominal_first=(piece or lo) if k == 0 else start)           # ALGO-72 В1: the chain starts AFTER the pause of the first day (``lo`` = ``_first_unpaused``): the first period's nominal day is the day of the stay
+                               nominal_first=nominal)           # ALGO-72 В1: the chain starts AFTER the pause of the first day (``lo`` = ``_first_unpaused``): the first period's nominal day is the day of the stay
             if seg.unpriced:  # nothing is charged for it, it neither covers nor blocks; the next period is tried
                 self.unpriced_from = self.unpriced_from or start
                 if seg.begun:
@@ -1641,7 +1658,7 @@ def _worlds(inp: LedgerInput, segments: Sequence[Segment], recalcs: Sequence[Rec
     sets = {facts_at(m) for m in [datetime.min, *moments]}
 
     def tape(facts: tuple, tape_total: int) -> Tuple[Sequence[Segment], "_Gen"]:
-        b = _build_segments(replace(inp, pauses=facts[0], stays=facts[1]), tape_total, set())
+        b = _build_segments(replace(inp, pauses=facts[0], stays=facts[1]), tape_total, set(), gen.waiting)
         return b.segments, b.gen
 
     # Б7.10: the tape of a world is the LOOKUP of «what is the place of this period in that world», so it must not be as long as the credits happen to need (the replay would then depend on a payment entered LATER:
@@ -1787,8 +1804,16 @@ def _place_credits(segments: Sequence[Segment], credits: Sequence[Credit], net: 
 def run_ledger(inp: LedgerInput) -> Ledger:
     """The account.  The recalculation is a credit too, so the future periods are generated for the money PLUS the deductions (a second pass, only when
     there is a deduction): otherwise the credit that settles beyond the running period would not find its period (``suggested_amount`` of the next one)."""
-    ledger = _run_ledger(inp, 0)
-    return _run_ledger(inp, ledger.recalculated) if ledger.recalculated else ledger
+    ledger = _run(inp, False)
+    if not _is_paused(_merge_pauses(inp.pauses), inp.today):
+        return ledger
+    waiting = _run(inp, True)          # MONEY-ISSUED Д-1.1: today is a day of a pause: the account of waiting decides ``free`` / ``refundable`` / ``owed`` / ``held_from`` ONLY (every other field is the ordinary account)
+    return replace(ledger, refundable=waiting.refundable, free=waiting.free, owed=waiting.owed, held_from=waiting.held_from)
+
+
+def _run(inp: LedgerInput, waiting: bool) -> Ledger:
+    ledger = _run_ledger(inp, 0, waiting)
+    return _run_ledger(inp, ledger.recalculated, waiting) if ledger.recalculated else ledger
 
 
 @dataclass
@@ -1813,11 +1838,11 @@ class _Built:
     first_billable: Optional[date]
 
 
-def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
+def _build_segments(inp: LedgerInput, total: int, flags: set, waiting: bool = False) -> _Built:
     """The segments of the account (no credit is laid yet); ``total`` = the sum of the credits that the future periods are generated for."""
     today = inp.today
     opening, floor, runs, pause_days, spans_of_stay, gaps = _pieces_of(inp)
-    gen = _Gen(inp, total, flags)
+    gen = _Gen(inp, total, flags, waiting)
     gen.edges = _edges_of(inp.stays, runs, floor)
     windows = regime_windows(inp.regimes)
     deferred = any(w[0].defer for w in windows[1:])
@@ -1910,23 +1935,7 @@ def _build_segments(inp: LedgerInput, total: int, flags: set) -> _Built:
     return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)
 
 
-def _pause_floor(segments: Sequence[Segment], inp: LedgerInput, today: date) -> int:
-    """ALGO-72 Б2 / В1 («пол возврата»): the sum of the periods that have NOT begun only because a pause of this stay moved their first billable day, while their NOMINAL first day has come (``nominal_first <= today``) and EVERY day
-    from it up to the first billable day is a day of a pause.  Their CURRENT sums count (the lessons a pause really took out of the price stay returnable).  A shift for another reason (the day another group was left, «Оплата с»,
-    the start of the accounting) has no pause on those days and adds nothing; packages (``nominal_first`` None) are not touched.  ``charged``, ``debt``, ``advance`` and the statement do not read it: only «можно вернуть» does."""
-    pauses = _merge_pauses(inp.pauses)
-    if not pauses:
-        return 0
-    floor = 0
-    for s in segments:
-        if s.begun or s.kind != "period" or s.nominal_first is None or not s.days or s.nominal_first > today or s.nominal_first >= s.days[0]:
-            continue
-        if all(_is_paused(pauses, day) for day in _day_range(s.nominal_first, s.days[0] - timedelta(days=1))):
-            floor += s.amount
-    return floor
-
-
-def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
+def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> Ledger:
     today = inp.today
     flags: set = set()
     credits = sorted(inp.credits, key=_credit_key)
@@ -1935,7 +1944,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
         flags.add(F_OUTFLOW_EXCEEDS)
     total_credit = sum(net.values())
     horizon = total_credit + horizon_extra
-    built = _build_segments(inp, horizon, flags)
+    built = _build_segments(inp, horizon, flags, waiting)
     segments, gen, opening, runs, pause_days, gaps, windows, cur_index = built.segments, built.gen, built.opening, built.runs, built.pause_days, built.gaps, built.windows, built.cur_index
     cal_windows, les_windows, lesson_costs_all, package_regime = built.cal_windows, built.les_windows, built.lesson_costs_all, built.package_regime
     held_all, lesson_priced, lesson_owner, first_billable = built.held_all, built.lesson_priced, built.lesson_owner, built.first_billable
@@ -2051,7 +2060,9 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
     covering = money_net + recalculated + written_off            # what covers the charges: money, deductions, the forgiveness that was USED
     debt = max(0, charged - covering)
     advance = max(0, covering - charged)
-    refundable = max(0, advance - _pause_floor(segments, inp, today))     # Р4: an advance is money only; ALGO-72 Б2: less the periods that a PAUSE alone keeps from «begun» (the floor)
+    free = covering - charged          # MONEY-ISSUED Д-1.1: with the sign; in the account of waiting the periods held by a pause are in ``charged``, so «можно вернуть» is the plus and «ожидаемый долг» the minus
+    held_from = min((s.nominal_first for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
+    refundable = max(0, free)          # Р4: an advance is money only (an advance never exceeds the money: ``F_ADVANCE_EXCEEDS_MONEY``)
     if advance > money_net:
         flags.add(F_ADVANCE_EXCEEDS_MONEY)
     past_debt = min(sum(s.unpaid for s in begun if s.ended), debt)
@@ -2177,7 +2188,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int) -> Ledger:
         mode=mode, segments=tuple(segments), allocations=tuple(allocations), net_money=net,
         refunded_from=refunded_from, transferred_from=transferred_from, charged=charged, paid=paid, transferred_in=transferred_in, written_off=written_off,
         written_off_granted=written_off_granted, forgiven_used_by=dict(placed.used_by), refunded=refunded, transferred_out=transferred_out, debt=debt, past_debt=past_debt, current_due=current_due,
-        advance=advance, refundable=refundable, partial_credit=partial_credit, covered_through=through,
+        advance=advance, refundable=refundable, free=free, owed=max(0, -free), held_from=held_from, partial_credit=partial_credit, covered_through=through,
         covered_days_total=covered_prefix, first_billable=first_billable, unpriced_from=gen.unpriced_from,
         status=status, lessons=lessons_view, statement=tuple(stmt), flags=tuple(sorted(flags)),
         counted=tuple(held_lessons), calendar_windows=tuple(cal_windows), lessons_windows=tuple(les_windows),
