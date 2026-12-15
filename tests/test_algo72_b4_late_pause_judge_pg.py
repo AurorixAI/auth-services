@@ -141,7 +141,7 @@ def test_g14_3_a_leaving_after_the_refund_cuts_the_pause_and_the_judge_opens_the
         r = owner(world).post(f"{API}/org/groups/{g.id}/students/{s.id}/leave", json={"settle": [{"membership_id": str(m.id), "action": "keep"}]})
     assert r.status_code == 200, r.text
     assert account(world, m.id, D(2026, 11, 17)).debt == 0
-    assert over_now(world, m, D(2026, 11, 17)) == 356_000
+    assert over_now(world, m, D(2026, 11, 17)) == 0          # MONEY-ISSUED Д-1.2: the judge does not open the stay again (was 356 000, the KNOWN limitation of Г14-3): a participation that ended after the refund stays ended
 
 
 # ---------------------------------------------------------------------------------------- Г14-4 (а): the property over the worlds of the machine check
@@ -175,7 +175,8 @@ def test_g14_4a_a_refund_the_product_accepts_leaves_no_excess_right_after_the_wr
         if limit <= 0:
             continue
         pauses = world.db.query(MembershipPause).filter(MembershipPause.membership_id == mid, MembershipPause.voided_at.is_(None)).all()
-        r = owner(world).post(f"{API}/org/memberships/{mid}/refunds", json={"amount": limit, "method": "cash", "reason": "проверка", "expected_refundable": limit})
+        with clock_at("23:30"):          # MONEY-ISSUED Д-1: the judge reads the MOMENT of a refund; the clock of a real centre does not go back, and the world was built up to 17:40 (a leaving, a transfer): the refund comes after them
+            r = owner(world).post(f"{API}/org/memberships/{mid}/refunds", json={"amount": limit, "method": "cash", "reason": "проверка", "expected_refundable": limit})
         if r.status_code != 201:
             continue
         taken += 1
