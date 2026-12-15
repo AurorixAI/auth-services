@@ -3943,6 +3943,10 @@ class AuthService:
         # only a change of the DAY takes lessons away from their dates (the exam bound to (lesson, date) would hang on a date that is no lesson); a change of the time keeps that identity
         # (R3 4) the check starts at the EARLIEST date where the day really changes: the date of the revision itself or the date of a later revision the patch moves to another day
         day_dates = ([req.effectiveFrom] if "dayOfWeek" in changed_now else []) + [date.fromisoformat(rev.effective_date) for rev, _, fields in later if "dayOfWeek" in fields]
+        if day_dates:          # MONEY-ISSUED Д-Р (Р2): a day may not be taken off a date the centre cancelled with a deduction inside a begun / held period: BEFORE the bridge to the exams and before the first write
+            from .schedule_cancel_guard import assert_not_removing_cancelled, revision_stands
+
+            assert_not_removing_cancelled(self, group, lesson_id, min(day_dates), revision_stands(self, group, lesson_id, req.effectiveFrom, updated_payload, later))
         exams = (self._exams_of_changed_schedule(org_id, group, lesson_id, min(day_dates), release=bool(getattr(req, "releaseAffectedExams", False))) if day_dates else None)
 
         # Inspect the first two weeks after the effective date. That covers
@@ -4223,6 +4227,9 @@ class AuthService:
             lesson_id,
             effective_from=effective_from,
         )
+        from .schedule_cancel_guard import assert_not_removing_cancelled  # MONEY-ISSUED Д-Р (Р2): the probe gives the refusal of the stop
+
+        assert_not_removing_cancelled(self, group, lesson_id, effective_from, lambda day: False)
         impact = self._fetch_exam_recurring_end_impact(
             org_id=org_id,
             group_id=str(group.id),
@@ -4270,6 +4277,9 @@ class AuthService:
             effective_from=req.effectiveFrom,
             lock=True,
         )
+        from .schedule_cancel_guard import assert_not_removing_cancelled  # MONEY-ISSUED Д-Р (Р2): the stop takes the lesson off every date from the day: the same refusal, before the bridge
+
+        assert_not_removing_cancelled(self, group, lesson_id, req.effectiveFrom, lambda day: False)
         impact = self._fetch_exam_recurring_end_impact(
             org_id=org_id,
             group_id=str(group.id),
