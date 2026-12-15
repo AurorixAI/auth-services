@@ -23,6 +23,7 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from . import ledger_service as ls
 from . import payment_status as ps
+from . import issued_check
 from . import recalc_issued as ri
 from .centre_policy import CentrePolicy
 from .closed_period import ClosedPeriods, lesson_teacher_ids, open_lessons_since
@@ -157,6 +158,10 @@ def change_cancellation_kind(db: Session, org_id: str, group_id: str, req: Chang
         with ri.deadlock_as_409(db):
             return _write_removing(db, org_id, group, row, req, actor_id, before, reason)
     _apply(db, group, row, req, actor_id, before, reason)
+    if req.cancellationKind == "centre":          # Д-2а 2.4: the confirmation (or the change of the kind) to «по вине центра» GIVES a deduction: the records that stood on the money handed out may not act any more
+        db.flush()
+        issued_check.retire(db, org_id, groups=[group.id], actor_id=actor_id, what=f"урок {req.lessonDate.strftime('%d.%m')}, причина отмены изменена",
+                            source={"kind": "cancellation_kind", "groupId": str(group.id), "lessonId": req.lessonId, "lessonDate": req.lessonDate.isoformat()})
     db.commit()
     return {"ok": True, "changed": True, "cancellationKind": req.cancellationKind, "version": row.version}
 
@@ -164,20 +169,21 @@ def change_cancellation_kind(db: Session, org_id: str, group_id: str, req: Chang
 def _write_removing(db: Session, org_id: str, group: Group, row: GroupAttendance, req: ChangeCancellationKind, actor_id: Any, before: str, reason: Optional[str]) -> Dict[str, Any]:
     """The write of a change that takes the deduction away (``centre`` -> ``holiday``): the memberships of the group are locked (after the group and the row), the world is measured under the lock, the change
     is written, the world after it is measured and a debt that was not CONFIRMED (the list the screen saw, the same sums) stops the write: 409 with the fresh block, nothing written (DAYOFF-2А Р2-1, Р2-10)."""
+    watch = _watch(db, org_id, group, req, actor_id)
     ri.lock_memberships(db, group.id)
-    was = ri.centre_worlds(db, org_id, group.id, transfers=True)
+    watch.start(lock=False)
     _apply(db, group, row, req, actor_id, before, reason)
     db.flush()
-    block = ri.issued_block(db, ri.issued_lines(was, ri.centre_worlds(db, org_id, group.id, transfers=True), group.id))
-    try:
-        ri.confirm_debts(block, req.confirmDebts, money_right=True)       # the road is the money right's (``require_payments_access``)
-    except OpsError:
-        db.rollback()
-        raise
-    if block is not None:
-        ri.journal_line(db, org_id, actor_id, block, what=f"урок {req.lessonDate.strftime('%d.%m')}, причина отмены изменена", group_id=group.id, lesson_id=req.lessonId, lesson_date=req.lessonDate)
+    watch.measure()
+    watch.settle()          # the confirmation (409 with the fresh block, nothing written), the line of the journal, the records that do not act any more are taken back (Д-2а 2.3)
     db.commit()
     return {"ok": True, "changed": True, "cancellationKind": req.cancellationKind, "version": row.version}
+
+
+def _watch(db: Session, org_id: str, group: Group, req: ChangeCancellationKind, actor_id: Any) -> "issued_check.IssuedWatch":
+    """The check of the money handed out for a change of the kind: ONE function of the lines (``issued_check.grown_lines``), the words of the family ``RECALC_*`` (the screen understands both)."""
+    return issued_check.IssuedWatch(db, org_id, actor_id=actor_id, money_right=True, groups=[group.id], what=f"урок {req.lessonDate.strftime('%d.%m')}, причина отмены изменена", confirm=req.confirmDebts, words=ri.LESSON_WORDS,
+                                    source={"kind": "cancellation_kind", "groupId": str(group.id), "lessonId": req.lessonId, "lessonDate": req.lessonDate.isoformat()})          # the road is the money right's (``require_payments_access``)
 
 
 def _apply(db: Session, group: Group, row: GroupAttendance, req: ChangeCancellationKind, actor_id: Any, before: str, reason: Optional[str]) -> None:
@@ -220,10 +226,11 @@ def _preview(db: Session, org_id: str, group: Group, row: GroupAttendance, req: 
     recalc_off = not bl.recalc_on(ls.parse_recalc(block if isinstance(block, dict) else {}), day)        # judged by the day of the LESSON, not by today's setting (SPEC 7.2)
     with me.writes_rolled_back(db):
         was = ri.centre_worlds(db, org_id, group.id, transfers=before == "centre")
+        watch = _watch(db, org_id, group, req, row.marked_by).start(lock=False) if before == "centre" else None
         _apply(db, group, row, req, row.marked_by, before, reason)
         db.flush()
         now = ri.centre_worlds(db, org_id, group.id, transfers=before == "centre")
-        issued = ri.issued_block(db, ri.issued_lines(was, now, group.id)) if before == "centre" else None
+        issued = watch.measure() if watch is not None else None
     db.expire(row)
     gained, lost = ri.changes(was, now, group.id)
     added = me.by_name(me.with_names(db, [{"studentId": sid, "amount": amount} for sid, amount in gained.items()]))          # by name: the order of the rows is the same on every run (FIX1 СФ8)

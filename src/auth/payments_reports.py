@@ -227,8 +227,8 @@ class PaymentsReports:
             debt = sum(part for _line, part in parts)
             day = bc.utc_to_business_date(first.occurred_at)
             where = ""
-            if first.group_id and first.group_id != str(entry.membership.group_id):
-                name = self.db.query(Group.name).filter(Group.id == first.group_id).scalar()
+            if first.where and first.where != str(entry.membership.group_id):          # Д-2а 2.1: the group of the LESSON (``lessonGroupId``); an old line has only the group of the debt
+                name = self.db.query(Group.name).filter(Group.id == first.where).scalar()
                 where = f" (группа «{name}»)" if name else ""
             out.append(StatementReference(date=day, amount=debt, text=f"{first.lead} {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
         return out

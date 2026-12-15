@@ -33,7 +33,6 @@ from src.models.auth import (
 )
 
 from . import billing_ledger as bl
-from . import issued_check
 from .centre_policy import BASIS_PAID
 from .ledger_service import AUDIT_PAUSE_SET, AUDIT_PAUSE_VOID, LEAVE_VIA, LEAVE_VOID_REASON, pause_journal, pause_journals
 from .closed_period import ClosedPeriods, group_teacher_ids
@@ -542,23 +541,6 @@ class PauseService(_Base):
         """ALGO-77 В9 / ALGO-72 Д1: the OTHER groups whose counted days a pause changed, judged on those days (``moved.days_changed``, see ``_assert_groups_open``)."""
         self._assert_groups_open(org_id, moved.days_changed, today, moved=True)
 
-    @staticmethod
-    def _assert_refunds_hold(before: bl.LedgerInput, after: bl.LedgerInput) -> None:
-        """ALGO-72 Б3-1: 409 ``PAUSE_BREAKS_REFUND`` when the pause written leaves the refunds of this participation above «можно вернуть» MORE than they stood (the growth of the excess - ``issued_check.over_growth``,
-        the floor of the pause in it; the charge or the debt of today does not decide: a period that has not begun owes nothing yet).  The sum is in the words; the probe and the write say the same."""
-        grown = issued_check.over_growth(before, after)
-        if grown > 0:
-            raise PauseBreaksRefund(f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
-
-    @classmethod
-    def _assert_void_refunds_hold(cls, was: Any, now: Any) -> None:
-        """ALGO-72 Б-IV (Г14-2): the cancellation of a pause gives its days back to the period.  The block of confirmation (``IssuedWatch``) can express a growth of the excess only up to the growth of the DEBT of today (``issued_check.grown_lines``);
-        a growth of the excess that is MORE than that (the period has not begun yet: two pauses, the second is taken off, the first holds the start) cannot be confirmed - there is nothing to confirm today - and the debt would come later with
-        no trace: 409 ``PAUSE_BREAKS_REFUND`` with the growth of the excess.  When the excess grows by no more than the debt does, the old block of confirmation speaks."""
-        grown = issued_check.over_growth(was.inp, now.inp)
-        if grown > max(0, now.ledger.debt - was.ledger.debt):
-            raise PauseBreaksRefund(f"Сначала отмените возврат: без этой паузы оплаченный период начнётся, а деньги за него уже возвращены ({payments_texts.money(grown)})")
-
     def _lessons(self, membership: StudentGroup, first: date, last: date) -> Tuple[List[Tuple[date, Optional[str]]], List[Tuple[date, str]]]:
         """``(excluded, attended)``: the lessons of the group inside the pause where the student has a mark."""
         sid = str(membership.student_id)
@@ -668,9 +650,7 @@ class PauseService(_Base):
             self._close_excuses(membership, row.first_day, row.last_day, actor_id)
             others = self._others(org_id, family, was, membership.id, done=not dry_run)
             self._assert_moved_open(org_id, others[0], today)
-            after_entry = self.pay._entry_of(org_id, membership_id, today)
-            after = after_entry.ledger
-            self._assert_refunds_hold(was[membership.id].inp, after_entry.inp)
+            after = self.pay._entry_of(org_id, membership_id, today).ledger
             if not dry_run:
                 self._audit(org_id, membership, actor_id, actor_role, AUDIT_PAUSE_SET, {
                     "actor_id": str(actor_id), "membership_id": str(membership.id), "student_id": str(membership.student_id),
@@ -807,10 +787,8 @@ class PauseService(_Base):
             self._close_excuses(membership, first, last, actor_id)       # newly covered days only change anything; closed ones stay closed
             others = self._others(org_id, family, was, membership.id, done=not dry_run)
             self._assert_moved_open(org_id, others[0], today)
-            after_entry = self.pay._entry_of(org_id, row.membership_id, today)
-            after = after_entry.ledger
+            after = self.pay._entry_of(org_id, row.membership_id, today).ledger
             self.pay._family_check(org_id, [row.membership_id])
-            self._assert_refunds_hold(was[membership.id].inp, after_entry.inp)
             change_reason = None
             if after.charged != before.charged and not dry_run:      # M3: a change that moves money says why (the dry run only shows the impact)
                 change_reason = self.pay._check_reason(body.reason)
@@ -843,10 +821,8 @@ class PauseService(_Base):
             self.db.flush()
             moved, text = self._others(org_id, family, was, membership.id, done=not dry_run)
             self._assert_moved_open(org_id, moved, today)
-            after_entry = self.pay._entry_of(org_id, row.membership_id, today)
-            after = after_entry.ledger
+            after = self.pay._entry_of(org_id, row.membership_id, today).ledger
             self.pay._family_check(org_id, [row.membership_id])
-            self._assert_void_refunds_hold(was[membership.id], after_entry)
             rows, later = pv.pause_charge_rows(before, after, today, _days(row.first_day, row.last_day), money=money, membership_id=membership.id, regimes=was[membership.id].inp.regimes)
             if dry_run:
                 out = PauseVoided(pause=self._out(row), impact=impact_of(before, after) if money else None, charge_rows=rows, charge_later=later, dry_run=True,

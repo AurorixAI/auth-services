@@ -48,10 +48,10 @@ def _owner(user: dict) -> bool:
     return user.get("org_role") == "owner"
 
 
-def _watch(db, user: dict, request, membership_ids, what: str, source: dict, *, debt_back: bool = False) -> issued_check.IssuedWatch:
+def _watch(db, user: dict, request, membership_ids, what: str, source: dict) -> issued_check.IssuedWatch:
     """ALGO-72 Б5: the check of the money handed out for the forgiveness and its cancellation (the road is the money right's: ``require_payments_access``); the forgiveness asks no confirmation (``confirm`` None: a debt that shrinks asks nothing)."""
     return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=membership_ids, actor_role=user["org_role"],
-                                    confirm=getattr(request, "confirmDebts", None), what=what, source=source, debt_back=debt_back)
+                                    confirm=getattr(request, "confirmDebts", None), what=what, source=source)
 
 
 def _membership_of(db, org_id, model, record_id) -> list:
@@ -132,7 +132,7 @@ def void_writeoff(
 ):
     """Отменить прощение долга (долг возвращается); причина 3..500."""
     try:
-        watch = _watch(db, user, request, _membership_of(db, user["org_id"], StudentWriteoff, writeoff_id), "прощение отменено", {"kind": "writeoff_void", "writeoffId": str(writeoff_id)}, debt_back=True)
+        watch = _watch(db, user, request, _membership_of(db, user["org_id"], StudentWriteoff, writeoff_id), "прощение отменено", {"kind": "writeoff_void", "writeoffId": str(writeoff_id)})
         out, effects = money_effects.run_with_effects(
             db, user["org_id"], _membership_of(db, user["org_id"], StudentWriteoff, writeoff_id), _owner(user),
             lambda texts: PaymentService(db).void_writeoff(user["org_id"], writeoff_id, user["user_id"], request.reason, actor_role=_role(user),

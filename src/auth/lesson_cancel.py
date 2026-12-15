@@ -26,6 +26,7 @@ from src.models.auth import GroupAudit
 
 from . import business_clock as bc
 from . import exam_release
+from . import issued_check
 from . import money_effects
 from . import recalc_issued
 from .closed_period import ClosedPeriods, lesson_teacher_ids, open_lessons_since
@@ -125,6 +126,9 @@ class LessonCancelMixin:
         if record is not None:
             self._finish(record, "cancelled", actor, reason, via)
             self.event(record, "cancelled", actor, {"reason": reason, "version": row.version, "cancellationKind": kind})
+        if kind != UNCONFIRMED and day_off_id is None and not archive:          # Д-2а 2.4: a cancelled lesson lowers what the account owes - the records that stood on it do not act any more (a day off does it once after its cycle)
+            self.db.flush()
+            issued_check.retire(self.db, org_id, groups=[group.id], actor_id=actor, what=f"урок {day.strftime('%d.%m')} отменён", source={"kind": "lesson_cancel", "groupId": str(group.id), "lessonId": lesson_id, "lessonDate": iso})
         return {"version": row.version, "kind": kind, "dayOffId": day_off_id, "warnings": warnings, "request": record}
 
     def _refuse_cancel(self, group: Group, row: Optional[GroupAttendance], day: date, *, allow_started: bool, day_off_id: Any) -> None:
@@ -260,6 +264,8 @@ class LessonCancelMixin:
         if removing and not dry_run:
             recalc_issued.lock_memberships(self.db, group.id)          # Р2-1: after the group and the row, before the world is measured (a refund of the family takes no lock this one would meet)
         was = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
+        watch = issued_check.IssuedWatch(self.db, org_id, actor_id=actor, money_right=money_right, groups=[group.id], actor_role=actor_role, confirm=confirm_debts, words=recalc_issued.LESSON_WORDS,
+                                         what=f"урок {day.strftime('%d.%m')}, урок возвращён", source={"kind": "lesson_restore", "groupId": str(group.id), "lessonId": lesson_id, "lessonDate": iso}).start(lock=False) if removing else None          # Д-2а: ONE function of the lines for every road
         days_off = DaysOffService(self.svc)
         held = days_off.live_for_date(org_id, day)
         why = f" ({held.reason})" if held is not None else ""
@@ -291,12 +297,11 @@ class LessonCancelMixin:
         self.db.flush()
         now = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
         gone = money_effects.by_name(money_effects.with_names(self.db, [{"studentId": sid, "amount": amount} for sid, amount in recalc_issued.changes(was, now, group.id)[1].items()]))
-        issued = recalc_issued.issued_block(self.db, recalc_issued.issued_lines(was, now, group.id)) if removing else None
+        issued = watch.measure() if watch is not None else None
         if issued is not None and dry_run and not money_right:
-            recalc_issued.confirm_debts(issued, None, money_right=False)          # a role without the right is refused at the window too, without a number (Р2-2)
-        if issued is not None and not dry_run:
-            recalc_issued.confirm_debts(issued, confirm_debts, money_right=money_right)          # 409 with the fresh block when the list was not confirmed as it is NOW; the caller rolls everything back
-            recalc_issued.journal_line(self.db, org_id, actor, issued, what=f"урок {day.strftime('%d.%m')}, урок возвращён", group_id=group.id, lesson_id=lesson_id, lesson_date=day)
+            watch.refuse_without_right()          # a role without the right is refused at the window too, without a number (Р2-2)
+        if watch is not None and not dry_run:
+            watch.settle()          # 409 with the fresh block when the list was not confirmed as it is NOW (the caller rolls everything back); the line of the journal; the records that do not act any more are taken back
         out = {"ok": True, "restored": True, "lessonId": lesson_id, "lessonDate": iso, "previousKind": trace["cancellationKind"], "examsNote": EXAMS_NOT_RESTORED,
                "warnings": [{"code": w.code, "message": w.message} for w in lost] + (slot_warnings or [])}
         if money_right and removing:
