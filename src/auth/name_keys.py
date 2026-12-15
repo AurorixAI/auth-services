@@ -10,8 +10,12 @@ Not covered (accepted): a double name written together or apart (Abdulaziz / Abd
 """
 from __future__ import annotations
 
+import hashlib
+import itertools
+import json
 import re
-from typing import Optional, Tuple
+from functools import lru_cache
+from typing import FrozenSet, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from .student_identity import MAX_EXTRA_NAME_WORDS, normalize_name
 
@@ -126,3 +130,137 @@ def phone_key(raw: Optional[str]) -> Optional[str]:
 def same_person(name_a: str, phone_a: Optional[str], name_b: str, phone_b: Optional[str]) -> bool:
     """16.2 / 21.5: the person is CONFIRMED when the STRICT key of the name (``name_key_strict*``) is equal and the key of the phone is equal and not empty."""
     return bool(name_a) and name_a == name_b and phone_a is not None and phone_a == phone_b
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# The READINGS of a name and the ONE degree of likeness (IMPORT_NAMES_THEORY §3, §4, §8).  The import asks «is it the same child written otherwise?» ONLY through ``similarity``: the links, the defaults,
+# «no seats», the hints and the mass buttons all read it.  Nothing here confirms a person (that is ``same_person`` with the strict key and a phone) and nothing here changes the strict key or ``normalize_name``.
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+SPELLING, GUESS = "spelling", "guess"      # the degrees (the worse is the later); no likeness = ``None``
+_WORSE = (SPELLING, GUESS)
+_LATIN = re.compile("[a-z]")
+_DELIMITERS = re.compile(r"[\s\-‐‑‒–—,.]+")
+_BARE_O = re.compile("([oOоО])[" + re.escape(_APOSTROPHE) + "]")      # «o'» read as «o»: the apostrophe was not typed
+_ANY_APOSTROPHE = re.compile("[" + re.escape(_APOSTROPHE) + "]")
+_LYA = re.compile("ля(?=\\w)")
+_LLOH = re.compile("лах$")
+# §4: one sound = one letter, applied in this order to a word that is already Cyrillic (о = а, ы = и, йо = ё = я = е = э, й = и, a double letter = one, -уддин = -иддин ...)
+_FOLDS = tuple((re.compile(p), r) for p, r in (
+    ("йу", "ю"), ("йа", "я"), ("йо", "е"), ("йю", "ю"), ("йя", "я"), ("о", "а"), ("ы", "и"), ("я", "е"), ("([аеиуюэ])йе", r"\1е"),
+    ("ей(?=[бвгджзклмнпрстфхцчшщ])", "ай"), ("й", "и"), (r"([а-я])\1", r"\1"), ("ие", "е"), ("у[дт]?дин", "идин")))
+# §4.8: the frequent names with another root of the writing (read from the START of the word, after the folds above)
+_ROOTS = (("ибрагим", "ибрахим"), ("мухамед", "мухамад"), ("ахмед", "ахмад"), ("фируз", "феруз"), ("тимур", "темур"), ("сетар", "ситар"), ("искандер", "искандар"), ("хадиж", "хадич"),
+          ("бегзад", "бекзад"), ("хужа", "хажа"), ("ишак", "исхак"), ("махим", "максим"), ("алехе", "алексе"), ("алеха", "алекса"))
+_SON = {"угли", "агли", "кизи"}      # «ўғли / оғли / қизи / qizi» after the folds
+_PATRONYMIC = re.compile("(авич|евич|авна|евна)$")
+_ENDINGS = ("жан", "бек", "хан")      # -жон / -бек / -хон after the folds (guess б)
+_MIN_STEM = 3
+
+
+class Readings(NamedTuple):
+    """What a name can be read as.  ``plain``: the readings as written (with and without a typed apostrophe); ``guess``: the readings that need a guess (the ending -жон/-бек/-хон dropped, the extra words dropped);
+    ``guess_o``: a Latin «o» without an apostrophe read as «ў» (compared with a name written in Cyrillic only); ``patronymic``: the stems of the patronymic (it is NOT in the readings), ``None`` = there is none."""
+    plain: FrozenSet[str]
+    guess: FrozenSet[str]
+    guess_o: FrozenSet[str]
+    latin: bool
+    patronymic: Optional[FrozenSet[str]]
+    buckets: FrozenSet[str]      # every reading: two names that are alike share one of them (the search of the candidates)
+    digest: str      # a short mark of all of it (the token of the preview moves when a name is spelled in another way)
+
+
+def _combine(parts: Iterable[FrozenSet[str]]) -> Set[str]:
+    return {" ".join(sorted(set(combo))) for combo in itertools.product(*parts)}
+
+
+@lru_cache(maxsize=None)
+def _fold(word: str) -> str:
+    text = latin_to_cyrillic(word)
+    if not _LATIN.search(word.lower()):
+        text = _LYA.sub("ла", text).replace("лю", "лу")      # Гулямов = Гуломов; before the soft sign goes (Ильяс stays Илёс); not at the end of a word (Оля is not Алла)
+    text = normalize_name(text).replace("дж", "ж").translate(_REMOVED_AFTER)
+    for pattern, replacement in _FOLDS:
+        text = pattern.sub(replacement, text)
+    for old, new in _ROOTS:
+        if text.startswith(old):
+            text = new + text[len(old):]
+    return _LLOH.sub("ла", text)
+
+
+@lru_cache(maxsize=None)
+def _read(word: str) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    """``(plain, with the guess «o» = «ў»)`` readings of ONE word (§4.9: a missed apostrophe gives the word two readings)."""
+    plain = frozenset({_fold(word), _fold(_BARE_O.sub(r"\1", word).replace("ў", "о").replace("Ў", "О"))})
+    if not _LATIN.search(word.lower()) or _ANY_APOSTROPHE.search(word):
+        return plain, plain
+    spots = [i for i, ch in enumerate(word) if ch in "oO"][:3]
+    marked = set(plain)
+    for size in range(1, len(spots) + 1):
+        for combo in itertools.combinations(spots, size):
+            chars = list(word)
+            for i in combo:
+                chars[i] += "'"
+            marked.add(_fold("".join(chars)))
+    return plain, frozenset(marked)
+
+
+def _split_patronymic(words: List[str]) -> Tuple[List[str], Optional[FrozenSet[str]]]:
+    """§4.10: the patronymic is not the first word of the cell «Имя»: a word on -ович / -евич / -овна / -евна, or the word before ўғли / қизи; the name is read without it."""
+    for i in range(1, len(words)):
+        folded = _fold(words[i])
+        if i >= 2 and folded in _SON:
+            return words[:i - 1] + words[i + 1:], _read(words[i - 1])[1]
+        if _PATRONYMIC.search(folded):
+            return words[:i] + words[i + 1:], frozenset(_PATRONYMIC.sub("", r) for r in _read(words[i])[1])
+    return words, None
+
+
+def _without_ending(reading: str) -> Optional[str]:
+    return next((reading[:-len(e)] for e in _ENDINGS if reading.endswith(e) and len(reading) >= len(e) + _MIN_STEM), None)
+
+
+@lru_cache(maxsize=None)
+def readings(last: Optional[str], first: Optional[str]) -> Readings:
+    """The readings of a person's name (the surname and the first name, each as the cell holds it); the words of one cell written together or apart are one."""
+    last_words = [w for w in _DELIMITERS.split(last or "") if w]
+    name_words, patronymic = _split_patronymic([w for w in _DELIMITERS.split(first or "") if w])
+    words = last_words + name_words
+    if not words:
+        return Readings(frozenset(), frozenset(), frozenset(), False, None, frozenset(), "")
+    latin = any(_LATIN.search(w.lower()) for w in words)
+    plain: Set[str] = set()
+    marked: Set[str] = set()
+    for variant in {tuple(words), tuple(x for x in ("".join(last_words), "".join(name_words)) if x)}:      # Абдул Азиз = Abdulaziz
+        plain |= _combine(_read(w)[0] for w in variant)
+        marked |= _combine(_read(w)[1] for w in variant)
+    own, at = [_read(w)[0] for w in words], len(last_words)
+    guess: Set[str] = set()
+    if name_words:
+        ends = frozenset(s for s in map(_without_ending, own[at]) if s)      # guess (б): Азизжон — Азиз
+        if ends:
+            guess |= _combine(own[:at] + [ends] + own[at + 1:])
+        later = range(at + 1, len(words))      # guess (в): the words after the name, at most two (Aziz Rustam — Азиз)
+        for dropped in itertools.chain(itertools.combinations(later, 1), itertools.combinations(later, 2)):
+            kept = [p for i, p in enumerate(own) if i not in dropped]
+            if len(kept) >= 2:
+                guess |= _combine(kept)
+    guess -= plain
+    guess_o = frozenset(marked - plain) if latin else frozenset()
+    every = frozenset(plain | guess | guess_o)
+    digest = hashlib.sha1(json.dumps([sorted(every), sorted(patronymic or ()), latin], ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    return Readings(frozenset(plain), frozenset(guess), guess_o, latin, patronymic, every, digest)
+
+
+def similarity(a: Readings, b: Readings) -> Optional[str]:
+    """THE rule of «written otherwise» (§3): ``SPELLING`` = one name written in another way (or a patronymic on one side only), ``GUESS`` = alike only by a guess, ``None`` = not alike.
+    A guess is compared with the plain reading of the other side, never with another guess; «o» = «ў» only against a name written in Cyrillic.  Patronymics on both sides must meet.
+    Several rules at work (a patronymic on one side AND a guess in the name): the WORSE degree stands."""
+    if not a.plain or not b.plain or (a.patronymic is not None and b.patronymic is not None and not a.patronymic & b.patronymic):
+        return None
+    if a.plain & b.plain:
+        name = SPELLING
+    elif (a.guess | (frozenset() if b.latin else a.guess_o)) & b.plain or (b.guess | (frozenset() if a.latin else b.guess_o)) & a.plain:
+        name = GUESS
+    else:
+        return None
+    return max([name] + ([SPELLING] if (a.patronymic is None) != (b.patronymic is None) else []), key=_WORSE.index)

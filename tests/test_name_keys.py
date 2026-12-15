@@ -1,17 +1,37 @@
-"""The key of a name and of a phone (``src/auth/name_keys.py``; SPEC 16.1-16.2, 18, 20.7, 20.8, 20.12): pure functions, no database.
-The exam entry (``student_identity.normalize_name``) is NOT changed by this module: its own tests stay as they were."""
+"""The keys and the readings of a name and the key of a phone (``src/auth/name_keys.py``; SPEC 16.1-16.2, 18, 20.7, 20.8, 20.12, 70.1; IMPORT_NAMES_THEORY): pure functions, no database.
+The exam entry (``student_identity.normalize_name``) and the STRICT key are NOT changed by the rule of the written-otherwise: their tests stay as they were."""
+import itertools
+
 import pytest
 
 from src.auth import name_keys as nk
 from src.auth.student_identity import normalize_name
+from tests import name_pair_tables as tables
 
 
-def key_of(full_name):      # one string typed in one field (the helper that was in the module and had no caller but these tests)
-    return nk.name_key(full_name, None)
-
-
-def key_strict_of(full_name):
+def key_strict_of(full_name):      # one string typed in one field
     return nk.name_key_strict(full_name, None)
+
+
+def cells(full_name):
+    """A name typed as one string, as the two cells of the file: the first word is the surname, the rest is the first name (a name of one word has no surname cell)."""
+    head, _, rest = full_name.partition(" ")
+    return (head, rest) if rest else ("", head)
+
+
+def sim(a, b):
+    """The degree of two names typed as ONE string each."""
+    return nk.similarity(nk.readings(*cells(a)), nk.readings(*cells(b)))
+
+
+def sim_one_cell(a, b):
+    """The degree of two writings of ONE name (the tables): each is the content of one cell."""
+    return nk.similarity(nk.readings("", a), nk.readings("", b))
+
+
+def sim_cells(a, b):
+    """The degree of two names given as ``(surname, first name)``."""
+    return nk.similarity(nk.readings(*a), nk.readings(*b))
 
 SAME = [
     ("Karimov Aziz", "Каримов Азиз"),
@@ -70,41 +90,50 @@ DIFFERENT = [
     ("Karimov Aziz", "Karimov Azim"),
     ("Aziz Karimov", "Aziza Karimova"),
     ("Aliyev Ali", "Aliyev Vali"),
-    ("O'ktam Yusupov", "Oktam Yusupov"),                      # ў is not о
     ("Karimov Aziz", "Каримов"),                              # one word is not the name
     ("Aliyev Ali", "Алиева Али"),                             # the surname of a man is not the surname of a woman
     ("Aliyev Ali", "Алиев Алия"),
     ("Mariya Karimova", "Марий Каримова"),
     ("Musayev Ali", "Мусаева Али"),                           # 21.4 does not make the surnames of a man and of a woman one
-    ("Boboyev Jasur", "Бобаев Жасур"),
+]
+# the pairs the OLD soft key told apart and the rule of the written-otherwise reads as ONE name in two writings (IMPORT_NAMES_THEORY §4): a question, never a merge
+ALIKE_NOW = [
+    ("O'ktam Yusupov", "Oktam Yusupov"),                      # §4.9: a missed apostrophe
+    ("Boboyev Jasur", "Бобаев Жасур"),                        # §4.1: о = а (the twins of the surname: a question one by one, §7)
     ("Isayev Sardor", "Исаев Сардар"),
 ]
 
 
 @pytest.mark.parametrize("a,b", SAME)
-def test_k1_the_same_name_in_another_script_order_or_spelling_has_one_key(a, b):
-    first, second = key_of(a), key_of(b)
-    assert first == second != "", (first, second)
+def test_k1_the_same_name_in_another_script_order_or_spelling_is_a_spelling(a, b):
+    assert sim(a, b) == nk.SPELLING and key_strict_of(a) != "" != key_strict_of(b)
 
 
 @pytest.mark.parametrize("a,b", DIFFERENT)
-def test_k2_another_person_is_another_key(a, b):
-    assert key_of(a) != key_of(b)
+def test_k2_another_person_is_not_alike(a, b):
+    assert sim(a, b) is None
 
 
-def test_k3_a_patronymic_is_an_extra_word_never_the_same_key_but_a_pair_with_a_question():
-    """20.8: «Karimov Aziz o'g'li» is NOT a candidate by the name alone; with the phone equal it is a candidate WITH a question."""
-    long_, short = key_of("Karimov Aziz o'g'li"), key_of("Каримов Азиз")
+@pytest.mark.parametrize("a,b", ALIKE_NOW)
+def test_k2a_the_names_the_old_key_told_apart_are_a_spelling_now(a, b):
+    assert sim(a, b) == nk.SPELLING
+
+
+def test_k3_extra_words_are_a_guess_and_with_a_phone_the_strict_keys_say_so():
+    """20.8: «Karimov Aziz o'g'li» is NOT the same STRICT key as «Каримов Азиз» (the default «this is he» needs an equal phone); as a guess of the written-otherwise it is a question."""
+    long_, short = key_strict_of("Karimov Aziz o'g'li"), key_strict_of("Каримов Азиз")
     assert long_ != short and nk.extra_words_only(long_, short) and nk.extra_words_only(short, long_)
-    assert nk.extra_words_only(key_of("Каримов Азиз Рустамович угли"), short)           # two extra words: the limit of the exam entry
-    assert not nk.extra_words_only(key_of("Каримов Азиз а б в"), short)                  # three: no
+    assert nk.extra_words_only(key_strict_of("Каримов Азиз Рустамович угли"), short)           # two extra words: the limit of the exam entry
+    assert not nk.extra_words_only(key_strict_of("Каримов Азиз а б в"), short)                  # three: no
     assert not nk.extra_words_only(short, short)
-    assert not nk.extra_words_only(key_of("Азиз"), key_of("Азиз Каримов"))      # one word is not a name
+    assert not nk.extra_words_only(key_strict_of("Азиз"), key_strict_of("Азиз Каримов"))      # one word is not a name
+    assert sim_cells(("Каримов", "Азиз а б"), ("Каримов", "Азиз")) == nk.GUESS and sim_cells(("Каримов", "Азиз а б в"), ("Каримов", "Азиз")) is None
 
 
-def test_k4_the_key_is_built_from_the_parts_of_a_card_and_from_one_string_alike():
-    assert nk.name_key("Karimov", "Aziz") == key_of("Aziz Karimov") == nk.name_key("Азиз", "Каримов")
-    assert nk.name_key(None, None) == "" == key_of("")
+def test_k4_the_strict_key_is_built_from_the_parts_of_a_card_and_from_one_string_alike():
+    assert nk.name_key_strict("Karimov", "Aziz") == key_strict_of("Aziz Karimov") == nk.name_key_strict("Азиз", "Каримов")
+    assert nk.name_key_strict(None, None) == "" == key_strict_of("")
+    assert nk.readings(None, None).plain == frozenset() and nk.similarity(nk.readings(None, None), nk.readings("", "")) is None      # nobody is alike to nobody
 
 
 def test_k5_the_exam_entry_is_not_changed_by_the_key():
@@ -112,8 +141,8 @@ def test_k5_the_exam_entry_is_not_changed_by_the_key():
 
 
 def test_k6_the_person_is_confirmed_by_the_name_and_a_phone_that_is_not_empty():
-    a = key_of("Karimov Aziz")
-    assert nk.same_person(a, nk.phone_key("+998901234567"), key_of("Азиз Каримов"), nk.phone_key("90 123 45 67"))
+    a = key_strict_of("Karimov Aziz")
+    assert nk.same_person(a, nk.phone_key("+998901234567"), key_strict_of("Азиз Каримов"), nk.phone_key("90 123 45 67"))
     assert not nk.same_person(a, None, a, None)                                                       # no phone on both sides: not confirmed
     assert not nk.same_person(a, nk.phone_key("+998901234567"), a, nk.phone_key("+998901234568"))
     assert not nk.same_person("", "1", "", "1")
@@ -146,15 +175,102 @@ SOFT_ONLY = [("Ёрқин Каримов", "Эркин Каримов"), ("Ёл�
 
 @pytest.mark.parametrize("a,b", STRICT_SAME)
 def test_k9_the_strict_key_is_equal_where_the_person_is_the_same(a, b):
-    assert key_strict_of(a) == key_strict_of(b) != "" and key_of(a) == key_of(b)
+    assert key_strict_of(a) == key_strict_of(b) != "" and sim(a, b) == nk.SPELLING      # an equal strict key is always a spelling (no pair is lost)
 
 
 @pytest.mark.parametrize("a,b", SOFT_ONLY)
 def test_k10_the_soft_key_is_equal_and_the_strict_key_differs_so_the_pair_is_a_question(a, b):
-    assert key_of(a) == key_of(b) and key_strict_of(a) != key_strict_of(b)
+    assert sim(a, b) == nk.SPELLING and key_strict_of(a) != key_strict_of(b)
     phone = nk.phone_key("+998901234567")
     assert not nk.same_person(key_strict_of(a), phone, key_strict_of(b), phone)
 
 
 def test_k11_the_parts_and_the_one_string_give_the_same_strict_key():
     assert nk.name_key_strict("Ёлкина", "Мария") == key_strict_of("Мария Ёлкина") != key_strict_of("Мария Елкина")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# the READINGS and the ONE degree of likeness (IMPORT_NAMES_THEORY §2-§4): the tables of the lead and of Opus with the numbers pinned, the names that stay different, the guesses, the patronymic
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+def table_pairs(*texts):
+    """Every pair of writings of ONE name of the tables: the Latin, the Latin without an apostrophe and each Russian one, each against each."""
+    for text in texts:
+        for item in text.split(";"):
+            latin, russian = item.split("=")
+            for a, b in itertools.combinations(dict.fromkeys([latin, latin.replace("'", "")] + russian.split(",")), 2):
+                yield a, b
+
+
+def test_n1_the_list_of_the_lead_431_pairs_are_all_one_name():
+    pairs = list(table_pairs(tables.LEAD_FIRST, tables.LEAD_LAST))
+    assert len(pairs) == 431 and [p for p in pairs if sim_one_cell(*p) is None] == []
+
+
+def test_n2_the_list_of_opus_426_of_433_pairs_and_the_seven_misses_by_name():
+    pairs = list(table_pairs(tables.OPUS_FIRST, tables.OPUS_LAST))
+    missed = sorted(f"{a}/{b}" for a, b in pairs if sim_one_cell(a, b) is None)
+    assert len(pairs) == 433 and len(pairs) - len(missed) == 426
+    assert missed == sorted(["Eshonqulov/Ишанкулов", "Эшонкулов/Ишанкулов", "Husaynov/Гусейнов", "Хусайнов/Гусейнов", "Хусейнов/Гусейнов", "Temirov/Тимиров", "Темиров/Тимиров"])
+
+
+def test_n3_the_near_pairs_49_become_alike_68_stay_different_by_name():
+    alike = [tuple(p.split("|")) for p in tables.NEAR_ALIKE.split(";")]
+    different = [tuple(p.split("|")) for p in tables.NEAR_STILL_DIFFERENT.split(";")]
+    assert len(alike) == 49 and len(different) == 68 and len({*alike, *different}) == len(alike) + len(different) == len(tables.NEAR_DIFFERENT.split(";"))
+    assert [p for p in alike if sim_one_cell(*p) is None] == [] and [p for p in different if sim_one_cell(*p) is not None] == []
+
+
+@pytest.mark.parametrize("a,b", [
+    (("Olimov", "Norbek"), ("Olimov", "Nurbek")), (("Norova", "Lola"), ("Nurova", "Lola")), (("Normatov", "Sardor"), ("Nurmatov", "Sardor")),      # the Latin «o» is a guess against Cyrillic ONLY
+    (("Каримов", "Хасан"), ("Каримов", "Хусан")), (("Каримов", "Камол"), ("Каримов", "Комил")), (("Каримов", "Амир"), ("Каримов", "Умар")),      # the twins are named so
+    (("Каримов", "Алина"), ("Каримов", "Алёна")), (("Каримов", "Нодир"), ("Каримов", "Нодира")), (("Каримов", "Азиз"), ("Каримова", "Азиз")), (("Нурова", "Лола"), ("Норова", "Лола")),
+    (("Karimov", "Aziz Rustam o'g'li"), ("Каримов", "Рустам")),      # the father is not the son
+    (("Karimov", "Aziz Rustam o'g'li"), ("Каримов", "Азиз Бахтиёрович")), (("Каримов", "Азиз Рустамович"), ("Каримов", "Азиз Бахтиёрович")),      # two patronymics must meet
+    (("Karimov", "Otabek"), ("Karimov", "Otajon")), (("Karimov", "Aziz"), ("Karimov", "Abdulla")),
+])
+def test_n4_the_names_that_are_never_alike(a, b):
+    assert sim_cells(a, b) is None and sim_cells(b, a) is None
+
+
+@pytest.mark.parametrize("a,b", [
+    (("Karimov", "Aziz Rustam o'g'li"), ("Каримов", "Азиз Рустамович")), (("Karimova", "Malika Rustam qizi"), ("Каримова", "Малика Рустамовна")),
+    (("Karimov", "Muhammad Ali Rustam o'g'li"), ("Каримов", "Мухаммадали")), (("Karimov", "Aziz Abdulla o'g'li"), ("Каримов", "Азиз Абдуллаевич")),
+    (("Karimov", "Aziz Rustam o'g'li"), ("Каримов", "Азиз")), (("Каримов", "Азиз Рустамович"), ("Каримов", "Азиз")),      # the patronymic of ONE side only
+    (("Каримов", "Абдул-Азиз"), ("Karimov", "Abdulaziz")), (("Каримов", "Мухаммад Али"), ("Karimov", "Muhammadali")),
+])
+def test_n5_the_patronymic_is_taken_off_before_the_names_are_read(a, b):
+    assert sim_cells(a, b) == nk.SPELLING and sim_cells(b, a) == nk.SPELLING
+
+
+@pytest.mark.parametrize("a,b", [
+    ((("Yo'ldoshev", "Otkir")), ("Юлдашев", "Уткир")),      # (а) a Latin «o» without an apostrophe may be «ў» - against Cyrillic
+    (("Karimov", "Aziz"), ("Каримов", "Азизжон")), (("Karimov", "Azizbek"), ("Каримов", "Азиз")), (("Karimov", "Aziz"), ("Karimov", "Azizjon")),      # (б) the ending
+    (("Karimov", "Aziz Rustam"), ("Каримов", "Азиз")), (("Karimov", "Muhammad Ali"), ("Каримов", "Мухаммад")),      # (в) other extra words, two at most
+])
+def test_n6_the_guesses_are_a_guess_not_a_spelling(a, b):
+    assert sim_cells(a, b) == nk.GUESS and sim_cells(b, a) == nk.GUESS
+
+
+def test_n7_a_guess_is_never_compared_with_a_guess():
+    assert sim_cells(("Karimov", "Azizjon"), ("Karimov", "Aziz Rustam")) is None      # the ending against the extra words: both are guesses
+    assert sim_cells(("Karimov", "Azizbek"), ("Karimov", "Azizjon")) is None
+    assert sim_cells(("Karimov", "Otkir"), ("Karimov", "Utkir")) is None      # «o» = «ў» only against a name written in Cyrillic (the Latin «u» is no Cyrillic)
+    assert sim_cells(("Karimov", "Otkir"), ("Каримов", "Уткир")) == nk.GUESS and sim_cells(("Karimov", "Utkir"), ("Каримов", "Уткир")) == nk.SPELLING
+    assert sim_cells(("Karimov", "Aziz Rustam Karim Ali"), ("Karimov", "Aziz")) is None      # three extra words are no guess
+
+
+def test_n8_several_rules_at_work_the_worse_degree_stands():
+    """The patronymic of one side is a spelling and the ending is a guess: the pair is a GUESS, not a spelling (§3)."""
+    assert sim_cells(("Karimov", "Azizjon Rustam o'g'li"), ("Каримов", "Азиз")) == nk.GUESS
+    assert sim_cells(("Karimov", "Azizjon"), ("Каримов", "Азиз")) == nk.GUESS
+
+
+def test_n9_the_stem_of_a_short_name_is_not_a_name_and_a_quiet_apostrophe_is_a_reading():
+    assert sim_cells(("Karimov", "Bek"), ("Karimov", "")) is None      # the stem is shorter than three letters
+    assert sim_cells(("Каримов", "Ўктам"), ("Karimov", "Oktam")) == nk.SPELLING and sim_cells(("Каримов", "Ўктам"), ("Каримов", "Уктам")) == nk.SPELLING
+
+
+def test_n10_the_readings_are_a_value_of_the_name_alone_a_second_ask_is_the_same_object_and_the_mark_moves_with_the_spelling():
+    assert nk.readings("Karimov", "Aziz") is nk.readings("Karimov", "Aziz")
+    assert nk.readings("Каримов", "Уктам").digest != nk.readings("Каримов", "Ўктам").digest      # the strict key is equal, the readings are not: the token must move
+    assert nk.readings("Karimov", "Aziz").buckets >= nk.readings("Karimov", "Aziz").plain
