@@ -159,7 +159,7 @@ def test_v8_a_write_without_a_token_is_refused_when_the_list_is_not_empty_even_i
     assert [(e["chosen_by"], e["required"]) for e in pv["review"]] == [("default", False)], pv["review"]
     before = tables(w)
     cm = send(w, "commit", data, None).json()
-    assert cm["ok"] is False and [i["code"] for i in cm["issues"]] == ["QUESTIONS_CHANGED"] and cm["issues"][0]["message"] == "Сначала проверьте файл ещё раз: ответы на вопросы не получены", cm["issues"]
+    assert cm["ok"] is False and [i["code"] for i in cm["issues"]] == ["QUESTIONS_CHANGED"] and cm["issues"][0]["message"] == "Обновите страницу и проверьте файл ещё раз", cm["issues"]
     assert tables(w) == before
     assert send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {}}).json()["ok"] is True      # with the token of the preview the same file goes
 

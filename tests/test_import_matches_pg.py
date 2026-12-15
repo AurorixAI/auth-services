@@ -232,7 +232,7 @@ def test_d_one_similar_student_already_in_the_group_is_the_default_and_the_repea
     assert (e["chosen"], e["chosen_by"], e["required"], e["situation"], e["situation_title"]) == (f"student:{w.s4.id}", "default", False, "already_here", "Уже в этой группе: 1 — повторно не добавляем")
     assert pv["counts"]["students_pending"] == 0 and pv["counts"]["students_unchanged"] == 1 and e["result"] == "Уже в этой группе — повторно не добавляем"
     refused = send(w, "commit", data).json()      # 62.3: no token while the list is not empty (even if it holds only a default row) is refused: «check the file first»
-    assert refused["ok"] is False and [i["code"] for i in refused["issues"]] == ["QUESTIONS_CHANGED"] and refused["issues"][0]["message"] == "Сначала проверьте файл ещё раз: ответы на вопросы не получены"
+    assert refused["ok"] is False and [i["code"] for i in refused["issues"]] == ["QUESTIONS_CHANGED"] and refused["issues"][0]["message"] == "Обновите страницу и проверьте файл ещё раз"
     cm = send(w, "commit", data, {"plan_token": pv["plan_token"], "answers": {}}).json()      # with the token of the preview the write goes on and writes nothing
     assert cm["ok"] is True and pairs(cm["skipped"]) == [(2, "ALREADY_IN_GROUP")]
 
@@ -385,7 +385,7 @@ def test_f_a_token_of_another_file_and_an_empty_token_have_their_words(w):
     cm = send(w, "commit", data, {"plan_token": other["plan_token"], "answers": {}}).json()
     assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз."
     cm = send(w, "commit", data, {"plan_token": "", "answers": {}}).json()
-    assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Сначала проверьте файл ещё раз: ответы на вопросы не получены"
+    assert cm["issues"][0]["code"] == "QUESTIONS_CHANGED" and cm["issues"][0]["message"] == "Обновите страницу и проверьте файл ещё раз"
     plain = send(w, "commit", book([], [["Новиков", "Ильдар", 7, None, "8-В"]])).json()
     assert plain["ok"] is True      # a file with no row in the list needs no token
 

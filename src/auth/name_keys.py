@@ -148,7 +148,7 @@ class Readings(NamedTuple):
     latin: bool
     patronymic: Optional[FrozenSet[str]]
     buckets: FrozenSet[str]      # every reading: two names that are alike share one of them (the search of the candidates)
-    digest: str      # a short mark of all of it (the token of the preview moves when a name is spelled in another way)
+    digest: str      # a short mark of the readings, the guesses and the patronymic (the token of the preview moves when a name is spelled in another way)
 
 
 def _combine(parts: Iterable[FrozenSet[str]]) -> Set[str]:
@@ -229,7 +229,7 @@ def readings(last: Optional[str], first: Optional[str]) -> Readings:
     guess -= plain
     guess_o = frozenset(marked - plain) if latin else frozenset()
     every = frozenset(plain | guess | guess_o)
-    digest = hashlib.sha1(json.dumps([sorted(every), sorted(patronymic or ()), latin], ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(json.dumps([sorted(plain), sorted(guess), sorted(patronymic or ())], ensure_ascii=False).encode("utf-8")).hexdigest()[:12]      # not the Latin «o» guesses: the same name in Latin and in Cyrillic is one person (62.2)
     return Readings(frozenset(plain), frozenset(guess), guess_o, latin, patronymic, every, digest)
 
 

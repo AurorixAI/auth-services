@@ -75,7 +75,7 @@ def student_name(student) -> str:
 # the three codes that stop a write (the ``code`` of the one issue of the answer)
 PENDING_TEXT = "Ответьте на все вопросы по файлу — ничего не записано"
 CHANGED_TEXT = "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз."
-EMPTY_TOKEN_TEXT = "Сначала проверьте файл ещё раз: ответы на вопросы не получены"      # a write with no ``plan_token`` (the code stays ``QUESTIONS_CHANGED``)
+EMPTY_TOKEN_TEXT = "Обновите страницу и проверьте файл ещё раз"      # a write with no ``plan_token`` (the code stays ``QUESTIONS_CHANGED``)
 
 # the warnings of the plan
 TWO_GROUPS_TEXT = "Учеников в двух группах: {n} — платить будут за каждую группу"

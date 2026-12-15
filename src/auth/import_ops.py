@@ -184,7 +184,7 @@ def ambiguous_group_text(names: List[str]) -> str:
     if len(names) == 2 and names[0] != names[1] and clean_group_name(names[0]) == clean_group_name(names[1]):
         first, second = sorted(names)      # a fixed order (the plain hyphen first), not the order of creation: the same words every time
         return SKIP_TEXT["DUPLICATE_ACTIVE_GROUP_DASH"].format(a=first, b=second)
-    return SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(names[0].strip()))
+    return SKIP_TEXT["DUPLICATE_ACTIVE_GROUP"].format(name=qt.gname(sorted(names)[0].strip()))      # a fixed one of the names, not the first by the order of creation (69.1)
 
 
 def several_phones(raw: Optional[str]) -> List[str]:

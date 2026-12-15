@@ -5,6 +5,7 @@ import pytest
 
 from src.models.auth import Student
 
+from tests.ops_helpers import new_group
 from tests.import_q_helpers import answer_with, both_q, empty, preview, put_answer, row_keys, send
 from tests.test_import_existing_group_pg import book, clock, in_group, needs_pg, pairs, pg_session, w  # noqa: F401  (fixtures and helpers of the matrix)
 from tests.test_import_matches_pg import P1, P2, live_groups, people, row_of, stranger
@@ -242,3 +243,13 @@ def test_s5_the_same_rows_button_a_third_row_alike_to_one_of_them_stops_it(w):
     pv = preview(w, book([], [["Исламов", "Шахрух", 9, None, "7-Б"], ["Islomov", "Shohruh", 9, None, "8-В"], ["Islomov", "Shohruh", 9, None, "9-А"]]))
     assert action(pv, "similar_row", "Это одни и те же") is None or "3" not in action(pv, "similar_row", "Это одни и те же")["answers"]
     assert len(row_keys(pv)) >= 1
+
+
+# ------------------------------------------------------------------------------------------------------------------ SPEC 69.1 / 70.1 (4): the words of the two active groups with one name do not depend on the order of creation
+def test_s4_the_text_of_two_active_groups_with_one_name_names_the_same_one_in_any_order_of_creation(w):
+    from tests.test_import_existing_group_pg import post
+    new_group(w.db, w.org, w.ids, "dup2", "дубль ", w.A, [])      # the lower-case one is made FIRST
+    new_group(w.db, w.org, w.ids, "dup1", "Дубль", w.A, [])
+    w.db.commit()
+    out = post(w, "preview", book([], [["Новиков", "Ильдар", 9, None, "Дубль"]])).json()
+    assert [i["message"] for i in out["issues"]] == ["В центре несколько активных групп с названием «Дубль». Переименуйте одну из них или отправьте лишнюю в архив."]
