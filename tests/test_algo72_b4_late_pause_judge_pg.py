@@ -30,7 +30,7 @@ from tests.money1b_helpers import account, clock_at
 from tests.pg_world import pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
-from tests.test_algo72_b3_pause_refund_chain_pg import BREAKS, NEEDS, assert_refused, code, create, over_now, patch, paused, start, void
+from tests.test_algo72_b3_pause_refund_chain_pg import NEEDS, code, create, over_now, patch, paused, start, void
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixtures)
 
 pytestmark = [needs_pg, pytest.mark.time_limit(180)]
@@ -39,9 +39,9 @@ AHEAD = ("2026-11-20", "2026-11-30")
 # (action, outcome, the sum of the refusal / the block, charged after, advance after)
 AHEAD_ROWS = [
     ("void", "block", 266_000, 444_000, 0),
-    ("short_end", "refuse", 89_000, None, None),
-    ("shift_fwd", "refuse", 89_000, None, None),
-    ("short_start", "refuse", 89_000, None, None),
+    ("short_end", "block", 89_000, 267_000, 0),
+    ("shift_fwd", "block", 89_000, 267_000, 0),
+    ("short_start", "block", 89_000, 267_000, 0),
     ("shift_back", "ok", 0, 178_000, 0),
     ("extend", "ok", 0, 89_000, 89_000),
 ]
@@ -60,7 +60,7 @@ def test_g14_1_the_pause_ahead_after_the_refund_x_the_action(world, fixed_today,
     if action == "void":
         call = lambda dry=False, confirm=None: void(world, pid, dry=dry, confirm=confirm)          # noqa: E731
     else:
-        call = lambda dry=False: patch(world, pid, *AHEAD_NEW[action], dry=dry)          # noqa: E731
+        call = lambda dry=False, confirm=None: patch(world, pid, *AHEAD_NEW[action], dry=dry, confirm=confirm)          # noqa: E731
     before = paused(world, m)
     if outcome == "ok":
         for dry in (True, False):
@@ -69,11 +69,6 @@ def test_g14_1_the_pause_ahead_after_the_refund_x_the_action(world, fixed_today,
             assert not r.json().get("issued")
         led = account(world, m.id, today)
         assert (led.charged, led.debt, led.advance) == (charged, 0, advance)
-        assert over_now(world, m, today) == 0
-    elif outcome == "refuse":
-        for dry in (True, False):
-            assert_refused(call(dry), amount)
-        assert paused(world, m) == before
         assert over_now(world, m, today) == 0
     else:
         probe = call(True)
@@ -97,25 +92,24 @@ def test_g13_3_the_refund_that_the_product_allows_is_not_an_excess_the_same_day(
     assert refund(world, m, 1_000, dry=True).status_code in (409, 422)          # nothing more may leave
 
 
-def test_g14_2_two_pauses_cancelling_the_second_after_the_whole_refund_is_refused_with_444_000(world, fixed_today):
+def test_g14_2_two_pauses_cancelling_the_second_after_the_whole_refund_asks_444_000_from_16_11(world, fixed_today):
+    """Was: refused 409 PAUSE_BREAKS_REFUND with 444 000 («без этой паузы …»).  Now (Д-2а, table 5.2): the window says 444 000; nothing is written without the list; the confirmed cancel passes and the debt comes 16.11."""
     g, s, m, pid = start(world, fixed_today, first=("2026-11-12", "2026-11-15"))
     second = put_pause(world, m, "2026-11-16", "2026-11-30")["pause"]["id"]
     assert account(world, m.id, D(2026, 11, 12)).refundable == 444_000
     refund(world, m, 444_000, expected=444_000, expect=201)
     fixed_today(D(2026, 11, 13))
     assert account(world, m.id, D(2026, 11, 13)).debt == 0
-    for dry in (True, False):
-        r = void(world, second, dry=dry)
-        assert_refused(r, 444_000)
-        assert r.json()["detail"]["message"] == "Сначала отмените возврат: без этой паузы оплаченный период начнётся, а деньги за него уже возвращены (444\u00a0000\u00a0сум)"      # the cancellation: no «new pause» - the words say «without this pause»
+    probe = void(world, second, dry=True)
+    assert probe.status_code == 200 and probe.json()["issued"]["total"] == 444_000, probe.text
+    r = void(world, second, confirm=[])
+    assert r.status_code == 409 and code(r) == NEEDS and r.json()["detail"]["issued"]["total"] == 444_000, r.text          # an empty list confirms nothing
     assert paused(world, m) == [("2026-11-12", "2026-11-15"), ("2026-11-16", "2026-11-30")]
+    done = void(world, second, confirm=[{"membershipId": d["membershipId"], "debt": d["debt"]} for d in probe.json()["issued"]["debts"]])
+    assert done.status_code == 200, done.text
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))
-    assert (led.charged, led.debt, led.advance) == (0, 0, 0)          # the pauses stand: no period, no debt - the refusal kept it so
-    # a confirmation does not open the way (the refusal has no block to confirm), and the pause that comes BEFORE is free: nothing handed out depends on it
-    fixed_today(D(2026, 11, 13))
-    r = void(world, second, confirm=[])
-    assert r.status_code == 409 and code(r) == BREAKS, r.text
+    assert (led.charged, led.debt) == (444_000, 444_000)          # the period begins 16.11: the debt is the sum of the window
 
 
 def test_g13_two_pauses_one_before_and_one_after_the_day_of_the_refund_no_lessons_no_excess(world, fixed_today):

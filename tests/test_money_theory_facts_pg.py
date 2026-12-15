@@ -38,11 +38,11 @@ def snap(w, m, day):
     loader.load_facts([m.id])
     inp = loader.build_input(m.id)
     led = bl.run_ledger(inp)
-    floor = bl._pause_floor(led.segments, inp, day)
+    floor = 0          # Д-1: ``_pause_floor`` is gone - the free money is the field of the account of waiting
     cover = led.paid - led.refunded + led.transferred_in - led.transferred_out + led.recalculated + led.written_off
     watch = ri.worlds_of(w.db, w.org.id, [m.id], transfers=True)[str(m.id)]
     return {"day": day.isoformat(), "paid": led.paid, "refunded": led.refunded, "recalc": led.recalculated, "wroff": led.written_off, "cover": cover, "charged": led.charged, "debt": led.debt, "advance": led.advance,
-            "refundable": led.refundable, "floor": floor, "free": cover - led.charged - floor, "over": sum(x.over for x in bl.outflows_over_limit(inp)), "over_watch": sum(x.over for x in bl.outflows_over_limit(watch.inp))}
+            "refundable": led.refundable, "floor": floor, "free": led.free, "over": sum(x.over for x in bl.outflows_over_limit(inp)), "over_watch": sum(x.over for x in bl.outflows_over_limit(watch.inp))}
 
 
 def rec(name, **kv):
@@ -763,7 +763,9 @@ def test_m12_fact_3b532d9_two_step_walk_round_the_confirmation(world, fixed_toda
     rows.append(_step(world, lambda dry, conf: void_payment(world, p800, dry=dry, confirm=conf), m, day, "3 void 800 000"))
     s2, s3 = rows[2], rows[3]
     assert s2["probe"]["block"] is None and s2["write"]["status"] == 200 and s2["now"]["over"] == 144_000 and s2["now"]["debt"] == 0 and s2["journal"] == []          # step 2: SILENT, the excess 144 000 stands
-    assert s3["probe"]["block"] is None and s3["write"]["status"] == 200 and s3["on_21"]["debt"] == 144_000 and s3["now"]["debt"] == 0 and s3["journal"] == []          # step 3: SILENT; the debt 144 000 comes on 21.11
+    # Д-2а (was: step 3 SILENT, the debt 144 000 came on 21.11 with no window): the cancel of the 800 000 takes the cover away - free money 656 000 -> -144 000, the excess 144 000 is unrecognised: the window asks 144 000, the write
+    # without the list is 409, the confirmed write passes and leaves ONE line; the debt 144 000 still comes 21.11.
+    assert s3["probe"]["block"]["total"] == 144_000 and s3["write"]["status"] == 409 and s3["confirmed"]["status"] == 200 and s3["on_21"]["debt"] == 144_000 and s3["now"]["debt"] == 0 and s3["journal"] == [("debt_confirmed_after_correction", 144_000)]
     rec("M12", rows=rows)
 
 
@@ -833,7 +835,9 @@ def test_m14b_fact_3b532d9_personal_period_two_payments_pause_from_the_first_day
     done = None
     if write.status_code == 409 and write.json()["detail"].get("issued"):
         done = answer(void_payment(world, first.id, confirm=[{"membershipId": d["membershipId"], "debt": d["debt"]} for d in write.json()["detail"]["issued"]["debts"]]))
-    assert (start["refundable"], a, probe.status_code, write.status_code, lines_of(world)) == (800_000, 800_000, 200, 200, []) and snap(world, m, D(2026, 11, 13))["over"] == 800_000 and snap(world, m, D(2026, 11, 21))["debt"] == 800_000          # SILENT
+    # Д-2а (was: SILENT, 200, no line): free money 0 -> -800 000, the excess 800 000 unrecognised: the window asks 800 000, the write without the list is 409, the confirmed write passes, ONE line; the debt comes 21.11
+    assert (start["refundable"], a, probe.status_code, write.status_code, probe.json()["issued"]["total"], done["status"], lines_of(world)) == (800_000, 800_000, 200, 409, 800_000, 200, [("debt_confirmed_after_correction", 800_000)])
+    assert snap(world, m, D(2026, 11, 13))["over"] == 800_000 and snap(world, m, D(2026, 11, 21))["debt"] == 800_000
     rec("M14b", start=start, refund=a, probe=answer(probe), write=answer(write), confirmed=done, text=write.text[:160] if write.status_code >= 400 else None, on_13=snap(world, m, D(2026, 11, 13)), on_21=snap(world, m, D(2026, 11, 21)), journal=lines_of(world))
 
 

@@ -37,7 +37,6 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: 
 pytestmark = [needs_pg, pytest.mark.time_limit(120)]
 D = date
 NB = " "
-BREAKS = "PAUSE_BREAKS_REFUND"
 NEEDS = "ISSUED_DEBTS_REQUIRED"
 
 
@@ -63,8 +62,8 @@ def start(w, fixed_today, *, paid=444_000, first=None):
     return g, s, m, pause_id
 
 
-def patch(w, pause_id, first, last, *, dry=False):
-    return owner(w).patch(f"{API}/org/pauses/{pause_id}", params={"dry_run": "true"} if dry else {}, json={"first_day": first, "last_day": last, "reason": "Болезнь"})
+def patch(w, pause_id, first, last, *, dry=False, confirm=None):
+    return owner(w).patch(f"{API}/org/pauses/{pause_id}", params={"dry_run": "true"} if dry else {}, json={"first_day": first, "last_day": last, "reason": "Болезнь", **({"confirmDebts": confirm} if confirm is not None else {})})
 
 
 def create(w, m, first, last, *, dry=False):
@@ -83,47 +82,50 @@ def code(r):
     return d.get("code") if isinstance(d, dict) else d
 
 
-def assert_refused(r, amount):
-    assert r.status_code == 409 and code(r) == BREAKS, r.text
-    text = r.json()["detail"]["message"] if "message" in r.json()["detail"] else str(r.json()["detail"])
-    assert f"{amount // 1000}{NB}{amount % 1000:03d}{NB}сум" in text, text          # the refusal names the sum
-    assert "уже возвращены" in text
+def assert_window(call, w, m, before, amount):
+    """Д-2а: the refusal «Сначала отмените возврат» is gone - the SAME sum is asked in a window: the probe says it, the write without the list is 409 ``ISSUED_DEBTS_REQUIRED`` and writes nothing, the confirmed write passes."""
+    probe = call(True)
+    assert probe.status_code == 200 and probe.json()["issued"]["total"] == amount, probe.text
+    r = call(False)
+    assert r.status_code == 409 and code(r) == NEEDS and r.json()["detail"]["issued"]["total"] == amount, r.text
+    assert paused(w, m) == before
+    done = call(False, confirm=[{"membershipId": d["membershipId"], "debt": d["debt"]} for d in probe.json()["issued"]["debts"]])
+    assert done.status_code == 200, done.text
 
 
 # ---------------------------------------------------------------------------------------- the two walks of Opus
-def test_obhod_1_the_pause_30_cut_to_the_first_day_after_the_whole_refund_is_refused_with_444_000(world, fixed_today):
+def test_obhod_1_the_pause_30_cut_to_the_first_day_after_the_whole_refund_asks_444_000_in_a_window(world, fixed_today):
+    """Was: refused 409 PAUSE_BREAKS_REFUND with 444 000 in the words.  Now (Д-2а 2.1): the window says 444 000, nothing is written without the list, the confirmed cut passes and the debt comes 13.11."""
     g, s, m, pid = start(world, fixed_today, first=("2026-11-12", "2026-11-30"))
     assert account(world, m.id, D(2026, 11, 12)).refundable == 444_000          # no period: the whole payment can go back
     refund(world, m, 444_000, expected=444_000, expect=201)
-    for dry in (True, False):
-        r = patch(world, pid, "2026-11-12", "2026-11-12", dry=dry)
-        print("OBHOD-1 dry" if dry else "OBHOD-1 write", r.status_code, code(r), str(r.json())[:300])
-        assert_refused(r, 444_000)
-        assert r.json()["detail"]["message"] == f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены (444{NB}000{NB}сум)"      # edit: «a new pause» is there
-    assert paused(world, m) == [("2026-11-12", "2026-11-30")]          # nothing written
-    fixed_today(D(2026, 11, 16))
-    led = account(world, m.id, D(2026, 11, 16))
-    assert (led.charged, led.debt, led.advance) == (0, 0, 0)          # the pause stands as it was: 16.11 no period, no debt
-    assert over_now(world, m, D(2026, 11, 16)) == 0
+    fixed_today(D(2026, 11, 13))
+    assert_window(lambda dry=False, confirm=None: owner(world).patch(f"{API}/org/pauses/{pid}", params={"dry_run": "true"} if dry else {}, json={"first_day": "2026-11-12", "last_day": "2026-11-12", "reason": "Болезнь", **({"confirmDebts": confirm} if confirm is not None else {})}),
+                  world, m, [("2026-11-12", "2026-11-30")], 444_000)
+    assert paused(world, m) == [("2026-11-12", "2026-11-12")]
+    led = account(world, m.id, D(2026, 11, 13))
+    assert (led.charged, led.debt) == (444_000, 444_000)
 
 
-def test_obhod_2_the_pause_20_cut_to_15_after_the_refund_177_000_is_refused_with_177_000(world, fixed_today):
+def test_obhod_2_the_pause_20_cut_to_15_after_the_refund_177_000_asks_177_000_in_a_window(world, fixed_today):
+    """Was: refused with 177 000.  Now: the window says 177 000 (the debt comes 16.11); the way out of the old text (take the refund back, then cut) still passes with no window."""
     g, s, m, pid = start(world, fixed_today, first=("2026-11-12", "2026-11-20"))
     refund(world, m, 177_000, expected=177_000, expect=201)
-    for dry in (True, False):
-        r = patch(world, pid, "2026-11-12", "2026-11-15", dry=dry)
-        print("OBHOD-2 dry" if dry else "OBHOD-2 write", r.status_code, code(r), str(r.json())[:300])
-        assert_refused(r, 177_000)
+    fixed_today(D(2026, 11, 13))
+    cut = lambda dry=False, confirm=None: owner(world).patch(f"{API}/org/pauses/{pid}", params={"dry_run": "true"} if dry else {}, json={"first_day": "2026-11-12", "last_day": "2026-11-15", "reason": "Болезнь", **({"confirmDebts": confirm} if confirm is not None else {})})          # noqa: E731
+    probe = cut(True)
+    assert probe.status_code == 200 and probe.json()["issued"]["total"] == 177_000, probe.text
+    r = cut(False)
+    assert r.status_code == 409 and code(r) == NEEDS, r.text
     assert paused(world, m) == [("2026-11-12", "2026-11-20")]
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))
     assert (led.charged, led.debt, led.advance) == (0, 0, 267_000)          # 16.11: the pause stands, 21.11 the period 267 000 begins: nothing owed
-    # the way out the text names: take the refund back, then the pause may be cut (the debt is then 0: 444 000 paid)
-    fixed_today(D(2026, 11, 12))
+    fixed_today(D(2026, 11, 12))          # the way out: take the refund back, then the pause may be cut with no window (the debt is then 0: 444 000 paid)
     refund_id = world.db.query(StudentRefund).filter_by(membership_id=m.id, voided_at=None).one().id
     r = owner(world).post(f"{API}/org/refunds/{refund_id}/void", json={"reason": "ошибка"})
     assert r.status_code in (200, 201), r.text
-    assert patch(world, pid, "2026-11-12", "2026-11-15").status_code == 200
+    assert cut(False).status_code == 200
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))
     assert (led.charged, led.debt, led.advance) == (444_000, 0, 0)
@@ -146,7 +148,7 @@ ROWS = [
     ("create", "none", "ok", 0, 744_000, 0), ("create", "part", "ok", 0, 594_000, 0), ("create", "all", "ok", 0, 444_000, 0),
     ("extend", "none", "ok", 0, 444_000, 0), ("extend", "part", "ok", 0, 356_000, 0), ("extend", "all", "ok", 0, 267_000, 0),
     ("short_start", "none", "ok", 0, 444_000, 0), ("short_start", "part", "ok", 0, 222_000, 0), ("short_start", "all", "ok", 0, 0, 0),
-    ("short_end", "none", "ok", 0, 444_000, 0), ("short_end", "part", "refuse", 45_000, None, None), ("short_end", "all", "refuse", 267_000, None, None),
+    ("short_end", "none", "ok", 0, 444_000, 0), ("short_end", "part", "later", 45_000, None, None), ("short_end", "all", "later", 267_000, None, None),
     ("shift", "none", "ok", 0, 177_000, 267_000), ("shift", "part", "ok", 0, 89_000, 267_000), ("shift", "all", "ok", 0, 0, 267_000),
     ("void", "none", "ok", 0, 0, 444_000), ("void", "part", "block", 222_000, None, None), ("void", "all", "block", 444_000, None, None),
 ]
@@ -165,11 +167,11 @@ def test_the_table_action_x_money_handed_out(world, fixed_today, action, kind, o
         refund(world, m, given, expect=201)          # the refund is judged by the real rule: the numbers above are what the pause allows
     assert over_now(world, m, D(2026, 11, 12)) == 0
     if action == "create":
-        call = lambda dry=False: create(world, m, *NEW[action], dry=dry)          # noqa: E731
+        call = lambda dry=False, confirm=None: create(world, m, *NEW[action], dry=dry)          # noqa: E731
     elif action == "void":
         call = lambda dry=False, confirm=None: void(world, pid, dry=dry, confirm=confirm)          # noqa: E731
     else:
-        call = lambda dry=False: patch(world, pid, *NEW[action], dry=dry)          # noqa: E731
+        call = lambda dry=False, confirm=None: patch(world, pid, *NEW[action], dry=dry, confirm=confirm)          # noqa: E731
     before = paused(world, m)
     if outcome == "ok":
         for dry in (True, False):
@@ -178,11 +180,6 @@ def test_the_table_action_x_money_handed_out(world, fixed_today, action, kind, o
             assert not r.json().get("issued")
         led = account(world, m.id, D(2026, 11, 12))
         assert (led.advance, led.charged, led.debt) == (advance, charged, 0)
-        assert over_now(world, m, D(2026, 11, 12)) == 0
-    elif outcome == "refuse":
-        for dry in (True, False):
-            assert_refused(call(dry), amount)
-        assert paused(world, m) == before
         assert over_now(world, m, D(2026, 11, 12)) == 0
     else:
         probe = call(True)
@@ -193,7 +190,11 @@ def test_the_table_action_x_money_handed_out(world, fixed_today, action, kind, o
         done = call(False, confirm=[{"membershipId": d["membershipId"], "debt": d["debt"]} for d in probe.json()["issued"]["debts"]])
         assert done.status_code == 200, done.text
         led = account(world, m.id, D(2026, 11, 12))
-        assert (led.charged, led.debt) == (444_000, amount)
+        assert (led.charged, led.debt) == (444_000 if outcome == "block" else 0, amount if outcome == "block" else 0)
+        if outcome == "later":          # Д-2а: the cut of the end (the old refusal) asks the same sum; the period 267 000 begins 21.11 and the debt is the sum of the window
+            fixed_today(D(2026, 11, 21))
+            led = account(world, m.id, D(2026, 11, 21))
+            assert (led.charged, led.debt) == (267_000, amount)
 
 
 # ---------------------------------------------------------------------------------------- cases that must NOT be refused

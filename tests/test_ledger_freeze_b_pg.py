@@ -220,7 +220,7 @@ def test_b2_the_administrator_with_the_right_confirms_inside_his_seven_days(worl
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------- Б-5 (the opposite line)
-def test_b5_a_correction_taken_back_writes_the_opposite_line_and_a_later_debt_is_dated_by_its_own_day(world, fixed_today):
+def test_b5_a_correction_taken_back_writes_the_opposite_line_and_the_same_debt_again_keeps_the_day_of_its_first_line(world, fixed_today):
     # hand: Б-3 confirmed Fri 20.11 (100 000, the term 5 days: 20.11 .. 24.11 «к оплате до 24.11»).  Wed 25.11 the price goes back 1 000 000 -> 800 000: 4 of 8 = 400 000 charged again, the 400 000 refunded fit: the debt is gone and the
     # OPPOSITE line for 100 000 is written (the first line stays, nothing is deleted).  Tue 01.12 the price is corrected AGAIN: a new debt of 100 000 - its term runs from 01.12 (to Sat 05.12, then overdue from 06.12), not from 20.11.
     g, s = leaver(world, fixed_today)
@@ -243,8 +243,10 @@ def test_b5_a_correction_taken_back_writes_the_opposite_line_and_a_later_debt_is
     assert got["debt_confirmed_undone"]["kind_label"] == "Долг после исправления снят" and got["debt_confirmed_undone"]["line"] == undone.details["what"]
     fixed_today(D(2026, 12, 1))
     set_price(world, g, 1_000_000, confirm=debts_of(set_price(world, g, 1_000_000, dry=True).json()["issued"]))
-    assert due_of(world, s, g, D(2026, 12, 1)) == ("due", 100_000, 0, D(2026, 12, 5), 0)
-    assert due_of(world, s, g, D(2026, 12, 6)) == ("debt", 0, 100_000, None, 1)                          # from 05.12 (its own term), not 6 weeks from 20.11
+    # Д-2а П10 (was: the new debt is dated by its OWN day 01.12 -> «к оплате до 05.12», overdue from 06.12): the part of the record that was taken back and comes back keeps the day of its FIRST confirmation (20.11) for
+    # EVERY action - «внёс и отменил» does not zero the term.  The term 24.11 is long past on 01.12: overdue 7 days; on 06.12 - 12.
+    assert due_of(world, s, g, D(2026, 12, 1)) == ("debt", 0, 100_000, None, 7)
+    assert due_of(world, s, g, D(2026, 12, 6)) == ("debt", 0, 100_000, None, 12)                          # the day of the first confirmation (20.11 + 4 = 24.11), not 05.12
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------- Б-6 (a package: a lesson that began is marked before the student goes)

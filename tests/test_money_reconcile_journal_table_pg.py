@@ -144,6 +144,6 @@ def test_every_line_the_code_writes_into_the_journal_of_money_is_in_the_table_of
     listed = [a for part in table for a in part]
     assert len(listed) == len(set(listed)), "an action is in two lists"
     assert {"billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed", "openings_state_changed", actions.PAYOUT_CREATED, actions.PAYOUT_VOIDED, actions.ACCEPTED, actions.REBASELINED,
-            actions.POLICY_CHANGED, actions.RECALC_REMOVED, actions.DEBT_CONFIRMED, actions.DEBT_AFTER_MARK, actions.DEBT_CONFIRMED_UNDONE, actions.SERIES_DECIDED} <= set(written), sorted(written)      # the scan sees every place
+            actions.POLICY_CHANGED, actions.DEBT_CONFIRMED, actions.DEBT_AFTER_MARK, actions.DEBT_CONFIRMED_UNDONE, actions.SERIES_DECIDED} <= set(written), sorted(written)      # the scan sees every place
     assert set(written) - set(listed) == set(), {a: sorted(files) for a, files in written.items() if a not in listed}
-    assert set(listed) - set(written) == set(), set(listed) - set(written)
+    assert set(listed) - set(written) == {actions.RECALC_REMOVED}, set(listed) - set(written)          # Д-2а 2.3: ``recalc_removed_with_debt`` is NOT written any more; the old lines in the databases are still read and explained (the one row that is on purpose)

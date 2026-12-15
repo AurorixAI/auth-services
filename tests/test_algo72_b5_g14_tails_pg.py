@@ -7,7 +7,7 @@ period (Г14-4 б), for «Пакеты» (Г14-5), for a transfer with a moved p
          100 000; the refund 100 000 is legal (advance 0 after it).  A pause 19-22.11 (Thu-Sun: NO lesson is lost) begins after the day of the refund, but a pause EXTENDS the personal period: 12.11 - 15.12, the lesson
          of Mon 14.12 comes into it -> 9 lessons, a lesson is 800 000 / 9 = 88 889 -> 89 000; the deduction for the cancelled lesson falls to 89 000: refundable 89 000 against the 100 000 that are gone -> the excess
          100 000 - 89 000 = 11 000.  The judge that looked only at the pauses that BEGIN by the day of the refund (``p.first <= as_of``) saw 0 before and after; the judge of the product sees the pause (it is there NOW)
-         and the write is refused: 409 PAUSE_BREAKS_REFUND with 11 000, nothing is written (the probe says the same).
+         and the window asks 11 000 (Д-2а: it was the refusal PAUSE_BREAKS_REFUND with 11 000): nothing is written without the list.
 Г14-5 а  «ПАКЕТЫ» + a late pause: a package of 12 lessons = 800 000 (the price of the group; a lesson 66 667), the student paid 600 000 on 3.11, the lessons 3, 5, 10.11 held (Tue + Thu) = 3 x 66 667 = 200 000 charged,
          advance 600 000 - 200 000 = 400 000 = refundable 400 000; the refund 400 000 -> advance 0.  A pause 17-18.11 changes no charge (a package charges the lessons HELD): refundable 0 before and after, excess 0, the pause goes through (201).
 Г14-5 б  A TRANSFER with a MOVED pause: pause 20-30.11 moved to 25-30.11 on 12.11, the student pays 444 000 that day and is moved to another group the same day: the stay in the old group is one day without a lesson
@@ -26,7 +26,7 @@ from tests.money1b_helpers import account
 from tests.pg_world import give_group_price, make_group, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
-from tests.test_algo72_b3_pause_refund_chain_pg import BREAKS, NB, assert_refused, code, create, over_now, patch, paused, void
+from tests.test_algo72_b3_pause_refund_chain_pg import NB, code, create, over_now, patch, paused, void
 from tests.test_ledger_freeze_a_pg import THU, TUE, paid, stand, student
 from tests.single_read_world import mark_many, regime_block
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixtures)
@@ -35,7 +35,7 @@ pytestmark = [needs_pg, pytest.mark.time_limit(180)]
 D = date
 
 
-def test_g14_4b_personal_period_centre_cancel_and_a_late_pause_the_excess_11_000_is_refused(world, fixed_today):
+def test_g14_4b_personal_period_centre_cancel_and_a_late_pause_the_excess_11_000_is_asked_in_a_window(world, fixed_today):
     g = centre(world, fixed_today, personal=True)
     assert owner(world).put(f"{API}/org/settings/payments", json={"centre_cancel_recalc": True}).status_code == 200
     s = enrol(world, fixed_today, g)
@@ -50,13 +50,16 @@ def test_g14_4b_personal_period_centre_cancel_and_a_late_pause_the_excess_11_000
     refund(world, m, 100_000, expected=100_000, expect=201)
     led = account(world, m.id, D(2026, 11, 18))
     assert (led.advance, led.debt, led.refundable) == (0, 0, 0) and over_now(world, m, D(2026, 11, 18)) == 0
-    for dry in (True, False):
-        r = create(world, m, "2026-11-19", "2026-11-22", dry=dry)
-        assert_refused(r, 11_000)          # 100 000 - 800 000 / 9 (89 000)
-        assert r.json()["detail"]["message"] == f"Сначала отмените возврат: с новой паузой оплаченный период начнётся, а деньги за него уже возвращены (11{NB}000{NB}сум)"
+    probe = create(world, m, "2026-11-19", "2026-11-22", dry=True)
+    assert probe.status_code == 200 and probe.json()["issued"]["total"] == 11_000, probe.text          # 100 000 - 800 000 / 9 (89 000): the pause moves the personal period, the deduction of the cancelled lesson falls by 11 000
+    r = create(world, m, "2026-11-19", "2026-11-22")
+    assert r.status_code == 409 and code(r) == "ISSUED_DEBTS_REQUIRED" and r.json()["detail"]["issued"]["total"] == 11_000, r.text
     assert paused(world, m) == []
+    done = owner(world).post(f"{API}/org/memberships/{m.id}/pauses", json={"first_day": "2026-11-19", "last_day": "2026-11-22", "reason": "Болезнь",
+                                                                            "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in probe.json()["issued"]["debts"]]})
+    assert done.status_code == 201, done.text
     led = account(world, m.id, D(2026, 11, 18))
-    assert (led.advance, led.debt, led.refundable) == (0, 0, 0) and over_now(world, m, D(2026, 11, 18)) == 0
+    assert led.debt == 11_000
 
 
 def test_g14_5_packages_a_late_pause_changes_no_excess(world, fixed_today):

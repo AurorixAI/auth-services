@@ -412,6 +412,17 @@ from tests.test_payments_service_pg import API  # noqa: E402
 PAY_URL = f"{API}/org/payments"
 
 
+def _post_asked(client, url, body):
+    """Д-2а: a correction in the old group of a student who was TRANSFERRED leaves a debt on the new group (its period may not have begun yet); the rule asks the owner to confirm it (the old measure, the debt of
+    today, did not).  The test is about the words of the answer: the call passes through the window as a person does - the write, the list the server names, the confirmed write.  Returns ``(the answer, the sum asked)``."""
+    first = client.post(url, json=body)
+    detail = first.json().get("detail") if first.status_code == 409 else None
+    if not (isinstance(detail, dict) and detail.get("code") == "ISSUED_DEBTS_REQUIRED"):
+        return first, 0
+    debts = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in detail["issued"]["debts"]]
+    return client.post(url, json={**body, "confirmDebts": debts}), detail["issued"]["total"]
+
+
 def _transferred_world(two, monkeypatch):
     billing(two)
     p = pay(two, paid_on=day(-10), amount=3_000_000)["payment"]       # 3 000 000 in the group A, the student is moved to B three days ago: the money went with him
@@ -427,7 +438,8 @@ def test_g4_the_confirmation_and_the_answer_name_the_debt_that_appears_in_the_ne
     dry = owner(two).post(f"{PAY_URL}/{p['id']}/void", params={"dry_run": "true"}, json={"reason": "ошибка"})
     assert dry.status_code == 200, dry.text
     assert statement(two, two.second) == in_b                                              # the preview writes nothing
-    real = owner(two).post(f"{PAY_URL}/{p['id']}/void", json={"reason": "ошибка"})
+    real, asked = _post_asked(owner(two), f"{PAY_URL}/{p['id']}/void", {"reason": "ошибка"})
+    assert asked > 0, "the debt that lies on the new group is asked (Д-2а)"
     assert real.status_code == 200, real.text
     after_b, after_a = statement(two, two.second), statement(two, two.group)
     assert after_b["transferred_in"] == 0 and after_b["unpaid"] > 0
@@ -458,7 +470,8 @@ def test_g4b_a_correction_to_a_smaller_sum_names_the_debt_that_appears_in_the_ne
     dry = owner(two).post(f"{PAY_URL}/{p['id']}/replace", params={"dry_run": "true"}, json=body)
     assert dry.status_code == 200, dry.text                                                # ALGO-72 А1: the probe is 200, the write 201
     assert statement(two, two.second) == in_b                                              # the preview writes nothing
-    real = owner(two).post(f"{PAY_URL}/{p['id']}/replace", json=body)
+    real, asked = _post_asked(owner(two), f"{PAY_URL}/{p['id']}/replace", body)
+    assert asked > 0, "the debt that lies on the new group is asked (Д-2а)"
     assert real.status_code == 201, real.text
     after_b, after_a = statement(two, two.second), statement(two, two.group)
     assert after_b["transferred_in"] < carried and after_b["unpaid"] > 0
@@ -692,7 +705,7 @@ def _c3_sentences(two, p, kind, **body):
     url = f"{PAY_URL}/{p['id']}/{kind}"
     payload = {"reason": "ошибка", **body}
     dry = owner(two).post(url, params={"dry_run": "true"}, json=payload)
-    real = owner(two).post(url, json=payload)
+    real, asked = _post_asked(owner(two), url, payload)
     assert dry.status_code in (200, 201) and real.status_code in (200, 201), (dry.text, real.text)
     return dry.json(), real.json()
 
@@ -880,7 +893,7 @@ def test_r2_the_new_debt_is_the_growth_and_names_the_whole_debt_when_the_group_o
     assert was > 0 and statement(two, two.second)["transferred_in"] > 0                 # B owes before the cancellation (the numbers of the scenario: 200 000 there)
     dry = owner(two).post(f"{PAY_URL}/{p['id']}/void", params={"dry_run": "true"}, json={"reason": "ошибка"})
     assert dry.status_code == 200, dry.text
-    real = owner(two).post(f"{PAY_URL}/{p['id']}/void", json={"reason": "ошибка"})
+    real, asked = _post_asked(owner(two), f"{PAY_URL}/{p['id']}/void", {"reason": "ошибка"})
     assert real.status_code == 200, real.text
     now = statement(two, two.second)["unpaid"]
     growth = now - was
@@ -1167,7 +1180,7 @@ def test_c9_the_journal_says_the_same_payroll_sentence_as_the_answer(two, monkey
     p = _c9_payroll_world(two, monkeypatch)
     url, body = (f"{PAY_URL}/{p['id']}/void", {"reason": "ошибка"}) if kind == "payment_void" else (
         f"{PAY_URL}/{p['id']}/replace", {"amount": 100_000, "paid_on": p["paid_on"], "method": "cash", "reason": "Опечатка"})
-    real = owner(two).post(url, json=body)
+    real, asked = _post_asked(owner(two), url, body)
     assert real.status_code in (200, 201), real.text
     text = real.json()["money_effects"]["text"]
     assert "арплата за" in text and real.json()["money_effects"]["payroll"]
@@ -1179,7 +1192,7 @@ def test_c9_an_administrator_with_the_right_reads_the_sentence_without_the_sums_
 
     p = _c9_payroll_world(two, monkeypatch)
     grant_money_right(two)
-    real = owner(two).post(f"{PAY_URL}/{p['id']}/void", json={"reason": "ошибка"})
+    real, asked = _post_asked(owner(two), f"{PAY_URL}/{p['id']}/void", {"reason": "ошибка"})
     assert real.status_code == 200, real.text
     changed = abs(real.json()["money_effects"]["payroll"][0]["changedBy"])
     shown = f"{changed:,}".replace(",", NBSP)

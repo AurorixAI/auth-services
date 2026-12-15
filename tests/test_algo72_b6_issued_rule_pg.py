@@ -38,9 +38,10 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner, settings
 
 pytestmark = [needs_pg, pytest.mark.time_limit(240)]
 D = date
-NB = " "
+NB = "\u00a0"
 NEEDS = "ISSUED_DEBTS_REQUIRED"
 LATER_DAY = D(2026, 11, 21)          # the first day of the period of the pause 12-20.11
+SPLIT_SHIPPED = False          # the fields ``totalNow`` / ``totalLater`` / ``debtNow`` / ``debtLater`` of the block: MONEY-ISSUED Д-2б 2.10
 LINES = ("debt_confirmed_after_correction", "debt_after_attendance_mark", "debt_confirmed_undone", "recalc_removed_with_debt")
 
 
@@ -104,8 +105,9 @@ def expect_block(call, total, now, later, ok, needs=NEEDS):
     assert probe.status_code == 200, probe.text
     block = probe.json()["issued"]
     assert block is not None and block["total"] == total, ("the block of the probe", block)
-    assert (block["totalNow"], block["totalLater"]) == (now, later), ("the split now / later", block)
-    assert all(r["debtNow"] + r["debtLater"] == r["debt"] for r in block["lines"])
+    if SPLIT_SHIPPED:          # Д-2а: the sum, the confirmation and the books are the rule of the pack; the words «сейчас / позже» of the block are the pack Д-2б (2.10) - it switches the flag on
+        assert (block["totalNow"], block["totalLater"]) == (now, later), ("the split now / later", block)
+        assert all(r["debtNow"] + r["debtLater"] == r["debt"] for r in block["lines"])
     refused = call(False)
     assert refused.status_code == 409 and code(refused) == needs and refused.json()["detail"]["issued"]["total"] == total, refused.text
     done = call(False, confirm_of(block))
@@ -209,16 +211,15 @@ def test_group_price_later_block_33_000_later(world, fixed_today):
     books(world, s, g, m, today=LATER_DAY, debt_today=33_000)
 
 
-def test_group_price_now_is_refused_by_the_older_hard_rule_no_block(world, fixed_today):
-    """MEASURED (the row «цена группы задним числом», period going): a group price corrected backwards over a period an ACTIVE student has PAID is refused 409 PRICE_BACKDATE_WITH_PAYMENTS (the rule of А8, older than the check
-    of the money handed out): the NOW road never reaches the block (the student who left does: ``test_ledger_freeze_b_pg`` b3).  The window and the write say the same, nothing is written."""
+def test_group_price_now_a_typo_correction_asks_56_000_now(world, fixed_today):
+    """The row «цена группы задним числом», period going (the old test said «refused 409 PRICE_BACKDATE_WITH_PAYMENTS»; it was red already on the head of Д-1: the route is sent ``correction: true`` - «исправляю опечатку» -
+    and goes on to the window, which is the theory's row).  Hand: 5 of 9 x 900 000 = 500 000 against the money 744 000 - 300 000 = 444 000: the debt of today 56 000 and the excess of the refund 56 000 (refundable 744 000 -
+    500 000 = 244 000 against 300 000 given): the window says 56 000, the write without the confirmation is 409 and writes nothing, with it - passes."""
     g = centre(world, fixed_today)
     dated(world, g)
     g, s, m = now_world(world, fixed_today, g=g)
-    for dry in (True, False):
-        r = group_price(world, g, 900_000, dry=dry)
-        assert r.status_code == 409 and code(r) == "PRICE_BACKDATE_WITH_PAYMENTS", r.text
-    assert over_now(world, m, D(2026, 11, 13)) == 0 and journal(world) == []
+    expect_block(lambda dry=False, confirm=None: group_price(world, g, 900_000, dry=dry, confirm=confirm), 56_000, 56_000, 0, ok=200)
+    books(world, s, g, m, today=D(2026, 11, 13), debt_today=56_000)
 
 
 def test_person_price_later_block_33_000_later(world, fixed_today):
@@ -267,7 +268,8 @@ def test_opening_batch_later_block_100_000_later(world, fixed_today):
     pre = c.post(f"{API}/org/opening-balances/batch/preview", json={"items": items, "reason": "Долг за прошлый курс"})
     assert pre.status_code == 200, pre.text
     block = pre.json()["issued"]
-    assert block is not None and block["total"] == 100_000 and (block["totalNow"], block["totalLater"]) == (0, 100_000), block
+    assert block is not None and block["total"] == 100_000, block
+    assert not SPLIT_SHIPPED or (block["totalNow"], block["totalLater"]) == (0, 100_000), block          # Д-2б 2.10
     body = {"items": items, "reason": "Долг за прошлый курс", "digest": pre.json()["digest"], "idempotency_key": str(uuid.uuid4())}
     r = c.post(f"{API}/org/opening-balances/batch", json=body)
     assert r.status_code == 409 and code(r) == NEEDS, r.text
@@ -296,7 +298,8 @@ def test_opening_batch_two_students_one_block_with_both(world, fixed_today):
     items = [{"membership_id": str(m.id), "version": versions[str(m.id)], "debt_amount": 100_000, "debt_on": "2026-11-01"} for m in (m1, m2)]
     pre = c.post(f"{API}/org/opening-balances/batch/preview", json={"items": items, "reason": "Долг за прошлый курс"})
     block = pre.json()["issued"]
-    assert block["students"] == 2 and block["total"] == 200_000 and (block["totalNow"], block["totalLater"]) == (0, 200_000) and len(block["lines"]) == 2, block
+    assert block["students"] == 2 and block["total"] == 200_000 and len(block["lines"]) == 2, block
+    assert not SPLIT_SHIPPED or (block["totalNow"], block["totalLater"]) == (0, 200_000), block          # Д-2б 2.10
     assert sorted(d["debt"] for d in block["debts"]) == [100_000, 100_000]
     body = {"items": items, "reason": "Долг за прошлый курс", "digest": pre.json()["digest"], "idempotency_key": str(uuid.uuid4())}
     r = c.post(f"{API}/org/opening-balances/batch", json={**body, "confirmDebts": confirm_of(block)})
@@ -373,18 +376,65 @@ def lesson_world(w, fixed_today):
     return g, s, m
 
 
-def test_lesson_return_the_excess_grows_while_the_debt_of_today_does_not_block_89_000_the_second_watcher(world, fixed_today):
+def test_lesson_return_over_money_the_family_paid_after_the_refund_asks_nothing_then_the_cancel_of_that_payment_asks_89_000(world, fixed_today):
+    """Д-2а П2 (the old test asked 89 000 at the return itself; the final rule: the growth of what the account OWES decides).  The return of the lesson raises the charge by 89 000, but the money of 14.11 (89 000, after the
+    refund) covers it: owed 0 -> 0, the excess of the refund (89 000) is not asked yet - «непризнанное превышение спросит первое действие, которое создаст долг».  The SECOND step - the cancel of that payment - owes 89 000
+    and asks them: 89 000, the excess of the refund of 12.11, one line of the journal."""
     g, s, m = lesson_world(world, fixed_today)
-    block = expect_block(restore_call(world, g, "2026-11-23"), 89_000, 0, 89_000, ok=200, needs="RECALC_DEBTS_REQUIRED")
-    assert block["students"] == 1
+    probe = restore_lesson(world, g, "2026-11-23", dry=True)
+    assert probe.status_code == 200 and probe.json().get("issued") is None, probe.text
+    done = restore_lesson(world, g, "2026-11-23")
+    assert done.status_code == 200 and done.json().get("issued") is None, done.text
     led = account(world, m.id, D(2026, 11, 14))
-    assert (led.charged, led.debt) == (444_000, 0) and over_world(world, m, D(2026, 11, 14)) == 89_000
-    (line,) = journal(world, "recalc_removed_with_debt")
-    assert line.details["total"] == 89_000 and stands(world, s, g) == (0, 0)
+    assert (led.charged, led.debt, led.advance) == (444_000, 0, 0) and over_world(world, m, D(2026, 11, 14)) == 89_000 and journal(world, "recalc_removed_with_debt", "debt_confirmed_after_correction") == []
+    pid = payment_id(world, m, 89_000)
+    block = expect_block(lambda dry=False, confirm=None: void_payment(world, pid, dry=dry, confirm=confirm), 89_000, 89_000, 0, ok=200)
+    assert block["students"] == 1
+    (line,) = journal(world, "debt_confirmed_after_correction")
+    assert line.details["total"] == 89_000 and account(world, m.id, D(2026, 11, 14)).debt == 89_000 and stands(world, s, g) == (0, 89_000)
+
+
+def owing_world(w, fixed_today):
+    """The world of the lesson WITHOUT the payment of 14.11: the return of the lesson raises the debt by 89 000 today too."""
+    g = centre(w, fixed_today)
+    centre_recalc(w)
+    s = enrol(w, fixed_today, g)
+    m = membership(w, s, g)
+    pay(w, m, 744_000, D(2026, 11, 12))
+    cancel_future(w, g, "2026-11-23")
+    refund(w, m, 389_000, expected=389_000, expect=201)
+    fixed_today(D(2026, 11, 14))
+    return g, s, m
 
 
 def test_lesson_return_when_the_debt_of_today_grows_too_now_part(world, fixed_today):
     """The same world WITHOUT the payment of 14.11: the debt grows by 89 000 today too: 89 000 now + 0 later (the old answer stands)."""
+    g, s, m = owing_world(world, fixed_today)
+    expect_block(restore_call(world, g, "2026-11-23"), 89_000, 89_000, 0, ok=200, needs="RECALC_DEBTS_REQUIRED")
+    books(world, s, g, m, today=D(2026, 11, 14), debt_today=89_000)
+    (line,) = journal(world, "debt_confirmed_after_correction")          # Д-2а 2.3: the kind of the record is ONE (``recalc_removed_with_debt`` is not written any more); the lesson and its group are in the line
+    assert (line.details["total"], line.details["lessonId"], line.details["lessonDate"], line.details["lessonGroupId"]) == (89_000, "mon", "2026-11-23", str(g.id)) and journal(world, "recalc_removed_with_debt") == []
+
+
+def test_kind_change_over_money_the_family_paid_after_the_refund_asks_nothing(world, fixed_today):
+    """The same world through the CHANGE OF THE KIND «по вине центра -> праздник» (cancellation-kind): the deduction goes, owed 0 -> 0 (the money of 14.11 covers 89 000): nothing is asked (the final rule, see the test of
+    the return); the same world WITHOUT the payment of 14.11 asks 89 000 at the change itself (``test_lesson_return_when_the_debt_of_today_grows_too_now_part`` is the return, this is the kind)."""
+    g, s, m = lesson_world(world, fixed_today)
+
+    def call(dry=False, confirm=None):
+        body = {"lessonDate": "2026-11-23", "lessonId": "mon", "cancellationKind": "holiday", "expectedKind": "centre", "reason": "Это был праздник", **({"confirmDebts": confirm} if confirm is not None else {})}
+        return owner(world).put(f"{API}/org/groups/{g.id}/attendance/cancellation-kind", params={"dry_run": "true"} if dry else None, json=body)
+
+    probe = call(dry=True)
+    assert probe.status_code == 200 and probe.json().get("issued") is None, probe.text
+    done = call()
+    assert done.status_code == 200, done.text
+    assert account(world, m.id, D(2026, 11, 14)).charged == 444_000 and journal(world, "recalc_removed_with_debt", "debt_confirmed_after_correction") == []
+
+
+def test_kind_change_when_the_account_owes_after_it_asks_89_000_and_writes_one_line(world, fixed_today):
+    """The kind of the cancellation changes to «праздник» with NO payment after the refund: owed 0 -> 89 000, the excess 89 000: the window asks 89 000 (the words of the family ``RECALC_*``), the line of the journal is
+    ``debt_confirmed_after_correction`` with the lesson (``lessonId`` / ``lessonDate``) and the group of the lesson (``lessonGroupId``), the group of the line is the group of the DEBT."""
     g = centre(world, fixed_today)
     centre_recalc(world)
     s = enrol(world, fixed_today, g)
@@ -393,25 +443,24 @@ def test_lesson_return_when_the_debt_of_today_grows_too_now_part(world, fixed_to
     cancel_future(world, g, "2026-11-23")
     refund(world, m, 389_000, expected=389_000, expect=201)
     fixed_today(D(2026, 11, 14))
-    expect_block(restore_call(world, g, "2026-11-23"), 89_000, 89_000, 0, ok=200, needs="RECALC_DEBTS_REQUIRED")
-    books(world, s, g, m, today=D(2026, 11, 14), debt_today=89_000)
-
-
-def test_kind_change_the_second_watcher_block_89_000_later(world, fixed_today):
-    """The same world through the CHANGE OF THE KIND «по вине центра -> праздник» (cancellation-kind): 0 now + 89 000 later."""
-    g, s, m = lesson_world(world, fixed_today)
 
     def call(dry=False, confirm=None):
         body = {"lessonDate": "2026-11-23", "lessonId": "mon", "cancellationKind": "holiday", "expectedKind": "centre", "reason": "Это был праздник", **({"confirmDebts": confirm} if confirm is not None else {})}
         return owner(world).put(f"{API}/org/groups/{g.id}/attendance/cancellation-kind", params={"dry_run": "true"} if dry else None, json=body)
 
-    expect_block(call, 89_000, 0, 89_000, ok=200, needs="RECALC_DEBTS_REQUIRED")
-    assert account(world, m.id, D(2026, 11, 14)).charged == 444_000
+    probe = call(dry=True)
+    assert probe.status_code == 200 and probe.json()["issued"]["total"] == 89_000, probe.text
+    refused = call()
+    assert refused.status_code == 409 and code(refused) == "RECALC_DEBTS_REQUIRED" and refused.json()["detail"]["issued"]["total"] == 89_000, refused.text
+    assert call(confirm=confirm_of(probe.json()["issued"])).status_code == 200          # the answer of this road carries no ``issued`` (the confirmed list is in the journal)
+    (line,) = journal(world, "debt_confirmed_after_correction")
+    assert (line.details["total"], line.details["lessonId"], line.details["lessonDate"], line.details["lessonGroupId"], line.details["groupId"]) == (89_000, "mon", "2026-11-23", str(g.id), str(g.id))
+    books(world, s, g, m, today=D(2026, 11, 14), debt_today=89_000)
 
 
 def test_lesson_return_role_without_the_right_is_refused_without_a_sum(world, fixed_today):
-    """An administrator WITHOUT the right of the money returns the lesson: the refusal (window and write) is the code of the road with NO number (and no block), the lesson stays cancelled."""
-    g, s, m = lesson_world(world, fixed_today)
+    """An administrator WITHOUT the right of the money returns the lesson (in the world where the return owes 89 000): the refusal (window and write) is the code of the road with NO number (and no block), the lesson stays cancelled."""
+    g, s, m = owing_world(world, fixed_today)
     admin = make_client(world, user=world.admin)
     for dry in (True, False):
         r = restore_lesson(world, g, "2026-11-23", dry=dry, who=admin)
@@ -444,28 +493,33 @@ def day_off_call(w, day_off_id):
 
 
 # ----------------------------------------------------------------------------------------------------------------- the debt that comes later: what the next writes do with its line (the named risk)
-def test_a_line_of_a_future_debt_stays_through_the_next_writes_and_stands_when_the_period_begins(world, fixed_today):
-    """The risk of 21.1: the line of a debt that does not exist yet must survive the writes that follow it.  LATER world, the payment 144 000 is cancelled and confirmed (the line 144 000, standing 0 - the account owes nothing today).
-    Then an unrelated write (a payment of 10 000 on 14.11, a payment of 10 000 cancelled on 15.11, a price of the student written that changes nothing of the refund): NO line «долг снят» (nothing was owed to take back), the line is
-    still alive (``confirmed_days`` keeps it).  21.11 the period begins: the debt 144 000 - 10 000 = 134 000 is owed, ... see the next test; here: the line stands on the right sum the day the debt appears."""
+def test_a_line_of_a_future_debt_follows_the_money_that_comes_and_stands_when_the_period_begins(world, fixed_today):
+    """Д-2а П5 (the old test said «no line is taken back by a write that followed»; the final rule: a record ACTS for the least of its sum, the excess of its refund and what the account OWES - the money that comes lowers
+    what is owed, so the part it covers is taken back at once, and never «sleeps»).  LATER world, the payment 144 000 is cancelled and confirmed (the record 144 000, owed 144 000, the debt of today 0).  A payment of 10 000 on
+    14.11 lowers owed to 134 000: ONE line «снято» 10 000 (before 144 000 -> after 134 000); a payment of 5 000 on 15.11: «снято» 5 000; ``confirmed_days`` keeps the record for what is left.  21.11 the period begins: the debt
+    144 000 - 15 000 = 129 000 is owed, the record stands on all of it: the night finds nothing."""
     g, s, m = later_world(world, fixed_today)
     pid = payment_id(world, m, 144_000)
     expect_block(lambda dry=False, confirm=None: void_payment(world, pid, dry=dry, confirm=confirm), 144_000, 0, 144_000, ok=200)
     first = journal(world, "debt_confirmed_after_correction")
     assert len(first) == 1 and first[0].details["total"] == 144_000
     assert ri.confirmed_days(world.db, world.org.id).get(str(m.id)) == [(D(2026, 11, 13), 144_000)]
+    taken = 0
     for day, amount in ((D(2026, 11, 14), 10_000), (D(2026, 11, 15), 5_000)):
         fixed_today(day)
         r = owner(world).post(f"{API}/org/memberships/{m.id}/payments", json={"amount": amount, "paid_on": day.isoformat(), "method": "cash"})
         assert r.status_code == 201, r.text
         assert r.json()["issued"] is None
-        assert journal(world, "debt_confirmed_undone") == [], "a line of a debt that has not come yet was taken back by a write that followed"
-        assert ri.confirmed_days(world.db, world.org.id).get(str(m.id)) == [(D(2026, 11, 13), 144_000)]
+        lines = journal(world, "debt_confirmed_undone")
+        assert (lines[-1].details["debt"], lines[-1].details["before"], lines[-1].details["after"]) == (amount, 144_000 - taken, 144_000 - taken - amount)
+        taken += amount
+        assert sum(u.details["debt"] for u in lines) == taken, "the money that came takes back exactly its part of the record"
+        assert ri.confirmed_days(world.db, world.org.id).get(str(m.id)) == [(D(2026, 11, 13), 144_000 - taken)]
     fixed_today(LATER_DAY)
     world.db.expire_all()
     led = account(world, m.id, LATER_DAY)
     assert led.debt == 129_000          # 267 000 - (300 000 + 10 000 + 5 000 - 177 000 = 138 000) = 129 000
-    assert stands(world, s, g) == (0, 129_000)          # the line stands for what is owed (129 000 of its 144 000): the night finds nothing
+    assert stands(world, s, g) == (0, 129_000)          # the record stands on all of it (129 000 of its 144 000 are alive): the night finds nothing
 
 
 def test_a_future_line_stands_once_and_is_taken_back_once_on_the_right_sum_after_the_payment(world, fixed_today):
@@ -540,27 +594,23 @@ def test_the_term_of_a_future_part_runs_from_the_day_it_became_a_debt(world, fix
     assert due(D(2026, 11, 27)) == ("debt", 0, 144_000, None, 1)
 
 
-def test_advance_ahead_december_paid_then_a_payment_is_cancelled_block_144_000_later_term_from_the_day_it_became_a_debt(world, fixed_today):
-    """AN ADVANCE AHEAD (21.4): LATER world + 800 000 for December paid on 13.11.  The payment 144 000 of 12.11 is cancelled on 13.11: the excess of the refund of 12.11 is 144 000 (the judge of that day does not see the
-    December money); but the books: paid 300 000 + 800 000 - 177 000 = 923 000; November 267 000 (from 21.11), December 800 000 (from 01.12): the debt is 0 on 13.11 and on 21.11 (advance 656 000) and 144 000 on 01.12 (1 067 000 -
-    923 000).  Block 144 000 = 0 now + 144 000 later; on 01.12 the line stands and its term runs from 01.12 (5 days: 06.12), not from 13.11."""
+def test_advance_ahead_december_paid_then_the_cancel_of_the_small_payment_asks_nothing_the_cancel_of_the_big_one_asks_144_000(world, fixed_today):
+    """AN ADVANCE AHEAD (table 5.2, rows 4-5).  LATER world + 800 000 paid 13.11 (free money 0 -> 800 000).  The cancel of the payment 144 000: free 800 000 -> 656 000, owed 0 -> 0: NO window (an advance 656 000 stays).
+    The cancel of the payment 800 000 afterwards: free 656 000 -> -144 000: the window asks 144 000 (the excess of the refund of 12.11), the debt comes 21.11 with the period; the line stands from the day of the decision."""
     g, s, m = later_world(world, fixed_today)
     settings_block(world, pay_due_days=5)
     pay(world, m, 800_000, D(2026, 11, 13))
     pid = payment_id(world, m, 144_000)
-    expect_block(lambda dry=False, confirm=None: void_payment(world, pid, dry=dry, confirm=confirm), 144_000, 0, 144_000, ok=200)
-    assert account(world, m.id, LATER_DAY).debt == 0 and account(world, m.id, D(2026, 11, 30)).debt == 0
-    fixed_today(D(2026, 12, 1))
-    assert account(world, m.id, D(2026, 12, 1)).debt == 144_000 and stands(world, s, g) == (0, 144_000)
-    from src.auth import ledger_service as ls
-
-    def due(day):
-        world.db.expire_all()
-        (entry,) = ls.LedgerLoader(world.db, str(world.org.id), day).run([m.id])
-        d = entry.due
-        return (d.name, d.due_amount, d.debt_amount, d.due_until, d.overdue_days)
-
-    assert due(D(2026, 12, 1))[0] == "due" and due(D(2026, 12, 1))[3] == D(2026, 12, 6), due(D(2026, 12, 1))
+    probe = void_payment(world, pid, dry=True)
+    assert probe.status_code == 200 and probe.json()["issued"] is None, probe.text
+    done = void_payment(world, pid)
+    assert done.status_code == 200 and done.json()["issued"] is None and journal(world) == [], done.text
+    assert account(world, m.id, LATER_DAY).advance == 656_000 and account(world, m.id, LATER_DAY).debt == 0
+    big_id = payment_id(world, m, 800_000)
+    expect_block(lambda dry=False, confirm=None: void_payment(world, big_id, dry=dry, confirm=confirm), 144_000, 0, 144_000, ok=200)
+    assert account(world, m.id, D(2026, 11, 20)).debt == 0 and account(world, m.id, LATER_DAY).debt == 144_000
+    fixed_today(LATER_DAY)
+    assert stands(world, s, g) == (0, 144_000)
 
 
 # ----------------------------------------------------------------------------------------------------------------- the Tashkent day boundary, the role without the right
@@ -575,16 +625,17 @@ def test_the_boundary_of_the_day_of_tashkent(world, fixed_today, day, hhmm, now,
 
 
 def test_a_role_without_the_right_gets_the_refusal_without_a_sum_on_the_later_road(world, fixed_today):
-    """An administrator WITHOUT the right of money cuts the pause 12-20 to 12-15 after the refund 177 000: the excess 177 000 (the period begins 16.11, nothing owed on 13.11 - LATER): the refusal ISSUED_NEEDS_MONEY_RIGHT with
-    the rule in words and NO number, in the window and in the write, nothing written."""
+    """An administrator WITHOUT the right of money cuts the pause 12-20 to 12-15 after the refund 177 000 (the excess 177 000, the debt comes 16.11 - LATER): the road of a pause is the money right's (the route itself,
+    403 «Нет доступа к оплатам»): the window and the write are refused with NO number, nothing written.  (The refusal of ``ISSUED_NEEDS_MONEY_RIGHT`` itself is on the roads open to a role without the right: the return of
+    a lesson, the adding of a student - ``test_lesson_return_role_without_the_right...`` and the tests of Д-2а.)"""
     g, s, m = later_world(world, fixed_today)
     world.db.expire_all()
     pause_id = world.db.query(MembershipPause.id).filter_by(membership_id=m.id, voided_at=None).scalar()
     admin = make_client(world, user=world.admin)
     for dry in (True, False):
         r = admin.patch(f"{API}/org/pauses/{pause_id}", params={"dry_run": "true"} if dry else {}, json={"first_day": "2026-11-12", "last_day": "2026-11-15", "reason": "Болезнь"})
-        assert r.status_code == 409 and code(r) == "ISSUED_NEEDS_MONEY_RIGHT", r.text
-        assert "177" not in json.dumps(r.json(), ensure_ascii=False) and "issued" not in r.json()["detail"], r.text
+        assert r.status_code == 403, r.text
+        assert "177" not in json.dumps(r.json(), ensure_ascii=False), r.text
     assert paused(world, m) == [("2026-11-12", "2026-11-20")]
 
 

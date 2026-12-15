@@ -40,7 +40,7 @@ def stands(world, s, g):
     loader = PaymentService(world.db)._loader(str(world.org.id), recalc=True)
     (entry,) = loader.run([mid])
     lines = ri.confirmed_lines(world.db, world.org.id).get(str(mid), [])
-    acting = sum(part for _line, part in ri.standing(world.db, lines, entry.inp, int(entry.ledger.debt)))
+    acting = sum(part for _line, part in ri.standing(world.db, lines, entry.inp, int(entry.ledger.debt), entry.ledger))
     found = mr.check_issued(world.org.id, mid, entry.inp, entry.ledger, acting)
     return sum(f.details.get("stands", 0) for f in found), int(entry.ledger.debt)
 
