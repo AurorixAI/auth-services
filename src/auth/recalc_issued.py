@@ -18,7 +18,7 @@ Nothing here changes the account itself: the deduction is derived, the debt is w
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
@@ -28,7 +28,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from src.models.auth import Group, GroupAttendance, MembershipTransfer, OrgMoneyAudit, StudentGroup
+from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, StudentGroup
 
 from . import billing_ledger as bl
 from . import business_clock as bc
@@ -254,7 +254,8 @@ def journal_line(db: Session, org_id: Any, actor_id: Any, block: Dict[str, Any],
 
 @dataclass(frozen=True)
 class ConfirmedLine:
-    """One debt the owner confirmed, as the journal of money keeps it: the membership it fell on, the outflow it stands on, the lesson whose deduction went."""
+    """One PART of a debt the owner confirmed, as the journal of money keeps it: the membership it fell on, the outflow it stands on, the lesson whose deduction went.  The KEY of a part (MONEY-ISSUED Д-1.6, П10) is
+    ``(the record, the return, returnOf)``: one record may hold several parts of one outflow (a part that came back after a forgiveness was cancelled keeps the day of its first confirmation)."""
     entry_id: str
     occurred_at: Any
     what: str
@@ -267,6 +268,17 @@ class ConfirmedLine:
     debt: int
     lead: str = "Перерасчёт снят"          # how the statement names the line: the deduction taken away / a correction of the past / a mark of attendance
     since: str = ""          # ALGO-72 Б3-2: the day (ISO) the debt was FIRST confirmed, when this line confirms it AGAIN (the cancellation of a forgiveness): the term of the debt runs from it, not from the day of this line
+    return_of: str = ""      # MONEY-ISSUED Д-1.6: the record whose taken-back part this part is (``""`` = a new confirmation)
+
+    @property
+    def key(self) -> str:
+        """The key of the part: record | return | returnOf (the ``снято`` line of the journal names it)."""
+        return f"{self.entry_id}|{self.outflow_id}|{self.return_of}"
+
+    @property
+    def day(self) -> date:
+        """The business day the term of this part runs from."""
+        return date.fromisoformat(self.since) if self.since else bc.utc_to_business_date(self.occurred_at)
 
 
 LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки"}
@@ -274,7 +286,8 @@ LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "До�
 
 def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> Dict[str, List[ConfirmedLine]]:
     """``{debt membership: [ConfirmedLine, oldest first]}`` of the lines of the journal of money that say «this debt was confirmed / recorded» (``DEBT_LINES``: a deduction taken away, a correction of the past confirmed,
-    a mark that left a debt) - of one membership when ``membership_id`` is given - MINUS what the opposite lines took back (``DEBT_CONFIRMED_UNDONE``: the correction was cancelled).  A line without the id of the
+    a mark that left a debt) - of one membership when ``membership_id`` is given - MINUS what the opposite lines took back (``DEBT_CONFIRMED_UNDONE``: the correction was cancelled).  The opposite line names the PART it took
+    back (``part`` = the ``returnOf`` of the part); an old line without it is shared out among the parts of its record and outflow by seniority (the part that was first confirmed first).  A line without the id of the
     outflow (written before this rule; none on stage or prod) is not read: it does not act."""
     lines = OrgMoneyAudit.action.in_(DEBT_LINES)
     undone = OrgMoneyAudit.action == DEBT_CONFIRMED_UNDONE
@@ -282,27 +295,41 @@ def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None) -> D
         lines = and_(lines, OrgMoneyAudit.details["debts"].contains([{"membershipId": str(membership_id)}]))
         undone = and_(undone, OrgMoneyAudit.details["membershipId"].astext == str(membership_id))
     found = db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == org_id, or_(lines, undone)).order_by(OrgMoneyAudit.occurred_at, OrgMoneyAudit.id).all()          # ONE read: the lines and the lines that took them back
-    taken: Dict[Tuple[str, str, str], int] = {}          # (line, membership, outflow) -> the sum taken back
+    exact: Dict[Tuple[str, str, str, str], int] = {}          # (record, membership, outflow, part) -> the sum taken back from exactly that part
+    loose: Dict[Tuple[str, str, str], int] = {}               # (record, membership, outflow) -> the sum of an old line that does not name the part
     for row in found:
         if row.action != DEBT_CONFIRMED_UNDONE:
             continue
         d = row.details or {}
-        key = (str(d.get("of")), str(d.get("membershipId")), str(d.get("outflowId")))
-        taken[key] = taken.get(key, 0) + int(d.get("debt") or 0)
-    out: Dict[str, List[ConfirmedLine]] = {}
+        base = (str(d.get("of")), str(d.get("membershipId")), str(d.get("outflowId")))
+        if d.get("part") is None:
+            loose[base] = loose.get(base, 0) + int(d.get("debt") or 0)
+        else:
+            exact[(*base, str(d["part"]))] = exact.get((*base, str(d["part"])), 0) + int(d.get("debt") or 0)
+    parts: List[ConfirmedLine] = []
     for row in (r for r in found if r.action != DEBT_CONFIRMED_UNDONE):
         d = row.details or {}
         for st in d.get("students", []):
             if not st.get("outflowId") or (membership_id is not None and st["membershipId"] != str(membership_id)):
                 continue
-            key = (str(row.id), st["membershipId"], st["outflowId"])
-            debt = int(st["debt"])
-            back = min(debt, taken.get(key, 0))
-            taken[key] = taken.get(key, 0) - back
-            if debt - back <= 0:
-                continue
-            out.setdefault(st["membershipId"], []).append(ConfirmedLine(str(row.id), row.occurred_at, d.get("what") or "", d.get("groupId") or "", d.get("lessonId") or "", d.get("lessonDate") or "",
-                                                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], debt - back, LEADS.get(row.action, "Перерасчёт снят"), str(st.get("since") or "")))
+            parts.append(ConfirmedLine(str(row.id), row.occurred_at, d.get("what") or "", d.get("groupId") or "", d.get("lessonId") or "", d.get("lessonDate") or "",
+                                       st["membershipId"], st.get("sourceMembershipId") or st["membershipId"], st["outflowId"], int(st["debt"]), LEADS.get(row.action, "Перерасчёт снят"), str(st.get("since") or ""),
+                                       str(st.get("returnOf") or "")))
+    left: Dict[str, int] = {}
+    for part in parts:
+        mine = exact.get((part.entry_id, part.debt_membership, part.outflow_id, part.return_of), 0)
+        back = min(part.debt, mine)
+        exact[(part.entry_id, part.debt_membership, part.outflow_id, part.return_of)] = mine - back
+        left[part.key] = part.debt - back
+    for part in sorted(parts, key=lambda x: (x.day, x.entry_id)):          # an old line without a part: the part first confirmed is taken back first
+        base = (part.entry_id, part.debt_membership, part.outflow_id)
+        back = min(left[part.key], loose.get(base, 0))
+        loose[base] = loose.get(base, 0) - back
+        left[part.key] -= back
+    out: Dict[str, List[ConfirmedLine]] = {}
+    for part in parts:
+        if left[part.key] > 0:
+            out.setdefault(part.debt_membership, []).append(replace(part, debt=left[part.key]))
     return out
 
 
@@ -313,7 +340,7 @@ def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]
     for mid, lines in confirmed_lines(db, org_id).items():
         for line in lines:
             key = (mid, line.entry_id, line.since)          # ALGO-72 Б3-2: a debt confirmed AGAIN keeps the day of its first confirmation
-            day, total = per_entry.get(key, (date.fromisoformat(line.since) if line.since else bc.utc_to_business_date(line.occurred_at), 0))
+            day, total = per_entry.get(key, (line.day, 0))
             per_entry[key] = (day, total + line.debt)
     out: Dict[str, List[Tuple[date, int]]] = {}
     for (mid, _entry, _since), value in per_entry.items():
@@ -321,31 +348,56 @@ def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]
     return out
 
 
-def _deduction_is_back(db: Session, line: ConfirmedLine) -> bool:
-    """The lesson is cancelled «по вине центра» again (its deduction is back, the debt that was confirmed is not the debt of this state): the confirmation was about the state without it.  A line that is not about a lesson (a correction of the past) has none."""
-    if not line.lesson_id:
-        return False
-    return db.query(GroupAttendance.id).filter(GroupAttendance.group_id == line.group_id, GroupAttendance.lesson_id == line.lesson_id, GroupAttendance.lesson_date == line.lesson_date,
-                                               GroupAttendance.status == "cancelled", GroupAttendance.cancellation_kind == "centre").first() is not None
+@dataclass(frozen=True)
+class StandingItem:
+    """One part of a record for the pure rule of ``standing_parts``: its key, the day its term runs from, its sum, the outflow it stands on (a transfer: ``tr:...`` and whether it is alive)."""
+    key: str
+    day: date
+    debt: int
+    outflow_id: str
+    transfer: bool
+    alive: bool = True
 
 
-def standing(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, debt: int) -> List[Tuple[ConfirmedLine, int]]:
-    """THE rule «a confirmed debt acts» (the night and the statement both ask it): per line of ONE membership (oldest first) the part of its debt that still stands - 0 when the outflow is gone (a refund
-    cancelled, a transfer cancelled), when it no longer stands above «можно вернуть» (the kind came back, a payment came), when the deduction of the lesson is back; a transfer stands while the account it went to
-    owes.  An outflow is never covered above what stands above it, the whole is never above the debt of the account (``debt``)."""
-    over = {x.outflow.id: x.over for x in bl.outflows_over_limit(inp)} if any(not ln.outflow_id.startswith("tr:") for ln in lines) else {}
+def standing_parts(items: Sequence[StandingItem], over: Mapping[str, int], *, owed: int, debt: int, held_from: Optional[date] = None) -> List[Tuple[StandingItem, int]]:
+    """MONEY-ISSUED Д-1.4 (П5), the pure rule «a confirmed debt acts»: per part (oldest first) the least of its sum, the excess of the return it stands on (shared out among the parts of that return in order) and ``owed`` of
+    the account; a transfer: the least of its sum and ``owed`` of the account it went to (0 when the transfer is cancelled).  The part of ``owed`` that has NOT become a debt yet (``owed - debt``, the periods a pause holds) is
+    taken off ONCE for the whole participation, from the NEWEST part, and only from the parts whose day is not before ``held_from`` (a record older than the held period is about an older debt: it stays whole).  The whole
+    never goes above ``debt``."""
+    over = dict(over)
+    caps: List[int] = []
+    for item in items:
+        room = (owed if item.alive else 0) if item.transfer else over.get(item.outflow_id, 0)
+        part = max(0, min(item.debt, room, owed))
+        if not item.transfer:
+            over[item.outflow_id] = over.get(item.outflow_id, 0) - part
+        caps.append(part)
+    future = max(0, owed - debt) if held_from is not None else 0
+    for i in range(len(items) - 1, -1, -1):
+        if future <= 0:
+            break
+        if held_from is not None and items[i].day >= held_from:
+            take = min(caps[i], future)
+            caps[i] -= take
+            future -= take
     left, out = max(0, debt), []
-    for line in lines:
-        part = 0
-        if left > 0 and not _deduction_is_back(db, line):
-            if line.outflow_id.startswith("tr:"):
-                alive = db.query(MembershipTransfer.id).filter(MembershipTransfer.id == UUID(line.outflow_id[3:]), MembershipTransfer.voided_at.is_(None)).first() is not None
-                room = left if alive else 0
-            else:
-                room = over.get(line.outflow_id, 0)
-            part = max(0, min(line.debt, room, left))
-            if not line.outflow_id.startswith("tr:"):
-                over[line.outflow_id] = over.get(line.outflow_id, 0) - part
-            left -= part
-        out.append((line, part))
+    for item, cap in zip(items, caps):
+        part = min(cap, left)
+        left -= part
+        out.append((item, part))
     return out
+
+
+def standing(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInput, debt: int, ledger: Optional[bl.Ledger] = None) -> List[Tuple[ConfirmedLine, int]]:
+    """THE rule «a confirmed debt acts» (the night, the statement, the term and the watcher all ask it; nobody reads the raw sum of a record): per part of ONE membership (oldest first) the part of its debt that still stands
+    (``standing_parts``).  ``ledger`` = the account of ``inp`` (``owed`` and ``held_from`` come from it; run here when the caller has not got it).  The excess of a return is asked of the judge only when a part stands on a refund."""
+    if not lines:
+        return []
+    ledger = ledger or bl.run_ledger(inp)
+    over = {x.outflow.id: x.over for x in bl.outflows_over_limit(inp)} if any(not ln.outflow_id.startswith("tr:") for ln in lines) else {}
+    alive = {}
+    for line in lines:
+        if line.outflow_id.startswith("tr:"):
+            alive[line.outflow_id] = db.query(MembershipTransfer.id).filter(MembershipTransfer.id == UUID(line.outflow_id[3:]), MembershipTransfer.voided_at.is_(None)).first() is not None
+    items = [StandingItem(line.key, line.day, line.debt, line.outflow_id, line.outflow_id.startswith("tr:"), alive.get(line.outflow_id, True)) for line in lines]
+    return [(line, part) for line, (_item, part) in zip(lines, standing_parts(items, over, owed=ledger.owed, debt=debt, held_from=ledger.held_from))]
