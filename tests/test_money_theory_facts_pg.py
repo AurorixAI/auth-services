@@ -22,6 +22,7 @@ from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtur
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
 from tests.test_algo72_b3_pause_refund_chain_pg import code
+from tests.test_dr_schedule_freeze_pg import snap as dr_snap  # noqa: E402  (Д-Р: the snapshot of M4 / M11 without the floor of the pauses that Д-1 removed)
 from tests.test_algo72_b6_issued_rule_pg import cancel_future, centre_recalc, payment_id, restore_lesson, void_payment
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixtures)
 
@@ -174,9 +175,10 @@ def _revise_wed_to_fri(w, client):
     return client.put(f"{API}/org/schedule/lessons/wed/recurrence", json={"effectiveFrom": "2026-11-26", "dayOfWeek": 5, "reason": "Перенос дня"})
 
 
-def test_m4_fact_3b532d9_wed_to_fri_after_a_refund_grows_the_charge_444_to_533_no_gate(world, fixed_today):
-    """М4 (Д, schedule).  444 000 + 800 000 (December) paid 12.11, the refund 800 000 on 13.11 (legal: 1 244 000 - 444 000); 14.11 the TEACHER moves Wed -> Fri from 26.11 (Mon 16 23 30, Wed 18 25, Fri 27 = six real
-    lessons of the stay, the denominator is frozen at 9): charged 800 000 x 6 / 9 = 533 333 -> 533 000 (theory: 444 000 -> 533 000), the debt 89 000 and the excess 89 000 at once, no gate."""
+def test_m4_wed_to_fri_after_a_refund_keeps_the_charge_444_Д_Р(world, fixed_today):
+    """М4 (Д, schedule), rewritten in Д-Р (the fact of 3b532d9: 444 000 -> 533 000, the debt 89 000 and the excess 89 000 at once).  444 000 + 800 000 (December) paid 12.11, the refund 800 000 on 13.11 (legal: 1 244 000 - 444 000);
+    14.11 the TEACHER moves Wed -> Fri from 26.11: the period was agreed on 12.11 with the schedule of that day (Mon 16 23 30, Wed 18 25 = 5 of 9), the real lessons are six (the Friday 27 appeared) but the numerator is the agreed
+    five: 444 000 -> 444 000, no debt, no excess of the judge, at once and on 27.11."""
     g = centre(world, fixed_today)
     s = enrol(world, fixed_today, g)
     m = membership(world, s, g)
@@ -185,16 +187,16 @@ def test_m4_fact_3b532d9_wed_to_fri_after_a_refund_grows_the_charge_444_to_533_n
     fixed_today(D(2026, 11, 13))
     refund(world, m, 800_000, expected=800_000, expect=201)
     fixed_today(D(2026, 11, 14))
-    before = snap(world, m, D(2026, 11, 14))
+    before = dr_snap(world, m, D(2026, 11, 14))
     r = _revise_wed_to_fri(world, make_client(world, user=world.teacher))
-    after4 = snap(world, m, D(2026, 11, 14))
-    assert (before["charged"], after4["charged"], after4["debt"], after4["over"], r.status_code, lines_of(world)) == (444_000, 533_000, 89_000, 89_000, 200, [])          # 444 000 -> 533 000: the same as the theory
-    rec("M4a", before=before, after=snap(world, m, D(2026, 11, 14)), answer=answer(r), text=r.text[:200], journal=lines_of(world), at_27=snap(world, m, D(2026, 11, 27)))
+    after4, at27 = dr_snap(world, m, D(2026, 11, 14)), dr_snap(world, m, D(2026, 11, 27))
+    assert (before["charged"], after4["charged"], after4["debt"], after4["over"], at27["charged"], at27["debt"], at27["over"], r.status_code, lines_of(world)) == (444_000, 444_000, 0, 0, 444_000, 0, 0, 200, [])
+    rec("M4a", before=before, after=after4, answer=answer(r), text=r.text[:200], journal=lines_of(world), at_27=at27)
 
 
-def test_m4_fact_3b532d9_wed_to_fri_student_without_refunds_and_the_full_month_student(world, fixed_today):
-    """М4 (separately).  A student WITHOUT refunds and without the December payment (444 000 paid, entered 12.11): does the 89 000 debt appear at the change Wed -> Fri from 26.11?  And the student who studied the WHOLE month
-    (entered 02.11, 800 000 paid, all 9 lessons + the Friday 27.11 = ten real lessons against the frozen nine)."""
+def test_m4_wed_to_fri_student_without_refunds_and_the_full_month_student_Д_Р(world, fixed_today):
+    """М4 (separately), rewritten in Д-Р.  A student WITHOUT refunds (444 000 paid, entered 12.11): the change Wed -> Fri from 26.11 leaves 444 000 (the fact of 3b532d9: 533 000 and a debt of 89 000 for a student nobody had
+    refunded to).  The student who studied the WHOLE month (entered 02.11, 800 000 paid): 800 000 (the full cell is never above the price, as before)."""
     g = centre(world, fixed_today)
     s = enrol(world, fixed_today, g)
     m = membership(world, s, g)
@@ -203,13 +205,12 @@ def test_m4_fact_3b532d9_wed_to_fri_student_without_refunds_and_the_full_month_s
     m2 = membership(world, s2, g)
     pay(world, m2, 800_000, D(2026, 11, 2))
     fixed_today(D(2026, 11, 14))
-    before, before2 = snap(world, m, D(2026, 11, 14)), snap(world, m2, D(2026, 11, 14))
+    before, before2 = dr_snap(world, m, D(2026, 11, 14)), dr_snap(world, m2, D(2026, 11, 14))
     r = _revise_wed_to_fri(world, make_client(world, user=world.teacher))
-    n2, w2 = snap(world, m, D(2026, 11, 14)), snap(world, m2, D(2026, 11, 14))
-    assert (before["charged"], n2["charged"], n2["debt"], n2["over"]) == (444_000, 533_000, 89_000, 0)          # a student WITHOUT refunds gets the debt 89 000 too (a fact, not a defect of the issued money: the excess is 0)
-    assert (before2["charged"], w2["charged"], w2["debt"]) == (800_000, 800_000, 0)          # the whole-month student: the charge stays 800 000 (the full cell is never above the price)
-    rec("M4b", answer=answer(r), no_refund_before=before, no_refund_after=snap(world, m, D(2026, 11, 14)), no_refund_at_27=snap(world, m, D(2026, 11, 27)),
-        whole_month_before=before2, whole_month_after=snap(world, m2, D(2026, 11, 14)), whole_month_at_27=snap(world, m2, D(2026, 11, 27)))
+    n2, w2 = dr_snap(world, m, D(2026, 11, 14)), dr_snap(world, m2, D(2026, 11, 14))
+    assert (before["charged"], n2["charged"], n2["debt"], n2["over"]) == (444_000, 444_000, 0, 0)
+    assert (before2["charged"], w2["charged"], w2["debt"]) == (800_000, 800_000, 0)
+    rec("M4b", answer=answer(r), no_refund_before=before, no_refund_after=n2, no_refund_at_27=dr_snap(world, m, D(2026, 11, 27)), whole_month_before=before2, whole_month_after=w2, whole_month_at_27=dr_snap(world, m2, D(2026, 11, 27)))
 
 
 # ----------------------------------------------------------------------------------------------------------------- М5
@@ -699,11 +700,12 @@ def _fri_wed(client, g, day="2026-11-25"):
 @pytest.mark.parametrize("who", ["teacher", "admin_no_money"])
 @pytest.mark.parametrize("entry_kind", ["full_month_01_11", "partial_02_11"])
 @pytest.mark.parametrize("variant", ["a_no_refund", "b_refund_89", "c_enter_12_11_refund_89", "d_wed_to_fri_refund_89"])
-def test_m11_fact_3b532d9_end_or_change_of_a_weekly_lesson_that_the_centre_cancelled_with_a_deduction(world, fixed_today, variant, who, entry_kind):
-    """М11.  The deduction for the lessons the centre cancelled is on.  (а) the student learns ALL November (enters 02.11), 800 000 paid; 20.11 the centre cancels Wed 25.11 («по вине центра»): the deduction 89 000, the advance
-    89 000.  Then the weekly lesson of Wednesday is STOPPED from 25.11 (the teacher of the group / an administrator without the money): does the promised deduction go silently (``end_recurring_lesson`` deletes the rows of the cancellation,
-    ``lesson_substitutions.py:2043-2054``)?  (б) the same after the refund 89 000 of 20.11 (a debt 89 000?  a window?  a line of the journal?).  (в) the student who entered 12.11 (444 000: the deduction is 89 000 as well): what is left.
-    (г) CHANGE of the weekday (Wed -> Fri from 25.11) instead of the stop."""
+def test_m11_end_or_change_of_a_weekly_lesson_that_the_centre_cancelled_with_a_deduction_is_refused_Д_Р(world, fixed_today, variant, who, entry_kind):
+    """М11, rewritten in Д-Р (the fact of 3b532d9: the stop or the change of the day from 25.11 took the promised deduction of 89 000 silently - the advance went, or the debt / excess of 89 000 appeared, no block, no line).
+    The deduction for the lessons the centre cancelled is on.  (а) the student learns ALL November (enters 02.11), 800 000 paid; 20.11 the centre cancels Wed 25.11 («по вине центра»): the deduction 89 000, the advance 89 000.
+    The weekly lesson of Wednesday is STOPPED from 25.11 (the teacher of the group / an administrator without the money): 409 CENTRE_CANCELLED_AHEAD, nothing changes (the account, the deduction, the journal), the bridge to the exams
+    is not touched; the same from 26.11 passes and the deduction stays 89 000.  (б) the same after the refund 89 000 of 20.11.  (в) the student who entered 12.11 (444 000: the deduction is 89 000 as well).  (г) CHANGE of the
+    weekday (Wed -> Fri) from 25.11 instead of the stop: the same refusal, from 26.11 it passes."""
     g = centre(world, fixed_today)
     centre_recalc(world)
     if variant.startswith("c_") and entry_kind == "partial_02_11":
@@ -716,21 +718,18 @@ def test_m11_fact_3b532d9_end_or_change_of_a_weekly_lesson_that_the_centre_cance
     from tests.payf_helpers import cancel
 
     cancel(world, g, "wed", "2026-11-25", kind="centre")
-    ref = None
     if variant != "a_no_refund":
-        ref = refund(world, m, 89_000, expected=89_000, expect=201)
-    before = snap(world, m, D(2026, 11, 20))
+        refund(world, m, 89_000, expected=89_000, expect=201)
+    before = dr_snap(world, m, D(2026, 11, 20))
     client = make_client(world, user=world.teacher if who == "teacher" else world.admin)
-    r = _fri_wed(client, g) if variant.startswith("d_") else _end_wed(client, g)
-    after, at26 = snap(world, m, D(2026, 11, 20)), snap(world, m, D(2026, 11, 26))
-    rec("M11", entry_kind=entry_kind, variant=variant, who=who, before=before, after=snap(world, m, D(2026, 11, 20)), at_26=snap(world, m, D(2026, 11, 26)), answer=answer(r), text=r.text[:160] if r.status_code >= 400 else None, journal=lines_of(world))
-    if entry_kind == "full_month_01_11" and not variant.startswith("c_"):
-        full = {"a_no_refund": (800_000, 0, 0, 0), "b_refund_89": (800_000, 89_000, 0, 89_000), "d_wed_to_fri_refund_89": (800_000, 89_000, 0, 89_000)}[variant]
-        assert (after["charged"], after["debt"], after["advance"], after["over"]) == full and r.status_code == 200 and lines_of(world) == [] and before["recalc"] == 89_000 and after["recalc"] == 0, (variant, after)
-        return          # FACT (the full month, entry 01.11): the deduction 89 000 DISAPPEARS silently: (а) the advance 89 000 -> 0, (б) the debt 89 000, (г) the debt 89 000; no block, no line
-    want = {"a_no_refund": (711_000, 0, 89_000, 0, 0), "b_refund_89": (711_000, 0, 0, 0, 0), "c_enter_12_11_refund_89": (356_000, 1_000, 0, 1_000, 1_000), "d_wed_to_fri_refund_89": (800_000, 89_000, 0, 89_000, 89_000)}[variant]
-    assert (after["charged"], after["debt"], after["advance"], after["over"], after["over_watch"]) == (want[0], want[1], want[2], want[3], want[4]) and r.status_code == 200 and lines_of(world) == [], (variant, after)          # no block, no line, whoever stops the lesson
-    assert at26 == {**after, "day": "2026-11-26"}
+    call = _fri_wed if variant.startswith("d_") else _end_wed
+    r = call(client, g)
+    after = dr_snap(world, m, D(2026, 11, 20))
+    assert (r.status_code, code(r), after, lines_of(world)) == (409, "CENTRE_CANCELLED_AHEAD", before, []) and before["recalc"] == 89_000, (variant, r.text[:200], before, after)
+    ok = call(client, g, "2026-11-26")
+    after26 = dr_snap(world, m, D(2026, 11, 20))
+    assert ok.status_code == 200 and after26 == before and lines_of(world) == [], (variant, ok.text[:200], after26)          # the deduction stays whole after the change from the day after the cancelled lesson
+    rec("M11", entry_kind=entry_kind, variant=variant, who=who, before=before, refused=answer(r), text=r.text[:160], after_26=after26, journal=lines_of(world))
 
 
 # ----------------------------------------------------------------------------------------------------------------- М12
