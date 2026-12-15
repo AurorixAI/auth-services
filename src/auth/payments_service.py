@@ -2314,6 +2314,9 @@ class PaymentService:
                 "refund_id": str(row.id), "amount": int(row.amount), "method": row.method, "reason": reason, "effective_on": row.effective_on.isoformat(),
                 "debt_before": before.debt, "debt_after": after.debt, "advance_before": before.advance,
                 "advance_after": after.advance}, consequence=consequence, at=moment)
+            from . import issued_check          # lazy: it reads the accounts through this service
+
+            issued_check.retire(self.db, org_id, [row.membership_id], actor_id=actor_id, what="возврат отменён", source={"kind": "refund_void", "refundId": str(row.id)})          # Д-2а 2.4: the excess of this refund is gone - the records that stood on it do not act any more
             self.db.commit()
         except PaymentError:
             self.db.rollback()
@@ -2379,6 +2382,9 @@ class PaymentService:
                     "actor_id": str(actor_id), "student_id": str(link.student_id), "transfer_id": str(link.id), "from_membership_id": str(link.from_membership_id),
                     "to_membership_id": str(link.to_membership_id), "amount": int(carried), "at": link.at.isoformat(),
                     "pay_from": pay_from.isoformat() if pay_from is not None else None}, at=stamps.next())
+        from . import issued_check          # lazy: it reads the accounts through this service
+
+        issued_check.retire(self.db, org_id, [target.id, *[m.id for m in sources]], actor_id=actor_id, what="перевод в другую группу", source={"kind": "transfer", "toMembershipId": str(target.id)})          # Д-2а 2.4: the old stays are closed, the money went on - the records that stood on it do not act any more
         logger.info("transfer recorded to=%s from=%s actor=%s", target.id, [str(m.id) for m in sources], actor_id)
         notes: List[Dict[str, Any]] = []
         if total > 0:

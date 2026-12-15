@@ -23,7 +23,7 @@ import random
 import time
 from datetime import date, timedelta
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -655,7 +655,21 @@ class DaysOffService:
                     why = self._cancel(org_id, actor_id, group, occurrence, reason, day_off_id)
                     step.down = step.down or why == EXAM_DOWN
                 (step.blocked if why else step.cancelled).append(self._item(group, occurrence, why))
+        if step.cancelled or step.converted:
+            self._retire(org_id, actor_id, day_off_id, reason, {group.id for group, _occurrence in found})
         return step
+
+    def _retire(self, org_id: str, actor_id: str, day_off_id: UUID, reason: str, groups: Set[Any]) -> None:
+        """Д-2а 2.4: ONCE after the cycle, in a transaction of its own (every lesson of the cycle committed by itself): the records that stood on money handed out and do not act any more (the cancelled lessons lowered what the
+        accounts owe) are taken back.  A failure is logged with its trace and rolled back - the day off stands as it was committed; the next write of the family retires the same records (``IssuedWatch``)."""
+        from . import issued_check
+
+        try:
+            issued_check.retire(self.db, org_id, groups=list(groups), actor_id=actor_id, what=f"выходной «{reason}»", source={"kind": "day_off", "dayOffId": str(day_off_id)})
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.exception("day off %s: the records of the money handed out were not retired", day_off_id)
 
     def _write_incomplete(self, day_off_id: UUID, value: bool) -> None:
         """One try to write the mark «not applied completely» (a test replaces it to make the database refuse)."""

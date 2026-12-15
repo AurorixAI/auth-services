@@ -23,6 +23,7 @@ from src.models.auth import Group, GroupAudit, Student, StudentGroup, StudentRef
 
 from . import billing_ledger as bl
 from . import business_clock as bc
+from . import issued_check
 from . import leave_effects
 from . import lesson_not_marked
 from . import ledger_service as ls
@@ -378,6 +379,8 @@ class LeaveService:
                 snapshot={"student_id": str(student.id), "membership_id": str(sg.id), "reason": (body.reason if body else None),
                           "settled": [s.model_dump() for s in settled]},
                 created_at=moment))
+            self.db.flush()
+            issued_check.retire(self.db, org_id, [sg.id], actor_id=actor_id, what="ученик убран из группы", source={"kind": "leave", "groupId": str(group.id), "studentId": str(student.id)})          # Д-2а 2.4: the stay is closed - the records that stood on the money handed out do not act any more
             self.db.commit()
         except PaymentError:
             self.db.rollback()

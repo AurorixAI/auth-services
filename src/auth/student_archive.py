@@ -414,6 +414,10 @@ class StudentArchiveService:
                     created_at=now,
                 )
             )
+        from . import issued_check
+
+        self.db.flush()
+        issued_check.retire(self.db, org_id, [m.id for m in memberships], actor_id=actor_id, what="ученик отправлен в архив", source={"kind": "student_archive", "studentId": str(student.id)})          # Д-2а 2.4: the stays are closed - the records that stood on the money handed out do not act any more
         self.db.commit()
         logger.info(
             "student archived student=%s groups=%d invites_cancelled=%d invites_in_progress=%d actor=%s",
@@ -564,6 +568,8 @@ class StudentArchiveService:
                 if isinstance(exc, OperationalError) and is_deadlock(exc):
                     # a lost lock race with another edit of this student: this group only
                     code, message = "busy", CONCURRENT_EDIT_MESSAGE
+                elif getattr(exc, "code", None) == "LEAVE_UNDO_SINGLE_ONLY":          # Д-2а 2.6: archived and restored the same day over money handed out: the single road of the adding is the one that asks
+                    code, message = exc.code, exc.message
                 else:
                     logger.exception(
                         "restore: enrolling student=%s in group=%s failed actor=%s", student.id, group_id, actor_id
