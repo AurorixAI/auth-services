@@ -509,12 +509,12 @@ def test_h_the_openings_of_a_student_of_the_centre_are_not_written_and_the_row_s
     assert pv["counts"]["openings"] == 0 and cm["counts"]["openings"] == 0
 
 
-def test_i_a_row_with_a_payment_or_a_debt_goes_through_the_check_of_the_money_only_for_a_student_that_holds_money_handed_out(w, monkeypatch):
+def test_i_a_row_with_a_payment_or_a_debt_of_a_new_student_builds_no_watch_of_the_money(w, monkeypatch):
     """REL-2 п.6: the opening of the file is written to a NEW student, who holds nothing handed out - the check of the whole group measured nothing and cost a lock of the group and an account of every student of it for
-    every row: no watch at all (the row is written, the count of openings is 1).  A student that DOES hold money handed out (made so here: the question of the money is answered «yes») goes through the same check as the
-    adding by hand - with HIS participations as the scope and the group as a lock only - and the refusal of the check is the refusal of THIS row (the other row is written)."""
+    every row: no watch at all (the row is written, the count of openings is 1).  REL-4 п.5: the old second half of this test (a student that holds money handed out goes through the check, its refusal is the refusal of the row)
+    is gone with the branch it tested - the remainder of the file is written into a NEW participation, which the watch cannot see (it measures the participations that were there before the action), so the branch never refused;
+    what holds the rule now: ``test_rel4_import_opening_pg`` (a student with a refund, a debt of 300 000 into a new participation, no right on the money: written, no watch built)."""
     from src.auth import issued_check
-    from src.auth.ops_rules import OpsError
 
     seen = []
     real_around = issued_check.IssuedWatch.around
@@ -527,22 +527,6 @@ def test_i_a_row_with_a_payment_or_a_debt_goes_through_the_check_of_the_money_on
     rows = [["Платный", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31)], ["Простой", "Ученик", 7, None, "7-Б"]]
     pv, cm, _ = both_q(w, book([], rows), who="owner")
     assert seen == [] and cm["counts"]["openings"] == 1 and cm["counts"]["students_enrolled"] == 2          # the new student with an opening: no watch
-
-    real_holds = issued_check.holds_of_students
-    monkeypatch.setattr(issued_check, "holds_of_students", lambda db, org_id, ids, **k: {i: ("refund", None) for i in ids})          # the question of the money: «yes, he holds money handed out»
-    rows = [["Платный2", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31)], ["Простой2", "Ученик", 7, None, "7-Б"]]
-    both_q(w, book([], rows), who="owner")
-    assert seen == [[str(w.G2.id)]]          # the same check as by hand: the group is locked (``lock_groups``), the scope is the student's own
-
-    def refuse(self):
-        raise OpsError(409, "ISSUED_DEBTS_REQUIRED", "Изменение создаёт долг у ученика. Проверьте список и подтвердите его")
-
-    monkeypatch.setattr(issued_check.IssuedWatch, "settle", refuse)
-    rows = [["Отказной", "Ученик", 7, None, "7-Б", None, date(2026, 10, 31)], ["Другой", "Ученик", 7, None, "7-Б"]]
-    out = send(w, "commit", book([], rows), None, "owner").json()
-    assert out["ok"] is True and pairs(out["skipped"]) == [(2, "ROW_REFUSED")] and out["skipped"][0]["reason"].startswith("Изменение создаёт долг у ученика") and out["counts"]["students_enrolled"] == 1
-    assert people(w, "Отказной") == [] and len(people(w, "Другой")) == 1
-    monkeypatch.setattr(issued_check, "holds_of_students", real_holds)
 
 
 def test_j_a_person_in_two_groups_keeps_the_class_of_the_first_row_says_so_and_each_row_has_its_own_opening(w):

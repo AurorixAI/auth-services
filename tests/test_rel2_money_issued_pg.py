@@ -101,7 +101,7 @@ def _file_of_300_with_openings():
     return book([[f"Г-{g + 1}", 7, None, 40] for g in range(10)], rows)
 
 
-WRITE_STATEMENTS = 19_307          # the statements of the write of the file of 300 (the whole write: the students, the groups, the openings): measured 20 787 BEFORE the fix, 19 307 after (-1 480)
+WRITE_STATEMENTS = 19_007          # the statements of the write of the file of 300 (the whole write: the students, the groups, the openings): measured 20 787 BEFORE REL-2 п.6, 19 307 after it (-1 480), 19 007 after REL-4 п.5 (-300: the one read of the money of the student that every row with an opening made, now gone with the branch of the watch)
 WRITE_LOCKS = 1_800          # ... of them with a lock (``FOR UPDATE`` / ``KEY SHARE``): 2 400 BEFORE (the group and its memberships of every row), 1 800 after (6 a row: the student, the group, the roster ... of the write itself)
 
 

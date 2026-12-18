@@ -13,7 +13,7 @@ role as a teacher, no audit, status "new").  This module plans and writes the sa
 * refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``, ``DUPLICATE_IN_FILE``, ``SECOND_GROUP_DECLINED``
   (information: ``ALREADY_IN_GROUP``); a rule that says no is ``ROW_REFUSED``; every skipped row carries a ``kind`` and a short ``reason`` for the screen;
 * one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key_strict``) and ONE rule of likeness (``name_keys.similarity``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
-* a row with a payment or a debt of the file goes through the check of the money handed out (``issued_check.IssuedWatch``), as the same adding by hand does;
+* a row with a payment or a debt of the file writes it into the NEW participation of the row, which holds no money handed out: no check of the money (``IssuedWatch``) is built for it (REL-4 п.5);
 * one import per centre at a time (advisory lock): a parallel one gets 409 ``IMPORT_IN_PROGRESS``.
 """
 from __future__ import annotations
@@ -612,31 +612,13 @@ def _where(names: List[str]) -> str:
     return ("группе " if len(names) == 1 else "группах ") + qt.quoted_groups(names)
 
 
-# REL-3 п.3 (the ``ISSUED_*`` codes and the watch of ``_add_to_group`` are KEPT, on purpose): an opening is written only to a student the file itself made (``item["existing"] is None``: the new one, or the one the first row of the same
-# person made a moment ago) - an import writes no refund and no transfer, so in the normal run such a student holds nothing handed out and the watch is not built (``test_i...`` of ``test_import_matches_pg``: no watch at all).  What cannot be
-# PROVED away is a person of the centre who pays out / moves the money of that student BETWEEN two rows of one file (each row commits alone) - the row is then judged by the same check as the adding by hand, and its refusal is
-# the refusal of THIS row.  Cutting the branch would let an import move a debt over money already handed out unseen; the cost of keeping it is one statement per row with an opening.
-ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER", "ISSUED_NEEDS_MONEY_RIGHT", "ISSUED_DEBTS_REQUIRED", "ISSUED_DEBTS_CHANGED")
+ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER")
 
 
-def _add_to_group(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, group_id: UUID, student_id: Any, mode: str, opening: Any, money_right: bool) -> None:
-    """The enrolment of a row.  A row with PAYMENT OR DEBT of the file is a correction of the past like the same adding by hand: it goes through ``IssuedWatch`` (``router.add_student_to_group``), and a
-    refusal of the check (a debt over money already handed out that nobody confirmed, no right) is the refusal of THIS row."""
-    def add() -> Any:
-        return svc.add_student_to_group(str(org_id), str(group_id), str(student_id), mode=mode, actor_id=str(creator_id), opening_balance=opening, opening_source="import", money_right=False)
-
-    if opening is None:
-        add()
-        return
-    from . import issued_check
-
-    if not issued_check.holds_of_students(db, org_id, [student_id]):          # REL-2 п.6: an opening is written to a NEW student (an existing one gets none): nothing of his is handed out, so there is nothing to measure - no lock of the group, no account of its students, and no «снято» of another student under the words of this row
-        add()
-        return
-    mine = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.student_id == student_id).all()]          # (a student that holds money handed out): the watch reads HIS participations only
-    watch = issued_check.IssuedWatch(db, org_id, actor_id=creator_id, money_right=money_right, memberships=mine, lock_groups=[group_id], actor_role=actor_role,
-                                     what="ученик добавлен с остатком на начало", source={"kind": "import", "groupId": str(group_id)})
-    watch.around(add)()
+def _add_to_group(svc, org_id: Any, creator_id: Any, group_id: UUID, student_id: Any, mode: str, opening: Any) -> None:
+    """The enrolment of a row.  The opening of the file (a payment or a debt) is written to the NEW participation, which holds no money handed out; the watch of the money (``IssuedWatch``) measures only the participations
+    that were there BEFORE the action, so for an import it never blocks - REL-4 п.5: no watch, as the reading of the probe of the checker shows (a refund 50 000, a debt of the opening 300 000 and no right on the money: written)."""
+    svc.add_student_to_group(str(org_id), str(group_id), str(student_id), mode=mode, actor_id=str(creator_id), opening_balance=opening, opening_source="import", money_right=False)
 
 
 def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item: Dict[str, Any], group_id: UUID, state: Dict[str, Any], money_right: bool) -> Tuple[Any, ...]:
@@ -691,7 +673,7 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item
             paid_until, debt_amount, debt_on = item["opening"]
             opening = OpeningIn(paid_until=paid_until, debt_amount=debt_amount, debt_on=debt_on)
         # a transfer is never made by an import (it carries paid days, rule 123): a row of «transfer» only enrols a student who has no group, a second group is ``add``
-        _add_to_group(db, svc, org_id, creator_id, actor_role, group_id, student.id, item["mode"], opening, money_right)
+        _add_to_group(svc, org_id, creator_id, group_id, student.id, item["mode"], opening)
         if item.get("same_note") and not created:      # 16.10 / 20.9: the trace of the answer, in the journal of the card
             student_edit.note(db, org_id, student.id, creator_id, actor_role, SAME_PERSON_ACTION, f"Импорт: признан тем же учеником (строка {item['row']} файла)", row=item["row"])
         if item.get("other_note") and created:
