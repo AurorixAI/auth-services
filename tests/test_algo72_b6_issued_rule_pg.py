@@ -1,7 +1,7 @@
 """ALGO-72 Б-VI (Г20 + Г21): ONE rule of the confirmation of a debt over the money handed out, for every road under the watch (PostgreSQL, the routes of the product, hand-counted numbers - LESSONS 137, 144, 269).
 
 THE RULE (21.1): the block of confirmation takes the whole NET GROWTH of the excess of the money handed out over «можно вернуть» (the sum of the excesses after minus before; an excess that only moves from one refund to
-another is not a growth), NOT the growth of the debt «today».  A debt that appears later is in the block too: the block says how much of it is «сейчас» (``totalNow``, the growth of the debt today) and how much «позже»
+another is not a growth), NOT the growth of the debt «today».  A debt that appears later is in the block too: the block says how much of it is «сейчас» (``now``, the growth of the debt today) and how much «позже»
 (``totalLater``).  No refusal «позже» exists: the confirmed line stands (``recalc_issued.standing``) for as much as the account owes on the day, so a future debt does not stand until the period begins.
 
 World (the common month from the 1st, 800 000 a month, the group meets Mon + Wed 10:00, November 2026: Mon 2 9 16 23 30, Wed 4 11 18 25 = 9 lessons; the student comes Thu 12.11 - no lesson that day):
@@ -41,7 +41,7 @@ D = date
 NB = "\u00a0"
 NEEDS = "ISSUED_DEBTS_REQUIRED"
 LATER_DAY = D(2026, 11, 21)          # the first day of the period of the pause 12-20.11
-SPLIT_SHIPPED = False          # the fields ``totalNow`` / ``totalLater`` / ``debtNow`` / ``debtLater`` of the block: MONEY-ISSUED Д-2б 2.10
+SPLIT_SHIPPED = True          # Д-2б 2.10: the fields ``now`` / ``later`` of the block and of every row (``laterFrom``: the day the rest becomes a debt)
 LINES = ("debt_confirmed_after_correction", "debt_after_attendance_mark", "debt_confirmed_undone", "recalc_removed_with_debt")
 
 
@@ -105,9 +105,9 @@ def expect_block(call, total, now, later, ok, needs=NEEDS):
     assert probe.status_code == 200, probe.text
     block = probe.json()["issued"]
     assert block is not None and block["total"] == total, ("the block of the probe", block)
-    if SPLIT_SHIPPED:          # Д-2а: the sum, the confirmation and the books are the rule of the pack; the words «сейчас / позже» of the block are the pack Д-2б (2.10) - it switches the flag on
-        assert (block["totalNow"], block["totalLater"]) == (now, later), ("the split now / later", block)
-        assert all(r["debtNow"] + r["debtLater"] == r["debt"] for r in block["lines"])
+    if SPLIT_SHIPPED:          # Д-2б 2.10: the sum, the confirmation and the books are the rule of Д-2а; the words «сейчас / позже» of the block are the pack Д-2б
+        assert (block["now"], block["later"]) == (now, later), ("the split now / later", block)
+        assert all(r["now"] + r["later"] == r["debt"] for r in block["lines"])
     refused = call(False)
     assert refused.status_code == 409 and code(refused) == needs and refused.json()["detail"]["issued"]["total"] == total, refused.text
     done = call(False, confirm_of(block))
@@ -269,7 +269,7 @@ def test_opening_batch_later_block_100_000_later(world, fixed_today):
     assert pre.status_code == 200, pre.text
     block = pre.json()["issued"]
     assert block is not None and block["total"] == 100_000, block
-    assert not SPLIT_SHIPPED or (block["totalNow"], block["totalLater"]) == (0, 100_000), block          # Д-2б 2.10
+    assert not SPLIT_SHIPPED or (block["now"], block["later"], block["laterFrom"]) == (0, 100_000, "2026-11-21"), block          # Д-2б 2.10
     body = {"items": items, "reason": "Долг за прошлый курс", "digest": pre.json()["digest"], "idempotency_key": str(uuid.uuid4())}
     r = c.post(f"{API}/org/opening-balances/batch", json=body)
     assert r.status_code == 409 and code(r) == NEEDS, r.text
@@ -299,7 +299,7 @@ def test_opening_batch_two_students_one_block_with_both(world, fixed_today):
     pre = c.post(f"{API}/org/opening-balances/batch/preview", json={"items": items, "reason": "Долг за прошлый курс"})
     block = pre.json()["issued"]
     assert block["students"] == 2 and block["total"] == 200_000 and len(block["lines"]) == 2, block
-    assert not SPLIT_SHIPPED or (block["totalNow"], block["totalLater"]) == (0, 200_000), block          # Д-2б 2.10
+    assert not SPLIT_SHIPPED or (block["now"], block["later"], block["laterFrom"]) == (0, 200_000, "2026-11-21") and all(r["laterFrom"] == "2026-11-21" and r["periodText"] is None for r in block["lines"]), block          # Д-2б 2.10
     assert sorted(d["debt"] for d in block["debts"]) == [100_000, 100_000]
     body = {"items": items, "reason": "Долг за прошлый курс", "digest": pre.json()["digest"], "idempotency_key": str(uuid.uuid4())}
     r = c.post(f"{API}/org/opening-balances/batch", json={**body, "confirmDebts": confirm_of(block)})

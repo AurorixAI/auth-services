@@ -53,7 +53,7 @@ def assert_not_removing_cancelled(svc: Any, group: Group, lesson_id: str, effect
     border = _border(db, group, settings, today)
     lost = [day for day in lost if border is not None and day <= border]
     if lost:
-        raise conflict(CODE, _text(lost))
+        raise conflict(CODE, _text(lost), allowedFrom=(lost[-1] + timedelta(days=1)).isoformat())          # Д-2б 2.10 / S-Y4: the day the screen puts into the field («Поставить 26.11»), the same the words name
 
 
 def _border(db: Any, group: Group, settings: ls.LedgerSettings, today: date) -> Optional[date]:

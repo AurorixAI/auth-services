@@ -68,7 +68,7 @@ def answer(r):
     detail = body.get("detail") if isinstance(body, dict) else None
     issued = (detail.get("issued") if isinstance(detail, dict) else None) or (body.get("issued") if isinstance(body, dict) else None)
     return {"status": r.status_code, "code": code(r) if isinstance(detail, (dict, str)) else None,
-            "block": None if not issued else {"total": issued.get("total"), "now": issued.get("totalNow"), "later": issued.get("totalLater")}}
+            "block": None if not issued else {"total": issued.get("total"), "now": issued.get("now"), "later": issued.get("later")}}
 
 
 def refund_on(w, m, amount, on, *, dry=False, expected=None):

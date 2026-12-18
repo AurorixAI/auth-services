@@ -59,6 +59,7 @@ class MoneyWorld:
     owed: int = 0          # MONEY-ISSUED Д-2а: «ожидаемый долг» of the account of waiting (``Ledger.owed``) - the measure of the growth every watcher reads
     held_from: Optional[date] = field(default=None, compare=False)          # the first day (before the pause) of the earliest period a pause holds back
     ledger: Optional[bl.Ledger] = field(default=None, compare=False, repr=False)          # the account itself (``standing`` needs ``owed`` / ``held_from`` of it)
+    held_on: Optional[date] = field(default=None, compare=False)          # Д-2б 2.10: the first day the earliest held period COUNTS (the day a pause ends): when the part of the debt that is not a debt yet becomes one
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,8 @@ class IssuedLine:
     student_id: str
     outflow: bl.Outflow
     debt: int
+    now: int = 0          # Д-2б 2.10: the part of ``debt`` that is a debt TODAY (the growth of the debt of today is ONE room per participation, shared out among its lines in order)
+    later_from: Optional[date] = None          # the day the rest (``debt - now``) becomes a debt (None: nothing is left, or the account names no day)
 
 
 def centre_worlds(db: Session, org_id: Any, group_id: Any, *, transfers: bool = False) -> Dict[str, MoneyWorld]:
@@ -96,7 +99,7 @@ def worlds_of(db: Session, org_id: Any, membership_ids: Sequence[Any], *, transf
         for entry in loader.run(ids[start:start + 150]):
             m = entry.membership
             out[str(m.id)] = MoneyWorld(str(m.id), str(m.student_id), str(m.group_id), entry.inp, int(entry.ledger.debt), int(entry.ledger.recalculated), tuple(dest.get(m.id, ())),
-                                      int(entry.ledger.owed), entry.ledger.held_from, entry.ledger)
+                                      int(entry.ledger.owed), entry.ledger.held_from, entry.ledger, entry.ledger.held_on)
     return out
 
 
@@ -168,28 +171,65 @@ def issued_title(total: int, students: int) -> str:
     return title + (f" у {students}{NBSP}{'ученика' if students % 10 == 1 and students % 100 != 11 else 'учеников'}" if students > 1 else "")
 
 
+def _ddmm(day: date) -> str:
+    return f"{day.day:02d}.{day.month:02d}"
+
+
+def _sum_words(value: int) -> str:
+    return "0" if not value else f"{num(value)}{NBSP}сум"
+
+
+def split_words(now: int, later: int, day: Optional[date]) -> str:
+    """Д-2б 2.10: «Сейчас — 0, с 21.11, когда кончится пауза, — 144 000 сум» (the rest of the debt is held by a pause that is not over: it becomes a debt the day the held period counts); no day known - «позже»."""
+    when = f"с {_ddmm(day)}, когда кончится пауза" if day is not None else "позже"
+    return f"Сейчас — {_sum_words(now)}, {when}, — {num(later)}{NBSP}сум"
+
+
+def outflow_clause(lines: Sequence[IssuedLine]) -> str:
+    """Д-2б 2.10: why the debt appears, in the words of the money that was handed out: «деньги уже возвращены (возврат 12.11)» / «(возвраты 12.11, 14.11)» / «(перевод 12.11)»."""
+    parts: List[str] = []
+    refunds = sorted({line.outflow.on for line in lines if line.outflow.kind == bl.REFUND})
+    moves = sorted({line.outflow.on for line in lines if line.outflow.kind != bl.REFUND})
+    for word, days in (("возврат", refunds), ("перевод", moves)):
+        if days:
+            parts.append(f"{word if len(days) == 1 else word + 'ы'} {', '.join(_ddmm(d) for d in days)}")
+    verb = "возвращены" if refunds and not moves else "переведены" if moves and not refunds else "возвращены или переведены"
+    return f"деньги уже {verb} ({', '.join(parts)})"
+
+
 def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str, Any]]:
     """The block «Появится долг …» (the money is handed out already) in the words of the server; ``None`` when nothing was handed out.  Rows: student · kind (возврат / перевод в «…») · day · sum · debt;
-    ``debts`` is the list the screen sends back to confirm.  Only for a role that holds the money right (the caller)."""
+    ``debts`` is the list the screen sends back to confirm.  Only for a role that holds the money right (the caller).  Д-2б 2.10: every row says how much of its debt is a debt TODAY (``now``), how much comes
+    later (``later``) and the day it does (``laterFrom``, ISO); the block carries the sums and, when ONE day is common to all the rows that have a later part, ``laterFrom``; the title then says the whole
+    sentence («… Сейчас — 0, с 21.11, когда кончится пауза, — 144 000 сум»); with several days the sentence is in the row of the student (``periodText``)."""
     if not lines:
         return None
     from .money_effects import with_names
 
     memberships = {UUID(m) for line in lines for m in (line.source_membership, line.debt_membership)}
     names = {sg_id: name for sg_id, name in db.query(StudentGroup.id, Group.name).join(Group, Group.id == StudentGroup.group_id).filter(StudentGroup.id.in_(memberships)).all()}
+    total_now = sum(line.now for line in lines)
+    total_later = sum(line.debt - line.now for line in lines)
+    days = {line.later_from for line in lines if line.debt > line.now}
+    common = next(iter(days)) if len(days) == 1 else None          # one day for all (None: no later part, or several days, or a day nobody knows)
     rows = []
     for line in lines:
         to_name = names.get(UUID(line.debt_membership))
+        later = line.debt - line.now
         rows.append({"membershipId": line.debt_membership, "sourceMembershipId": line.source_membership, "outflowId": line.outflow.id, "studentId": line.student_id,
                      "kind": "refund" if line.outflow.kind == bl.REFUND else "transfer", "kindText": KIND_TEXT.get(line.outflow.kind) or f"перевод в «{to_name}»", "date": line.outflow.on.isoformat(),
-                     "amount": line.outflow.amount, "debt": line.debt, "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name,
+                     "amount": line.outflow.amount, "debt": line.debt, "now": line.now, "later": later, "laterFrom": line.later_from.isoformat() if later and line.later_from else None,
+                     "periodText": split_words(line.now, later, line.later_from) if later and (common is None) else None,          # the sentence of the row only when the days differ (one day: it is in the title)
+                     "groupName": names.get(UUID(line.source_membership)), "debtGroupName": to_name,
                      "reasonText": reason_text("refund" if line.outflow.kind == bl.REFUND else "transfer", line.outflow.on, to_name)})
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
     title = issued_title(total, students)
+    if total_later:
+        title += f": {outflow_clause(lines)}" + (f". {split_words(total_now, total_later, common)}" if common is not None else "")
     return {"title": title, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
-            "text": title}
+            "now": total_now, "later": total_later, "laterFrom": common.isoformat() if common is not None else None, "text": title}
 
 
 @dataclass(frozen=True)

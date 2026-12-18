@@ -547,6 +547,7 @@ class Ledger:
     owed: int = field(default=0, repr=False)
     held_from: Optional[date] = field(default=None, repr=False)
     held_to: Optional[date] = field(default=None, repr=False)          # MONEY-ISSUED Д-Р (Р2): the last day of the LATEST period held by a pause (the schedule of the group cannot lose a deduction inside it); ``None`` in the ordinary account
+    held_on: Optional[date] = field(default=None, repr=False)          # MONEY-ISSUED Д-2б 2.10: the first day of the EARLIEST period a pause holds back that counts after it (the day the held debt begins: «с 21.11, когда кончится пауза»); ``None`` in the ordinary account
     open_now: bool = field(default=False, repr=False)                     # PAY-DUE: the stay is open today (a closed participation owes at once: package, transfer)
     _cache: Dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -1858,7 +1859,7 @@ def run_ledger(inp: LedgerInput) -> Ledger:
     if not _is_paused(_merge_pauses(inp.pauses), inp.today):
         return ledger
     waiting = _run(inp, True)          # MONEY-ISSUED Д-1.1: today is a day of a pause: the account of waiting decides ``free`` / ``refundable`` / ``owed`` / ``held_from`` ONLY (every other field is the ordinary account)
-    return replace(ledger, refundable=waiting.refundable, free=waiting.free, owed=waiting.owed, held_from=waiting.held_from, held_to=waiting.held_to)
+    return replace(ledger, refundable=waiting.refundable, free=waiting.free, owed=waiting.owed, held_from=waiting.held_from, held_to=waiting.held_to, held_on=waiting.held_on)
 
 
 def _run(inp: LedgerInput, waiting: bool) -> Ledger:
@@ -2113,6 +2114,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> 
     free = covering - charged          # MONEY-ISSUED Д-1.1: with the sign; in the account of waiting the periods held by a pause are in ``charged``, so «можно вернуть» is the plus and «ожидаемый долг» the minus
     held_from = min((s.nominal_first for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
     held_to = max((s.period_end for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
+    held_on = min((s.days[0] for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
     refundable = max(0, free)          # Р4: an advance is money only (an advance never exceeds the money: ``F_ADVANCE_EXCEEDS_MONEY``)
     if advance > money_net:
         flags.add(F_ADVANCE_EXCEEDS_MONEY)
@@ -2239,7 +2241,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> 
         mode=mode, segments=tuple(segments), allocations=tuple(allocations), net_money=net,
         refunded_from=refunded_from, transferred_from=transferred_from, charged=charged, paid=paid, transferred_in=transferred_in, written_off=written_off,
         written_off_granted=written_off_granted, forgiven_used_by=dict(placed.used_by), refunded=refunded, transferred_out=transferred_out, debt=debt, past_debt=past_debt, current_due=current_due,
-        advance=advance, refundable=refundable, free=free, owed=max(0, -free), held_from=held_from, held_to=held_to, partial_credit=partial_credit, covered_through=through,
+        advance=advance, refundable=refundable, free=free, owed=max(0, -free), held_from=held_from, held_to=held_to, held_on=held_on, partial_credit=partial_credit, covered_through=through,
         covered_days_total=covered_prefix, first_billable=first_billable, unpriced_from=gen.unpriced_from,
         status=status, lessons=lessons_view, statement=tuple(stmt), flags=tuple(sorted(flags)),
         counted=tuple(held_lessons), calendar_windows=tuple(cal_windows), lessons_windows=tuple(les_windows),

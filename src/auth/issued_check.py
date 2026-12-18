@@ -93,6 +93,19 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
             for line, part in ri._allot([shrink], room[dest]):
                 out.append(ri.IssuedLine(mid, dest, before.student_id, line.outflow, part))
                 room[dest] -= part
+    return _split_today(out, was, now)
+
+
+def _split_today(lines: List[ri.IssuedLine], was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld]) -> List[ri.IssuedLine]:
+    """MONEY-ISSUED Д-2б 2.10: «сейчас» and «позже».  The growth of the debt of TODAY is ONE room per participation the debt falls on (not one per line): it is shared out among the lines of the participation in
+    the order they stand (the refunds first, the transfers second); a line's ``now`` is what it got, the rest of its sum comes ``later_from`` the day the earliest held period of that participation counts."""
+    today = {mid: max(0, after.debt - was[mid].debt) for mid, after in now.items() if mid in was}
+    out: List[ri.IssuedLine] = []
+    for line in lines:
+        take = min(line.debt, today.get(line.debt_membership, 0))
+        today[line.debt_membership] = today.get(line.debt_membership, 0) - take
+        after = now.get(line.debt_membership)
+        out.append(replace(line, now=take, later_from=(after.held_on if after is not None else None) if line.debt > take else None))
     return out
 
 

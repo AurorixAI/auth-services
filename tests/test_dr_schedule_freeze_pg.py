@@ -346,7 +346,7 @@ def test_dr_10_a_change_of_the_day_from_a_date_the_centre_cancelled_with_a_deduc
     g, s, m = _r2_world(world, fixed_today)
     r = revise(world, "wed", 5, "2026-11-25", who=who)
     assert _refused(r) == (409, "CENTRE_CANCELLED_AHEAD"), r.text
-    assert "25.11" in r.text and bridge == []
+    assert "25.11" in r.text and bridge == [] and r.json()["detail"]["allowedFrom"] == "2026-11-26"          # Д-2б 2.10: the day the screen puts into the field
     assert snap(world, m, D(2026, 11, 20))["recalc"] == 89_000
     r = revise(world, "wed", 5, "2026-11-26", who=who)
     assert r.status_code == 200, r.text
@@ -358,7 +358,7 @@ def test_dr_11_a_stop_from_a_date_the_centre_cancelled_with_a_deduction_is_refus
     g, s, m = _r2_world(world, fixed_today)
     r = stop(world, "wed", "2026-11-25", g, who=who)
     assert _refused(r) == (409, "CENTRE_CANCELLED_AHEAD"), r.text
-    assert bridge == [] and snap(world, m, D(2026, 11, 20))["recalc"] == 89_000
+    assert bridge == [] and snap(world, m, D(2026, 11, 20))["recalc"] == 89_000 and r.json()["detail"]["allowedFrom"] == "2026-11-26"
     assert stop(world, "wed", "2026-11-26", g, who=who).status_code == 200
     assert snap(world, m, D(2026, 11, 20))["recalc"] == 89_000
 
@@ -410,7 +410,7 @@ def test_dr_15_a_period_held_by_a_pause_refuses_too(world, fixed_today, bridge):
     cancel(world, g, "mon", "2026-12-07", kind="centre")
     r = revise(world, "mon", 2, "2026-11-30")
     assert _refused(r) == (409, "CENTRE_CANCELLED_AHEAD"), r.text
-    assert bridge == []
+    assert bridge == [] and r.json()["detail"]["allowedFrom"] == "2026-12-08"
     assert revise(world, "mon", 2, "2026-12-08").status_code == 200
 
 
@@ -418,6 +418,7 @@ def test_dr_16_the_probe_of_the_effect_gives_the_same_refusal(world, fixed_today
     g, s, m = _r2_world(world, fixed_today)
     r = owner(world).get(f"{API}/org/schedule/lessons/wed/recurrence/end-impact", params={"effective_from": "2026-11-25"})
     assert _refused(r) == (409, "CENTRE_CANCELLED_AHEAD"), r.text
+    assert r.json()["detail"]["allowedFrom"] == "2026-11-26"
 
 
 # -------------------------------------------------------------------------------------------------------------- the property
