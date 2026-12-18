@@ -28,7 +28,7 @@ from .import_review_texts import student_name
 from .import_review_view import ReviewView
 from .import_service import SHEET_STUDENTS
 from .models import Group, Student
-from .name_keys import SPELLING, Readings, extra_words_only, name_key_strict, phone_key, readings
+from .name_keys import SPELLING, Readings, extra_words_only, phone_key, readings
 from .ops_schemas import ImportDecisions, ReviewAnswerIn, ReviewRow, Situation
 
 SAME_PERSON_ACTION = "import_same_student"      # the action of the journal row (30 characters at most)
@@ -53,8 +53,7 @@ class Row:
     item: Dict[str, Any]
     row: int
     full: str
-    rd: Readings      # the readings of the name (IMPORT_NAMES_THEORY §8): ``name_keys.similarity`` is the ONE rule of «written otherwise»
-    strict: str
+    rd: Readings      # the readings of the name (IMPORT_NAMES_THEORY §8): ``name_keys.similarity`` is the ONE rule of «written otherwise»; its ``strict`` is THE strict key of the row
     pk: Optional[str]
     gkey: str
     gname: str
@@ -131,7 +130,7 @@ class Resolver:
         target = self.group_by_key.get(item["key"])
         group = target["group"] if target else self.org_groups.get(item["key"])
         name = group.name if group is not None else item["group_name"].strip()
-        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", rd=readings(item["last"], item["first"]), strict=name_key_strict(item["last"], item["first"]),
+        return Row(item=item, row=item["row"], full=f"{item['last']} {item['first']}", rd=readings(item["last"], item["first"]),
                    pk=phone_key(item["phone"]), gkey=item["key"], gname=name, group=group, target=target)
 
     def inside(self, st: Row) -> List[Student]:
@@ -165,8 +164,8 @@ class Resolver:
         the Latin for the Cyrillic) is a question, never a default."""
         if not self.near(st, s):
             return False
-        sstrict = self.c.sstrict[s.id]
-        return st.strict == sstrict or (st.pk is not None and st.pk == self.c.spk[s.id] and extra_words_only(st.strict, sstrict))
+        sstrict = self.c.srd[s.id].strict
+        return st.rd.strict == sstrict or (st.pk is not None and st.pk == self.c.spk[s.id] and extra_words_only(st.rd.strict, sstrict))
 
     # ------------------------------------------------------------------------------------------------------------------ the mass buttons (theory §5)
     def one_child(self, st: Row, other: Row, pk: Optional[str], level: Optional[int]) -> bool:
@@ -174,7 +173,7 @@ class Resolver:
         and phones that do not contradict each other AND the student (the class by one at most) in ANOTHER group are one child in two groups of the file."""
         if other in st.mates and other.gkey == st.gkey:
             return True
-        return (other.gkey != st.gkey and other.strict == st.strict and other.item["class_level"] == st.item["class_level"] and agree(st.pk, other.pk, None, None)
+        return (other.gkey != st.gkey and other.rd.strict == st.rd.strict and other.item["class_level"] == st.item["class_level"] and agree(st.pk, other.pk, None, None)
                 and agree(other.pk, pk, other.item["class_level"], level))
 
     def bulk_student(self, st: Row) -> Optional[Student]:
@@ -228,7 +227,7 @@ class Resolver:
             def take(r: Row, wanted) -> None:
                 options = [s for s in free if s in compat[r.row] and wanted(s)]
                 if options:
-                    best = min(options, key=lambda s: (r.strict != self.c.sstrict[s.id], self.c.order[s.id]))
+                    best = min(options, key=lambda s: (r.rd.strict != self.c.srd[s.id].strict, self.c.order[s.id]))
                     got[r.row] = best
                     free.remove(best)
 
@@ -492,10 +491,10 @@ class Resolver:
         for s in st.link_students:
             kind, undone = self.c.return_kind(s, st.group)
             cands.append([str(s.id), s.status == "archived", [str(i) for i in self.c.live_ids(s)], self.c.in_group(s, st.group), kind in ("today", "transferred_today"), undone,
-                          self.c.srd[s.id].digest, self.c.sstrict[s.id], self.c.spk[s.id], s.class_level])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
+                          self.c.srd[s.id].digest, self.c.srd[s.id].strict, self.c.spk[s.id], s.class_level])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
         return [st.row, st.rule, str(st.sure.id) if st.sure is not None else None, st.leader.row if st.leader is not None else None, st.hidden, [o["row"].row for o in st.options if "row" in o], cands,
                 str(st.default.id) if st.default is not None else None, str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over,
-                [st.rd.digest, st.strict, st.pk, st.gkey, st.item["class_level"]]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row
+                [st.rd.digest, st.rd.strict, st.pk, st.gkey, st.item["class_level"]]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row
 
     def _finish(self) -> None:
         out, plan = self.out, self.plan

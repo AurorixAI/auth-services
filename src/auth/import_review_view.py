@@ -57,7 +57,7 @@ class ReviewView:
             return rt.HINT_PHONES
         if st.over:      # more rows than students: a changed spelling would not settle the row, the lines of the file would still be too many
             return rt.HINT_ROWS
-        return rt.HINT_SPELLING if st.direct.get(s.id) is not None and st.strict != r.c.sstrict[s.id] else ""
+        return rt.HINT_SPELLING if st.direct.get(s.id) is not None and st.rd.strict != r.c.srd[s.id].strict else ""
 
     def label(self, st: "Row", option: Dict[str, Any], labels: Dict[Any, str]) -> str:
         if "student" in option:
@@ -81,13 +81,13 @@ class ReviewView:
         """The line of a student of the centre in a comparison: where he is, the phone, the class, when he was added (and his name when it is not the row's)."""
         added = f" · {added_on(c)}" if c.created_at else ""
         klass = f" · {c.class_level} класс" if c.class_level else ""
-        name = f"{student_name(c)} · " if self.r.c.sstrict[c.id] != st.strict else ""
+        name = f"{student_name(c)} · " if self.r.c.srd[c.id].strict != st.rd.strict else ""
         return f"{name}{self.where(c)} · {show_phone(c.student_phone)}{klass}{added}"
 
     @staticmethod
     def row_text(r: "Row", st: "Row") -> str:
         klass = f" · {r.item['class_level']} класс" if r.item.get("class_level") else ""
-        name = f"{r.full} · " if r.strict != st.strict else ""
+        name = f"{r.full} · " if r.rd.strict != st.rd.strict else ""
         return f"{name}{rt.gname(r.gname)} · {show_phone(r.item['phone'])}{klass}"
 
     @staticmethod
@@ -151,7 +151,7 @@ class ReviewView:
             return "already_here", ""
         if not st.link_students:
             return "similar_row", rt.SIT_SIMILAR_ROW
-        if any(s.id in st.direct and self.r.c.sstrict[s.id] == st.strict for s in st.link_students):
+        if any(s.id in st.direct and self.r.c.srd[s.id].strict == st.rd.strict for s in st.link_students):
             return "similar", rt.SIT_SIMILAR
         return "similar_spelling", rt.SIT_SIMILAR_SPELLING
 

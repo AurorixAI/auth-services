@@ -13,7 +13,7 @@ from . import leave_undo
 from src.models.auth import Group, MembershipTransfer, Student, StudentGroup
 
 from .import_review_texts import gname
-from .name_keys import name_key_strict, phone_key, readings, similarity
+from .name_keys import phone_key, readings, similarity
 
 if TYPE_CHECKING:
     from .import_people import Row
@@ -25,7 +25,6 @@ class Centre:
         self.students: List[Student] = db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all()
         self.order = {s.id: i for i, s in enumerate(self.students)}
         self.srd = {s.id: readings(s.last_name, s.first_name) for s in self.students}      # the readings of the names (IMPORT_NAMES_THEORY §8): the ONE degree of likeness is ``name_keys.similarity``
-        self.sstrict = {s.id: name_key_strict(s.last_name, s.first_name) for s in self.students}
         self.spk = {s.id: phone_key(s.student_phone) for s in self.students}
         self.rows_of: Dict[Any, List["Row"]] = defaultdict(list)      # a student -> the rows of the file that are alike to him DIRECTLY (any degree), read by the mass buttons (SPEC 70.1, theory §5)
         self.by_phone: Dict[str, List[Student]] = defaultdict(list)      # 36.8: the students of one phone, for the calm line PHONE_SHARED
@@ -92,12 +91,12 @@ class Centre:
         """Rule 1 and the classes of rule 2: the same STRICT key of the name and the same non-empty phone (a class is ONE person)."""
         classes: Dict[Tuple[str, str], List[Row]] = defaultdict(list)
         for st in rows:
-            if st.pk is not None and st.strict:
-                classes[(st.strict, st.pk)].append(st)
+            if st.pk is not None and st.rd.strict:
+                classes[(st.rd.strict, st.pk)].append(st)
         centre: Dict[Tuple[str, str], List[Student]] = defaultdict(list)      # 43.4: the students of the centre by (strict key, phone), in the order of their cards - one pass, not «classes × students»
         for s in self.students:
-            if self.spk[s.id] is not None and self.sstrict[s.id]:
-                centre[(self.sstrict[s.id], self.spk[s.id])].append(s)
+            if self.spk[s.id] is not None and self.srd[s.id].strict:
+                centre[(self.srd[s.id].strict, self.spk[s.id])].append(s)
         for (strict, pk), members in classes.items():
             same = centre.get((strict, pk), [])
             live = [s for s in same if s.status != "archived"]
