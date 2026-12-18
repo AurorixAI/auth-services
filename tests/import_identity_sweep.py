@@ -671,6 +671,9 @@ class World(Walker):
         new_ids = [k for k in after if k not in before]
         if len(new_ids) != c["students_new"]:
             self.report("а", f"the write says {c['students_new']} new students, the database has {len(new_ids)} new cards", path)
+        new_people = {p for r, p in persons.items() if p is not None and p[0] == "N" and r not in set(skipped_rows)}      # 76.4: the EXPECTATION is the persons of the oracle, not the answer of the server
+        if len(new_ids) != len(new_people):
+            self.report("а", f"the persons of the rows say {len(new_people)} new students ({sorted(new_people)}), the database has {len(new_ids)} new cards", path)
         self.check_defaults(pv, decisions["answers"], self.facts0, "б", path)
         self.who(decisions, pv, cm, persons, before, after, new_ids, path)
         self.seats_and_money(cm, persons, after, new_ids, path)
@@ -722,6 +725,10 @@ class World(Walker):
                         self.report("б", f"row {r}: an archived student was put in a group", path)
             elif r not in skipped:
                 new_groups[person].add(group)
+        want_sets = sorted(tuple(sorted(groups)) for groups in new_groups.values())      # 76.4: the groups of the new cards = the groups of the new persons (no class needed: it holds in the scenarios of ONE class too)
+        got_sets = sorted(tuple(sorted(after[k][2])) for k in new_ids)
+        if want_sets != got_sets:
+            self.report("ж", f"the groups of the new cards {got_sets} are not the groups of the new persons {want_sets}", path)
         for person, groups in new_groups.items():      # a new person: ONE card of all his enrolled groups, made by his first enrolled row
             rows_of = [i + 2 for i in range(n) if persons.get(i + 2) == person and i + 2 not in skipped]
             card = card_of.get(min(rows_of) - 1)
