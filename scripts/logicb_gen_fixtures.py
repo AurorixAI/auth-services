@@ -326,7 +326,7 @@ put("c3_preview_ok.json", "ImportPreviewResponseB", {
     "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
 })
 ANSWERED_ROW = {**C3_ROW, "chosen": "student:STUDENT_ID", "chosen_by": "answer", "required": False, "summary": "Иванов Иван · строка 6 — это он", "result": "Не добавляем — нет мест (лимит 2, занято 2)"}      # the answer of the test: «Это он»; 6-Д has two seats and the two rows above took them: the row is skipped, nobody asks the consent for a group that cannot take him
-ANSWERED_SITUATION = {**C3_SITUATION, "actions": [{**C3_SITUATION["actions"][0], "answers": {"6": {"who": "student:STUDENT_ID", "second_group": None}}}, C3_SITUATION["actions"][1]]}
+ANSWERED_SITUATION = {**C3_SITUATION, "actions": []}      # theory §5 (г): a row the person has answered is carried by no button
 put("c3_commit_ok.json", "ImportCommitResponseB", {
     "ok": True, "counts": base_counts, "issues": [BARE_GROUP_LINE], "credentials": [], "skipped": sorted(SKIPS + [FULL_6], key=lambda item: item["row"]),
     "created_groups": [{"id": uid("group-6D"), "name": "6-Д"}], "plan_token": "PLAN_TOKEN", "review": [ANSWERED_ROW], "situations": [ANSWERED_SITUATION],
