@@ -349,9 +349,12 @@ def schema_properties(spec, schema, seen=()):
     return names
 
 
-def test_s3_no_response_schema_of_an_auth_route_has_a_token_field():
-    """By the schema of ALL the routes of the auth router (not one route): a ``*token*`` property in an answer would put a credential in the page."""
-    spec = main_v2.app.openapi()
+# REL-2 п.11: the answers of the import carry ``plan_token`` - the fingerprint of the file and of its classification (it ties the answers of the person to the list they were given on; SPEC 43 / 61); it is NOT a key to sign in
+# with and opens nothing.  Exactly these pairs «path + field» are allowed; any other ``*token*`` property of any answer - and ``plan_token`` on any other path - stays red.
+ALLOWED_TOKEN_FIELDS = {("/api/v1/auth/org/import/preview", "plan_token"), ("/api/v1/auth/org/import/commit", "plan_token")}
+
+
+def token_offenders(spec):
     offenders = []
     checked = 0
     for path, methods in spec["paths"].items():
@@ -361,11 +364,34 @@ def test_s3_no_response_schema_of_an_auth_route_has_a_token_field():
             for status, response in (operation.get("responses") or {}).items():
                 for media in (response.get("content") or {}).values():
                     checked += 1
-                    bad = sorted(n for n in schema_properties(spec, media.get("schema")) if "token" in n.lower())
+                    bad = sorted(n for n in schema_properties(spec, media.get("schema")) if "token" in n.lower() and (path, n) not in ALLOWED_TOKEN_FIELDS)
                     if bad:
                         offenders.append((method.upper(), path, status, bad))
+    return checked, offenders
+
+
+def test_s3_no_response_schema_of_an_auth_route_has_a_token_field():
+    """By the schema of ALL the routes of the auth router (not one route): a ``*token*`` property in an answer would put a credential in the page - except the ``plan_token`` of the preview and the write of the import (above)."""
+    checked, offenders = token_offenders(main_v2.app.openapi())
     assert checked > 50
     assert offenders == []
+
+
+def test_s3_the_allowance_of_plan_token_is_exact_another_token_field_or_another_path_is_red():
+    """The substitution: the same schema with an ``access_token`` property added to the answer of the preview of the import, and the ``plan_token`` added to the answer of another route - both are offenders."""
+    import copy
+
+    spec = copy.deepcopy(main_v2.app.openapi())
+    assert token_offenders(spec)[1] == []
+    preview = spec["paths"]["/api/v1/auth/org/import/preview"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]
+    target = spec["components"]["schemas"][preview["$ref"].rsplit("/", 1)[1]] if "$ref" in preview else preview
+    target.setdefault("properties", {})["access_token"] = {"type": "string"}
+    found = token_offenders(spec)[1]
+    assert [(m, p, bad) for m, p, _status, bad in found] == [("POST", "/api/v1/auth/org/import/preview", ["access_token"])], found
+    del target["properties"]["access_token"]
+    other = next(path for path in spec["paths"] if path.startswith("/api/v1/auth") and path not in {p for p, _ in ALLOWED_TOKEN_FIELDS} and "post" in spec["paths"][path] and "200" in spec["paths"][path]["post"].get("responses", {}) and spec["paths"][path]["post"]["responses"]["200"].get("content"))
+    spec["paths"][other]["post"]["responses"]["200"]["content"]["application/json"]["schema"] = {"type": "object", "properties": {"plan_token": {"type": "string"}}}          # an inline answer: no shared schema moves with it
+    assert [(p, bad) for _m, p, _s, bad in token_offenders(spec)[1]] == [(other, ["plan_token"])]
 
 
 @needs_pg
