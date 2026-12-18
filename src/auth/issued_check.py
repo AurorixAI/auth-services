@@ -224,8 +224,9 @@ def retire(db: Session, org_id: Any, memberships: Iterable[Any] = (), *, actor_i
         return 0
     if lock:
         asked = sorted(set(codes(groups)), key=str)
-        holding = {g for (g,) in db.query(StudentGroup.group_id).filter(StudentGroup.id.in_([UUID(m) for m in lines]), StudentGroup.group_id.in_(asked)).distinct().all()}          # REL-2 п.5: only the groups that hold a live record are locked (the others have nothing to wait for)
-        lock_families(db, [g for g in asked if g in holding] or asked)
+        with_record = select(StudentGroup.student_id).where(StudentGroup.id.in_([UUID(m) for m in lines]))
+        holding = {g for (g,) in db.query(StudentGroup.group_id).filter(StudentGroup.student_id.in_(with_record), StudentGroup.group_id.in_(asked)).distinct().all()}          # REL-2 п.5 + REL-4 п.4: the groups where a student WITH A LIVE RECORD has a participation (a record of him may lie in another group: his account is read here too); the others have nothing to wait for.  Never empty when ``lines`` is not: ``ids`` are the participations of the students of ``asked``, every line belongs to one of them
+        lock_families(db, [g for g in asked if g in holding])
         lines = ri.confirmed_lines(db, org_id, memberships=ids)
         if not lines:
             return 0
