@@ -118,9 +118,23 @@ def holders(db: Session, ids: Sequence[Any]) -> List[Any]:
     return [m for m in ids if m in refunded or m in moved]
 
 
-def student_holds_money(db: Session, org_id: Any, student_id: Any) -> bool:
-    """Does any participation of the student hold money handed out (a refund or a transfer out)?  ONE cheap look, no account is run."""
-    return bool(holders(db, student_participations(db, org_id, memberships=[m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.student_id == student_id).all()])))
+def student_holds(db: Session, org_id: Any, student_id: Any, *, undone_into: Sequence[Any] = ()) -> Optional[Tuple[str, Optional[str]]]:
+    """Д-2а 2.6 / Д-2б (the transfer that THIS request cancels is not money handed out): does any participation of the student hold money handed out - ``("refund", None)`` for a live refund, ``("transfer", group name)`` for a live
+    transfer out of one - or ``None``.  ``undone_into``: the participations the request moves the student OUT of (``coming_from`` of ``leave_undo``): a transfer INTO one of them is the very one that the request takes back (a transfer
+    back on the day of the leaving cancels the leaving), so it is not counted.  Cheap: no account is run."""
+    mine = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.student_id == student_id).all()]
+    ids = student_participations(db, org_id, memberships=mine)
+    if not ids:
+        return None
+    if db.query(StudentRefund.id).filter(StudentRefund.membership_id.in_(ids), StudentRefund.voided_at.is_(None)).first() is not None:
+        return "refund", None
+    taken_back = {str(x) for x in undone_into}
+    moved = (db.query(MembershipTransfer.to_membership_id, Group.name).join(StudentGroup, StudentGroup.id == MembershipTransfer.to_membership_id).join(Group, Group.id == StudentGroup.group_id)
+             .filter(MembershipTransfer.from_membership_id.in_(ids), MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at.desc()).all())
+    for to_id, name in moved:
+        if str(to_id) not in taken_back:
+            return "transfer", name
+    return None
 
 
 def student_participations(db: Session, org_id: Any, *, memberships: Sequence[Any] = (), groups: Sequence[Any] = ()) -> List[UUID]:
