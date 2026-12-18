@@ -3,6 +3,7 @@
  "as_of": "2026-11-12",
  "items": [
   {
+   "account": 444000,
    "advance": 444000,
    "class_level": 9,
    "covered_by": "money",
@@ -25,6 +26,10 @@
    "group_name": "5А",
    "is_active": true,
    "is_primary": true,
+   "kept": 267000,
+   "kept_from": "2026-11-23",
+   "kept_lessons": 3,
+   "kept_to": "2026-11-30",
    "last_payment": {
     "allocation": {
      "items": [
@@ -115,7 +120,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 177000,
-   "refundable_text": "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день.",
    "state": "paused",
    "state_sub": null,
    "state_text": "На паузе до 20.11",

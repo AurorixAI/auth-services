@@ -3,6 +3,7 @@
  "as_of": "2026-11-21",
  "items": [
   {
+   "account": 210000,
    "advance": 210000,
    "class_level": 9,
    "covered_by": "money",
@@ -25,6 +26,10 @@
    "group_name": "Личный",
    "is_active": false,
    "is_primary": false,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": {
     "allocation": {
      "items": [
@@ -112,7 +117,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 210000,
-   "refundable_text": null,
    "state": "paid",
    "state_sub": "ушёл 15.11",
    "state_text": "Аванс 210 000 сум",
@@ -128,6 +132,7 @@
    "writeoff_allowed": false
   },
   {
+   "account": 280000,
    "advance": 280000,
    "class_level": 9,
    "covered_by": "money",
@@ -150,6 +155,10 @@
    "group_name": "Личный",
    "is_active": false,
    "is_primary": false,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": {
     "allocation": {
      "items": [
@@ -237,7 +246,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 280000,
-   "refundable_text": null,
    "state": "paid",
    "state_sub": "ушёл 10.11",
    "state_text": "Аванс 280 000 сум",
@@ -253,6 +261,7 @@
    "writeoff_allowed": false
   },
   {
+   "account": 420000,
    "advance": 420000,
    "class_level": 9,
    "covered_by": "money",
@@ -275,6 +284,10 @@
    "group_name": "Личный",
    "is_active": true,
    "is_primary": true,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": {
     "allocation": {
      "items": [
@@ -362,7 +375,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 420000,
-   "refundable_text": null,
    "state": "paid",
    "state_sub": null,
    "state_text": "Оплачено до 31.12",

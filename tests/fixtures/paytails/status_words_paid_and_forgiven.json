@@ -3,6 +3,7 @@
  "as_of": "2026-11-01",
  "items": [
   {
+   "account": 0,
    "advance": 0,
    "class_level": 9,
    "covered_by": "forgiven",
@@ -25,6 +26,10 @@
    "group_name": "Личный",
    "is_active": true,
    "is_primary": true,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": null,
    "left_on": null,
    "lessons_left": null,
@@ -52,7 +57,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 0,
-   "refundable_text": null,
    "state": "paid",
    "state_sub": null,
    "state_text": "Прощено до 30.11",
@@ -68,6 +72,7 @@
    "writeoff_allowed": false
   },
   {
+   "account": 0,
    "advance": 0,
    "class_level": 9,
    "covered_by": "money",
@@ -90,6 +95,10 @@
    "group_name": "Личный",
    "is_active": true,
    "is_primary": true,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": {
     "allocation": {
      "items": [
@@ -165,7 +174,6 @@
    "price_ends_on_leave": false,
    "price_missing": false,
    "refundable": 0,
-   "refundable_text": null,
    "state": "paid",
    "state_sub": null,
    "state_text": "Оплачено до 30.11",

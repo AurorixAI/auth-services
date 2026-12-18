@@ -441,17 +441,6 @@
             "title": "Refundable",
             "type": "integer"
           },
-          "refundable_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refundable Text"
-          },
           "state": {
             "default": "none",
             "enum": [
@@ -589,8 +578,7 @@
           "paid_until",
           "unpaid",
           "advance",
-          "refundable",
-          "refundable_text"
+          "refundable"
         ],
         "title": "BalanceRow",
         "type": "object"
@@ -778,6 +766,11 @@
       },
       "MembershipPaymentRow": {
         "properties": {
+          "account": {
+            "default": 0,
+            "title": "Account",
+            "type": "integer"
+          },
           "advance": {
             "default": 0,
             "title": "Advance",
@@ -984,6 +977,46 @@
             "title": "Is Primary",
             "type": "boolean"
           },
+          "kept": {
+            "default": 0,
+            "title": "Kept",
+            "type": "integer"
+          },
+          "kept_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept From"
+          },
+          "kept_lessons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Lessons"
+          },
+          "kept_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept To"
+          },
           "last_payment": {
             "anyOf": [
               {
@@ -1152,17 +1185,6 @@
             "description": "Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число",
             "title": "Refundable",
             "type": "integer"
-          },
-          "refundable_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refundable Text"
           },
           "state": {
             "default": "none",

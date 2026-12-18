@@ -33,8 +33,7 @@
       "paid_until": "2026-11-01",
       "unpaid": 70000,
       "advance": 0,
-      "refundable": 0,
-      "refundable_text": null
+      "refundable": 0
     }
   ],
   "total": 1,
