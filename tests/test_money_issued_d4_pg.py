@@ -74,9 +74,14 @@ def test_item5_an_import_row_whose_money_was_transferred_says_transfer_not_refun
     sheet.append([left.last_name, left.first_name, left.class_level or 7, left.student_phone, "Третья", None, None, None, None])
     out = BytesIO()
     wb.save(out)
-    r = admin.post(f"{API}/org/import/commit", files={"file": ("import.xlsx", out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    from tests.import_q_helpers import answer_with, send, settle
+
+    decisions, pv = settle(world, out.getvalue(), answer_with("student"), who="owner")          # the contract of the import: the check -> the answer with the key and the token -> the write
+    (promised,) = [x for x in pv["skipped"] if x["code"] == "LEAVE_UNDO_SINGLE_ONLY"]          # REL-2 п.2: the CHECK already says it, in the same words
+    r = send(world, "commit", out.getvalue(), decisions, "owner")
     assert r.status_code == 200, r.text
     (skipped,) = [x for x in r.json()["skipped"] if x["code"] == "LEAVE_UNDO_SINGLE_ONLY"]
+    assert (promised["message"], promised["reason"]) == (skipped["message"], skipped["reason"])
     assert "переводили в группу «Третья»" in skipped["message"] and "возвращали деньги" not in skipped["message"], skipped
     assert "переводили в группу «Третья»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
     world.db.expire_all()

@@ -596,8 +596,11 @@ def test_leave_undo_05_a_file_of_three_rows_one_of_them_a_leaving_of_today_over_
     sheet.append(["Орлова", "Мадина", 7, None, g.name, None, None, None, None])
     out = BytesIO()
     wb.save(out)
-    admin = make_client(world, user=world.admin)
-    r = admin.post(f"{API}/org/import/commit", files={"file": ("import.xlsx", out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    from tests.import_q_helpers import answer_with, send, settle
+
+    decisions, pv = settle(world, out.getvalue(), answer_with("student"))          # the contract of the import: the check -> the answer with the key and the token -> the write
+    assert pv["counts"]["students_enrolled"] == 2 and [x["code"] for x in pv["skipped"]] == ["LEAVE_UNDO_SINGLE_ONLY"], pv["counts"]          # REL-2 п.2: the CHECK says it too
+    r = send(world, "commit", out.getvalue(), decisions)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["counts"]["students_enrolled"] == 2, body["counts"]
