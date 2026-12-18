@@ -77,7 +77,7 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
         if before is None or not after.inp.outflows:
             continue
         stood = acting_before.get(mid, {})
-        grown = [bl.OverLimit(x.outflow, x.over - stood.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.over - stood.get(x.outflow.id, 0) > 0]
+        grown = [bl.OverLimit(x.outflow, x.over - stood.get(x.outflow.id, 0)) for x in bl.outflows_over_limit(after.inp) if x.outflow.kind == bl.REFUND and x.over - stood.get(x.outflow.id, 0) > 0]          # Д-4 п.3: a transfer is judged ONLY by ``transfer_shrinks`` below (П11)
         for line, part in ri._allot(grown, room[mid]):
             out.append(ri.IssuedLine(mid, mid, before.student_id, line.outflow, part))
             room[mid] -= part
