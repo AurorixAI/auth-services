@@ -4219,6 +4219,13 @@
             "type": "array"
           },
           "situation": {
+            "enum": [
+              "already_here",
+              "similar",
+              "similar_spelling",
+              "similar_row",
+              "second_group"
+            ],
             "title": "Situation",
             "type": "string"
           },

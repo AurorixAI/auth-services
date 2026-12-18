@@ -370,6 +370,8 @@ def generate(rng: random.Random, count: int) -> List[Scenario]:
     pairs_of_names = (("Z", "Y"), ("L", "M"), ("G", "M"), ("P", "M"), ("R", "M"), ("Y", "Z"), ("M", "L"), ("M", "G"), ("M", "P"), ("L", "G"), ("Z", "Y"), ("L", "P"))
     fixed += [Scenario([(a, None, "A")], [(b, None, "none")], lv=((5, 4, 6)[i % 3],), flat=True) for i, (a, b) in enumerate(pairs_of_names)]      # S-V6: twelve (one for every part): a row and a card written in another way, the row of the class 5 and the card of the class 5 / 4 / 6: «Это они» takes the row
     fixed += [Scenario([(a, None, "A"), (b, None, "B")], [], flat=True) for a, b in pairs_of_names]      # S-V6: twelve (one for every part): the same child written in two ways in two groups of the file, the same class: «Это одни и те же»
+    fixed += [Scenario([("M", "P", "A"), ("G", None, "A")], [("M", "P", "none")], lv=(1,)),      # S-V6: a row CONFIRMED by the phone and a row written otherwise in one group: the button never puts the second on the card of the first (theory §5 (в))
+              Scenario([("G", None, "A")], [("M", None, "none"), ("M", None, "arch")], lv=(5, 5), flat=True)]      # S-V6: the row is alike to a live card AND to an archived one: no button (theory §5 (в))
     for sc in fixed:
         seen.add(sc.sig())
         out.append(sc)
@@ -1261,6 +1263,9 @@ class World(Walker):
             nm, ph, _g = rows[r]
             if person[0] == "S":
                 cname, cphone, _wh = self.sc.centre[person[1]]
+                for j, (on, op, _ow) in enumerate(self.sc.centre):
+                    if j != person[1] and related(nm, ph, on, op):
+                        self.report("г", f"after «{action['label']}» row {r} stands on a card while ANOTHER student of the centre ({NAMES[on][0]} {NAMES[on][1]}{', in the archive' if _ow == 'arch' else ''}) is alike to it: the button needs exactly one", path)
                 if is_guess(nm, cname):
                     self.report("г", f"after «{action['label']}» row {r} stands on a card that it is alike to only by a GUESS ({NAMES[nm][0]} {NAMES[nm][1]} / {NAMES[cname][0]} {NAMES[cname][1]}): a button never takes a guess", path)
                 if ph is not None and cphone is not None and ph != cphone:
@@ -1398,7 +1403,8 @@ class World(Walker):
         free = max(0, (w.G1.max_students or 0) - db.query(StudentGroup).filter(StudentGroup.group_id == w.G1.id, StudentGroup.is_active.is_(True)).count()) if kind == "seat" else 0      # the seats that are REALLY free now (a student of the centre may stand in the group over the limit: one transfer frees none)
         now = self.prev(decisions)      # the preview a screen repeats with the SAME answers, after the change
         folded = [e["row"] for e in pv["review"] if e["group"] == GROUPS[hit] and e["view"] == "compare" and e["chosen"] is None and not e["required"]]      # S-V6: «optional» rows of the changed group that nobody answered (folded, 48.10)
-        if folded and (kind == "lesson" or free > 0):
+        takers = sum(1 for _n, _p, g in sc.rows if g == hit) - len(folded)      # the rows of the group that are NOT folded take a freed seat first (a default, a new student): the folded ones are required only when a seat is left for them
+        if folded and (kind == "lesson" or free > takers):
             self.stats["и_opt_to_req"] += 1
             if not any(e["row"] in folded and (e["required"] or e["chosen"] is not None) for e in now["review"]):
                 self.report("и", f"gone {kind}: rows {folded} of {GROUPS[hit]} were optional without an answer, the place is free now and none of them is required", path)
