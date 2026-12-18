@@ -253,3 +253,29 @@ def test_s4_the_text_of_two_active_groups_with_one_name_names_the_same_one_in_an
     w.db.commit()
     out = post(w, "preview", book([], [["Новиков", "Ильдар", 9, None, "Дубль"]])).json()
     assert [i["message"] for i in out["issues"]] == ["В центре несколько активных групп с названием «Дубль». Переименуйте одну из них или отправьте лишнюю в архив."]
+
+
+# ------------------------------------------------------------------------------------------------------------------ S-V6 73.1: an EQUAL strict key is never «not alike» (theory §3), through the handles of the screen
+FOUR = [("Поляков", "Иван", "Polyakov", "Ivan"), ("Гулямов", "Азиз", "Gulyamov", "Aziz"), ("Саидов", "Нилюфар", "Saidov", "Nilyufar"), ("Любимов", "Анвар", "Lyubimov", "Anvar")]
+
+
+@pytest.mark.parametrize("ru_last,ru_first,la_last,la_first", FOUR)
+def test_s61_the_same_phone_and_a_card_in_another_group_is_the_question_of_the_second_group_not_a_new_student(w, ru_last, ru_first, la_last, la_first):
+    stranger(w, "x", ru_last, ru_first, w.G3, P1)
+    data = book([], [[la_last, la_first, 9, "90 555 44 33", "7-Б"]])
+    pv = preview(w, data)
+    (e,) = pv["review"]
+    assert e["situation"] in ("second_group", "similar", "similar_spelling") and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0, e["situation"]
+    _pv, cm, _d = both_q(w, data, answer_with("student", second="add"))
+    assert len(people(w, ru_last)) == 1 and len(people(w, la_last)) == 0 and cm["counts"]["students_new"] == 0 and live_groups(w, ru_last) == ["7-Б", "8-В"]
+
+
+@pytest.mark.parametrize("ru_last,ru_first,la_last,la_first", FOUR)
+def test_s61_without_a_phone_it_is_a_question_not_a_silent_new_student(w, ru_last, ru_first, la_last, la_first):
+    stranger(w, "x", ru_last, ru_first, None, None)
+    data = book([], [[la_last, la_first, 9, None, "7-Б"]])
+    pv = preview(w, data)
+    (e,) = pv["review"]
+    assert e["situation"] in ("similar", "similar_spelling") and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0
+    _pv, cm, _d = both_q(w, data, answer_with("student"))
+    assert len(people(w, ru_last)) == 1 and cm["counts"]["students_new"] == 0 and live_groups(w, ru_last) == ["7-Б"]

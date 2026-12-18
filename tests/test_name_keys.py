@@ -287,3 +287,82 @@ def test_n11_no_pair_that_was_alike_before_the_rule_stops_being_alike():
 def test_n12_extra_words_with_an_equal_phone_are_a_guess_and_without_a_phone_only_in_the_first_name():
     a, b = ("Каримов", "Азиз"), ("Мирзо Каримов", "Азиз")      # an extra word in the SURNAME cell
     assert nk.similarity(nk.readings(*a), nk.readings(*b)) is None and nk.similarity(nk.readings(*a), nk.readings(*b), True) == nk.GUESS
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# S-V6 73.1: an EQUAL strict key is never «not alike» (theory §3): the property over every word of the tables, written in the Uzbek and in the Russian Latin
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+_UZ_LATIN = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s",
+             "т": "t", "у": "u", "ф": "f", "х": "x", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "'", "ы": "i", "э": "e", "ю": "yu", "я": "ya", "ў": "o'", "ғ": "g'", "қ": "q", "ҳ": "h", "ь": ""}
+_RU_LATIN = {**_UZ_LATIN, "ж": "zh", "х": "kh", "й": "y", "щ": "shch", "ы": "y", "ъ": "", "ў": "u", "ғ": "g", "қ": "k", "ҳ": "kh", "ь": ""}
+EXTRA_WORDS = ("Поляков", "Гулямов", "Нилюфар", "Любимов", "Ильяс", "Лютфуллаев", "Люция", "Юлия", "Аляутдинов", "Зулейха", "Гюзель", "Ляззат", "Мелюзов", "Ляйсан", "Оля")
+
+
+def _latin(word, alphabet):
+    return "".join(alphabet.get(ch, ch) for ch in word.lower()).capitalize()
+
+
+def _table_words():
+    words = set(EXTRA_WORDS)
+    for text in (tables.LEAD_FIRST, tables.LEAD_LAST, tables.OPUS_FIRST, tables.OPUS_LAST):
+        for item in text.split(";"):
+            latin, russian = item.split("=")
+            words.update(w for w in russian.split(",") if " " not in w)
+    return sorted(words)
+
+
+def test_n13_an_equal_strict_key_is_never_not_alike_for_every_word_of_the_tables_in_both_latin_scripts():
+    """«Polyakov» / «Поляков», «Gulyamov» / «Гулямов», «Nilyufar» / «Нилюфар», «Lyubimov» / «Любимов»: the strict key is equal, so the pair is at least a spelling (else a silent double without a phone)."""
+    words = _table_words()
+    assert len(words) > 300
+    checked, lost = 0, []
+    for word in words:
+        for alphabet in (_UZ_LATIN, _RU_LATIN):
+            latin = _latin(word, alphabet)
+            if nk.name_key_strict("", latin) != nk.name_key_strict("", word):
+                continue
+            checked += 1
+            for one, other in (((latin,), (word,)), ((word,), (latin,))):
+                if sim_cells(("", one[0]), ("", other[0])) is None or sim_cells(("Karimov", one[0]), ("Каримов", other[0])) is None:
+                    lost.append(f"{one[0]}/{other[0]}")
+    assert checked > 500 and lost == []
+
+
+@pytest.mark.parametrize("latin,russian", [("Polyakov Ivan", "Поляков Иван"), ("Gulyamov Aziz", "Гулямов Азиз"), ("Karimov Nilyufar", "Каримов Нилюфар"), ("Lyubimov Anvar", "Любимов Анвар")])
+def test_n14_the_four_found_by_opus_are_a_spelling_in_both_directions(latin, russian):
+    assert nk.name_key_strict(*cells(latin)) == nk.name_key_strict(*cells(russian)) and sim(latin, russian) == nk.SPELLING == sim(russian, latin)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# S-V6 73.3: the limit of the variants lives in ONE place (theory §8); 73.1: «ля» / «лю» is an ADDITIONAL reading
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+def test_n15_lya_and_lyu_are_an_additional_reading_not_at_the_end_of_a_word():
+    assert sim("Гулямов Азиз", "Гуломов Азиз") == nk.SPELLING and sim("Gulyamov Aziz", "Гулямов Азиз") == nk.SPELLING
+    assert sim("Нилюфар", "Нилуфар") == nk.SPELLING == sim("Nilyufar", "Нилюфар")
+    assert sim("Karimova Оля", "Karimova Алла") is None and sim("Каримова Оля", "Каримова Алла") is None and sim("Каримов Ильяс", "Karimov Ilyos") == nk.SPELLING
+
+
+@pytest.mark.time_limit(60)
+def test_n16_the_limit_of_the_variants_a_long_cell_is_one_plain_reading_and_no_name_has_over_64_readings():
+    cell = "Muhammad Abdulla Rustam Karim Ali Valiyev Sobir Olimjon"      # eight words
+    long_name = nk.readings("Karimov", cell)
+    assert len(long_name.plain) == 1 and not long_name.guess and not long_name.guess_o and long_name.strict in long_name.buckets
+    five = nk.readings("Olimov Odilov Otabekov", "Oybek Orif")      # five words, six «o» without an apostrophe: three at most, ``guess_o`` stays small
+    assert len(five.plain) <= 64 and len(five.guess_o) <= 7 * 64
+    worst = "Gulyamov " * 4 + "Lyubimov Olyaoloyaolya Olya Oloyo Olyaoloya Lyutfullayevna Loyolyaoloyaoloyaoloyao"
+    assert len(worst) > 90
+    best = min(_timed(lambda i=i: nk.readings(worst + str(i), "")) for i in range(5))      # a fresh cell each time: not the remembered one
+    assert best < 0.05
+
+
+def _timed(call):
+    import time
+    start = time.perf_counter()
+    call()
+    return time.perf_counter() - start
+
+
+def test_n17_three_o_at_most_in_the_whole_name_not_three_in_every_word():
+    latin = ("Yoldoshev", "Otkir Olim")      # four «o» without an apostrophe in three words
+    assert sim_cells(latin, ("Юлдушев", "Уткир Олим")) == nk.GUESS      # the first three are «ў»
+    assert sim_cells(latin, ("Юлдушев", "Уткир Улим")) is None      # the fourth is not guessed

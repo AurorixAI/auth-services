@@ -520,7 +520,7 @@ class Resolver:
     def run(self) -> Resolved:
         self.c.link(self.rows)
         self.c.classes(self.rows)
-        self.c.load_state([s for st in self.rows for s in st.link_students], [st.group.id for st in self.rows if st.group is not None])
+        self.c.load_state([s for st in self.rows for s in (*st.link_students, *([st.sure] if st.sure is not None else []))], [st.group.id for st in self.rows if st.group is not None])
         self._prepare()
         self.descriptors = {st.row: self._descriptor(st) for st in self.rows}
         self.keys = {row: hid(d)[:20] for row, d in self.descriptors.items()}
