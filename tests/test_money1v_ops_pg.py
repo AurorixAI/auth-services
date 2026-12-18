@@ -721,13 +721,29 @@ def _refunded_world(w, fixed_today):
     return m, fifty
 
 
+def _void_with_the_window(w, payment_id, reason="ошиблись суммой"):
+    """Д-2а (П2): the refund of 140 000 stands above what the judge of its day allowed (the world below is written to the table by the test: the paid money of 25.10 was 371 000 against two periods of 500 000 - the judge says 0), so
+    the cancel of the payment 50 000 (the cover 371 000 -> 321 000) grows the expected debt by 50 000 over the unrecognised excess 140 000: the window asks the LESSER of the two = 50 000.  The first request without the list is
+    409 ISSUED_DEBTS_REQUIRED, the payment is alive; the second with the list of the window cancels it (200)."""
+    url = f"{API}/org/payments/{payment_id}/void"
+    first = owner(w).post(url, json={"reason": reason})
+    assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", first.text
+    block = first.json()["detail"]["issued"]
+    assert block["total"] == 50_000, block
+    w.db.expire_all()
+    assert w.db.get(StudentPayment, payment_id).voided_at is None          # the payment is alive
+    done = owner(w).post(url, json={"reason": reason, "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    assert done.status_code == 200, done.text
+    return done
+
+
 def test_r3_d3_cancelling_a_payment_does_not_move_the_refunded_of_the_period(world, fixed_today):
     m, fifty = _refunded_world(world, fixed_today)
     income = lambda: owner(world).get(f"{API}/org/payments/income", params={"from": "2026-10-01", "to": "2026-10-31"}).json()
     before = income()
     assert (before["current"]["received"], before["current"]["refunded"]) == (140_000, 140_000) and before["ok"] is True
     assert [c for c in before["checks"] if c["code"] == "refunded_eq_rows"][0]["left"] == 140_000
-    assert owner(world).post(f"{API}/org/payments/{fifty.id}/void", json={"reason": "ошиблись суммой"}).status_code == 200
+    _void_with_the_window(world, fifty.id)
     after = income()
     cur = after["current"]
     assert (cur["received"], cur["refunded"], cur["net_received"]) == (90_000, 140_000, -50_000)     # the refund did not change; the money of the period lost the cancelled 50 000
@@ -744,7 +760,7 @@ def test_r3_d3_the_summary_names_all_refunds_and_the_part_taken_from_earlier_per
     before = income()
     assert (before["refunded_total"], before["refunded_from_earlier"]) == (140_000, 0)
     assert before["refunded_text"] == f"Всего возвращено за период: 140{NB}000{NB}сум"
-    assert owner(world).post(f"{API}/org/payments/{fifty.id}/void", json={"reason": "ошиблись суммой"}).status_code == 200
+    _void_with_the_window(world, fifty.id)
     after = income()
     row = {p["kind"]: p for p in after["strip"]}["refunded"]
     assert (row["label"], row["amount"]) == ("возвращено из этих денег", 90_000)

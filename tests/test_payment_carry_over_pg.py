@@ -525,7 +525,16 @@ def test_voiding_the_payment_of_the_old_group_takes_the_money_back_from_the_new_
     with clock(monkeypatch, day(-3), 12):
         transfer(two, two.second)
     assert statement(two, two.second)["transferred_in"] > 0
-    assert owner(two).post(f"{API}/org/payments/{p['id']}/void", json={"reason": "ошибка"}).status_code == 200
+    # Д-2а (П2, П11), by hand: the transfer carried 1 806 000 = 3 000 000 - 1 194 000 charged by the old group; the cancel of the payment takes the money back: the old group owes 1 194 000 (no money was handed out there - no window
+    # for it), the NEW group, that the money went to, owes 400 000 (its own charge) - the window says that debt of ANOTHER place: the lesser of the growth of its expected debt (400 000) and the room of the line of the
+    # transfer (400 000).  Only a role with the right of the money cancels it: the first request is 409 with the block, the second (with the list) 200.
+    url = f"{API}/org/payments/{p['id']}/void"
+    first = owner(two).post(url, json={"reason": "ошибка"})
+    assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", first.text
+    block = first.json()["detail"]["issued"]
+    assert block["total"] == 400_000 and [(x["kind"], x["debt"]) for x in block["lines"]] == [("transfer", 400_000)] and block["lines"][0]["debtGroupName"] == "Вторая" and "«Вторая»" in block["lines"][0]["kindText"], block
+    done = owner(two).post(url, json={"reason": "ошибка", "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    assert done.status_code == 200, done.text
     new = statement(two, two.second)
     assert new["transferred_in"] == 0 and new["unpaid"] > 0
     assert new["debt_amount"] + new["due_amount"] == new["unpaid"]      # the unpaid sum is split into the two names with nothing lost
