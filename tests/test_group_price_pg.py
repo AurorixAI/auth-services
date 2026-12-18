@@ -1368,6 +1368,7 @@ def test_cancelling_a_scheduled_group_price_deletes_the_row_and_the_price_return
     assert price_on(world, day(45)).amount == 600_000
     assert group_rows(world) == [(day(-30), 400_000, None), (day(40), 600_000, None)]
     # the same shape as the GET, with the cancellation listed (the row is not in history any more)
+    assert (out.pop("issued"), out.pop("dry_run")) == (None, False)          # Д-2б 2.9: the cancel answers with its own two keys (the block of the money handed out, nothing here; the probe flag); the rest is the shape of GET
     assert out == get_prices(world)
     (gone,) = out["cancelled"]
     assert gone == {"at": gone["at"], "actor_name": "Иван Owner", "amount": 500_000, "valid_from": day(10).isoformat(),
