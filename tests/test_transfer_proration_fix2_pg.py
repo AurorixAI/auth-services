@@ -34,9 +34,8 @@ def test_x3_there_and_back_with_the_mark_b_charges_exactly_one_lesson_of_its_sha
     if marked == "before":
         dry = transfer(w, s, b, a, dry=True)
         window = [x["message"] for x in dry["warnings"] if x["code"] == "transfer_balance_after"]
-        assert dry["issued"]["total"] == 39_000, dry["issued"]          # Д-2а 2.6: the way back (the cancel of the leaving) is under the check of the money handed out: the 39 000 that stand on A are asked
-        confirm = [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in dry["issued"]["debts"]]
-    done = transfer(w, s, b, a, **({"confirmDebts": confirm} if marked == "before" else {}))
+        assert not dry.get("issued"), dry.get("issued")          # Д-4 п.3: transfers are judged only by ``transfer_shrinks``; the 39 000 are the ordinary pay for a lesson, the window names them ("неоплачено останется"), there is nothing to confirm
+    done = transfer(w, s, b, a)
     assert done["leave_undo"] is not None and done["leave_undo"]["undone"] is True
     if marked == "before":
         assert [x["message"] for x in done["warnings"] if x["code"] == "transfer_balance_after"] == window and len(window) == 1
