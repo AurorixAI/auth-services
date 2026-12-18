@@ -152,6 +152,7 @@ class Person:
     student: Any
     group_b: Any
     refused: List[str] = field(default_factory=list)       # what the product refused while the state was built: the cell is a different state then (reported, not hidden)
+    confirmed: List[int] = field(default_factory=list)       # MONEY-ISSUED Д-2б: the sums of the debts the person CONFIRMED when the product asked (409 ``ISSUED_DEBTS_REQUIRED``) at the late pause
     voided: bool = False       # ALGO-72 Б3-3 (б): the pause of a cell «pause taken off» WAS taken off (the cell reached its state; the debt the product asked to confirm was confirmed, as a person does)
 
 
@@ -162,6 +163,19 @@ def void_confirmed(w, pause_id):
     if r.status_code == 409 and r.json().get("detail", {}).get("code") == "ISSUED_DEBTS_REQUIRED":
         block = r.json()["detail"]["issued"]
         r = owner(w).post(f"{API}/org/pauses/{pause_id}/void", json={"reason": "ошибка", "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    return r
+
+
+def make_pause_confirmed(w, s, g, first: date, last: date, hhmm: str, confirmed: List[int]):
+    """A pause the way a person puts it: when the product says it creates a debt over the money handed out (409 ``ISSUED_DEBTS_REQUIRED``), the person reads the list and confirms it
+    (``confirmDebts``: the list the server named); the sum of the window is kept in ``confirmed``.  Any other answer is the answer."""
+    r = make_pause(w, s, g, first, last, hhmm)
+    if r.status_code == 409 and r.json().get("detail", {}).get("code") == "ISSUED_DEBTS_REQUIRED":
+        block = r.json()["detail"]["issued"]
+        confirmed.append(int(block["total"]))
+        body = {"first_day": first.isoformat(), "last_day": last.isoformat(), "reason": "Болезнь", "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]}
+        with clock_at(hhmm):
+            r = owner(w).post(f"{API}/org/memberships/{membership(w, s, g).id}/pauses", json=body)
     return r
 
 
@@ -335,14 +349,20 @@ def build_world(w, fixed_today, cells: Sequence[Cell], *, today: int, regime: st
                 add(w, p.student, group=p.group_b, mode="add", at="10:00")
                 if c.pause != "none":
                     first, last = PAUSE_DAYS[c.pause]
-                    r = make_pause(w, p.student, p.group_b, first, last, "10:30")
-                    if r.status_code != 201:
+                    r = make_pause_confirmed(w, p.student, p.group_b, first, last, "10:30", p.confirmed)
+                    made = r.status_code == 201
+                    if not made:
                         p.refused.append(f"late-pause {r.status_code} {r.text[:100]}")
                     elif c.pause == "voided":
                         r = void_confirmed(w, r.json()["pause"]["id"])
                         p.voided = r.status_code == 200
                         if r.status_code != 200:
                             p.refused.append(f"void {r.status_code} {r.text[:80]}")
+                    if made and not c.a_pause and not c.a2 and c.regime in ("pk", "pk2cm") and c.a_money == "refunded" and c.pause in ("covers", "covers_today", "voided", "cut"):
+                        # hand count (MONEY-ISSUED Д-2б, step 0): the pause of Б over D takes the lesson of D off Б and it falls on А (one day is counted once); А had paid 50 000 and given 50 000 back
+                        # while the lesson stood in Б, so А: free 0 -> -50 000, the judge of 12.11 allows 0 of the 50 000 returned: the window is min(50 000; 50 000) = 50 000, ONE confirmation
+                        assert p.confirmed == [50_000], f"{c.key()}: the pause over D after the refund of А must ask to confirm exactly one debt of 50 000, asked {p.confirmed}"
+                    assert all(x == 50_000 for x in p.confirmed), f"{c.key()}: a confirmed debt other than the hand 50 000: {p.confirmed}"
             elif c.bst == "arch_student":
                 with clock_at("11:00"):
                     r = owner(w).post(f"{API}/org/students/{p.student.id}/archive", json={})
