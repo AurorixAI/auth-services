@@ -127,6 +127,7 @@ _ANY_APOSTROPHE = re.compile("[" + re.escape(_APOSTROPHE) + "]")
 _LYA = re.compile("л[яю](?=\\w)")      # «ля» / «лю» not at the end of a word: an ADDITIONAL reading (Гулямов = Гуломов, Нилюфар = Нилуфар); the word as written stays a reading (Polyakov = Поляков)
 _LYA_TO = {"ля": "ла", "лю": "лу"}
 _LLOH = re.compile("лах$")
+_NOT_O = re.compile("o(?:v|va|vna|vich)$")      # the «o» of the endings -ov / -ova / -ovna / -ovich: a Latin «o» there is never «ў» (it is not counted in the three of guess (а))
 # §4: one sound = one letter, applied in this order to a word that is already Cyrillic (о = а, ы = и, йо = ё = я = е = э, й = и, a double letter = one, -уддин = -иддин ...)
 _FOLDS = tuple((re.compile(p), r) for p, r in (
     ("йу", "ю"), ("йа", "я"), ("йо", "е"), ("йю", "ю"), ("йя", "я"), ("о", "а"), ("ы", "и"), ("я", "е"), ("([аеиуюэ])йе", r"\1е"),
@@ -138,7 +139,7 @@ _SON = {"угли", "агли", "кизи"}      # «ўғли / оғли / қи�
 _PATRONYMIC = re.compile("(авич|евич|авна|евна)$")
 _ENDINGS = ("жан", "бек", "хан")      # -жон / -бек / -хон after the folds (guess б)
 _MIN_STEM = 3
-_MAX_WORDS, _MAX_READINGS = 5, 64      # THE limit of the variants (§8): more than five words (the patronymic taken off) = ONE plain reading and no guesses; a name never has more than 64 readings
+_MAX_WORDS, _MAX_READINGS = 5, 64      # THE limit of the variants (§8), kept in ``_combine`` alone: one choice of the words gives at most 64 readings (over it: only the words as written); more than five words (the patronymic taken off) = ONE plain reading and no guesses
 _CACHE = 20_000      # the words and the names are remembered for a file (3000 people: 0.05 s); the server serves many centres, so the memory is bounded
 
 
@@ -180,13 +181,18 @@ def _fold(word: str, lya: bool = False) -> str:
 def _read(word: str) -> Tuple[str, ...]:
     """The readings of ONE word, the one as written first: with and without a typed apostrophe (§4.9), and a Cyrillic «ля» / «лю» also as «ла» / «лу» (§4.4)."""
     bare = _BARE_O.sub(r"\1", word).replace("ў", "о").replace("Ў", "О")
-    cyrillic = not _LATIN.search(word.lower())
-    return tuple(dict.fromkeys(_fold(text, lya) for text in (word, bare) for lya in ((False, True) if cyrillic and _LYA.search(text.lower()) else (False,))))
+    return tuple(dict.fromkeys(_fold(text, lya) for text in (word, bare) for lya in ((False, True) if _LYA.search(latin_to_cyrillic(text)) else (False,))))
+
+
+def _spots_of(word: str) -> List[int]:
+    """The places of the Latin «o» of a word that may be «ў»: every «o» but the one of the endings -ov / -ova / -ovna / -ovich."""
+    ending = _NOT_O.search(word.lower())
+    return [i for i, ch in enumerate(word) if ch in "oO" and not (ending and i == ending.start())]
 
 
 def _marked(variant: Tuple[str, ...]) -> Set[str]:
     """Guess (а): the readings where a Latin «o» typed without an apostrophe is «ў»; at most three «o» in the WHOLE name, each of them a letter of its own (§4.9)."""
-    spots = [(w, i) for w, word in enumerate(variant) if _LATIN.search(word.lower()) and not _ANY_APOSTROPHE.search(word) for i, ch in enumerate(word) if ch in "oO"][:3]
+    spots = [(w, i) for w, word in enumerate(variant) if _LATIN.search(word.lower()) and not _ANY_APOSTROPHE.search(word) for i in _spots_of(word)][:3]
     out: Set[str] = set()
     for size in range(1, len(spots) + 1):
         for combo in itertools.combinations(spots, size):
@@ -263,9 +269,13 @@ def similarity(a: Readings, b: Readings, same_phone: bool = False) -> Optional[s
     A guess is compared with the plain reading of the other side, never with another guess; «o» = «ў» only against a name written in Cyrillic.  Patronymics on both sides must meet.
     ``same_phone`` (the phones are equal and not empty): names that differ ONLY by extra words are a guess too (20.8: no pair that was a question before the rule stops being one).
     When several rules work at once (a patronymic on one side AND a guess in the name) the pair is as bad as its WORST rule: a spelling never makes a guess a spelling."""
-    if not a.plain or not b.plain or (a.patronymic is not None and b.patronymic is not None and not a.patronymic & b.patronymic):
+    if not a.plain or not b.plain:
         return None
-    if a.strict == b.strict or a.plain & b.plain:      # an EQUAL strict key is a spelling at least (§3): the strict key is the finer rule, the readings may differ (Polyakov / Поляков)
+    if a.strict == b.strict:      # an EQUAL strict key is a spelling at least (§3) and is read FIRST, before the patronymics meet: the same words in another order are one name (Азиз Ахмад угли / Ахмад Азиз угли)
+        return SPELLING
+    if a.patronymic is not None and b.patronymic is not None and not a.patronymic & b.patronymic:
+        return None
+    if a.plain & b.plain:
         return SPELLING
     if (a.guess | (frozenset() if b.latin else a.guess_o)) & b.plain or (b.guess | (frozenset() if a.latin else b.guess_o)) & a.plain:
         return GUESS

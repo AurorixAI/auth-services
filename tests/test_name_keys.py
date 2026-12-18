@@ -1,6 +1,7 @@
 """The keys and the readings of a name and the key of a phone (``src/auth/name_keys.py``; SPEC 16.1-16.2, 18, 20.7, 20.8, 20.12, 70.1; IMPORT_NAMES_THEORY): pure functions, no database.
 The exam entry (``student_identity.normalize_name``) and the STRICT key are NOT changed by the rule of the written-otherwise: their tests stay as they were."""
 import itertools
+import re
 
 import pytest
 
@@ -349,9 +350,11 @@ def test_n16_the_limit_of_the_variants_a_long_cell_is_one_plain_reading_and_no_n
     assert len(long_name.plain) == 1 and not long_name.guess and not long_name.guess_o and long_name.strict in long_name.buckets
     five = nk.readings("Olimov Odilov Otabekov", "Oybek Orif")      # five words, six «o» without an apostrophe: three at most, ``guess_o`` stays small
     assert len(five.plain) <= 64 and len(five.guess_o) <= 7 * 64
-    worst = "Gulyamov " * 4 + "Lyubimov Olyaoloyaolya Olya Oloyo Olyaoloya Lyutfullayevna Loyolyaoloyaoloyaoloyao"
-    assert len(worst) > 90
-    best = min(_timed(lambda i=i: nk.readings(worst + str(i), "")) for i in range(5))      # a fresh cell each time: not the remembered one
+    worst = "Gulyamov Lyubimov Olyaoloyaolya Oloyoolyaolya Loyolyaoloyaoloyao"      # FIVE words (the most that are read), ``ля`` / ``лю`` and «o» in every one of them: the worst case of the readings
+    assert len(worst.split()) == 5 and len(worst) > 60
+    from_cells = nk.readings("Gulyamov Lyubimov", "Olyaoloyaolya Oloyoolyaolya Loyolyaoloyaoloyao")
+    assert from_cells.plain and len(from_cells.plain) <= 64 and len(from_cells.guess_o) <= 7 * 64
+    best = min(_timed(lambda i=i: nk.readings(f"Gulyamov{i} Lyubimov", "Olyaoloyaolya Oloyoolyaolya Loyolyaoloyaoloyao")) for i in range(5))      # a fresh cell each time: not the remembered one
     assert best < 0.05
 
 
@@ -366,3 +369,43 @@ def test_n17_three_o_at_most_in_the_whole_name_not_three_in_every_word():
     latin = ("Yoldoshev", "Otkir Olim")      # four «o» without an apostrophe in three words
     assert sim_cells(latin, ("Юлдушев", "Уткир Олим")) == nk.GUESS      # the first three are «ў»
     assert sim_cells(latin, ("Юлдушев", "Уткир Улим")) is None      # the fourth is not guessed
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# S-V7 76.3: the property «alike by EVERY word => alike as a whole» over the product of the surnames x the first names of ALL the tables
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+def _is_latin(text):
+    return bool(re.search('[a-z]', text.lower()))
+
+
+@pytest.mark.time_limit(300)
+def test_n18_alike_by_every_word_is_alike_as_a_whole_for_every_surname_by_every_first_name_of_the_tables():
+    """A surname written two ways that is alike (the table pairs, ``sim_one_cell``) and a first name written two ways that is alike: the whole name is alike, in the degree of the worse of the two (never ``None``, never better)."""
+    last_pairs = [p for p in table_pairs(tables.LEAD_LAST, tables.OPUS_LAST) if sim_one_cell(*p)]
+    first_pairs = [p for p in table_pairs(tables.LEAD_FIRST, tables.OPUS_FIRST) if sim_one_cell(*p)]
+    assert len(last_pairs) > 280 and len(first_pairs) > 200
+    lost, count = [], 0
+    for (la, lb), (fa, fb) in itertools.product(last_pairs, first_pairs):
+        if _is_latin(la) != _is_latin(fa) or _is_latin(lb) != _is_latin(fb):      # a name is written in ONE script (a Latin surname with a Cyrillic first name is not a name anyone types)
+            continue
+        count += 1
+        whole = sim_cells((la, fa), (lb, fb))
+        if whole is None or (nk.GUESS in (sim_one_cell(la, lb), sim_one_cell(fa, fb)) and whole != nk.GUESS):
+            lost.append(f"{la} {fa} / {lb} {fb}")
+    assert count > 60_000 and lost == [], (len(lost), lost[:8])
+
+
+def test_n19_the_strict_key_is_first_two_names_with_the_patronymic_in_another_place_are_a_spelling():
+    """76.3: an equal strict key is a spelling BEFORE the patronymics are compared (they may stand in another place: «Азиз Ахмад угли» / «Ахмад Азиз угли» - the words of the key are the same)."""
+    assert sim_cells(("Каримов", "Азиз Ахмад угли"), ("Каримов", "Ахмад Азиз угли")) == nk.SPELLING
+    assert nk.similarity(nk.readings("Каримов", "Азиз Ахмад угли"), nk.readings("Каримов", "Ахмад Азиз угли"), True) == nk.SPELLING
+
+
+def test_n20_the_four_of_the_lead_run_on_32a5f2c_are_alike_now():
+    """76.1 / 76.2: «o» of -ov is not counted in the three of guess (а); «ля» / «лю» is a reading of a Latin word too."""
+    assert sim_cells(("Toshpolatov", "Oktam"), ("Ташпулатов", "Уктам")) == nk.GUESS
+    assert sim_cells(("Qochqorov", "Olmas"), ("Кучкаров", "Улмас")) == nk.GUESS
+    assert sim_cells(("Gulyamov", "Aziz"), ("Gulomov", "Aziz")) == nk.SPELLING == sim_cells(("Gulyamov", "Aziz"), ("G'ulomov", "Aziz"))
+    assert sim_cells(("Karimov", "Nilyufar"), ("Karimov", "Nilufar")) == nk.SPELLING
+    assert sim_cells(("Karimova", "Olya"), ("Karimova", "Alla")) is None      # «ля» at the end of a word is not read
+    assert sim_cells(("Sodiqova", "Oysha"), ("Содикова", "Уйша")) == nk.GUESS      # the ending -ova is not a place of «ў»
