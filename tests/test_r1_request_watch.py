@@ -358,3 +358,17 @@ def test_vi4_an_error_before_the_answer_is_still_one_line_at_the_end(clock, capl
     clock.now += 7.0
     request_watch.end(entry)
     assert len([r for r in caplog.records if r.name == WATCH and r.levelno == logging.WARNING]) == 1
+
+
+def test_vi4_the_time_of_a_background_task_counts_from_the_answer_not_from_the_start(clock, caplog):
+    """A request that worked 30 s and answered: a task that began a moment ago is not stuck - the 30 s before the answer are not the task's (the watchdog is silent at once after the answer, writes at 21 s after it)."""
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pid=1"])
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-late-answer"}}, 0.0)
+    clock.now += 30.0
+    request_watch.answer_sent(entry)
+    caplog.clear()
+    assert dog.scan() is False and [r for r in caplog.records if r.levelno == logging.ERROR] == []
+    clock.now += 21.0
+    assert dog.scan() is True
+    request_watch.end(entry)
