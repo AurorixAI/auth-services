@@ -25,8 +25,11 @@ from tests.pay_due_helpers import status_page
 pytestmark = needs_pg
 D = date
 MON_WED = [slot("mon", 1, "2026-10-01"), slot("wed", 3, "2026-10-01")]
-WORDS = "Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком."
-PART_WORDS = "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день."
+
+
+def lines3(row):
+    """MONEY-ISSUED Д-2б 2.12 (instead of the words ``refundable_text``): the three lines of the window «Вернуть деньги» - (the account, the money kept for the period after the pause, what can go back) and the lessons the kept money is for (count, first, last)."""
+    return (row["account"], row["kept"], row["refundable"]), (row["kept_lessons"], row["kept_from"], row["kept_to"])
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +96,8 @@ def test_p15_1_the_pause_of_the_first_day_the_row_the_refund_and_the_next_day(wo
     led = account(world, m.id, D(2026, 11, 12))
     assert (led.charged, led.debt, led.advance, led.refundable) == (0, 0, 444_000, 0)
     row = row_of(world, m)
-    assert (row["advance"], row["refundable"], row["refundable_text"]) == (444_000, 0, WORDS)
+    # by hand: the pause is the day 12.11, the period begins 13.11 and costs 5 lessons (16, 18, 23, 25, 30) = 444 000: free 444 - 444 = 0; kept = 444 000 - 0 = 444 000 for 5 lessons 16.11 - 30.11
+    assert (row["advance"], row["refundable"]) == (444_000, 0) and lines3(row) == ((444_000, 444_000, 0), (5, "2026-11-16", "2026-11-30"))
     # the refund of the whole advance: refused with the number 0, in the probe and in the record; nothing is written
     for dry in (True, False):
         r = refund(world, m, 444_000, dry=dry, expected=0, expect=422)
@@ -114,14 +118,16 @@ def test_p15_3_the_pause_that_takes_lessons_away_177_000_goes_178_000_does_not(w
     pay(world, m, 444_000, D(2026, 11, 12))
     put_pause(world, m, "2026-11-12", "2026-11-20")
     row = row_of(world, m)
-    assert (row["advance"], row["refundable"]) == (444_000, 177_000) and row["refundable_text"] == PART_WORDS       # ALGO-72 Б3-4: part of the advance is the period that is already running: the words name what can go back
+    assert (row["advance"], row["refundable"]) == (444_000, 177_000) 
+    # by hand: the period after the pause 12-20 has 3 lessons (23, 25, 30) = 267 000: free 444 - 267 = 177; kept = 444 - 177 = 267 000 for 3 lessons 23.11 - 30.11 (the three lines: 444 000, 267 000, 177 000 add up)
+    assert lines3(row) == ((444_000, 267_000, 177_000), (3, "2026-11-23", "2026-11-30"))
     over = refund(world, m, 178_000, dry=True, expected=177_000, expect=422).json()["detail"]
     assert over["code"] == "REFUND_EXCEEDS_ADVANCE" and over["refundable"] == 177_000
     ok = refund(world, m, 177_000, expected=177_000, expect=201).json()
     assert ok["advance_before"] == 444_000 and ok["advance_after"] == 267_000
     led = account(world, m.id, D(2026, 11, 12))
     assert (led.charged, led.advance, led.refundable) == (0, 267_000, 0)
-    assert row_of(world, m)["refundable_text"] == WORDS
+    assert lines3(row_of(world, m)) == ((267_000, 267_000, 0), (3, "2026-11-23", "2026-11-30"))          # after the refund 177 000: the account 267 000, all of it kept for the 3 lessons, nothing can go back
     fixed_today(D(2026, 11, 21))
     led = account(world, m.id, D(2026, 11, 21))
     assert (led.charged, led.debt, led.advance) == (267_000, 0, 0)
@@ -159,7 +165,8 @@ def test_p15_4_the_personal_period_the_refund_of_800_000_is_refused(world, fixed
     put_pause(world, m, "2026-11-12", "2026-11-12")
     led = account(world, m.id, D(2026, 11, 12))
     assert (led.charged, led.advance, led.refundable) == (0, 800_000, 0)
-    assert row_of(world, m)["refundable_text"] == WORDS
+    # by hand: the personal period is a whole 800 000 (not counted by lessons): the account 800 000, all kept, no lessons to count: «Останется на период с 13.11»
+    assert lines3(row_of(world, m)) == ((800_000, 800_000, 0), (None, "2026-11-13", None))
     r = refund(world, m, 800_000, expected=0, expect=422)
     assert r.json()["detail"]["refundable"] == 0
     fixed_today(D(2026, 11, 13))

@@ -137,5 +137,5 @@ def test_the_status_row_of_an_advance_where_a_pause_holds_a_running_period_has_t
     answer = get(world, "/org/payments/status", bucket="advance", limit=50)
     (row,) = [x for x in answer["items"] if x["membership_id"] == str(m.id)]
     assert (row["advance"], row["refundable"]) == (444_000, 177_000)
-    assert row["refundable_text"] == "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день."
+    assert (row["account"], row["kept"], row["kept_lessons"], row["kept_from"], row["kept_to"]) == (444_000, 267_000, 3, "2026-11-23", "2026-11-30")          # Д-2б 2.12 instead of the words
     check("advance_row_pause_part_refundable", answer)

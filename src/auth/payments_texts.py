@@ -30,22 +30,15 @@ def money(amount: int) -> str:
     return num(amount) + NBSP + "сум"
 
 
-# ALGO-72 Б2 В2: the words at «Можно вернуть» when there is an advance and nothing of it can be given back: the period is already running (the NOMINAL first day has come), a pause only moved its first billable day
-REFUNDABLE_NOTHING_PAUSE = "Период уже идёт: пауза только сдвинула его первый день, поэтому сейчас вернуть нечего. При уходе ученика из группы аванс возвращается целиком."
-
-
-# ALGO-72 Б3-4: part of the advance is the pay of a period that is already running (a pause only moved its first day), part can go back: (the sum «Можно вернуть» stands in the row above, not repeated in the words)
-REFUNDABLE_PART_PAUSE = "Часть аванса — оплата периода, который уже идёт: пауза только сдвинула его первый день."
-
-
-def refundable_note(advance: int, refundable: int) -> Optional[str]:
-    """ALGO-72 В2 / Б3-4: ``refundable_text`` of a row - the sentence when the advance exists and a pause holds the sum of a running period (``billing_ledger._pause_floor``): none of the advance can go back
-    (``REFUNDABLE_NOTHING_PAUSE``) or only a part of it (``REFUNDABLE_PART_PAUSE``, the sum in the words); otherwise ``None`` (the numbers speak: the advance and what can go back are the same)."""
-    if advance > 0 and refundable <= 0:
-        return REFUNDABLE_NOTHING_PAUSE
-    if 0 < refundable < advance:
-        return REFUNDABLE_PART_PAUSE
-    return None
+def kept_fields(ledger) -> dict:
+    """MONEY-ISSUED Д-2б 2.12: the three lines of the window «Вернуть деньги» on a pause (the numbers of the server, the screen shows them): ``account`` = the advance, ``kept`` = ``account`` - ``refundable`` (the money under the period a pause holds back),
+    ``kept_lessons`` / ``kept_from`` / ``kept_to`` - the lessons after the pause it is for (only when ``kept`` > 0; no lessons to count: ``kept_lessons`` ``None``, ``kept_from`` = the day the period begins)."""
+    kept = max(0, ledger.advance - ledger.refundable)
+    if kept <= 0:
+        return {"account": ledger.advance, "kept": 0, "kept_lessons": None, "kept_from": None, "kept_to": None}
+    if ledger.kept_lessons is None:
+        return {"account": ledger.advance, "kept": kept, "kept_lessons": None, "kept_from": ledger.held_on, "kept_to": None}
+    return {"account": ledger.advance, "kept": kept, "kept_lessons": ledger.kept_lessons, "kept_from": ledger.kept_from, "kept_to": ledger.kept_to}
 
 
 def refunded_total_text(total: int, from_earlier: int) -> str:
