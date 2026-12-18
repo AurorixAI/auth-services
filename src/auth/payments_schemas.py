@@ -628,7 +628,7 @@ class PriceImpact(BaseModel):
     students_following: int  # active students who follow the group price and so get the new one
     students_with_override: int  # active students with an individual price: not touched
     stale_payroll_sheets: Optional[int]  # saved payroll sheets that would turn «данные изменились»; null (ALGO-72 А7): the measure did not happen (the window only; the write answers a number)
-    stale_sheets: List[PriceImpactSheet] = Field(default_factory=list)  # the sheets themselves: the owner only
+    stale_sheets: Optional[List[PriceImpactSheet]] = Field(default_factory=list)  # the sheets themselves: the owner only; null together with ``stale_payroll_sheets`` (Д-3 VI-7, А7: the measure did not happen)
     # LOGIC-A (decision 4): the money effect, computed by the ledger "what if"; null for a caller without access to money.
     money: Optional["PriceImpactMoney"] = None
     # Money-1 B2: present only when this is the FIRST price of the group (the day it really acts from and why).

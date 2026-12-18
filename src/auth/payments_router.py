@@ -294,6 +294,7 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
             out["impact"][key] = preview["impact"][key]
     else:                            # ALGO-72 А7: the pass of the measure fell - «not measured» is not «no sheets»: null in the window (the write keeps the number); the screen says it in words
         out["impact"]["stale_payroll_sheets"] = None
+        out["impact"]["stale_sheets"] = None          # Д-3 VI-7 (А7): «not measured» is null in BOTH fields (an empty list would say «measured, no sheets»)
     watch.refuse_without_right()
     return out, effects, watch.block
 

@@ -151,6 +151,7 @@ class DayOffApplied(BaseModel):
     keptWaiting: List[DayOffLesson] = Field(default_factory=list)     # DAYOFF-1 FIX1 СФ5: a waiting cancellation of a one-off lesson: stayed waiting (the result has no keptCentre / moneyText / payrollText: the preview says them, no screen reads them here - СФ6)
     alreadyCancelled: int = 0
     complete: bool = True                                             # False: the exam-service stopped the loop - ``apply`` finishes it
+    notice: Optional[str] = None                                      # MONEY-ISSUED Д-3 (VI-7, А4): the way out when the mark «not finished» could not be written in three tries («обновите страницу и нажмите «Продолжить»»); ``dayOff.incomplete`` then says what the STEP says
     summary: str = ""                                                 # LESSON-TAILS S2: the sentence of the result, ready («Выходной назначен: отменено уроков 3, …»)
 
 
@@ -613,10 +614,16 @@ class DaysOffService:
         cancelled, blocked, converted, down = step.cancelled, step.blocked, step.converted, step.down
         logger.info("day off applied org=%s id=%s %s..%s cancelled=%d blocked=%d converted=%d", org_id, day_off_id, date_from, date_to, len(cancelled), len(blocked), len(converted))
         row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
+        marked = True
         if bool(row.incomplete) != down:                                  # W1 S10 (Д6): «не завершён» lives on the server, a reloaded panel still shows «Продолжить»
-            self._set_incomplete(day_off_id, down)                        # ALGO-72 А4: written again when the database refuses (three tries); the answer below says ``complete`` by the step itself
+            marked = self._set_incomplete(day_off_id, down)               # ALGO-72 А4: written again when the database refuses (three tries); the answer below says ``complete`` by the step itself
             row = self.db.query(OrgDayOff).filter(OrgDayOff.id == day_off_id).one()
-        return DayOffApplied(dayOff=self._out(row), cancelled=cancelled, blocked=blocked, converted=converted, keptWaiting=step.kept_waiting, alreadyCancelled=step.already, complete=not down,
+        out = self._out(row)
+        notice = None
+        if not marked:                                                    # VI-7 (А4): the mark did not reach the database - the answer tells it by the step (``incomplete`` as the step says) and gives the way out in words
+            out = out.model_copy(update={"incomplete": down})
+            notice = "Выходной применён не полностью, а отметка об этом не сохранилась: обновите страницу и нажмите «Продолжить»" if down else None
+        return DayOffApplied(dayOff=out, notice=notice, cancelled=cancelled, blocked=blocked, converted=converted, keptWaiting=step.kept_waiting, alreadyCancelled=step.already, complete=not down,
                              summary=applied_summary(len(cancelled), len(converted), len(blocked)))
 
     def _run(self, org_id: str, actor_id: str, day_off_id: UUID, reason: str, found, rows) -> "DayOffStep":

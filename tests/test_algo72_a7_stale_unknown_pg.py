@@ -41,7 +41,7 @@ def test_a_window_whose_measure_fell_says_null_the_price_of_the_student(pg_sessi
     caplog.set_level(logging.ERROR)
     r = override_put(w, members[0], 300_000, dry=True, correction=True)
     assert r.status_code == 200, r.text                                                # the window still answers: the failure is not an error of the price
-    assert r.json()["impact"]["stale_payroll_sheets"] is None and r.json()["impact"]["students_following"] is not None
+    assert r.json()["impact"]["stale_payroll_sheets"] is None and r.json()["impact"]["stale_sheets"] is None and r.json()["impact"]["students_following"] is not None          # Д-3 VI-7: the list is null too, not []
     assert any("could not be measured" in rec.getMessage() for rec in caplog.records)  # and it is not silent in the journal
 
 
@@ -50,7 +50,7 @@ def test_a_window_whose_measure_fell_says_null_the_price_of_the_group(pg_session
     _fall_after_the_write_was_measured(monkeypatch)
     r = group_put(w, g, 400_000, valid_from="2026-11-15", dry=True, correction=False)
     assert r.status_code == 200, r.text
-    assert r.json()["impact"]["stale_payroll_sheets"] is None
+    assert r.json()["impact"]["stale_payroll_sheets"] is None and r.json()["impact"]["stale_sheets"] is None
 
 
 def test_the_write_after_a_fallen_window_answers_a_number_not_null(pg_session, clock, monkeypatch):
