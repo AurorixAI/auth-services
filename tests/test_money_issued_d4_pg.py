@@ -7,7 +7,7 @@ import pytest
 
 from tests.money1_helpers import now_4_nov  # noqa: F401  (fixture)
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
-from tests.test_algo72_b2_pause_first_day_refund_pg import needs_pg  # noqa: F401
+from tests.test_algo72_b2_pause_first_day_refund_pg import D, needs_pg  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
 from tests.test_money_issued_d2b_pg import makeup_world, one_offs
 from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: F401  (fixtures)
@@ -81,3 +81,37 @@ def test_item5_an_import_row_whose_money_was_transferred_says_transfer_not_refun
     assert "переводили в группу «Третья»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
     world.db.expire_all()
     assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=third.id, is_active=True).count() == 0
+
+
+# ----------------------------------------------------------------------------------------------------------------- item 9: «Завершить» of a group nobody refunded costs no locks of the check
+FINISH_STATEMENTS = 51          # the statements of ONE «Завершить» of a group of 30 students nobody refunded: measured 52 BEFORE the fix, 51 after
+FINISH_LOCKS = 1                # ... of them with a lock (``FOR UPDATE`` / ``KEY SHARE``): 3 BEFORE (the group, its memberships, the lesson), 1 after (the lesson only)
+
+
+def test_item9_finishing_a_lesson_of_a_group_of_30_nobody_refunded_takes_no_locks_of_the_check(world, fixed_today):
+    """The usual road of a teacher is TWO requests: the marks («in_progress»), then «Завершить» (``completed``) with the same marks: the lesson that BECOMES held is watched for every student of the records (Д-2а 2.5).  Nobody of
+    the group holds money handed out: the check has nothing to measure and must take NO lock (the group, then each of its 30 memberships) - the statements of the second request are pinned (52 / 3 locks before the fix, 51 / 1 after)."""
+    from sqlalchemy import event
+
+    from tests.money1b_helpers import clock_at  # noqa: F401
+    from tests.test_ledger_freeze_b_pg import save_marks
+    from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, pay
+
+    g = centre(world, fixed_today)
+    people = [enrol(world, fixed_today, g, f"Ученик{i}") for i in range(30)]
+    for p in people:
+        pay(world, membership(world, p, g), 444_000, D(2026, 11, 12))
+    fixed_today(D(2026, 11, 16))
+    marks = {p: "present" for p in people}
+    who = owner(world)
+    save_marks(world, g, D(2026, 11, 16), "mon", marks, who=who, status="in_progress")
+    seen = []
+    listener = lambda conn, cursor, statement, parameters, context, executemany: seen.append(statement)          # noqa: E731
+    engine = world.db.get_bind()
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        save_marks(world, g, D(2026, 11, 16), "mon", marks, who=who, status="completed")
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    locks = sum(1 for q in seen if " FOR UPDATE" in q.upper() or " FOR NO KEY UPDATE" in q.upper() or " FOR KEY SHARE" in q.upper())
+    assert (len(seen), locks) == (FINISH_STATEMENTS, FINISH_LOCKS)
