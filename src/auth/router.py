@@ -1889,20 +1889,16 @@ def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, reque
     before = {str(k): v for k, v in ((row[0] if row else None) or {}).items()}
     after = {str(k): v for k, v in request.records.items()}
     changed = [sid for sid, mark in after.items() if before.get(sid) != mark]
-    becomes_held = False
     if getattr(request.status, "value", request.status) == "completed" and (row is None or row[1] != "completed"):
-        changed, becomes_held = list(after), True          # Д-2а 2.5: the usual road of a teacher is TWO requests - the marks, then «Завершить» with the same marks: the money moves with the second one, so the lesson that BECOMES held is watched for every student of ``records``
+        changed = list(after)          # Д-2а 2.5: the usual road of a teacher is TWO requests - the marks, then «Завершить» with the same marks: the money moves with the second one, so the lesson that BECOMES held is watched for every student of ``records``
     if not changed:
         return None
     members = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id, StudentGroup.student_id.in_(changed)).all()]
     if not members:
         return None
-    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, memberships=members, actor_role=user.get("org_role"), record_only=True,
-                                     what=f"отметка урока {request.lessonDate.strftime('%d.%m')}", source={"kind": "mark", "groupId": str(group_id), "lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat()},
-                                     mark={"lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat(), "before": {sid: before.get(sid) for sid in changed}, "after": {sid: after[sid] for sid in changed}})
-    if becomes_held and not watch.holds_money():          # Д-4 п.9: «Завершить» of a group where nobody holds money handed out has nothing to measure - no locks of the group and of its memberships, no worlds
-        return None
-    return watch
+    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, memberships=members, actor_role=user.get("org_role"), record_only=True,
+                                    what=f"отметка урока {request.lessonDate.strftime('%d.%m')}", source={"kind": "mark", "groupId": str(group_id), "lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat()},
+                                    mark={"lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat(), "before": {sid: before.get(sid) for sid in changed}, "after": {sid: after[sid] for sid in changed}})
 
 
 @router.post("/org/groups/{group_id}/attendance/start", response_model=StartAttendanceOut)

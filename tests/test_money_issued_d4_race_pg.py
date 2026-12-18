@@ -76,3 +76,56 @@ def test_a_day_off_retires_under_the_locks_so_a_watched_write_in_flight_and_the_
     lines = journal(world, UNDONE)
     assert sum(x.details["debt"] for x in lines) == 15_000, [(x.details["debt"], x.details["what"]) for x in lines]          # 10 (dormant) + 5 (its own) = 15, once
     assert _alive(world, m) == 129_000
+
+
+# ----------------------------------------------------------------------------------------------------------------- REL-2 п.3: «Завершить» watches ALWAYS - the refund between «nobody refunded» and the commit
+def test_a_refund_written_between_the_start_of_finish_and_its_commit_leaves_the_line_of_the_debt_after_the_mark(world, fixed_today, engine, monkeypatch):
+    """«Пакеты», 800 000 for 8 lessons (100 000 a lesson), the student paid 800 000.  The teacher saved the marks of Tue 03.11 («in_progress»), then presses «Завершить»: the request has READ «nobody of the group has money handed out»
+    and is held just there (before any lock).  Meanwhile the owner refunds 800 000 (nothing is held yet: refundable is the whole sum) and it commits.  The request goes on: the lesson is held, 100 000 is owed over a refund of 800 000 -
+    the debt 100 000 is a FACT of the mark and MUST be written as a line ``debt_after_attendance_mark`` (the watch of the second request locks the group AFTER the read, so it measures the world with the refund in it).  Before
+    the fix (the watch dropped when nobody held money at the read) the debt was 100 000 and the journal had 0 lines."""
+    from src.auth import router as auth_router
+    from src.models.auth import StudentGroup  # noqa: F401
+    from tests.test_ledger_freeze_a_pg import TUE
+    from tests.test_ledger_freeze_b_pg import journal as lf_journal
+    from tests.test_ledger_freeze_b_pg import save_marks
+    from tests.test_pay2_api_pg import CLOCK_AT
+    from tests.test_ledger_freeze_a_pg import paid, stand, student
+    from tests.money1b_helpers import account
+
+    g = stand(world, fixed_today, period_mode="lessons", lessons_per_payment=8)
+    s = student(world, fixed_today, g, "Пакет", D(2026, 11, 2))
+    paid(world, fixed_today, s, g, 800_000, D(2026, 11, 3))
+    m = membership(world, s, g)
+    fixed_today(D(2026, 11, 3))
+    who = owner(world)
+    save_marks(world, g, D(2026, 11, 3), TUE, {s: "present"}, who=who, status="in_progress")
+    monkeypatch.setitem(CLOCK_AT, "hhmm", "18:00")
+    world.db.expire_all()
+    from src.models.auth import GroupAttendance
+
+    row = world.db.query(GroupAttendance).filter_by(group_id=g.id, lesson_date="2026-11-03", lesson_id=TUE).first()
+    version = int(row.version or 1)
+    read_done, go = threading.Event(), threading.Event()
+    real_watch = auth_router._mark_watch
+
+    def held(*a, **k):
+        out = real_watch(*a, **k)          # the read of «who holds money handed out» (or the watch itself) is behind us ...
+        read_done.set()
+        assert go.wait(60), "the finish was never released"          # ... and the request waits before any lock
+        return out
+
+    monkeypatch.setattr(auth_router, "_mark_watch", held)
+    ids = {"org": str(world.org.id), "owner": str(world.owner.id)}
+    body = {"lessonDate": "2026-11-03", "lessonId": TUE, "status": "completed", "records": {str(s.id): "present"}, "expectedVersion": version}
+    t, o = _thread(engine, ids, lambda client, session: client.post(f"{API}/org/groups/{g.id}/attendance", json=body))
+    assert read_done.wait(60), "the finish never reached its read"
+    r = owner(world).post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 800_000, "method": "cash", "reason": "ученик не придёт"})
+    assert r.status_code == 201, r.text
+    go.set()
+    _finish(t)
+    assert "error" not in o, o.get("error")
+    assert o["response"].status_code == 200, o["response"].text[:300]
+    lines = lf_journal(world, "debt_after_attendance_mark")
+    assert len(lines) == 1 and lines[0].details["total"] == 100_000 and lines[0].details["kind"] == "mark", [(x.action, x.details) for x in lines]
+    assert account(world, m.id, D(2026, 11, 3)).debt == 100_000

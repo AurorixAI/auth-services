@@ -88,14 +88,14 @@ def test_item5_an_import_row_whose_money_was_transferred_says_transfer_not_refun
     assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=third.id, is_active=True).count() == 0
 
 
-# ----------------------------------------------------------------------------------------------------------------- item 9: «Завершить» of a group nobody refunded costs no locks of the check
-FINISH_STATEMENTS = 51          # the statements of ONE «Завершить» of a group of 30 students nobody refunded: measured 52 BEFORE the fix, 51 after
-FINISH_LOCKS = 1                # ... of them with a lock (``FOR UPDATE`` / ``KEY SHARE``): 3 BEFORE (the group, its memberships, the lesson), 1 after (the lesson only)
+# ----------------------------------------------------------------------------------------------------------------- item 9 (taken back, REL-2 п.3): «Завершить» of a group nobody refunded keeps the locks that guard the debt after the mark
+FINISH_STATEMENTS = 52          # the statements of ONE «Завершить» of a group of 30 students nobody refunded (REL-2 п.3: the watch is ALWAYS there - 52, as before Д-4 п.9)
+FINISH_LOCKS = 3                # ... of them with a lock (``FOR UPDATE`` / ``KEY SHARE``): the group, its memberships, the lesson - THESE LOCKS GUARD the debt a refund written between the read «nobody refunded» and the commit leaves (test_money_issued_d4_race_pg)
 
 
-def test_item9_finishing_a_lesson_of_a_group_of_30_nobody_refunded_takes_no_locks_of_the_check(world, fixed_today):
+def test_item9_finishing_a_lesson_of_a_group_of_30_nobody_refunded_takes_the_three_locks_that_guard_the_debt_after_the_mark(world, fixed_today):
     """The usual road of a teacher is TWO requests: the marks («in_progress»), then «Завершить» (``completed``) with the same marks: the lesson that BECOMES held is watched for every student of the records (Д-2а 2.5).  Nobody of
-    the group holds money handed out: the check has nothing to measure and must take NO lock (the group, then each of its 30 memberships) - the statements of the second request are pinned (52 / 3 locks before the fix, 51 / 1 after)."""
+    the group holds money handed out: the watch is still ALWAYS there (REL-2 п.3: a refund written after the read «nobody refunded» and before the commit is measured only under the locks of the group, its memberships and the lesson) - 52 statements / 3 locks, pinned."""
     from sqlalchemy import event
 
     from tests.money1b_helpers import clock_at  # noqa: F401
