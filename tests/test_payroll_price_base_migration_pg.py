@@ -17,6 +17,12 @@ def column(engine):
         return c.execute(text("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = 'payroll_sheets' AND column_name = 'price_base'")).first()
 
 
+def journal_ids(engine):
+    """The ids of the lines of the journal of the centre (the rule of the base and the basis): a set of identities, so that «erased and written again» is not «the same»."""
+    with engine.connect() as c:
+        return sorted(str(r[0]) for r in c.execute(text(f"SELECT id FROM org_money_audit WHERE org_id = '{ORG}'")))
+
+
 def check_exists(engine):
     with engine.connect() as c:
         return bool(c.execute(text("SELECT 1 FROM pg_constraint WHERE conname = 'ck_payroll_sheets_price_base'")).first())
@@ -39,18 +45,17 @@ def test_up_down_up_the_column_the_check_and_the_rule_values(engine):
     assert nullable == "NO" and "student" in (default or "") and check_exists(engine)
     with engine.connect() as c:
         assert {t: c.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in MONEY} == before          # a money table is not written
+    ids_before = journal_ids(engine)
+    assert len(ids_before) == 2
     command.downgrade(cfg, BEFORE)
     assert version(engine) == BEFORE and column(engine) is None and not check_exists(engine)
     with engine.connect() as c:
         settings = c.execute(text(f"SELECT settings FROM organizations WHERE id = '{ORG}'")).scalar()
-        keys = [r[0] for r in c.execute(text(f"SELECT details ->> 'key' FROM org_money_audit WHERE org_id = '{ORG}'"))]
     assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"]
-    assert sorted(keys) == ["payroll_basis", "payroll_price_base"]                      # the journal of the choice is not erased by the rollback
+    assert journal_ids(engine) == ids_before                      # the journal of the choice is not erased by the rollback: the SAME two rows (by id, not by a count that a delete-and-write-again would also keep)
     command.upgrade(cfg, "head")
     assert version(engine) == REVISION and check_exists(engine)
-    with engine.connect() as c:
-        again = sorted(r[0] for r in c.execute(text(f"SELECT details ->> 'key' FROM org_money_audit WHERE org_id = '{ORG}'")))
-    assert again == ["payroll_basis", "payroll_price_base"]                              # and the second roll-up does not duplicate it
+    assert journal_ids(engine) == ids_before                      # and the second roll-up neither duplicates nor rewrites them (a row written again would have a new id)
     command.upgrade(cfg, "head")                                                       # repeating is harmless
     command.stamp(cfg, BEFORE)
     command.upgrade(cfg, "head")                                                       # the revision runs again over the column that is there

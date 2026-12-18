@@ -24,7 +24,7 @@ pytestmark = [needs_pg, pytest.mark.time_limit(180)]
 D = date
 
 
-def leave_with_refund(w, g, s, m, want):
+def leave_with_refund(w, g, s, m, want, day=D(2026, 11, 12)):
     """The window shows ``money`` of the leaving; the leaving sends ``expected_refundable`` = what was shown: no 409."""
     base = f"{API}/org/groups/{g.id}/students/{s.id}"
     with clock_at("12:30"):
@@ -34,7 +34,7 @@ def leave_with_refund(w, g, s, m, want):
     with clock_at("12:30"):
         r = owner(w).post(f"{base}/leave", json={"settle": [action]})
     assert r.status_code == 200, r.text
-    assert account(w, m.id, D(2026, 11, 12)).advance == 0          # the whole advance went back
+    assert account(w, m.id, day).advance == 0          # the whole advance went back
 
 
 @pytest.mark.parametrize("name, paid_sum, first, row_refundable", [
@@ -76,3 +76,20 @@ def test_w1_packages_the_leaving_refundable_equals_advance(world, fixed_today, f
     if first:
         put_pause(world, m, *first)
     leave_with_refund(world, g, s, m, 400_000)
+
+
+@pytest.mark.parametrize("name, today, first, want", [
+    # the leaving LATER than the entry while a pause still holds: 17.11 is a day of the pause 12-20 - no lesson of the student was charged, the stay closes: advance 444 000 = refundable 444 000
+    ("leaves_later_the_pause_holds", D(2026, 11, 17), ("2026-11-12", "2026-11-20"), 444_000),
+    # the pause ended YESTERDAY (12-22.11), today Mon 23.11 has its lesson (10:00, before the leaving at 12:30): one lesson of nine is the stay's = 800 000 / 9 = 88 889 -> 89 000; 444 000 - 89 000 = 355 000
+    ("pause_ended_yesterday_lesson_today", D(2026, 11, 23), ("2026-11-12", "2026-11-22"), 355_000),
+], ids=["leaves_later_the_pause_holds", "pause_ended_yesterday_lesson_today"])
+def test_w1_cells_of_a_later_leaving_refundable_equals_advance(world, fixed_today, name, today, first, want):
+    """VI-5: the cells of the leaving that the first pack lacked - a leaving LATER than the entry while a pause holds, and «the pause ended yesterday, today a lesson»."""
+    g = centre(world, fixed_today)
+    s = enrol(world, fixed_today, g)
+    m = membership(world, s, g)
+    pay(world, m, 444_000, D(2026, 11, 12))
+    put_pause(world, m, *first)
+    fixed_today(today)
+    leave_with_refund(world, g, s, m, want, day=today)

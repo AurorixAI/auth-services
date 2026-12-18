@@ -89,7 +89,7 @@ def test_g13_3_the_refund_that_the_product_allows_is_not_an_excess_the_same_day(
     assert over_now(world, m, D(2026, 11, 12)) == 0
     led = account(world, m.id, D(2026, 11, 12))
     assert (led.charged, led.debt, led.advance, led.refundable) == (178_000, 0, 0, 0)
-    assert refund(world, m, 1_000, dry=True).status_code in (409, 422)          # nothing more may leave
+    assert refund(world, m, 1_000, dry=True).status_code == 422          # nothing more may leave
 
 
 def test_g14_2_two_pauses_cancelling_the_second_after_the_whole_refund_asks_444_000_from_16_11(world, fixed_today):
@@ -147,6 +147,27 @@ from src.models.auth import Group, MembershipPause, StudentGroup  # noqa: E402
 from src.auth.payments_service import PaymentService  # noqa: E402
 from tests.single_read_world import build_world, centre_entries, pairs_by_regime  # noqa: E402
 
+PINNED_COUNTS: dict = {
+    ('cm', 12, True): (2, 0),
+    ('cm', 13, False): (5, 0),
+    ('cm', 16, False): (7, 1),
+    ('cm', 16, True): (3, 0),
+    ('cm2pk', 16, False): (4, 0),
+    ('cm2pk', 16, True): (7, 0),
+    ('pk', 12, False): (3, 0),
+    ('pk', 12, True): (4, 0),
+    ('pk', 13, False): (5, 0),
+    ('pk', 13, True): (3, 0),
+    ('pk', 16, False): (14, 0),
+    ('pk', 16, True): (18, 2),
+    ('pk2cm', 16, False): (18, 1),
+    ('pk2cm', 16, True): (20, 2),
+    ('pp', 12, False): (1, 0),
+    ('pp', 12, True): (2, 0),
+    ('pp', 13, True): (1, 0),
+    ('pp', 16, False): (2, 0),
+    ('pp', 16, True): (2, 0),
+}          # key -> (refunds of the whole «можно вернуть» accepted, of them with a pause AHEAD of today), measured in Д-3 (VI-5): every refund is 201 (asserted), the counter is a check
 WORLDS = defaultdict(list)
 for _c in pairs_by_regime():
     WORLDS[(_c.regime, _c.today, _c.a2)].append(_c)
@@ -171,18 +192,19 @@ def test_g14_4a_a_refund_the_product_accepts_leaves_no_excess_right_after_the_wr
         pauses = world.db.query(MembershipPause).filter(MembershipPause.membership_id == mid, MembershipPause.voided_at.is_(None)).all()
         with clock_at("23:30"):          # MONEY-ISSUED Д-1: the judge reads the MOMENT of a refund; the clock of a real centre does not go back, and the world was built up to 17:40 (a leaving, a transfer): the refund comes after them
             r = owner(world).post(f"{API}/org/memberships/{mid}/refunds", json={"amount": limit, "method": "cash", "reason": "проверка", "expected_refundable": limit})
-        if r.status_code != 201:
-            continue
+        assert r.status_code == 201, f"{key}: {mid}: the refund of the whole «можно вернуть» {limit} was refused with {r.status_code} {r.text[:160]} - a defect, not a skip"          # Д-3 VI-5
         taken += 1
         ahead += any(p.first_day > day for p in pauses)
         assert over_now(world, SimpleNamespace(id=mid), day) == 0, f"{key}: {mid}: a refund of {limit} was accepted and stands above the limit"
-    print(f"WORLD {key}: refunds accepted {taken}, with a pause ahead of today {ahead}")
+    assert (taken, ahead) == PINNED_COUNTS[key], (key, taken, ahead)          # Д-3 VI-5: the counter is a check, not a print
 
 
 def test_g14_4a_the_worlds_hold_pauses_ahead_so_the_counter_is_not_empty():
-    """Г14-4 (а): the property above is worth something only while the worlds HOLD a pause that begins after «today»: 5 worlds hold a refund accepted with such a pause (6 refunds, measured)."""
+    """Г14-4 (а): the property above is worth something only while the worlds HOLD a pause that begins after «today»: the accepted refunds with such a pause are COUNTED by the property test (pinned above) and their number is at least
+    5 here - a check, not a print (VI-5); the cells of the worlds that hold such a pause are counted too."""
     cells = [c for v in WORLDS.values() for c in v]
     assert sum(c.pause == "after" and c.bst == "active" for c in cells) >= 5
+    assert set(PINNED_COUNTS) == set(WORLDS) and sum(ahead for _taken, ahead in PINNED_COUNTS.values()) >= 5, sum(ahead for _taken, ahead in PINNED_COUNTS.values())
 
 
 def test_g14_5_two_payments_the_pause_ahead_the_refund_then_cancelling_one_payment_is_refused(world, fixed_today):

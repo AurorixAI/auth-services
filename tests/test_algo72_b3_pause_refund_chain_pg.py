@@ -124,7 +124,7 @@ def test_obhod_2_the_pause_20_cut_to_15_after_the_refund_177_000_asks_177_000_in
     fixed_today(D(2026, 11, 12))          # the way out: take the refund back, then the pause may be cut with no window (the debt is then 0: 444 000 paid)
     refund_id = world.db.query(StudentRefund).filter_by(membership_id=m.id, voided_at=None).one().id
     r = owner(world).post(f"{API}/org/refunds/{refund_id}/void", json={"reason": "ошибка"})
-    assert r.status_code in (200, 201), r.text
+    assert r.status_code == 200, r.text          # Д-3 VI-5: the exact code of the cancel of a refund (POST ... /void answers 200)
     assert cut(False).status_code == 200
     fixed_today(D(2026, 11, 16))
     led = account(world, m.id, D(2026, 11, 16))
@@ -176,7 +176,7 @@ def test_the_table_action_x_money_handed_out(world, fixed_today, action, kind, o
     if outcome == "ok":
         for dry in (True, False):
             r = call(dry)
-            assert r.status_code in (200, 201), (dry, r.text)
+            assert r.status_code == (201 if action == "create" and not dry else 200), (dry, r.text)          # Д-3 VI-5: the exact codes - the creation of a pause is 201, its probe 200; the cancel and the change are 200
             assert not r.json().get("issued")
         led = account(world, m.id, D(2026, 11, 12))
         assert (led.advance, led.charged, led.debt) == (advance, charged, 0)
