@@ -576,7 +576,8 @@ def test_the_statement_shows_the_future_line_on_the_day_it_became_a_debt(world, 
 
 def test_the_term_of_a_future_part_runs_from_the_day_it_became_a_debt(world, fixed_today):
     """The term (``pay_due._renew``): the part 144 000 of the confirmation of 13.11 became a debt on 21.11 (the period begins): «к оплате» for the term of the centre FROM 21.11, not «просрочено» from 13.11.  The setting of the term is
-    5 days: 21.11 + 5 = Thu 26.11 (a pause is not inside it)."""
+    5 days: counted from the FIRST LESSON of the period (1.5), not from 21.11: the pause 12-20.11, the lessons Mon / Wed, the first lesson after the pause is Mon 23.11; 23, 24, 25, 26, 27 -> «к оплате до» Fri 27.11
+    (hand count, the acceptance of Д-2а; «21.11 + 5» would be 25.11 and 26.11 is given by no rule).  The record does not bring the term nearer (П6): an ordinary unpaid month of the same world has the same term, 27.11."""
     g, s, m = later_world(world, fixed_today)
     settings_block(world, pay_due_days=5)
     pid = payment_id(world, m, 144_000)
@@ -589,9 +590,18 @@ def test_the_term_of_a_future_part_runs_from_the_day_it_became_a_debt(world, fix
         d = entry.due
         return (d.name, d.due_amount, d.debt_amount, d.due_until, d.overdue_days)
 
-    assert due(LATER_DAY) == ("due", 144_000, 0, D(2026, 11, 26), 0)
-    assert due(D(2026, 11, 26)) == ("due", 144_000, 0, D(2026, 11, 26), 0)
-    assert due(D(2026, 11, 27)) == ("debt", 0, 144_000, None, 1)
+    assert due(LATER_DAY) == ("due", 144_000, 0, D(2026, 11, 27), 0)
+    assert due(D(2026, 11, 26)) == ("due", 144_000, 0, D(2026, 11, 27), 0)
+    assert due(D(2026, 11, 27)) == ("due", 144_000, 0, D(2026, 11, 27), 0)
+    assert due(D(2026, 11, 28)) == ("debt", 0, 144_000, None, 1)
+    # the same world, an ordinary unpaid month (no money, no record): its term is the SAME day, the record did not bring it nearer
+    s2 = enrol(world, fixed_today, g, "Боря")
+    m2 = membership(world, s2, g)
+    put_pause(world, m2, "2026-11-12", "2026-11-20")
+    fixed_today(D(2026, 11, 13))
+    world.db.expire_all()
+    (e2,) = ls.LedgerLoader(world.db, str(world.org.id), LATER_DAY).run([m2.id])
+    assert e2.due.due_until == D(2026, 11, 27), (e2.due.name, e2.due.due_until)
 
 
 def test_advance_ahead_december_paid_then_the_cancel_of_the_small_payment_asks_nothing_the_cancel_of_the_big_one_asks_144_000(world, fixed_today):
