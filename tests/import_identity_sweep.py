@@ -1378,7 +1378,10 @@ class World(Walker):
             for r_no, e in was_rows.items():
                 other = now_rows.get(r_no)
                 refers = (e["chosen"] or "").startswith("row:") and sc.rows[int(e["chosen"][4:]) - 2][2] == hit
-                if other is not None and e["group"] != GROUPS[hit] and not refers and (other["result"], other["required"], other["chosen"]) != (e["result"], e["required"], e["chosen"]):
+                SECOND = ". Платить будет за каждую группу"
+                mates = [q for q, qe in was_rows.items() if q != r_no and qe["group"] == GROUPS[hit] and qe["chosen"] and qe["chosen"] == e["chosen"]]      # S-V8 (78): the sentence about the SECOND group is the outcome of ANOTHER row of the same person: the row of the changed group (seats / lesson - a temporary obstacle, 43.1) is skipped now, so the person has no second group in this write
+                lost_second = bool(mates) and other is not None and SECOND in e["result"] and other["result"] == e["result"].replace(SECOND, "") and (other["required"], other["chosen"]) == (e["required"], e["chosen"])
+                if other is not None and e["group"] != GROUPS[hit] and not refers and not lost_second and (other["result"], other["required"], other["chosen"]) != (e["result"], e["required"], e["chosen"]):
                     self.report("з", f"{kind}: row {r_no} of {e['group']} says «{e['result']}» in the preview and «{other['result']}» after the change of {GROUPS[hit]}", path)
         deep_before = self.deep()
         resp = send(self.w, "commit", self.data, {**decisions, "plan_token": decisions["plan_token"]}, self.uploader)
