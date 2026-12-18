@@ -56,10 +56,10 @@ def groups_of(w, n: int = 4) -> Dict[str, Any]:
     return out
 
 
-def answer_all(w, data: bytes, second: str = "add") -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def answer_all(w, data: bytes, second: str = "add", decisions: Any = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """What a person does with a file: answers every question the preview asks (to the FIRST proposed answer: «this is he»; ``second``: «add» or «skip» for the question of the second group) until nothing is asked; unlike ``settle`` a question that
     stays «required» AFTER its answer does not stop the walk - it is returned, the test looks at it.  Returns ``(decisions, the last preview)``."""
-    rule, decisions = answer_with("student", second), empty()
+    rule, decisions = answer_with("student", second), decisions if decisions is not None else empty()
     for _ in range(8):
         body = preview(w, data, decisions, "owner")
         decisions["plan_token"] = body["plan_token"]
@@ -67,7 +67,7 @@ def answer_all(w, data: bytes, second: str = "add") -> Tuple[Dict[str, Any], Dic
         for e in [x for x in body["review"] if x["required"]]:
             answer = rule(e)
             have = decisions["answers"].get(str(e["row"]), {})
-            if answer and any(have.get(k) != v for k, v in answer.items()):
+            if answer and (have.get("key") != e["row_key"] or any(have.get(k) != v for k, v in answer.items())):
                 put_answer(decisions, e["row"], key=e["row_key"], **answer)
                 moved = True
         if not moved:

@@ -446,6 +446,10 @@ class Resolver:
             self._new_person(st, res, who, follower)
             self.planned[who].append(st.gname)
             return {**res, "code": "enrol", "new": True, "twin": bool(self.inside(st))}
+        kind, undone = self.c.return_kind(student, st.group)
+        held = self.c.holds_of(student, st.group) if kind == "today" and undone else None
+        if held is not None:      # REL-1 68.1 + REL-4 п.2: the money handed out is decided BEFORE the question of a second group - the check says what the write will say (the cancel of the leaving of today over money goes the single road) and asks nothing
+            return self._skip(res, "LEAVE_UNDO_SINGLE_ONLY", what=issued_check.held_words(held))
         others = [g.name for g in self.c.others_of(student, st.group)]      # 36.5: ONLY the groups he has when the file begins; the groups the file itself gives him are no question (TWO_GROUPS_IN_FILE)
         consent: Optional[str] = None
         if others:      # rule 5: the consent bound to him
@@ -459,10 +463,6 @@ class Resolver:
                 return {**self._skip(res, "SECOND_GROUP_DECLINED", other="», «".join(rt.gname(n) for n in others)), "consent": "skip", "others": others}
         elif self.planned[who]:
             self.multi.add(who)
-        kind, undone = self.c.return_kind(student, st.group)
-        held = self.c.holds_of(student, st.group) if kind == "today" and undone else None
-        if held is not None:      # REL-1 68.1: the check says what the write will say (the cancel of the leaving of today over money handed out goes the single road) - by the words of the money
-            return {**self._skip(res, "LEAVE_UNDO_SINGLE_ONLY", what=issued_check.held_words(held)), **({"others": others} if others else {})}
         item = self._enrol(st, res, mode="add" if (others or self.planned[who]) else "transfer", existing=student, person=None, base=self.c.live_ids(student))
         self.planned[who].append(st.gname)
         if item.get("opening") is not None:
