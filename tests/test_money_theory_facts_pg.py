@@ -100,8 +100,8 @@ def test_m1_fact_3b532d9_cancel_ahead_refund_same_day_judge_sees_excess_89_000_t
     after = snap(world, m, D(2026, 11, 20))
     probe = answer(restore_lesson(world, g, "2026-11-23", dry=True))
     write = answer(restore_lesson(world, g, "2026-11-23"))
-    assert (before["refundable"], before["over"], after["over"], after["over_watch"]) == (89_000, 0, 89_000, 89_000)          # the theory: 89 000 - the same
-    assert probe == {"status": 200, "code": None, "block": {"total": 89_000, "now": None, "later": None}} and (write["status"], write["code"]) == (409, "RECALC_DEBTS_REQUIRED") and lines_of(world) == []
+    assert (before["refundable"], before["over"], after["over"], after["over_watch"]) == (89_000, 0, 0, 0)          # by hand: the judge of 20.11 sees the cancellation of 23.11 -> 89 000 >= the refund: no excess
+    assert probe == {"status": 200, "code": None, "block": {"total": 89_000, "now": 89_000, "later": 0}} and (write["status"], write["code"]) == (409, "RECALC_DEBTS_REQUIRED") and lines_of(world) == []
     rec("M1", before=before, after=after, restore_probe=probe, restore_write=write, journal=lines_of(world), after_restore=snap(world, m, D(2026, 11, 20)))
 
 
@@ -157,20 +157,42 @@ def _makeup(w, g, who, day):
     return who.post(f"{API}/org/schedule/occurrences", json=body)
 
 
-@pytest.mark.parametrize("who", ["teacher", "admin_no_money"])
+@pytest.mark.parametrize("who", ["owner", "teacher", "admin_no_money"])
 @pytest.mark.parametrize("today, day", [(D(2026, 11, 26), "2026-11-28"), (D(2026, 12, 2), "2026-12-04")], ids=["26.11", "02.12"])
-def test_m3_fact_3b532d9_makeup_lifts_the_deduction_that_was_refunded_no_gate(world, fixed_today, who, today, day):
-    """М3 (Д, makeup).  The lesson 23.11 is cancelled by the centre with the deduction 89 000 (20.11), the refund 89 000 on 24.11 (legal: the judge of 24.11 sees the cancellation, 23 <= 24), then a makeup of the lesson
-    23.11 is created by the TEACHER of the group / an administrator without the right of the money: the deduction goes -> debt +89 000, the excess +89 000, and there is no gate (theory: the same numbers, plus a
-    confirmation/refusal-without-sums that does not exist yet).  Two days: 26.11 (December has not begun) and 02.12 (December is in the books: the debt of December 800 000 is there before and after - the delta is the number)."""
+def test_m3_makeup_lifts_the_deduction_that_was_refunded_under_the_watch_Д_2б(world, fixed_today, who, today, day):
+    """М3 (Д, makeup), rewritten in Д-2б 2.7 (the fact of 3b532d9: the make-up created by the teacher / an administrator without the right lifted the deduction silently - debt +89 000, excess +89 000, 201, no line).
+    The lesson 23.11 is cancelled by the centre with the deduction 89 000 (20.11), the refund 89 000 on 24.11 (legal: the judge sees the cancellation).  Then a make-up of the lesson 23.11 LIFTS the deduction: by hand free
+    0 -> -89 000 (charged 444 000, covered 444 000 - 89 000 refunded), the growth of the debt of today 89 000 = the unrecognised excess 89 000 -> the window of 89 000, now 89 000, later 0.
+    The OWNER: the probe says 89 000, the write without the list is 409 and writes no lesson, with the list - 201 and ONE line of 89 000; the debt +89 000 and the excess +89 000 of the judge are COVERED by that line.
+    The TEACHER of the group and an administrator without the right of the money: 409 ISSUED_NEEDS_MONEY_RIGHT without a sum, nothing written, the account as it was.  Two days: 26.11 and 02.12 (December in the books:
+    its debt 800 000 is there before and after - the delta is the number)."""
+    from tests.test_algo72_b6_issued_rule_pg import expect_block
+    from tests.test_money_issued_d2b_pg import one_offs, sums_hidden
+
     g, s, m = _makeup_world(world, fixed_today, today)
     before = snap(world, m, today)
     jb = lines_of(world)
-    client = make_client(world, user=world.teacher if who == "teacher" else world.admin)
-    r = _makeup(world, g, client, day)
-    after = snap(world, m, today)
-    assert (after["debt"] - before["debt"], after["over"] - before["over"], r.status_code, lines_of(world)) == (89_000, 89_000, 201, jb)          # no gate, no journal (the theory: the same, the gate to come)
-    rec("M3", who=who, today=today, makeup_day=day, before=before, after=after, answer=answer(r), text=r.text[:200], debt_delta=after["debt"] - before["debt"], over_delta=after["over"] - before["over"], journal_before=jb, journal_after=lines_of(world))
+    offs = one_offs(world, g)
+    client = owner(world) if who == "owner" else make_client(world, user=world.teacher if who == "teacher" else world.admin)
+
+    def call(dry=False, confirm=None):
+        body = {"groupId": str(g.id), "lessonDate": day, "startTime": "14:00", "endTime": "15:30", "purpose": "makeup", "madeUpLessonId": "mon", "madeUpDate": "2026-11-23", **({"confirmDebts": confirm} if confirm is not None else {})}
+        return client.post(f"{API}/org/schedule/occurrences", params={"dry_run": "true"} if dry else None, json=body)
+
+    if who == "owner":
+        block = expect_block(call, 89_000, 89_000, 0, ok=201)
+        after = snap(world, m, today)
+        assert (after["debt"] - before["debt"], after["over"] - before["over"], one_offs(world, g)) == (89_000, 89_000, offs + 1)
+        assert [total for _action, total in lines_of(world)] == [89_000]
+        rec("M3", who=who, today=today, makeup_day=day, before=before, after=after, block=block["total"], journal=lines_of(world))
+    else:
+        for dry in (True, False):
+            r = call(dry)
+            assert r.status_code == 409 and code(r) == "ISSUED_NEEDS_MONEY_RIGHT", r.text
+            sums_hidden(r, 89_000, 89)
+        after = snap(world, m, today)
+        assert (after, lines_of(world), one_offs(world, g)) == (before, jb, offs)
+        rec("M3", who=who, today=today, makeup_day=day, refused=True, journal=lines_of(world))
 
 
 # ----------------------------------------------------------------------------------------------------------------- М4
@@ -291,8 +313,8 @@ M5_WORLDS = {"a_none": _w5_none, "b_cancel_12_11_with_deduction": _w5_cancel, "c
 
 
 @pytest.mark.parametrize("name", list(M5_WORLDS))
-def test_m5_fact_3b532d9_continuity_of_the_free_money_over_the_end_of_a_pause(world, fixed_today, name):
-    """М5 (С2).  The world «pause 12-20.11» (444 000 paid 12.11); the number ``cover - charged - floor`` the evening of 20.11 and the morning of 21.11 (the day the delayed period begins) with nobody doing anything.
+def test_m5_continuity_of_the_free_money_over_the_end_of_a_pause_Д_1(world, fixed_today, name):
+    """М5 (С2), rewritten in Д-1: the jump is 0 in all eight worlds (see the hand count below; the text after it is the old measurement).  М5 (С2).  The world «pause 12-20.11» (444 000 paid 12.11); the number ``cover - charged - floor`` the evening of 20.11 and the morning of 21.11 (the day the delayed period begins) with nobody doing anything.
     The theory: it does not change (С2), but for a lesson of the delayed period cancelled by the centre with a deduction: 177 000 -> 266 000 (the deduction is seen only from the first day of the period).  Every row prints both
     numbers and the jump."""
     g, s, m = M5_WORLDS[name](world, fixed_today)
@@ -300,8 +322,11 @@ def test_m5_fact_3b532d9_continuity_of_the_free_money_over_the_end_of_a_pause(wo
     a = snap(world, m, D(2026, 11, 20))
     fixed_today(D(2026, 11, 21))
     b = snap(world, m, D(2026, 11, 21))
-    expected_jump = {"b_cancel_12_11_with_deduction": 89_000}.get(name, 0)
-    assert b["free"] - a["free"] == expected_jump, (name, a["free"], b["free"])          # theory (С2): 0 everywhere; FACT 3b532d9: +89 000 for (б) only (177 000 -> 266 000)
+    # Д-1 (the account of waiting): by hand, world (б): the held period counts the deduction of the lesson 23.11 on BOTH days: 444 + 89 - 267 = 266 on the evening of 20.11 and on the morning of 21.11 - the jump is 0
+    # (the fact of 3b532d9: +89 000, 177 000 -> 266 000: the deduction was seen only from the first day of the period); every other world: 0 as before
+    assert b["free"] - a["free"] == 0, (name, a["free"], b["free"])          # С2 holds: 0 everywhere
+    if name == "b_cancel_12_11_with_deduction":
+        assert (a["free"], b["free"]) == (266_000, 266_000)
     rec("M5", world=name, evening_20=a, morning_21=b, jump_free=b["free"] - a["free"], jump_refundable=b["refundable"] - a["refundable"])
 
 
@@ -317,25 +342,28 @@ from tests.test_algo72_b3_pause_refund_chain_pg import over_now  # noqa: E402
 from tests.test_pay2_api_pg import settings_block  # noqa: E402
 
 M6_SINGLE_READ = {
-    # (regime, today, two lessons of А, variant): (refunds tried, accepted, accepted with an excess > 0) - the FACT of 3b532d9; the theory (С1): the last number is 0 everywhere
-    ('cm', 12, True, 'back1'): (1, 1, 1),
-    ('cm', 12, True, 'back5'): (1, 1, 1),
-    ('cm', 12, True, 'second_earlier'): (3, 3, 1),
+    # (regime, today, two lessons of А, variant): (refunds tried, accepted, accepted with an excess > 0).  Д-1 (С1), by hand: every refund is judged by the min of «can leave TODAY» and the judge of ITS day (the world of that day with
+    # the cancellations and the pauses as they are known now); the judge of the day of an accepted refund answers at least the refund -> the excess of every ACCEPTED refund is 0 (the last number is 0 in all 95 rows; 25 of them were 1 or 2
+    # in the fact of 3b532d9).  «tried» is the number of the participations listed with «можно вернуть» > 0 (the variants «today / back1 / back5» try one refund each, «twice / second_earlier» two) and «accepted» = «tried» in every
+    # row: the product accepts what it itself allowed (the same numbers as at 3b532d9: the new judge changes the excess, not the count).  Identities that hold in the table: accepted <= tried, today: tried = accepted.
+    ('cm', 12, True, 'back1'): (1, 1, 0),
+    ('cm', 12, True, 'back5'): (1, 1, 0),
+    ('cm', 12, True, 'second_earlier'): (3, 3, 0),
     ('cm', 12, True, 'today'): (2, 2, 0),
     ('cm', 12, True, 'twice'): (4, 4, 0),
     ('cm', 13, False, 'back1'): (5, 5, 0),
-    ('cm', 13, False, 'back5'): (2, 2, 2),
-    ('cm', 13, False, 'second_earlier'): (7, 7, 2),
+    ('cm', 13, False, 'back5'): (2, 2, 0),
+    ('cm', 13, False, 'second_earlier'): (7, 7, 0),
     ('cm', 13, False, 'today'): (5, 5, 0),
     ('cm', 13, False, 'twice'): (10, 10, 0),
-    ('cm', 16, False, 'back1'): (7, 7, 1),
-    ('cm', 16, False, 'back5'): (3, 3, 1),
-    ('cm', 16, False, 'second_earlier'): (14, 14, 1),
+    ('cm', 16, False, 'back1'): (7, 7, 0),
+    ('cm', 16, False, 'back5'): (3, 3, 0),
+    ('cm', 16, False, 'second_earlier'): (14, 14, 0),
     ('cm', 16, False, 'today'): (7, 7, 0),
     ('cm', 16, False, 'twice'): (14, 14, 0),
-    ('cm', 16, True, 'back1'): (3, 3, 1),
-    ('cm', 16, True, 'back5'): (1, 1, 1),
-    ('cm', 16, True, 'second_earlier'): (6, 6, 1),
+    ('cm', 16, True, 'back1'): (3, 3, 0),
+    ('cm', 16, True, 'back5'): (1, 1, 0),
+    ('cm', 16, True, 'second_earlier'): (6, 6, 0),
     ('cm', 16, True, 'today'): (3, 3, 0),
     ('cm', 16, True, 'twice'): (6, 6, 0),
     ('cm2pk', 16, False, 'back1'): (4, 4, 0),
@@ -378,39 +406,39 @@ M6_SINGLE_READ = {
     ('pk', 16, True, 'second_earlier'): (36, 36, 0),
     ('pk', 16, True, 'today'): (18, 18, 0),
     ('pk', 16, True, 'twice'): (36, 36, 0),
-    ('pk2cm', 16, False, 'back1'): (18, 18, 2),
+    ('pk2cm', 16, False, 'back1'): (18, 18, 0),
     ('pk2cm', 16, False, 'back5'): (7, 7, 0),
     ('pk2cm', 16, False, 'second_earlier'): (36, 36, 0),
     ('pk2cm', 16, False, 'today'): (18, 18, 0),
     ('pk2cm', 16, False, 'twice'): (36, 36, 0),
-    ('pk2cm', 16, True, 'back1'): (20, 20, 2),
+    ('pk2cm', 16, True, 'back1'): (20, 20, 0),
     ('pk2cm', 16, True, 'back5'): (11, 11, 0),
     ('pk2cm', 16, True, 'second_earlier'): (40, 40, 0),
     ('pk2cm', 16, True, 'today'): (20, 20, 0),
     ('pk2cm', 16, True, 'twice'): (40, 40, 0),
-    ('pp', 12, False, 'back1'): (1, 1, 1),
-    ('pp', 12, False, 'back5'): (1, 1, 1),
-    ('pp', 12, False, 'second_earlier'): (2, 2, 1),
+    ('pp', 12, False, 'back1'): (1, 1, 0),
+    ('pp', 12, False, 'back5'): (1, 1, 0),
+    ('pp', 12, False, 'second_earlier'): (2, 2, 0),
     ('pp', 12, False, 'today'): (1, 1, 0),
     ('pp', 12, False, 'twice'): (2, 2, 0),
-    ('pp', 12, True, 'back1'): (2, 2, 2),
-    ('pp', 12, True, 'back5'): (2, 2, 2),
-    ('pp', 12, True, 'second_earlier'): (4, 4, 2),
+    ('pp', 12, True, 'back1'): (2, 2, 0),
+    ('pp', 12, True, 'back5'): (2, 2, 0),
+    ('pp', 12, True, 'second_earlier'): (4, 4, 0),
     ('pp', 12, True, 'today'): (2, 2, 0),
     ('pp', 12, True, 'twice'): (4, 4, 0),
     ('pp', 13, True, 'back1'): (1, 1, 0),
-    ('pp', 13, True, 'back5'): (1, 1, 1),
-    ('pp', 13, True, 'second_earlier'): (2, 2, 1),
+    ('pp', 13, True, 'back5'): (1, 1, 0),
+    ('pp', 13, True, 'second_earlier'): (2, 2, 0),
     ('pp', 13, True, 'today'): (1, 1, 0),
     ('pp', 13, True, 'twice'): (2, 2, 0),
     ('pp', 16, False, 'back1'): (2, 2, 0),
-    ('pp', 16, False, 'back5'): (1, 1, 1),
+    ('pp', 16, False, 'back5'): (1, 1, 0),
     ('pp', 16, False, 'second_earlier'): (4, 4, 0),
     ('pp', 16, False, 'today'): (2, 2, 0),
     ('pp', 16, False, 'twice'): (4, 4, 0),
-    ('pp', 16, True, 'back1'): (2, 2, 1),
-    ('pp', 16, True, 'back5'): (1, 1, 1),
-    ('pp', 16, True, 'second_earlier'): (4, 4, 1),
+    ('pp', 16, True, 'back1'): (2, 2, 0),
+    ('pp', 16, True, 'back5'): (1, 1, 0),
+    ('pp', 16, True, 'second_earlier'): (4, 4, 0),
     ('pp', 16, True, 'today'): (2, 2, 0),
     ('pp', 16, True, 'twice'): (4, 4, 0),
 }
@@ -433,7 +461,8 @@ def run_variant(w, mid, day, variant):
     out = []
 
     def one(kind, amount, on):
-        r = refund_on(w, ref, amount, on)
+        with clock_at("23:30"):          # the judge reads the MOMENT of a refund (Д-1.2): a refund comes AFTER the events of the world built up to 17:40 (a leaving, a transfer, a lesson marked) - never by the time of day of the machine (LESSONS 212; the same as ``test_g14_4a``)
+            r = refund_on(w, ref, amount, on)
         row = {"kind": kind, "amount": amount, "on": on.isoformat(), "status": r.status_code}
         if r.status_code == 201:
             row["over"], row["over_watch"] = over_pair(w, mid, day)
@@ -481,8 +510,10 @@ def test_m6_fact_3b532d9_single_read_worlds_excess_right_after_every_accepted_re
         if entry.ledger.refundable > 0:
             rows += [dict(row, mid=str(mid)) for row in run_variant(world, mid, built.today, variant)]
     accepted = [r for r in rows if r["status"] == 201]
-    assert (len(rows), len(accepted), len([r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])) == M6_SINGLE_READ[(*key, variant)], M6_SINGLE_READ[(*key, variant)]
     rec("M6", source="single_read", key=list(key), variant=variant, tried=len(rows), accepted=len(accepted), over_gt0=[r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])
+    got = (len(rows), len(accepted), len([r for r in accepted if r["over"] > 0 or r["over_watch"] > 0]))
+    assert got[2] == 0, ("С1: an accepted refund stands above the limit", key, variant, [r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])          # Д-1: the property of the theory - the excess of every ACCEPTED refund is 0 (the fact of 3b532d9 had up to 2)
+    assert got == M6_SINGLE_READ[(*key, variant)], ("got", got, "pinned", M6_SINGLE_READ[(*key, variant)], key, variant)
 
 
 # ---- the own worlds: the three regimes, one participation
@@ -530,7 +561,8 @@ def test_m6_fact_3b532d9_own_worlds_excess_right_after_every_accepted_refund(wor
         a = allowed_on(world, m, a_on) if refund_on(world, m, 10_000_000, a_on, dry=True).status_code == 422 else 0
         rows = []
         if a:
-            r = refund_on(world, m, a, a_on)
+            with clock_at("23:30"):
+                r = refund_on(world, m, a, a_on)
             row = {"kind": variant, "amount": a, "on": a_on.isoformat(), "status": r.status_code}
             if r.status_code == 201:
                 row["over"], row["over_watch"] = over_pair(world, m.id, day)
@@ -539,7 +571,7 @@ def test_m6_fact_3b532d9_own_worlds_excess_right_after_every_accepted_refund(wor
         rows = run_variant(world, m.id, day, variant)
     accepted = [r for r in rows if r["status"] == 201]
     bad = {r["kind"]: r["over"] for r in accepted if r["over"] > 0 or r["over_watch"] > 0}
-    assert bad == ({"before_leave": {"cm": 355_000, "pp": 700_000}[regime]} if variant == "before_leave" and regime != "pk" else {}), bad          # FACT: only the refund DATED BEFORE the leaving has an excess (the judge opens the stay again); the theory (С1): 0
+    assert bad == {}, bad          # Д-1 (С1): the excess of every ACCEPTED refund is 0 in the three regimes, the refund DATED BEFORE the leaving included (3b532d9: 355 000 / 700 000 - the judge opened the stay again)
     rec("M6", source="own", regime=regime, variant=variant, rows=rows, tried=len(rows), accepted=len(accepted), over_gt0=[r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])
 
 
@@ -595,7 +627,8 @@ def test_m10_fact_3b532d9_leaving_during_or_after_a_pause_the_refund_of_the_leav
     g, s, m = _m10_world(world, fixed_today, cell)
     got = _m10_leave(world, g, s, m, leave_day, fixed_today)
     # FACT 3b532d9 = the expectation of the owner's question in (а) (в) (д) (е) and the theory in (б) (г); the only difference: the excess of the judge AFTER a leaving that follows a refund on a pause (б 89 000, г 178 000: the known false excess, Г14-3)
-    want = {"a": (444_000, 0, 0), "b": (267_000, 0, 89_000), "c": (266_000, 0, 0), "g": (0, 0, 178_000), "d": (355_000, 0, 0), "e": (1_244_000, 0, 0)}[cell]
+    # Д-1: the false excess after a leaving that follows a refund on a pause is gone (the judge does not open the stay again): (б) and (г) have excess 0 now (3b532d9: 89 000 and 178 000); the sums are as before
+    want = {"a": (444_000, 0, 0), "b": (267_000, 0, 0), "c": (266_000, 0, 0), "g": (0, 0, 0), "d": (355_000, 0, 0), "e": (1_244_000, 0, 0)}[cell]
     assert (got["preview"]["refundable"], got["debt_after"], got["over_after"]) == want and got["status"] == 200 and got["advance_after"] == 0, got
     rec("M10", cell=cell, leave_day=leave_day, expectation=expect, **got)
 
@@ -621,7 +654,13 @@ def test_m7_fact_3b532d9_owner_changes_a_setting_on_the_day_of_the_refund(world,
     mid = snap(world, m, change_day)
     r = owner(world).put(f"{API}/org/settings/payments", json=M7_CHANGES[name])
     after = snap(world, m, change_day)
-    assert r.status_code == 200 and (after["refundable"], after["over"], after["over_watch"], after["charged"]) == (mid["refundable"], mid["over"], mid["over_watch"], mid["charged"])          # nothing moves for the refund made today
+    # by hand (Д-1, П7: the judge takes the settings as they are KNOWN NOW): three settings do not touch the deduction -> nothing moves for the refund made today.  ``centre_cancel_recalc`` OFF takes the deduction 89 000 of the
+    # cancelled lesson away: the cover 744 - 389 = 355 against the charge 444: a debt of 89 000 today and the refund stands 89 000 over what its day allowed (the judge: 744 - 444 = 300 < 389).  The owner is the one who changed
+    # the setting (and the one whose confirmation would be asked) - the limit of the theory §7.2: no window, the numbers are recorded.
+    if name == "recalc_off":
+        assert r.status_code == 200 and (after["refundable"], after["over"], after["over_watch"], after["charged"], after["debt"]) == (0, 89_000, 89_000, 444_000, 89_000)
+    else:
+        assert r.status_code == 200 and (after["refundable"], after["over"], after["over_watch"], after["charged"], after["debt"]) == (mid["refundable"], mid["over"], mid["over_watch"], mid["charged"], mid["debt"]) and after["over"] == 0
     rec("M7", setting=name, change_day=change_day, status=r.status_code, text=r.text[:120] if r.status_code != 200 else None, before=before, same_day_before_change=mid, after=after,
         d_refundable=after["refundable"] - mid["refundable"], d_over=after["over"] - mid["over"], d_over_watch=after["over_watch"] - mid["over_watch"], d_charged=after["charged"] - mid["charged"])
 
@@ -637,8 +676,8 @@ def _due_of(w, m, day):
 
 
 @pytest.mark.parametrize("day", [D(2026, 12, 1), D(2026, 12, 3), D(2026, 12, 7)], ids=["01.12", "03.12", "07.12"])
-def test_m8_fact_3b532d9_term_of_a_debt_confirmed_13_11_and_of_the_debt_of_the_new_period(world, fixed_today, day):
-    """М8 (П6).  444 000 + 300 000 paid, the refund 300 000 (12.11); 13.11 the payment 300 000 is cancelled and the debt 300 000 CONFIRMED (the line of the journal dated 13.11).  Then December begins (01.12: a new period of
+def test_m8_term_of_a_debt_confirmed_13_11_and_of_the_debt_of_the_new_period_Д_2а(world, fixed_today, day):
+    """М8 (П6), rewritten in Д-1.5 / Д-2а (the numbers by hand are in the comment of the assert).  The old measurement:   444 000 + 300 000 paid, the refund 300 000 (12.11); 13.11 the payment 300 000 is cancelled and the debt 300 000 CONFIRMED (the line of the journal dated 13.11).  Then December begins (01.12: a new period of
     800 000, unpaid).  The theory: the term of the confirmed 300 000 is ``term_day(13.11)`` = 18.11 -> on 01.12 it is «просрочен» at once, and it takes its sum from the NEWEST period (December), so the debt of the NEW period
     looks overdue too (the right term: the later of the own term of the part (06.12) and the term from the day of the line).  The parts, their names and the days overdue are printed."""
     g = centre(world, fixed_today)
@@ -655,8 +694,12 @@ def test_m8_fact_3b532d9_term_of_a_debt_confirmed_13_11_and_of_the_debt_of_the_n
     fixed_today(day)
     due = _due_of(world, m, day)
     confirmed = [p for p in due["parts"] if p["confirmed_on"]]
-    assert r.status_code == 200 and lines_of(world) == [("debt_confirmed_after_correction", 300_000)] and len(confirmed) == 1 and confirmed[0]["unpaid"] == 300_000 and confirmed[0]["name"] == "debt" and confirmed[0]["term"].isoformat() == "2026-11-17"
-    assert sum(p["unpaid"] for p in due["parts"] if p["name"] == "debt" and p["overdue"] > 0) >= 600_000          # 300 000 of November (term 20.11) + 300 000 CONFIRMED, taken from the newest period (December): the theory is right, December keeps 500 000 «к оплате до 05.12»
+    # Д-1.5 / Д-2а (П6), by hand: the confirmed 300 000 lies on the UNPAID period that had begun by the day of the line - November (opens 12.11 <= 13.11), not on the newest one.  The own term of November: the first lesson
+    # 16.11 + 5 days = 20.11 (16 17 18 19 20); the term from the day of the line 13.11 would be 18.11 - the LATER of the two stands: 20.11.  December (begins 01.12, first lesson Wed 02.12 -> term 06.12) is a debt of its
+    # own only after 06.12.  So the overdue sum is: 01.12 and 03.12 - 300 000 (November alone), 07.12 - 300 000 + 800 000 (December is one day over).  (3b532d9: term 17.11, the confirmed 300 000 was taken from December and
+    # made it overdue at once: 600 000 on 01.12.)
+    assert r.status_code == 200 and lines_of(world) == [("debt_confirmed_after_correction", 300_000)] and len(confirmed) == 1 and confirmed[0]["unpaid"] == 300_000 and confirmed[0]["name"] == "debt" and confirmed[0]["term"].isoformat() == "2026-11-20"
+    assert sum(p["unpaid"] for p in due["parts"] if p["name"] == "debt" and p["overdue"] > 0) == {D(2026, 12, 1): 300_000, D(2026, 12, 3): 300_000, D(2026, 12, 7): 1_100_000}[day]
     rec("M8", day=day, void_probe=answer(probe), void_status=r.status_code, journal=lines_of(world), due=_due_of(world, m, day), nov_only=_due_of(world, m, D(2026, 11, 30)))
 
 
@@ -791,10 +834,12 @@ def test_m13_fact_3b532d9_refund_dated_30_11_entered_2_12_when_the_advance_is_go
 
 
 # ----------------------------------------------------------------------------------------------------------------- М14
-def test_m14a_fact_3b532d9_cancel_of_a_planned_price_with_a_delayed_period(world, fixed_today):
-    """М14 (а).  The pause 12-20.11, 444 000 paid; the price 600 000 is PLANNED from 21.11 (the delayed period 3 of 9 x 600 000 = 200 000: refundable 244 000); the refund 244 000; then the planned price is cancelled (the
-    period costs 267 000 again: refundable 177 000, the excess 67 000, a debt on 21.11?).  The numbers before / after and the answer."""
+def test_m14a_cancel_of_a_planned_price_with_a_delayed_period_asks_67_000_later_Д_2б(world, fixed_today):
+    """М14 (а), rewritten in Д-2б 2.7 (the fact of 3b532d9: SILENT, 200, the debt 67 000 on 21.11 without a window or a line).  The pause 12-20.11, 444 000 paid; the price 600 000 is PLANNED from 21.11 (the held period
+    3 of 9 x 600 000 = 200 000: free 444 - 200 = 244 000); the refund 244 000 (legal); then the planned price is cancelled: the period costs 267 000 again, free 200 - 267 = -67 000, the refund stands 67 000 over - table 5.2,
+    row 13: the window says 67 000, now 0, later 67 000 from 21.11; without the list the cancel is 409 and the plan stays; with the list - 200, ONE line of 67 000; the debt 67 000 comes on 21.11, today it is 0."""
     from src.models.auth import GroupPrice
+    from tests.test_algo72_b6_issued_rule_pg import expect_block
 
     g = centre(world, fixed_today)
     s = enrol(world, fixed_today, g)
@@ -807,11 +852,15 @@ def test_m14a_fact_3b532d9_cancel_of_a_planned_price_with_a_delayed_period(world
     refund(world, m, start["refundable"], expected=start["refundable"], expect=201)
     before = snap(world, m, D(2026, 11, 12))
     row = world.db.query(GroupPrice).filter_by(group_id=g.id, valid_from=D(2026, 11, 21)).one()
-    r = owner(world).delete(f"{API}/org/groups/{g.id}/prices/{row.id}")
     assert (start["refundable"], before["over"]) == (244_000, 0)
+
+    def call(dry=False, confirm=None):
+        return owner(world).request("DELETE", f"{API}/org/groups/{g.id}/prices/{row.id}", params={"dry_run": "true"} if dry else None, json={"confirmDebts": confirm} if confirm is not None else None)
+
+    block = expect_block(call, 67_000, 0, 67_000, ok=200)
     ac, ac21 = snap(world, m, D(2026, 11, 12)), snap(world, m, D(2026, 11, 21))
-    assert answer(r) == {"status": 200, "code": None, "block": None} and (ac["refundable"], ac["over"], ac21["debt"], lines_of(world)) == (0, 67_000, 67_000, [])          # SILENT; the debt 67 000 on 21.11
-    rec("M14a", before_refund=start, after_refund=before, cancel=answer(r), text=r.text[:160] if r.status_code >= 400 else None, after_cancel=snap(world, m, D(2026, 11, 12)), after_cancel_21=snap(world, m, D(2026, 11, 21)), journal=lines_of(world))
+    assert (block["laterFrom"], ac["refundable"], ac["over"], ac["debt"], ac21["debt"], [t for _a, t in lines_of(world)]) == ("2026-11-21", 0, 67_000, 0, 67_000, [67_000])
+    rec("M14a", before_refund=start, after_refund=before, block={k: block[k] for k in ("total", "now", "later", "laterFrom")}, after_cancel=ac, after_cancel_21=ac21, journal=lines_of(world))
 
 
 def test_m14b_fact_3b532d9_personal_period_two_payments_pause_from_the_first_day_refund_cancel_one_payment(world, fixed_today):
