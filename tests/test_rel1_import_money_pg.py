@@ -44,16 +44,22 @@ def refund_world(w, request):
 
 
 def transfer_world(w, request):
+    """REL-2 п.7: the transfer that stands over the leaving is FROM another participation of the student (not INTO the one the file restores: that money came IN and the cancel takes nothing out): s0 is in A and in «Третья»,
+    moved «Третья» -> «Вторая», removed from A and from «Вторая»; the file puts him in A again."""
     request.getfixturevalue("now_4_nov")          # the world of Д-4 item 5: the clock of 4 November
     s0 = w.students[0]
     pay_calendar(w, s0, D(2026, 9, 1), D(2026, 11, 30))
     third = make_group(w.db, w.org, w.teacher2, "Третья")
+    second = make_group(w.db, w.org, w.teacher2, "Вторая")
     w.db.commit()
     admin = make_client(w, user=w.owner)
-    assert admin.post(f"{API}/org/groups/{third.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(w.group.id)}).status_code == 200
-    assert admin.post(f"{API}/org/groups/{third.id}/students/{s0.id}/leave", json={}).status_code == 200
+    assert admin.post(f"{API}/org/groups/{third.id}/students/{s0.id}", params={"mode": "add"}, json={}).status_code == 200
+    pay_calendar(w, s0, D(2026, 9, 1), D(2026, 11, 30), group=third)
+    assert admin.post(f"{API}/org/groups/{second.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(third.id)}).status_code == 200
+    for leaving in (w.group.id, second.id):
+        assert admin.post(f"{API}/org/groups/{leaving}/students/{s0.id}/leave", json={}).status_code == 200
     w.db.expire_all()
-    return "Третья", w.db.query(Student).filter_by(id=s0.id).one(), "его деньги уже переводили в группу «Третья»"
+    return w.group.name, w.db.query(Student).filter_by(id=s0.id).one(), "его деньги уже переводили в группу «Вторая»"
 
 
 @pytest.mark.parametrize("build", [refund_world, transfer_world], ids=["refund", "transfer"])
@@ -124,3 +130,31 @@ def test_the_order_of_the_checks_of_the_enrolment_the_price_of_the_same_group_th
     assert full.status_code == 400 and "лимит учеников" in full.text, full.text
     world.db.expire_all()
     assert world.db.query(StudentGroup).filter_by(student_id=s.id, is_active=True).count() == 0, "nothing was written by any of the four"
+
+
+# ----------------------------------------------------------------------------------------------------------------- REL-2 п.10: ONE rule «is the money handed out» - the single road and the batch of the import ask the same function
+def test_the_single_road_and_the_batch_of_the_import_are_one_function_three_statements_each(world, request):
+    """Before: the single road (``student_holds``) took FOUR statements (the memberships of the student, the same with the centre, the refunds, the transfers), the batch of the import (``holds_of_students``) three - two copies of
+    the rule.  Now ONE function answers both: THREE statements whatever the number of students, and the single road is the same function for one student.  The answers are the same words."""
+    from sqlalchemy import event
+
+    from src.auth import issued_check
+
+    _name, left, _what = refund_world(world, request)
+    nobody = world.students[0]          # a student with no money handed out: the single road went on to the transfers (the fourth statement); the one with a refund stopped at the third
+    org_id, student_id, plain_id = world.org.id, left.id, nobody.id          # read BEFORE the count: a refresh of an expired object is a statement too
+    seen = []
+    listener = lambda conn, cursor, statement, parameters, context, executemany: seen.append(statement)          # noqa: E731
+    engine = world.db.get_bind()
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        single = issued_check.student_holds(world.db, org_id, student_id)
+        seen[:] = []
+        plain = issued_check.student_holds(world.db, org_id, plain_id)
+        after_single, seen[:] = len(seen), []
+        batch = issued_check.holds_of_students(world.db, org_id, [student_id, plain_id])
+        after_batch = len(seen)
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert single == ("refund", None) and plain is None and batch == {student_id: ("refund", None)}
+    assert (after_single, after_batch) == (3, 3)

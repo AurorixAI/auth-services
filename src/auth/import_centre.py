@@ -147,8 +147,9 @@ class Centre:
         if self._holds is None:
             from . import issued_check
 
-            ids = {sid for (sid, _gid), info in self.history.items() if leave_undo.left_today(info["left_at"], self.today)}
-            self._holds = issued_check.holds_of_students(self.db, self.org_id, sorted(ids, key=str))
+            today = [(sid, info["membership"].id) for (sid, _gid), info in self.history.items() if leave_undo.left_today(info["left_at"], self.today)]
+            restorable = {mid for _sid, mid in today}          # REL-2 п.7: a transfer INTO the participation a cancel of the leaving restores is money that came in - not counted (as in ``student_holds``)
+            self._holds = issued_check.holds_of_students(self.db, self.org_id, sorted({sid for sid, _mid in today}, key=str), not_money=lambda _from_id, to_id: to_id in restorable)
         return self._holds.get(student.id)
 
     def return_kind(self, student: Student, group: Optional[Group]) -> Tuple[Optional[str], bool]:
