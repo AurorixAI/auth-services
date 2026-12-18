@@ -231,6 +231,21 @@ class Composition:
     holds: Callable[[str], bool]
     starts: Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]
     pattern: Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]
+    # MONEY-ISSUED Д-Р (Р1): the AGREED lessons of the composition in ``a .. b`` - the lessons of its slots by the schedule written at the moment of the agreement, up to the stop that stands now (``schedule_composition``);
+    # ``None`` = the input has no such function (a pure input: the real lessons are the numerator, as before)
+    agreed: Optional[Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]] = None
+    # the participation of the student in the period is CLOSED inside it (his last stay ended not later than the last day of the period): the numerator is then the smaller of the real and the agreed lessons
+    shut: bool = False
+
+    def counted(self, a: date, b: date, regular: bool, keep: Callable[[date, Optional[datetime]], bool] = lambda day, at: True) -> Sequence[Tuple[date, Optional[datetime]]]:
+        """THE numerator of every share by lessons (Р1): the lessons of the student in ``a .. b`` that ``keep`` lets through (his days, the moments of coming and leaving).  A participation that is still open or was closed after the
+        period: the AGREED lessons - a later change of the day moves nothing; a participation closed inside the period: the smaller of the two sets, the real ones when they are equal (he does not pay for lessons he did not get).
+        Dates, the number and the units of a charge always come from this one set."""
+        real = [x for x in self.starts(a, b, regular) if keep(*x)]
+        if self.agreed is None:
+            return real
+        agreed = [x for x in self.agreed(a, b, regular) if keep(*x)]
+        return agreed if not self.shut or len(agreed) < len(real) else real
 
 
 @dataclass(frozen=True)
@@ -285,6 +300,9 @@ class LedgerInput:
     composition: Optional[Callable[[datetime, Optional[datetime]], Composition]] = None
     # LEDGER-FREEZE В2: ``series(a, b)`` = the lessons in ``a .. b`` of the weekly series whose decision for the students is «платно» (``SeriesLesson``); ``None`` = the input knows no series (every lesson is as the composition says)
     series: Optional[Callable[[date, date], Sequence[SeriesLesson]]] = None
+    # Р1 (MONEY-ISSUED Д-Р): ``series_plan(slot id, moment of the decision, a, b)`` = the lessons ``(day, start)`` of the slot by the schedule that stood at the moment of the decision «платно» - the number of the lessons of a piece
+    # of «Новые уроки» is not above it (a change of the day of the series later does not add lessons to the bill); ``None`` = no cap (a pure input)
+    series_plan: Optional[Callable[[str, datetime, date, date], Sequence[Tuple[date, Optional[datetime]]]]] = None
     # LEDGER-FREEZE В, п. 7а: the world of an OUTFLOW (``stood_input``) is the account as it stood at the MOMENT the money left; a piece «Новые уроки» does not exist in it before the moment of its decision (``SeriesLesson.since``), and this rule
     # REPLACES the rule of the day (``today``).  ``datetime.min`` = an outflow without a stamp: before everything, no piece.  ``None`` = the ordinary world (the piece exists from the DAY of its decision)
     as_of_moment: Optional[datetime] = None
@@ -343,6 +361,8 @@ class Segment:
     # (a package, the debt of an opening, a pure input).  ``holds(lesson id)`` = the lesson belongs to the composition (see ``outside_composition``)
     contract: Optional[Tuple[datetime, Optional[datetime]]] = field(default=None, repr=False, compare=False)
     holds: Optional[Callable[[str], bool]] = field(default=None, repr=False, compare=False)
+    # Р1 (MONEY-ISSUED Д-Р): the participation of the student in this period is closed inside it (``closed_inside``): its numerator is the smaller of the real and the agreed lessons (``Composition.counted``)
+    shut: bool = field(default=False, repr=False, compare=False)
     # LEDGER-FREEZE В2: the lessons of a period of its composition (``M``), asked LAZILY: the price of a lesson of «Новые уроки» = ``round_1000(the full price of the period / M)``
     series_m: Optional[Callable[[], int]] = field(default=None, repr=False, compare=False)
     # ALGO-72 Б2 / В1: the NOMINAL first day of a period - the first day of the student's participation in it BEFORE a pause moved the first billable day (``days[0]``): a cell of the common month - the first day he is in the cell
@@ -526,6 +546,7 @@ class Ledger:
     free: int = field(default=0, repr=False)
     owed: int = field(default=0, repr=False)
     held_from: Optional[date] = field(default=None, repr=False)
+    held_to: Optional[date] = field(default=None, repr=False)          # MONEY-ISSUED Д-Р (Р2): the last day of the LATEST period held by a pause (the schedule of the group cannot lose a deduction inside it); ``None`` in the ordinary account
     open_now: bool = field(default=False, repr=False)                     # PAY-DUE: the stay is open today (a closed participation owes at once: package, transfer)
     _cache: Dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -711,6 +732,13 @@ def agreement(stays: Sequence[Stay], start: date, end: date) -> Tuple[datetime, 
     return max(ps.day_start(start), joined), (None if not ends or None in ends else max(ends))
 
 
+def closed_inside(stays: Sequence[Stay], start: date, end: date) -> bool:
+    """Р1: the participation of the student in the period ``start .. end`` is CLOSED inside it: he has stays in it and the last of them ended NOT LATER than the last day of the period.  By the DAYS of the stays - not by the
+    moment of the closing (``agreement``), which names the leaving for every period he lived: a leaving in March would otherwise recount November."""
+    inside = [s for s in stays if s.first <= end and (s.last is None or s.last >= start)]
+    return bool(inside) and all(s.last is not None and s.last <= end for s in inside)
+
+
 def outside_composition(seg: Optional["Segment"], lesson_id: Optional[str]) -> bool:
     """LEDGER-FREEZE А1.7 - THE SEAM «a lesson outside the composition of this student's period»: the lesson belongs to a weekly slot that was written down after the agreement of the period (``Segment.holds``).  The period does
     not count it (neither in the numerator nor in the denominator, no deduction for its cancellation).  Until the decision of a series (part В) such a lesson behaves like an additional lesson that waits for a decision: free for the
@@ -723,7 +751,9 @@ def period_lessons(inp: LedgerInput, seg: "Segment") -> Tuple[Tuple[date, ...], 
     period, the template over the whole period.  An input with no composition: the lessons of the group as they are."""
     if inp.composition is not None and seg.contract is not None:
         comp = inp.composition(*seg.contract)
-        return tuple(d for d, _ in comp.starts(seg.period_start, seg.period_end, False)), tuple(d for d, _ in comp.pattern(seg.period_start, seg.period_end, False))
+        if seg.shut:
+            comp = replace(comp, shut=True)
+        return tuple(d for d, _ in comp.counted(seg.period_start, seg.period_end, False)), tuple(d for d, _ in comp.pattern(seg.period_start, seg.period_end, False))
     return tuple(inp.lesson_days(seg.period_start, seg.period_end)), tuple((inp.pattern_days or inp.lesson_days)(seg.period_start, seg.period_end))
 
 
@@ -835,8 +865,13 @@ class _Gen:
             price = self._earliest_price(first, end)
         begun = first <= self.today or self.held(nominal_first, first)
         seg_id = f"seg:{chain}:{start.isoformat()}"
-        contract = self.contract(start, end)
+        # Р1: a PERSONAL period is agreed on its first day BEFORE a pause (``nominal_first``): the chain starts after the pause of the first day, but the agreement was made on the day the student came - a slot written or a day changed in the
+        # pause does not move the lessons of the period.  A cell of the common month and a period that begins on its own start: as before
+        contract = self.contract(nominal_first if not by_lessons and nominal_first is not None and nominal_first < start else start, end)
         comp = self.composition(contract)
+        shut = closed_inside(self.inp.stays, start, end)
+        if comp is not None and shut:
+            comp = replace(comp, shut=True)
         def whole_lessons() -> int:
             """LEDGER-FREEZE В2: ``M`` - the lessons of the composition in the whole period (the denominator of the share; a cell of the common month: the whole cell, a personal period: its days without the pauses)."""
             if comp is None:
@@ -848,7 +883,7 @@ class _Gen:
             return sum(1 for d, _ in comp.pattern(min(whole), max(whole), True) if d in inside) if whole else 0
 
         common = dict(id=seg_id, kind="period", period_start=start, period_end=end, days=tuple(days),
-                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, nominal_first=nominal_first, contract=contract, holds=comp.holds if comp is not None else None,
+                      price=price, nominal_days=nominal, begun=begun, ended=end < self.today, by_cell=by_lessons, nominal_first=nominal_first, contract=contract, holds=comp.holds if comp is not None else None, shut=shut and comp is not None,
                       series_m=whole_lessons if comp is not None else None)
         if price.amount is None:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, unpriced=True, **common)
@@ -866,17 +901,19 @@ class _Gen:
                 if not by_lessons:
                     return amount, "full", None, None, None, None, None
                 def whole_month() -> Tuple[date, ...]:
-                    held = [d for d, _ in comp.starts(*cell, self.regular(cell[0]))] if comp is not None else self.lesson_days(*cell, regular=self.regular(cell[0]))
                     inside = set(day_list)
-                    return tuple(d for d in held if d in inside)
+                    if comp is not None:
+                        return tuple(d for d, _ in comp.counted(*cell, self.regular(cell[0]), lambda d, at: d in inside))
+                    return tuple(d for d in self.lesson_days(*cell, regular=self.regular(cell[0])) if d in inside)
                 return amount, "full", None, None, None, whole_month, None
             if by_lessons:
                 regular = self.regular(cell[0])             # PAY-F: from the cut-over day only the regular schedule is counted, in both
-                held = comp.starts(*cell, regular) if comp is not None else self.starts(*cell, regular=regular)             # REAL lessons of the composition: the numerator
                 whole = comp.pattern(*cell, regular) if comp is not None else self.pattern_days(*cell, regular=regular)            # lessons of a full month by the composition: the denominator (А1.4)
                 if whole:
                     inside = set(day_list)
-                    dates = tuple(d for d, at in held if d in inside and self.inside(d, at))       # TRANSFER-PRORATION А0: a lesson of the day of the leaving that began after the moment is not the stay's
+                    keep = lambda d, at: d in inside and self.inside(d, at)       # TRANSFER-PRORATION А0: a lesson of the day of the leaving that began after the moment is not the stay's
+                    # Р1: the numerator is the AGREED lessons of the composition (a participation closed inside the period: the smaller of them and the real ones); the old input (no composition): the real ones
+                    dates = tuple(d for d, _ in comp.counted(*cell, regular, keep)) if comp is not None else tuple(d for d, at in self.starts(*cell, regular=regular) if keep(d, at))
                     return (ps.prorated(amount, len(dates), len(whole)), "lessons", len(dates), len(whole), min(dates, default=None), lambda: dates, dates)
             elif leave_day is not None and nominal_days:
                 share = self._leave_share(amount, day_list, nominal_days, leave_day, comp)
@@ -900,7 +937,7 @@ class _Gen:
         inside = set(day_list)
         whole = set(whole_days)
         if comp is not None:
-            took = [(d, at) for d, at in comp.starts(min(day_list), max(day_list), True) if d in inside and self.inside(d, at)]
+            took = comp.counted(min(day_list), max(day_list), True, lambda d, at: d in inside and self.inside(d, at))          # Р1: the agreed lessons (closed inside the period: the smaller of them and the real ones)
             total = max(len(took), sum(1 for d, _ in comp.pattern(min(whole_days), max(whole_days), True) if d in whole))       # А1.5: N <= M
         else:
             took = [(d, at) for d, at in self.starts(min(day_list), max(day_list), regular=True) if d in inside and self.inside(d, at)]
@@ -911,6 +948,17 @@ class _Gen:
         return ps.prorated(amount, len(dates), total), "lessons", len(dates), total, None, lambda: dates, dates
 
     # ---------------------------------------------------------------- «Новые уроки» (LEDGER-FREEZE В2)
+
+    def _capped(self, seg: Segment, inside_days: set, lessons: List[SeriesLesson]) -> List[SeriesLesson]:
+        """Р1: of the lessons of ONE decision, per slot, the FIRST ones by date - as many as the slot had in the days of the student after the decision by the schedule of the moment of the decision (``series_plan``)."""
+        out: List[SeriesLesson] = []
+        for slot in dict.fromkeys(l.series_id for l in lessons):
+            mine = sorted((l for l in lessons if l.series_id == slot), key=lambda l: (l.day, l.start or datetime.min, l.lesson_id))
+            since = mine[0].since
+            planned = sum(1 for day, at in self.inp.series_plan(slot, since, min(seg.days), max(seg.days))
+                          if day in inside_days and self.inside(day, at) and not ((at is not None and at < since) or (at is None and day <= ps.business_date(since))))
+            out.extend(mine[:planned])
+        return out
 
     def series_pieces(self, periods: Sequence[Segment]) -> List[Segment]:
         """LEDGER-FREEZE В2: the piece of the book ``series`` («Новые уроки») of every period of a student that is charged for the lessons of a weekly series written down AFTER the agreement of the period (not in its composition,
@@ -937,6 +985,8 @@ class _Gen:
                 by_decision.setdefault(decided, []).append(lesson)
             if not by_decision:
                 continue
+            if self.inp.series_plan is not None:
+                by_decision = {decided: self._capped(seg, inside_days, lessons) for decided, lessons in by_decision.items()}
             whole = seg.series_m()
             if whole <= 0:
                 continue        # no lessons in the composition (an empty composition, every slot stopped): the period has no price of a lesson, the piece is none
@@ -1808,7 +1858,7 @@ def run_ledger(inp: LedgerInput) -> Ledger:
     if not _is_paused(_merge_pauses(inp.pauses), inp.today):
         return ledger
     waiting = _run(inp, True)          # MONEY-ISSUED Д-1.1: today is a day of a pause: the account of waiting decides ``free`` / ``refundable`` / ``owed`` / ``held_from`` ONLY (every other field is the ordinary account)
-    return replace(ledger, refundable=waiting.refundable, free=waiting.free, owed=waiting.owed, held_from=waiting.held_from)
+    return replace(ledger, refundable=waiting.refundable, free=waiting.free, owed=waiting.owed, held_from=waiting.held_from, held_to=waiting.held_to)
 
 
 def _run(inp: LedgerInput, waiting: bool) -> Ledger:
@@ -2062,6 +2112,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> 
     advance = max(0, covering - charged)
     free = covering - charged          # MONEY-ISSUED Д-1.1: with the sign; in the account of waiting the periods held by a pause are in ``charged``, so «можно вернуть» is the plus and «ожидаемый долг» the minus
     held_from = min((s.nominal_first for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
+    held_to = max((s.period_end for s in begun if s.nominal_first is not None and s.days and s.days[0] > today), default=None)
     refundable = max(0, free)          # Р4: an advance is money only (an advance never exceeds the money: ``F_ADVANCE_EXCEEDS_MONEY``)
     if advance > money_net:
         flags.add(F_ADVANCE_EXCEEDS_MONEY)
@@ -2188,7 +2239,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> 
         mode=mode, segments=tuple(segments), allocations=tuple(allocations), net_money=net,
         refunded_from=refunded_from, transferred_from=transferred_from, charged=charged, paid=paid, transferred_in=transferred_in, written_off=written_off,
         written_off_granted=written_off_granted, forgiven_used_by=dict(placed.used_by), refunded=refunded, transferred_out=transferred_out, debt=debt, past_debt=past_debt, current_due=current_due,
-        advance=advance, refundable=refundable, free=free, owed=max(0, -free), held_from=held_from, partial_credit=partial_credit, covered_through=through,
+        advance=advance, refundable=refundable, free=free, owed=max(0, -free), held_from=held_from, held_to=held_to, partial_credit=partial_credit, covered_through=through,
         covered_days_total=covered_prefix, first_billable=first_billable, unpriced_from=gen.unpriced_from,
         status=status, lessons=lessons_view, statement=tuple(stmt), flags=tuple(sorted(flags)),
         counted=tuple(held_lessons), calendar_windows=tuple(cal_windows), lessons_windows=tuple(les_windows),
