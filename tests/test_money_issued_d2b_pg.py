@@ -296,3 +296,51 @@ def test_a_cancelled_lesson_given_back_when_nothing_was_handed_out_is_200_with_n
     done = call()
     assert done.status_code == 200 and done.json().get("issued") is None, done.text
     assert journal(world) == []
+
+
+# ----------------------------------------------------------------------------------------------------------------- the locks (a substitution of Д-2б: no thread, the call itself is the proof)
+def test_the_return_of_a_cancelled_lesson_of_any_kind_takes_the_lock_of_the_memberships_over_money_handed_out(world, fixed_today, monkeypatch):
+    """2.7: the lock of the memberships is taken for a lesson of ANY kind (the make-up was cancelled as a holiday - not «по вине центра») not by the probe."""
+    from src.auth import recalc_issued
+
+    taken = []
+    real = recalc_issued.lock_memberships
+    monkeypatch.setattr(recalc_issued, "lock_memberships", lambda db, group_id: (taken.append(str(group_id)), real(db, group_id))[1])
+    g, s, m, lesson = restore_world(world, fixed_today)
+    call = give_back(world, g, lesson)
+    taken.clear()
+    block = call(True).json()["issued"]
+    assert taken == [], "the probe takes no lock"
+    assert call(False, confirm_of(block)).status_code == 200
+    assert str(g.id) in taken, ("the lock of the memberships", taken)
+
+
+def test_the_return_of_a_cancelled_lesson_takes_the_lock_where_nothing_is_handed_out(world, fixed_today, monkeypatch):
+    from src.auth import recalc_issued
+
+    taken = []
+    real = recalc_issued.lock_memberships
+    monkeypatch.setattr(recalc_issued, "lock_memberships", lambda db, group_id: (taken.append(str(group_id)), real(db, group_id))[1])
+    g, s, m, lesson = restore_world(world, fixed_today, handed_out=False)
+    r = give_back(world, g, lesson)()
+    assert r.status_code == 200 and str(g.id) in taken, (r.text, taken)
+
+
+@pytest.mark.parametrize("kind", ["group", "student"])
+def test_a_price_cancel_that_loses_a_race_at_the_final_commit_is_409_price_conflict_not_500(world, fixed_today, monkeypatch, kind):
+    """The guard of the price write (``pricing.write_guard``) stands around the commit of the check: an integrity error at the final commit is the 409 ``PRICE_CONFLICT`` to repeat, the plan stays."""
+    from sqlalchemy.exc import IntegrityError
+
+    from src.auth import issued_check
+
+    g, s, m, row = plan_world(world, fixed_today, kind)
+    call = plan_call(world, kind, g, m, row)
+    block = call(True).json()["issued"]
+
+    def lose(self):
+        raise IntegrityError("insert", {}, Exception("duplicate key"))
+
+    monkeypatch.setattr(issued_check.IssuedWatch, "settle", lose)
+    r = call(False, confirm_of(block))
+    assert r.status_code == 409 and code(r) == "PRICE_CONFLICT", r.text
+    assert plan_rows(world, kind, g, m) == 1 and journal(world) == []
