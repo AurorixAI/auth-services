@@ -87,12 +87,26 @@ def test_no_schedule_the_words_name_the_day_the_period_begins(world, fixed_today
     assert first == (444_000, 267_000, 177_000), first
 
 
-def test_the_personal_period_is_a_whole_period_without_lessons_to_count(world, fixed_today):
-    """Personal period 800 + 800 paid, the pause 12-20 from the first day: the period after it is whole, 800; free 1 600 - 800 = 800; kept 800; kept_lessons null, from 21.11 (the day after the pause)."""
+def test_the_personal_period_with_a_schedule_names_its_lessons(world, fixed_today):
+    """Д-4 п.6.  Personal period 800 + 800 paid, the pause 12-20 from the first day: the period after it is whole, 21.11 - 20.12 (30 days), 800; free 1 600 - 800 = 800; kept 800 (the sums as in Д-2б: 1 600 / 800 / 800).  The group
+    HAS a schedule (Mon + Wed): the lessons of the period are Mon 23, 30.11, 7, 14.12 and Wed 25.11, 2, 9, 16.12 = 8 (Mon 21.12 and Wed 23.12 lie after the period): kept_lessons 8, from 23.11 to 16.12."""
     g = centre(world, fixed_today, personal=True)
     m = membership(world, enrol(world, fixed_today, g), g)
     pay(world, m, 800_000, D(2026, 11, 12))
     pay(world, m, 800_000, D(2026, 11, 12))
+    put_pause(world, m, "2026-11-12", "2026-11-20")
+    first, rest, _ = lines(world, m)
+    assert (first, rest) == ((1_600_000, 800_000, 800_000), (8, "2026-11-23", "2026-12-16"))
+    three_lines_add_up(first)
+
+
+def test_the_personal_period_without_a_schedule_has_no_lessons_to_count(world, fixed_today):
+    """The same personal world, but the group has NO lessons in the schedule: the sums are the same (1 600 / 800 / 800), kept_lessons null, kept_from = 21.11 (the day after the pause), kept_to null."""
+    g = centre(world, fixed_today, personal=True)
+    m = membership(world, enrol(world, fixed_today, g), g)
+    pay(world, m, 800_000, D(2026, 11, 12))
+    pay(world, m, 800_000, D(2026, 11, 12))
+    set_schedule(world, [], g)
     put_pause(world, m, "2026-11-12", "2026-11-20")
     first, rest, _ = lines(world, m)
     assert (first, rest) == ((1_600_000, 800_000, 800_000), (None, "2026-11-21", None))

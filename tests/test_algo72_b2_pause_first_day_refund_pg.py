@@ -165,8 +165,9 @@ def test_p15_4_the_personal_period_the_refund_of_800_000_is_refused(world, fixed
     put_pause(world, m, "2026-11-12", "2026-11-12")
     led = account(world, m.id, D(2026, 11, 12))
     assert (led.charged, led.advance, led.refundable) == (0, 800_000, 0)
-    # by hand: the personal period is a whole 800 000 (not counted by lessons): the account 800 000, all kept, no lessons to count: «Останется на период с 13.11»
-    assert lines3(row_of(world, m)) == ((800_000, 800_000, 0), (None, "2026-11-13", None))
+    # by hand: the personal period is a whole 800 000 (not counted by lessons): the account 800 000, all kept.  Д-4 п.6: the group HAS a schedule (Mon + Wed), the period 13.11 - 12.12 has the lessons Mon 16, 23, 30.11, 7.12 and
+    # Wed 18, 25.11, 2, 9.12 = 8 (Mon 14.12 lies after it): «Останется на 8 уроков, с 16.11 по 09.12»
+    assert lines3(row_of(world, m)) == ((800_000, 800_000, 0), (8, "2026-11-16", "2026-12-09"))
     r = refund(world, m, 800_000, expected=0, expect=422)
     assert r.json()["detail"]["refundable"] == 0
     fixed_today(D(2026, 11, 13))

@@ -897,6 +897,14 @@ class _Gen:
         if amount == 0:
             return Segment(amount=0, basis="zero", lessons_in_part=None, lessons_in_period=None, **common)
 
+        def own_lessons(day_list: List[date]) -> Optional[Callable[[], Tuple[date, ...]]]:
+            """MONEY-ISSUED Д-4 п.6: the dates of the lessons of a PERSONAL period the money is for (only to be named in the window «Вернуть деньги», ``_kept_of``; the sum is not made of them): the lessons of the composition inside the
+            billable days; ``None`` = the group has no composition (no schedule): nothing to count."""
+            if by_lessons or comp is None or not day_list:          # a period of the common month keeps its own rule (a charge by lessons, or nothing to name)
+                return None
+            inside = set(day_list)
+            return lambda: tuple(d for d, _ in comp.pattern(min(day_list), max(day_list), True) if d in inside)
+
         def charge(day_list: List[date], *, uncut: bool = False):
             """``(amount, basis, lessons_in_part, lessons_in_period, first_lesson, lesson_dates, units)`` of the period for these billable days (``lesson_dates``: a function, see ``Segment.dates_fn``; ``units``: see ``Segment.units``)."""
             n = len(day_list)
@@ -905,7 +913,7 @@ class _Gen:
                 whole_period = False        # an edge of the stay (a moment of coming / leaving) lies on the first or the last day: the lessons of that day decide, not the shortcut «the full price»
             if whole_period:
                 if not by_lessons:
-                    return amount, "full", None, None, None, None, None
+                    return amount, "full", None, None, None, own_lessons(day_list), None
                 def whole_month() -> Tuple[date, ...]:
                     inside = set(day_list)
                     if comp is not None:
@@ -926,8 +934,8 @@ class _Gen:
                 if share is not None:
                     return share
             if n >= nominal:        # an edge on the first / last day, but no lessons to count it by (no schedule, no leaving day): the whole period is the price
-                return amount, "full", None, None, None, None, None
-            return ps.prorated(amount, n, nominal), "days", None, None, None, None, None
+                return amount, "full", None, None, None, own_lessons(day_list), None
+            return ps.prorated(amount, n, nominal), "days", None, None, None, own_lessons(day_list), None
 
         value, basis, in_part, whole_n, first_lesson, dates_fn, units = charge(days)
         if not value:
