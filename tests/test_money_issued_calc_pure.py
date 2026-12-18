@@ -12,7 +12,7 @@ import pytest
 from src.auth import billing_ledger as bl
 from src.auth import pay_due, recalc_issued as ri
 from tests import pay_tails_b7_tools as tools
-from tests.pay2_ledger_helpers import D, at, credit, flat, make, pause, weekly
+from tests.pay2_ledger_helpers import D, at, credit, edit_pause, flat, make, pause, weekly
 
 PAY, WO, REFUND = bl.PAYMENT, bl.WRITEOFF, bl.REFUND
 MON_WED = weekly((0, 2))
@@ -134,12 +134,36 @@ def _continuity_worlds():
     yield "personal without money", dict(credits=[], pauses=[P12_20], regime=PERSONAL)
     yield "forgiveness", dict(credits=[*paid, credit("w", D(2026, 11, 22), 100_000, WO)], pauses=[P12_20])
     yield "debt left over", dict(credits=[pay(D(2026, 11, 12), 100_000)], pauses=[P12_20])
+    # REL-2 п.4: the ORDER «a forgiveness, THEN a payment» on one day (08:30, 08:40), with the lesson of 23.11 cancelled by the centre (known 13.11): the worlds of the replay need the account of waiting too
+    yield "forgiveness then payment", dict(credits=[credit("w", T13, 100_000, WO, 30), credit("p", T13, 100_000, PAY, 40)], pauses=[P12_20], cancels=[D(2026, 11, 23)])
+    yield "bigger forgiveness then smaller payment", dict(credits=[credit("w", T13, 200_000, WO, 30), credit("p", T13, 155_000, PAY, 40)], pauses=[P12_20], cancels=[D(2026, 11, 23)])
 
 
 @pytest.mark.parametrize("name,kw", list(_continuity_worlds()), ids=[n for n, _ in _continuity_worlds()])
 def test_c2_free_is_the_same_on_the_evening_of_the_last_pause_day_and_the_morning_after(name, kw):
     last, after = D(2026, 11, 20), D(2026, 11, 21)
     assert free(world(last, **kw)) == free(world(after, **kw)), name
+
+
+# ---------------------------------------------------------------------------------------------------- REL-2 п.4: the replay of the worlds (``_worlds``) is generated in the account of waiting too
+def _replay_world(forgiven, paid):
+    """800 000 a month, Mon + Wed, the common month, the student comes Thu 12.11, a pause 12.11 - 12.11.  13.11: the lesson of 23.11 is cancelled by the centre (a deduction 89 000), a forgiveness (08:30), THEN a payment
+    (08:40).  14.11 the pause is lengthened to 12 - 20.11."""
+    credits = [credit("w", T13, forgiven, WO, 30), credit("p", T13, paid, PAY, 40)]
+    first = pause(D(2026, 11, 12), D(2026, 11, 12), D(2026, 11, 12))
+    inp = world(D(2026, 11, 14), credits=credits, pauses=[edit_pause(first, D(2026, 11, 12), D(2026, 11, 20), D(2026, 11, 14))], cancels=[D(2026, 11, 23)])
+    return replace(inp, centre_cancels=(bl.CentreCancel(D(2026, 11, 23), "l23", at(T13)),))
+
+
+def test_replay_of_the_worlds_keeps_the_account_of_waiting_forgiveness_100_then_payment_100():
+    """By hand (the leader's count, 19.12): free = 100 + 89 + 78 - 267 = 0 (the three lessons 23 25 30 = 267 asked by the held period; the rest is the money that covers them).  Without the account of waiting in the replay of the
+    worlds (the tape of an older world generated as an ordinary account) the same world says 22 000: the forgiveness is tied to a period that is not held there."""
+    assert free(_replay_world(100_000, 100_000)) == 0
+
+
+def test_replay_of_the_worlds_keeps_the_account_of_waiting_forgiveness_200_then_payment_155():
+    """The second world: a forgiveness 200 000, a payment 155 000 (the same day, the forgiveness first): free 0; without the account of waiting in the replay 89 000."""
+    assert free(_replay_world(200_000, 155_000)) == 0
 
 
 # ---------------------------------------------------------------------------------------------------- the judge (П7)
