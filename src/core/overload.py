@@ -337,7 +337,7 @@ class ConcurrencyFuse:
             STATS.dropped += 1
         else:
             STATS.refused += 1
-        body = json.dumps({"detail": BUSY_TEXT, "code": BUSY_CODE}, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"detail": BUSY_TEXT, "code": BUSY_CODE, "nothing_written": True}, ensure_ascii=False).encode("utf-8")
         headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),

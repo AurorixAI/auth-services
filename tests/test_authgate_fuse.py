@@ -108,7 +108,7 @@ def test_the_wait_ends_with_a_fast_503_in_the_accepted_form():
     for refused in (second, third):
         status, headers, body, seconds = refused
         assert status == 503 and headers["retry-after"] == "2"
-        assert json.loads(body) == {"detail": overload.BUSY_TEXT, "code": "server_busy"}
+        assert json.loads(body) == {"detail": overload.BUSY_TEXT, "code": "server_busy", "nothing_written": True}      # S-Y 56.5: refused BEFORE the route: nothing was written
         assert 0.15 <= seconds < 1.8, seconds                      # after W (0.2 s), not after 30 s; the upper bound is x3 for a loaded machine
     assert inner.entered == 1                                       # the refused ones never entered the route
 
