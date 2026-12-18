@@ -78,6 +78,7 @@ SOFT = {"M": "m", "L": "m", "G": "m", "P": "p", "R": "r", "O": "o", "E": "e", "F
 STRICT_WORDS = {"M": {"саидов", "азиз"}, "L": {"саидов", "азиз"}, "G": {"соидов", "азиз"}, "P": {"саидов", "азиз", "рустамович"}, "R": {"саидов", "азиз", "бахтиёрович"}, "O": {"рашидов", "бахром"}, "E": {"семёнов", "пётр"}, "F": {"семенов", "петр"},
                 "T": {"рахимов", "хасан"}, "U": {"рахимов", "хусан"}, "Y": {"поляков", "иван"}, "Z": {"поляков", "иван"}, "J": {"саидов", "азизжон"}, "K": {"саидов", "азиз", "рустам"}}      # the words of the STRICT key (the oracle of the default by the extra words)
 PHONES = {None: None, "P": "+998 90 777 88 99", "Q": "+998 91 000 00 01"}
+SIMILAR_IN_GROUP = "Похожий ученик уже в группе; новых группа сейчас не принимает"      # the words of the server (theory §6): the row of a group that takes nobody now has a spelling-alike student in it
 GROUPS = {"A": "7-Б", "B": "8-В", "C": "9-А"}      # C is full: 3 of 3 (the data set D0); a lesson is open in A in some scenarios
 BY_NAME = {v: k for k, v in GROUPS.items()}
 PHONES_BACK = {v: k for k, v in PHONES.items() if v is not None}
@@ -372,6 +373,11 @@ def generate(rng: random.Random, count: int) -> List[Scenario]:
     fixed += [Scenario([(a, None, "A"), (b, None, "B")], [], flat=True) for a, b in pairs_of_names]      # S-V6: twelve (one for every part): the same child written in two ways in two groups of the file, the same class: «Это одни и те же»
     fixed += [Scenario([("M", "P", "A"), ("G", None, "A")], [("M", "P", "none")], lv=(1,)),      # S-V6: a row CONFIRMED by the phone and a row written otherwise in one group: the button never puts the second on the card of the first (theory §5 (в))
               Scenario([("G", None, "A")], [("M", None, "none"), ("M", None, "arch")], lv=(5, 5), flat=True)]      # S-V6: the row is alike to a live card AND to an archived one: no button (theory §5 (в))
+    poly, said = (("Z", "Y"), ("Y", "Z")), (("L", "M"), ("G", "M"), ("M", "L"), ("P", "M"))      # (the name of a row, the name of the card it is alike to): two DIFFERENT children
+    fixed += [Scenario([(poly[i % 2][0], None, "A"), (said[i % 4][0], None, "A")] if i < 6 else [(said[i % 4][0], None, "A"), (poly[i % 2][0], None, "A")], [(poly[i % 2][1], None, "none"), (said[i % 4][1], None, "none")], lv=(1, 2) if i < 6 else (2, 1))
+              for i in range(12)]      # S-V7 (76.5): TWO rows, each alike to ITS OWN card of an equal class: «Это они» may carry both; the person has answered one of them by hand: the button never carries it (rule (г) of §5)
+    fixed += [Scenario([(said[i % 4][0], None, "A"), (said[i % 4][0], "Q", "B")] if i < 6 else [(said[i % 4][0], "Q", "A"), (said[i % 4][0], None, "B")], [(said[i % 4][1], "P", "none")], lv=(5,), flat=True)
+              for i in range(12)]      # S-V7 (76.5): the child in two groups of the file, one row with the phone Q, the card with the phone P (§5 (б), (в), 73.4): the row without a phone is NOT one child with the other, the button takes neither
     for sc in fixed:
         seen.add(sc.sig())
         out.append(sc)
@@ -675,9 +681,22 @@ class World(Walker):
         if len(new_ids) != len(new_people):
             self.report("а", f"the persons of the rows say {len(new_people)} new students ({sorted(new_people)}), the database has {len(new_ids)} new cards", path)
         self.check_defaults(pv, decisions["answers"], self.facts0, "б", path)
+        self.check_similar_gate(cm, decisions, path)
         self.who(decisions, pv, cm, persons, before, after, new_ids, path)
         self.seats_and_money(cm, persons, after, new_ids, path)
         self.again(cm, decisions, path, pv)
+
+    def check_similar_gate(self, cm: Dict[str, Any], decisions: Dict[str, Any], path) -> None:
+        """S-V7 (76.5), theory §6: a row that the group does not take now (no seats, a lesson) says «Похожий ученик уже в группе» ONLY when the person has NOT answered it (an answer «Новый» is the plain «no seats») and a live student of that group is alike to it by a SPELLING (not a guess) and his phone does not contradict;
+        else it is the plain «no seats» / «lesson».  The expectation is from the world of the scenario (the names, the phones, the groups of the cards), not from the server."""
+        for item in cm["skipped"]:
+            if item["code"] not in ("GROUP_FULL", "LESSON_IN_PROGRESS"):
+                continue
+            name, phone, group = self.sc.rows[item["row"] - 2]
+            want = not decisions["answers"].get(str(item["row"]), {}).get("who") and any(wh == group and related(name, phone, cn, cp) and not is_guess(name, cn) and not (phone and cp and phone != cp) for cn, cp, wh in self.sc.centre)
+            if (item["message"] == SIMILAR_IN_GROUP) != want:
+                self.report("б", f"row {item['row']} is skipped «{item['code']}» with «{item['message']}»: a similar student by a spelling is {'' if want else 'NOT '}in the group", path)
+            self.stats["б_gate_similar" if want else "б_gate_plain"] += 1
 
     def who(self, decisions, pv, cm, persons, before, after, new_ids, path) -> None:
         sc, n = self.sc, len(self.sc.rows)
@@ -1279,6 +1298,13 @@ class World(Walker):
                     self.report("г", f"after «{action['label']}» row {r} stands on a card with ANOTHER phone ({PHONES[ph]} against {PHONES[cphone]})", path)
                 if abs(self.sc.row_level(r) - self.sc.card_level(person[1])) > 1:
                     self.report("г", f"after «{action['label']}» row {r} (class {self.sc.row_level(r)}) stands on a card of the class {self.sc.card_level(person[1])}: more than one apart", path)
+                for q, (qn, qp, qg) in rows.items():      # S-V7 (76.5), theory §5 (в): no OTHER row of the file is alike to the card, unless it is ONE child with the row (rule 2 in one group; in another group the same strict key, the same class, no two phones that differ)
+                    if q == r or not related(qn, qp, cname, cphone):
+                        continue
+                    one_child = (qg == rows[r][2] and confirms(nm, ph, qn, qp)) or (qg != rows[r][2] and strict_eq(nm, qn) and self.sc.row_level(r) == self.sc.row_level(q) and not (ph and qp and ph != qp)
+                                                                                      and not (qp and cphone and qp != cphone) and abs(self.sc.row_level(q) - self.sc.card_level(person[1])) <= 1)
+                    if not one_child:
+                        self.report("г", f"after «{action['label']}» row {r} stands on a card while ANOTHER row {q} ({NAMES[qn][0]} {NAMES[qn][1]}, {GROUPS[qg]}) is alike to it and is not one child with the row: the button needs exactly one", path)
             for q, (qn, qp, _qg) in rows.items():
                 if q == r or persons.get(q) != person or confirms(nm, ph, qn, qp):
                     continue
