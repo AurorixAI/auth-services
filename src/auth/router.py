@@ -1586,8 +1586,13 @@ def create_one_off_lesson(
 
     try:
         create = lambda: _svc(db).create_one_off_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
-        if request.purpose != "makeup":          # an extra lesson is free for the students (no money of the family moves): no check, as before
-            return create()
+        if request.purpose != "makeup":          # an extra lesson is free for the students (no money of the family moves): no check, as before; Д-4 п.1: its probe writes NOTHING (200, ``issued: null``)
+            if not dry_run:
+                return create()
+            with money_effects.writes_rolled_back(db):
+                out = create()
+            money_effects.answer_probe(response, dry_run)
+            return {**out.model_dump(), "issued": None}
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, groups=[request.groupId], actor_role=user.get("org_role"), confirm=request.confirmDebts,
                                          what=f"отработка за {request.madeUpDate.strftime('%d.%m') if request.madeUpDate else 'урок'} назначена на {request.lessonDate.strftime('%d.%m')}",
                                          source={"kind": "makeup", "groupId": str(request.groupId), "lessonId": request.madeUpLessonId, "lessonDate": request.madeUpDate.isoformat() if request.madeUpDate else None})
