@@ -36,7 +36,7 @@ from .student_archive import (
     actor_role_for_audit,
 )
 from .membership_periods import naive_utc
-from . import business_clock as bc, import_limits, import_ops, import_service, xlsx_style
+from . import business_clock as bc, import_limits, import_ops, import_service, money_effects, xlsx_style
 from .ops_router import router as ops_router
 from .days_off_router import router as days_off_router
 from .centre_policy_router import router as centre_policy_router
@@ -69,6 +69,7 @@ from .ops_schemas import (
     ScheduleLessonRevisedB,
     SeriesRevisionsOut,
     ScheduleLessonResponseB,
+    ScheduleOccurrenceCreatedB,
     ScheduleOccurrenceResponseB,
     StartAttendanceOut,
     StudentResponseB,
@@ -1568,22 +1569,31 @@ def create_lesson(
 
 @router.post(
     "/org/schedule/occurrences",
-    response_model=ScheduleOccurrenceResponseB,
+    response_model=ScheduleOccurrenceCreatedB,
     status_code=201,
+    responses=money_effects.probe_responses(ScheduleOccurrenceCreatedB),
 )
 def create_one_off_lesson(
     request: CreateOneOffLessonRequestB,
+    response: Response,
+    dry_run: bool = Query(False, description="1 — только последствия для денег (``issued``), ничего не записывать"),
     user: dict = Depends(require_org_member),
+    money_right: bool = Depends(money_rights_flag),
     db: Session = Depends(get_db),
 ):
     """Создать разовое занятие только на выбранную календарную дату."""
+    from . import issued_check          # MONEY-ISSUED Д-2б 2.7 / 2.9: a make-up LIFTS the deduction of the lesson it makes up for - over money already handed out it is a debt: the check, the probe, the confirmation
+
     try:
-        return _svc(db).create_one_off_lesson(
-            user["org_id"],
-            request,
-            actor_id=user["user_id"],
-            is_org_admin=is_org_manager(user),
-        )
+        create = lambda: _svc(db).create_one_off_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
+        if request.purpose != "makeup":          # an extra lesson is free for the students (no money of the family moves): no check, as before
+            return create()
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, groups=[request.groupId], actor_role=user.get("org_role"), confirm=request.confirmDebts,
+                                         what=f"отработка за {request.madeUpDate.strftime('%d.%m') if request.madeUpDate else 'урок'} назначена на {request.lessonDate.strftime('%d.%m')}",
+                                         source={"kind": "makeup", "groupId": str(request.groupId), "lessonId": request.madeUpLessonId, "lessonDate": request.madeUpDate.isoformat() if request.madeUpDate else None})
+        out, block = issued_check.probe(db, watch, create, dry_run=dry_run)
+        money_effects.answer_probe(response, dry_run)
+        return {**out.model_dump(), "issued": block}
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except ValueError as e:

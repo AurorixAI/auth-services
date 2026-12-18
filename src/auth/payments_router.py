@@ -15,7 +15,7 @@ import logging
 from typing import Annotated, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BeforeValidator, Field
@@ -58,6 +58,7 @@ from .payments_schemas import (
     PriceOverrideChanged,
     PriceOverrideUpdate,
     ReceiptOut,
+    ScheduledPriceCancel,
 )
 from . import payment_status as ps
 from .payments_service import PaymentError, PaymentService
@@ -364,13 +365,21 @@ def set_group_price(
 
 @router.delete("/org/groups/{group_id}/prices/{row_id}", response_model=GroupPricesOut)
 def cancel_group_price(
-    group_id: UUID, row_id: UUID, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
+    group_id: UUID,
+    row_id: UUID,
+    request: Optional[ScheduledPriceCancel] = Body(None),
+    dry_run: bool = Query(False, description="1 — только последствия (``issued``), ничего не удалять"),
+    user: dict = Depends(require_payments_access),
+    db: Session = Depends(get_db),
 ):
     """Отменить ЗАПЛАНИРОВАННУЮ цену группы (``valid_from`` позже сегодняшнего дня): строка удаляется, в аудит
     (``group_audit``, ``group_price_cancelled``) пишется снимок удалённой строки — в той же транзакции. Ответ — как у GET
     ``/prices`` (отмена видна в ``cancelled``). Цена, которая уже действует: 409; чужая или неизвестная строка: 404."""
     try:
-        return pricing.PricingService(db).cancel_group_price(user["org_id"], group_id, row_id, user["user_id"])
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts if request else None,
+                                         what="запланированная цена группы отменена", source={"kind": "group_price_cancel", "groupId": str(group_id), "rowId": str(row_id)}, guard=pricing.write_guard)
+        out, block = issued_check.probe(db, watch, lambda: pricing.PricingService(db).cancel_group_price(user["org_id"], group_id, row_id, user["user_id"]), dry_run=dry_run)
+        return {**out, "issued": block, "dry_run": dry_run}
     except pricing.PriceError as exc:
         raise _http(exc)
 
@@ -426,15 +435,26 @@ def set_price_override(
 
 @router.delete("/org/memberships/{membership_id}/price-override/{row_id}", response_model=PriceOverrideChanged)
 def cancel_price_override(
-    membership_id: UUID, row_id: UUID, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
+    membership_id: UUID,
+    row_id: UUID,
+    request: Optional[ScheduledPriceCancel] = Body(None),
+    dry_run: bool = Query(False, description="1 — только последствия (``issued``), ничего не удалять"),
+    user: dict = Depends(require_payments_access),
+    db: Session = Depends(get_db),
 ):
     """Отменить ЗАПЛАНИРОВАННУЮ индивидуальную цену (``valid_from`` позже сегодняшнего дня): строка удаляется, в аудит
     (``membership_price_cancelled``) пишется снимок — в той же транзакции. Ответ — как у PUT: история, ``cancelled`` и
     обновлённая строка членства (``row``). Уже действующая: 409; чужая или неизвестная строка: 404."""
     try:
-        out = pricing.PricingService(db).cancel_override(user["org_id"], membership_id, row_id, user["user_id"])
-        out["row"] = PaymentService(db)._row(user["org_id"], membership_id)
-        return out
+        def cancel() -> dict:
+            out = pricing.PricingService(db).cancel_override(user["org_id"], membership_id, row_id, user["user_id"])
+            out["row"] = PaymentService(db)._row(user["org_id"], membership_id)          # read inside the check: a probe answers the row as the cancel would leave it
+            return out
+
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts if request else None,
+                                         what="запланированная индивидуальная цена отменена", source={"kind": "membership_price_cancel", "membershipId": str(membership_id), "rowId": str(row_id)}, guard=pricing.write_guard)
+        out, block = issued_check.probe(db, watch, cancel, dry_run=dry_run)
+        return {**out, "issued": block, "dry_run": dry_run}
     except (PaymentError, pricing.PriceError) as exc:
         raise _http(exc)
 

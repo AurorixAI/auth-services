@@ -260,12 +260,13 @@ class LessonCancelMixin:
             ClosedPeriods.of(self.db, group.org_id).assert_open(lesson_teacher_ids(self.db, group, lesson_id, iso, row), iso)
             if day < open_lessons_since(self.db, group.org_id, bc.business_today()):         # R3 #2: the lesson would come back to a list that does not reach so far
                 raise conflict("RESTORE_BEFORE_START", "Этот урок был раньше начала учёта центра: вернуть его на отметку нельзя")
-        removing = row.cancellation_kind == "centre"          # the deduction of this lesson goes with the row: money may have been handed out against it (DAYOFF-2А), whoever returns the lesson
-        if removing and not dry_run:
-            recalc_issued.lock_memberships(self.db, group.id)          # Р2-1: after the group and the row, before the world is measured (a refund of the family takes no lock this one would meet)
+        removing = row.cancellation_kind == "centre"          # the deduction of this lesson goes with the row: money may have been handed out against it (DAYOFF-2А), whoever returns the lesson; the group-wide words about the deductions are this kind's only
+        if not dry_run:
+            recalc_issued.lock_memberships(self.db, group.id)          # Р2-1 / Д-2б 2.7: after the group and the row, before the world is measured, for a lesson of ANY kind (a make-up cancelled as a holiday, a lesson of a paid series: its return charges again); a refund of the family takes no lock this one would meet
         was = recalc_issued.centre_worlds(self.db, org_id, group.id, transfers=True) if removing else {}
         watch = issued_check.IssuedWatch(self.db, org_id, actor_id=actor, money_right=money_right, groups=[group.id], actor_role=actor_role, confirm=confirm_debts, words=recalc_issued.LESSON_WORDS,
-                                         what=f"урок {day.strftime('%d.%m')}, урок возвращён", source={"kind": "lesson_restore", "groupId": str(group.id), "lessonId": lesson_id, "lessonDate": iso}).start(lock=False) if removing else None          # Д-2а: ONE function of the lines for every road
+                                         what=f"урок {day.strftime('%d.%m')}, урок возвращён", source={"kind": "lesson_restore", "groupId": str(group.id), "lessonId": lesson_id, "lessonDate": iso})          # Д-2а: ONE function of the lines for every road
+        watch = watch.start(lock=False) if removing or watch.holds_money() else None          # Д-2б 2.7: any kind is watched, but only a group where somebody holds money handed out pays for it (two cheap queries, no account)
         days_off = DaysOffService(self.svc)
         held = days_off.live_for_date(org_id, day)
         why = f" ({held.reason})" if held is not None else ""

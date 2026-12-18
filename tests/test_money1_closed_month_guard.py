@@ -72,6 +72,7 @@ ALLOWED = {
     R("DELETE", "/org/groups/{group_id}/students/{student_id}"): _ROSTER, R("POST", "/org/groups/{group_id}/students/{student_id}/leave"): _ROSTER,
     R("POST", "/org/students/{student_id}/archive"): _ROSTER, R("POST", "/org/import/preview"): "a read of a file (the opening-balance columns are money of students)",
     R("POST", "/org/import/commit"): "the opening-balance columns are money of students (like a payment); lessons are not touched",
+    R("POST", "/org/schedule/occurrences"): "MONEY-ISSUED Д-2б 2.7: a MAKE-UP lifts the deduction of the lesson it makes up for - the money of the STUDENT (a fact like a payment: ``_PAYMENT``); the lesson is held later and is paid by its own mark, a lesson that has not been held is in no saved sheet",
     R("POST", "/org/groups/{group_id}/lesson-move"): "moves a lesson that has NOT begun (409 LESSON_ALREADY_STARTED); a lesson of a closed month is past by definition",
     R("POST", "/org/payroll/months/{month}/calculate"): "a calculation writes nothing",
     R("POST", "/org/payroll/sheets"): "saving the sheet IS the closing; saving it again after a reopening closes the month again",

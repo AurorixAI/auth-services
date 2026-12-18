@@ -400,5 +400,17 @@ def run(db: Session, watch: IssuedWatch, action: Callable[[bool], Any], *, dry_r
     return watch.around(lambda: action(False))(), watch.block
 
 
+def probe(db: Session, watch: IssuedWatch, action: Callable[[], Any], *, dry_run: bool) -> Tuple[Any, Optional[Dict[str, Any]]]:
+    """MONEY-ISSUED Д-2б 2.9: the way of a route whose service call has NO ``dry_run`` of its own (the creation of a make-up, the cancel of a planned price): the window (``dry_run``) runs the REAL call to its last line inside
+    a transaction that is rolled back - its refusals are the refusals of the write, the block is measured by the very same check - and answers what the write would answer; the write runs once, inside the check.  A role that
+    does not hold the right to the money is refused at the window without a number, as at the write.  Returns ``(the answer of the call, the block)``."""
+    if dry_run:
+        with me.writes_rolled_back(db):
+            result = watch.around(action)()
+        watch.refuse_without_right()
+        return result, watch.block
+    return watch.around(action)(), watch.block
+
+
 def dated(day: date) -> str:
     return day.strftime("%d.%m")

@@ -9820,6 +9820,28 @@
         "title": "RestRow",
         "type": "object"
       },
+      "ScheduledPriceCancel": {
+        "description": "The OPTIONAL body of the cancel of a planned price (``DELETE``): the confirmation of the debt the cancel leaves over money already handed out (MONEY-ISSUED Д-2б 2.9).",
+        "properties": {
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          }
+        },
+        "title": "ScheduledPriceCancel",
+        "type": "object"
+      },
       "Segment": {
         "description": "One charge: a period of the student in the group (or a lessons package).",
         "properties": {
@@ -13530,8 +13552,37 @@
               "title": "Row Id",
               "type": "string"
             }
+          },
+          {
+            "description": "1 — только последствия (``issued``), ничего не удалять",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "1 — только последствия (``issued``), ничего не удалять",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScheduledPriceCancel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
