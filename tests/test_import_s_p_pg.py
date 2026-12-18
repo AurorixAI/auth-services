@@ -45,10 +45,16 @@ def six_rows():
     return [row + [None, PAID[i], DEBT[i], date(2026, 8, 20) if DEBT[i] else None] for i, row in enumerate(SIX)]
 
 
+def with_keys(decisions, was):
+    """The answers as the SCREEN holds them: every one carries the ``row_key`` of its row on the list ``was`` it was given on (the helper of the tests would put the keys of the CURRENT list in, and hide the staleness)."""
+    keys = {str(e["row"]): e["row_key"] for e in was["review"]}
+    return {**decisions, "answers": {r: {**a, "key": a.get("key", keys.get(r, "-"))} for r, a in decisions["answers"].items()}}
+
+
 def kept_by_the_screen(answers, was, now):
-    """``dropChanged`` of the screen: an answer stays only for a row that is in both lists with the same ``row_key``."""
-    before, after = {e["row"]: e["row_key"] for e in was["review"]}, {e["row"]: e["row_key"] for e in now["review"]}
-    return {r: dict(a) for r, a in answers.items() if int(r) in after and after[int(r)] == before.get(int(r))}
+    """What the screen keeps after a preview: it takes off EXACTLY the rows the server names in ``dropped_rows`` (62.5: no rule of its own); ``was`` stays in the signature of the callers."""
+    dropped = set(now["dropped_rows"])
+    return {r: dict(a) for r, a in answers.items() if int(r) not in dropped}
 
 
 def openings(w):
@@ -91,8 +97,8 @@ def test_p1_a_write_cut_after_n_rows_and_the_same_file_again_makes_no_double_and
     assert len(done) == written and active_memberships(w) == before + written      # the state a crash leaves: the first rows are written, each by its own transaction
     assert import_ops._import_running(w.db, w.org.id) is False      # the lock of the write went with it
     # the screen asks again, with the answers it has; it keeps those of the rows whose key has not changed
-    again = preview(w, data, d, "owner")
-    kept = kept_by_the_screen(d["answers"], pv, again)
+    again = preview(w, data, with_keys(d, pv), "owner")
+    kept = kept_by_the_screen(with_keys(d, pv)["answers"], pv, again)
     assert again["plan_token"] != pv["plan_token"]
     d2 = {"plan_token": again["plan_token"], "answers": kept}
     second = preview(w, data, d2, "owner")
@@ -143,9 +149,9 @@ def test_p1b_an_answer_new_of_a_row_that_was_written_is_not_kept_when_the_key_of
     monkeypatch.setattr(import_ops, "_enrol", real)
     w.db.rollback()
     assert len(done) == 2 and active_memberships(w) == before + 2 and len(people(w, "Иванов")) == 2
-    again = preview(w, data, d, "owner")
+    again = preview(w, data, with_keys(d, pv), "owner")
     assert all(e["chosen_by"] != "default" for e in again["review"]), [(e["row"], e["chosen_by"]) for e in again["review"]]      # the world of the test: no default, only the candidates move the keys
-    kept = kept_by_the_screen(d["answers"], pv, again)
+    kept = kept_by_the_screen(with_keys(d, pv)["answers"], pv, again)
     assert "3" not in kept, kept      # the answer «Новый» of the row that was WRITTEN is not kept: its key moved with the candidates
     d2 = {"plan_token": again["plan_token"], "answers": kept}
     second = preview(w, data, d2, "owner")
@@ -185,10 +191,10 @@ def test_p1c_a_student_of_the_centre_moved_by_a_neighbour_moves_the_key_of_the_r
     w.db.commit()
     moved = client(w, "owner").post(f"/api/v1/auth/org/groups/{other.id}/students/{student.split(':')[1]}", params={"mode": "transfer"}, json={"from_group_id": str(w.G3.id)})
     assert moved.status_code == 200, moved.text
-    again = preview(w, data, d, "owner")
+    again = preview(w, data, with_keys(d, pv), "owner")
     was, now = next(e for e in pv["review"] if e["row"] == 2), next(e for e in again["review"] if e["row"] == 2)
     assert now["row_key"] != was["row_key"], "the candidate went to another group and the key of the row stayed: its answer would be kept for a world that is gone"
-    assert kept_by_the_screen(d["answers"], pv, again) == {}
+    assert kept_by_the_screen(with_keys(d, pv)["answers"], pv, again) == {}
 
 
 # ------------------------------------------------------------------------------------------------------------------ 55.4 (а) the dashes of a copied name
