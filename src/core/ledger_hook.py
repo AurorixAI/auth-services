@@ -30,6 +30,9 @@ _NAMES = (
 )
 _USER_NOISE = {"refresh_token_hash", "last_login_at", "login_count", "updated_at"}      # a sign-in changes these; the name of a person does not hide in them
 _models: Optional[tuple] = None
+# ALGO-79 C3: a bulk UPDATE whose every column is listed here does not move the GENERAL counter: the calculation of the money does not read these columns (a guard test scans its sources).  The list is
+# written by hand and is the only door: a statement cannot name itself "harmless", a new column or a new model means a new line here and a new look at the calculation.
+_QUIET_COLUMNS = {"GroupAttendance": frozenset({"exam_release_pending", "updated_at"})}
 
 
 def ledger_models() -> tuple:
@@ -39,6 +42,17 @@ def ledger_models() -> tuple:
 
         _models = tuple(getattr(auth, name) for name in _NAMES)
     return _models
+
+
+def _quiet_update(statement, mapper) -> bool:
+    """True when the bulk UPDATE sets ONLY columns of ``_QUIET_COLUMNS`` of its model (anything not understood - several rows of values, no columns, another model - is not quiet)."""
+    if mapper is None or not getattr(statement, "is_update", False):
+        return False
+    allowed = _QUIET_COLUMNS.get(mapper.class_.__name__)
+    values = getattr(statement, "_values", None)
+    if not allowed or not values or getattr(statement, "_multi_values", None):
+        return False
+    return all(getattr(key, "name", key) in allowed for key in values)
 
 
 def _user_matters(user, session: Session) -> bool:
@@ -107,7 +121,7 @@ def on_orm_execute(state) -> None:
         else:
             table = getattr(state.statement, "table", None)
             hit = table is not None and any(table is m.__table__ for m in models)
-        if hit:
+        if hit and not _quiet_update(state.statement, mapper):
             _mark(state.session, set(), True)
     except Exception:  # noqa: BLE001 - see ``_mark_general_after_failure``
         _mark_general_after_failure(state.session, "do_orm_execute")
@@ -118,6 +132,7 @@ def on_after_commit(session: Session) -> None:
         return
     marks = session.info.pop(_KEY, None)
     if marks:
+        lg.local_bump(marks["orgs"], marks["general"])      # ALGO-79 C1b: the counter of THIS process first - a failed raise in Redis below does not hide the write from the stored results of this process
         lg.bump(marks["orgs"], marks["general"])
 
 

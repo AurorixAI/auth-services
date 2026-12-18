@@ -841,6 +841,21 @@
             "default": "blue",
             "title": "Color"
           },
+          "confirmDebts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DebtConfirm"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmdebts"
+          },
           "endTime": {
             "title": "Endtime",
             "type": "string"
@@ -963,6 +978,28 @@
           "name"
         ],
         "title": "CreatedGroup",
+        "type": "object"
+      },
+      "DebtConfirm": {
+        "description": "One entry of the list the screen confirms: the membership the debt falls on and the sum it saw.",
+        "properties": {
+          "debt": {
+            "minimum": 1.0,
+            "title": "Debt",
+            "type": "integer"
+          },
+          "membershipId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Membershipid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "debt"
+        ],
+        "title": "DebtConfirm",
         "type": "object"
       },
       "ExamCompletionItem": {
@@ -4648,6 +4685,430 @@
         "title": "ScheduleLessonResponseB",
         "type": "object"
       },
+      "ScheduleOccurrenceCreatedB": {
+        "description": "``POST /org/schedule/occurrences``: the lesson that was created (or, with ``?dry_run=true``, that WOULD be) and the block of the money handed out a make-up leaves a debt over (MONEY-ISSUED Д-2б 2.9; the money right only,\nnull when nothing is handed out).  The list ``GET /org/schedule/occurrences`` keeps its own shape.",
+        "properties": {
+          "canActSelf": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canactself"
+          },
+          "canWithdraw": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canwithdraw"
+          },
+          "classLevel": {
+            "default": 5,
+            "title": "Classlevel",
+            "type": "integer"
+          },
+          "color": {
+            "default": "blue",
+            "title": "Color",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdby"
+          },
+          "dayOfWeek": {
+            "title": "Dayofweek",
+            "type": "integer"
+          },
+          "defaultTeacherId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultteacherid"
+          },
+          "defaultTeacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultteachername"
+          },
+          "endTime": {
+            "title": "Endtime",
+            "type": "string"
+          },
+          "format": {
+            "default": "offline",
+            "title": "Format",
+            "type": "string"
+          },
+          "groupId": {
+            "title": "Groupid",
+            "type": "string"
+          },
+          "groupName": {
+            "title": "Groupname",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "isOneOff": {
+            "default": false,
+            "title": "Isoneoff",
+            "type": "boolean"
+          },
+          "isRescheduled": {
+            "default": false,
+            "title": "Isrescheduled",
+            "type": "boolean"
+          },
+          "isSubstitution": {
+            "default": false,
+            "title": "Issubstitution",
+            "type": "boolean"
+          },
+          "issued": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued"
+          },
+          "madeUpBy": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Madeupby"
+          },
+          "madeUpFor": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Madeupfor"
+          },
+          "money": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Money"
+          },
+          "moneyLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moneylabel"
+          },
+          "monthClosed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthclosed"
+          },
+          "movedFrom": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movedfrom"
+          },
+          "occurrenceDate": {
+            "title": "Occurrencedate",
+            "type": "string"
+          },
+          "originalEndTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Originalendtime"
+          },
+          "originalRoom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Originalroom"
+          },
+          "originalStartTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Originalstarttime"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "purposeLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purposelabel"
+          },
+          "replacedBy": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacedby"
+          },
+          "reportedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportedby"
+          },
+          "reportedByRole": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportedbyrole"
+          },
+          "rescheduleReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reschedulereason"
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room"
+          },
+          "startTime": {
+            "title": "Starttime",
+            "type": "string"
+          },
+          "subject": {
+            "default": "Математика",
+            "title": "Subject",
+            "type": "string"
+          },
+          "substitutionOutcome": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substitutionoutcome"
+          },
+          "substitutionRequest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substitutionrequest"
+          },
+          "teacherId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacherid"
+          },
+          "teacherName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teachername"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          },
+          "validFrom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validfrom"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/OpsWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windowdays"
+          }
+        },
+        "required": [
+          "id",
+          "groupId",
+          "groupName",
+          "dayOfWeek",
+          "startTime",
+          "endTime",
+          "occurrenceDate"
+        ],
+        "title": "ScheduleOccurrenceCreatedB",
+        "type": "object"
+      },
       "ScheduleOccurrenceResponseB": {
         "properties": {
           "canActSelf": {
@@ -7588,6 +8049,20 @@
       },
       "post": {
         "description": "Создать разовое занятие только на выбранную календарную дату.",
+        "parameters": [
+          {
+            "description": "1 — только последствия для денег (``issued``), ничего не записывать",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "1 — только последствия для денег (``issued``), ничего не записывать",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7599,11 +8074,21 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOccurrenceCreatedB"
+                }
+              }
+            },
+            "description": "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201"
+          },
           "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScheduleOccurrenceResponseB"
+                  "$ref": "#/components/schemas/ScheduleOccurrenceCreatedB"
                 }
               }
             },

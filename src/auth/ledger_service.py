@@ -235,10 +235,17 @@ def stays_of_membership(membership: StudentGroup, periods: Sequence, marked: Cal
     nothing: R3 №2).  ``undone_at(membership id)``: the moments of the leavings of the membership that a cancel took back (Б11.14 п. 1), asked ONLY when a piece falls out; the default - none, the moment is not carried.
     The readers of the DAYS (the left days, the first day) do not pass it: the carried moment moves no day."""
     spans: List[bl.Stay] = []
+    chain: Optional[Tuple[date, datetime]] = None          # MONEY-ISSUED Д-1.2: the chain of the previous PERIOD (kept or dropped: a one-day piece that was thrown out still began the participation)
+    previous = None
     for p in periods:
+        mine = None
+        if previous is not None and previous.left_at is not None and p.joined_at is not None and ps.business_date(previous.left_at) == ps.business_date(p.joined_at) \
+                and membership_periods.naive_utc(previous.left_at) in undone_at(membership.id):
+            mine = chain or (first_day_of_period(previous), previous.joined_at)          # opened by the CANCEL of the leaving of the previous period: it continues that chain (two cancels in a row carry the first one)
+        chain, previous = mine, p
         stay = stay_of_period(p, marked, close_on, close_at)
         if stay is not None:
-            spans.append(stay)
+            spans.append(replace(stay, chain=mine) if mine is not None else stay)
         elif spans:
             spans[-1] = _carry_leaving(spans[-1], p, lambda: undone_at(membership.id))
     if not periods and membership.joined_at:
@@ -541,7 +548,7 @@ class LedgerLoader:
         self.settings = settings or load_settings(db, org_id)
         self.recalc_versions = self.settings.recalc_versions if recalc else ()
         self.terms = terms          # False: the caller does not read the TERM of a debt (the coverage of a lesson for payroll): the journal of the confirmed debts is not read for it
-        self._confirmed: Optional[Dict[str, List[Tuple[date, int]]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
+        self._confirmed: Optional[Dict[str, List[Any]]] = None      # LEDGER-FREEZE Б2: read on the first debt that is classified
         self.cancels: Dict[UUID, List[bl.CentreCancel]] = {}      # group id -> lessons the centre cancelled (kind ``centre``)
         self._cancels_loaded: Set[UUID] = set()
         self.makeups: Dict[Tuple[UUID, date, str], MakeupFacts] = {}       # #154: (group, day, lesson) of a cancelled lesson that has a make-up -> its facts
@@ -556,6 +563,8 @@ class LedgerLoader:
         self.refunds: Dict[UUID, List[StudentRefund]] = {}
         self.pauses: Dict[UUID, List[MembershipPause]] = {}
         self.past_pauses: Dict[UUID, List[MembershipPause]] = {}       # Б11.30: the pauses that are not live - taken off by a leaving or by a human: history for the worlds (only their forms and cuts count)
+        self.other_pauses: Dict[UUID, List[MembershipPause]] = {}       # ALGO-77: the LIVE pauses of the participations of a student that are NOT loaded as facts (they decide which day a participation holds, ``pause_days_of``); never mixed into ``pauses`` (a later ``_load_batch`` of the same participation would double them and ``entry.pauses`` would lie)
+        self._other_pauses_read: Set[UUID] = set()
         self._chained: List[StudentPayment] = []                      # the payments read, waiting for the moments of their chains (``_load_chains``)
         self.first_moment: Dict[Any, datetime] = {}                   # payment id -> the moment of the FIRST record of its chain of corrections / restorations (Б11.1)
         self.pause_lines: Dict[str, List[Tuple[datetime, str, Dict[str, Any]]]] = {}       # pause id -> the lines of the journal of the pause (entered / edited / voided / cut), in time (Б7.7 п. 5)
@@ -583,7 +592,7 @@ class LedgerLoader:
         self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
         self._template_memo: Dict[Any, Any] = {}      # READY1-FIX-B 4.4: the patterns of the windows of this loader (``sc.composition_of``); lives and dies with the loader
         self._audited: Set[UUID] = set()
-        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]]]] = {}
+        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]], Dict[str, Dict[str, List[Tuple[datetime, Any]]]]]] = {}
         self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
         self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
         self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
@@ -1045,14 +1054,20 @@ class LedgerLoader:
                     if lesson_id and at is not None:
                         at = membership_periods.naive_utc(at)
                         added[group_id][lesson_id] = min(at, added[group_id].get(lesson_id, at))
-                for group_id, lesson_id, effective, at in self.db.query(GroupScheduleAudit.group_id, GroupScheduleAudit.lesson_id, GroupScheduleAudit.effective_date, GroupScheduleAudit.created_at).filter(
-                        GroupScheduleAudit.org_id == self.org_id, GroupScheduleAudit.scope == "recurring_end", GroupScheduleAudit.group_id.in_(wanted)):
-                    stops[group_id].setdefault(lesson_id, []).append((membership_periods.naive_utc(at) if at is not None else datetime.min, effective))
+                lines: Dict[UUID, Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = {gid: {} for gid in wanted}
+                for group_id, lesson_id, scope, effective, at, after in self.db.query(GroupScheduleAudit.group_id, GroupScheduleAudit.lesson_id, GroupScheduleAudit.scope, GroupScheduleAudit.effective_date, GroupScheduleAudit.created_at,
+                                                                                        GroupScheduleAudit.after_payload).filter(
+                        GroupScheduleAudit.org_id == self.org_id, GroupScheduleAudit.scope.in_(("recurring_end", "recurring")), GroupScheduleAudit.group_id.in_(wanted)):
+                    written = membership_periods.naive_utc(at) if at is not None else datetime.min
+                    if scope == "recurring_end":
+                        stops[group_id].setdefault(lesson_id, []).append((written, effective))
+                    else:           # Р1: the revisions of the day / the time of a slot as they were WRITTEN (the row of a date is rewritten in place; the journal keeps every version)
+                        lines[group_id].setdefault(lesson_id, {}).setdefault(effective, []).append((written, after))
                 self._audited.update(wanted)
-                self._audit_rows.update({gid: (added[gid], stops[gid]) for gid in wanted})
-            added_of, stops_of = self._audit_rows.get(group.id, ({}, {}))
+                self._audit_rows.update({gid: (added[gid], stops[gid], lines[gid]) for gid in wanted})
+            added_of, stops_of, lines_of = self._audit_rows.get(group.id, ({}, {}, {}))
             overrides = self._schedule.overrides.get(group.id, []) if self._schedule is not None else []
-            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides)
+            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides, lines_of)
         return self._group_facts[group.id]
 
     def series_rows(self, group: Group) -> Dict[str, Tuple[str, Optional[datetime]]]:
@@ -1151,6 +1166,13 @@ class LedgerLoader:
             self._lesson_days_cache[key] = out
         return self._lesson_days_cache[key]
 
+    def series_plan(self, group: Group, slot: str, moment: datetime, start: date, end: date) -> List[Tuple[date, Optional[datetime]]]:
+        """Р1: the lessons of the slot ``slot`` of ``group`` in ``start .. end`` by the schedule that stood at ``moment`` (the decision «платно»): the journal of the revisions and of the stops (``schedule_composition.slot_lessons``)."""
+        key = ("plan", group.id, slot, moment, start, end)
+        if key not in self._lesson_days_cache:
+            self._lesson_days_cache[key] = sc.slot_lessons(self._facts_of(group), slot, moment, start, end, occurrence_start)
+        return self._lesson_days_cache[key]
+
     def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
         """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
         and the cancellations of regular lessons are read from.  Memoised by the agreement."""
@@ -1216,12 +1238,33 @@ class LedgerLoader:
 
     # ---------------------------------------------------------------- inputs
 
+    def _load_other_pauses(self, ids: Sequence[UUID]) -> None:
+        """ALGO-77: the live pauses of the participations of the student that are not loaded as facts - ONE query, only when the student has such participations (a centre where every student has one group pays nothing).  Whatever the
+        participation is (open, closed, of an archived group or student): its pause decides the same day of leaving in the list of the centre, so it decides it in every single read."""
+        wanted = [i for i in ids if i not in self._loaded and i not in self._other_pauses_read]
+        if not wanted:
+            return
+        self._other_pauses_read.update(wanted)
+        for mid in wanted:
+            self.other_pauses.setdefault(mid, [])
+        for pause in self.db.query(MembershipPause).filter(MembershipPause.org_id == self.org_id, MembershipPause.membership_id.in_(wanted), MembershipPause.voided_at.is_(None)):
+            self.other_pauses[pause.membership_id].append(pause)
+
+    def pause_days_of(self, mid: UUID) -> Set[date]:
+        """THE one answer «which days of this participation are days of its live pause», for a participation loaded as facts (``pauses``) and for one that is only the OTHER participation of a student (``other_pauses``).  ``_holds_day`` and
+        ``load_marks`` ask it: the day he left a group that was on a pause that day belongs to nobody, and every reader (the list, the window, the record, the night portions) must say the same."""
+        if mid not in self._loaded:
+            self._load_other_pauses([mid])          # ALGO-72 Д3: a participation nobody read is READ, not answered «no pauses» (a no-op for one that was read)
+        pauses = self.pauses.get(mid, []) if mid in self._loaded else self.other_pauses.get(mid, [])
+        return {d for p in pauses for d in _days(p.first_day, p.last_day)}
+
     def _load_left_days(self, found: List[UUID], periods: Dict[UUID, list]) -> None:
         """Money-1 G-8: the days a student left a group of the centre, for EVERY group of his (the other memberships are not loaded as facts, one query for their periods)."""
         students = {self.members[mid][1].id for mid in found}
         rows = self.db.query(StudentGroup, Group).join(Group, Group.id == StudentGroup.group_id).filter(StudentGroup.student_id.in_(students), Group.org_id == self.org_id).all()      # Р-10: the groups come with the memberships, and only the groups of THIS centre
         self.other_groups.update({g.id: g for _, g in rows})          # their lessons are loaded together with the lessons of the loaded groups (``_occurrences``, ``_moved_copies``)
         periods = {**periods, **membership_periods.periods_by_membership(self.db, [m.id for m, _ in rows if m.id not in periods])}
+        self._load_other_pauses([m.id for m, _ in rows])          # BEFORE ``load_marks``: it keeps the first result of a participation (``self.marks``)
         self.load_marks([(m, g) for m, g in rows], periods)
         if self._needs_lessons():
             self._load_counted([(m, None, g) for m, g in rows if m.id not in self.counted])
@@ -1319,7 +1362,8 @@ class LedgerLoader:
             return
         members = [(m, None, g) for m, g in pairs if m.id in wanted]
         days = [d for ds in wanted.values() for d in ds]
-        skip = {mid: {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)} for mid in wanted if self.pauses.get(mid)}
+        self._load_other_pauses(list(wanted))          # ALGO-72 Д3: the pauses of a participation that is neither loaded as facts nor read yet (the table of openings loads marks alone) are read here, ONE query for all of them
+        skip = {mid: paused for mid in wanted if (paused := self.pause_days_of(mid))}
         detail: Dict[UUID, List[tuple]] = {}
         PaymentService(self.db)._counted_lesson_dates(self.org_id, members, since=min(days), until=max(days), detail_out=detail, exclude_days=skip, only_days=set(days))
         for mid, ds in wanted.items():
@@ -1332,7 +1376,7 @@ class LedgerLoader:
         belongs to the old group» for a transfer and for a manual removal + add: a day the old group does not charge is charged by the new one, so it is neither paid twice nor lost."""
         regime = bl.regime_at(self.settings.regimes, day)
         if regime.mode == ps.LESSONS:
-            paused = {d for p in self.pauses.get(mid, []) for d in _days(p.first_day, p.last_day)}
+            paused = self.pause_days_of(mid)
             return any(c.day == day for c in self.counted.get(mid, ()) if c.day not in paused)
         stays = self.stays.get(mid, []) if stays is None else stays
         if self.by_moments(group, day, stays):      # TRANSFER-PRORATION А3 (the rule above is for a package and for a group with no schedule): a calendar mode of a group with a schedule does not hand a DAY over - the stay of the old group ends at the moment of the leaving, the new one begins at its first lesson from that moment (``by_moments``)
@@ -1544,6 +1588,7 @@ class LedgerLoader:
             regular_lesson_starts=lambda a, b, _g=group: self._lesson_starts(_g, a, b, regular=True),
             composition=lambda moment, closed, _g=group: self.composition(_g, moment, closed),
             series=lambda a, b, _g=group: self.series_lessons(_g, a, b),
+            series_plan=lambda slot, moment, a, b, _g=group: self.series_plan(_g, slot, moment, a, b),
             regular_only_from=bl.REGULAR_SCHEDULE_FROM,
             counted_lessons=tuple(self.counted.get(mid, [])),
             expiring_days=self.settings.expiring_days,
@@ -1612,7 +1657,7 @@ class LedgerLoader:
             out.append(
                 MembershipLedger(
                     membership=membership, student=student, group=group, teacher=teacher, inp=inp,
-                    ledger=ledger, due=self.classify(ledger, student.id, mid), price=self.books.price(mid, membership.group_id, self.today),
+                    ledger=ledger, due=self.classify(ledger, student.id, mid, inp), price=self.books.price(mid, membership.group_id, self.today),
                     payments=sorted(self.payments.get(mid, []), key=lambda p: (p.paid_on, p.created_at or datetime.min)),
                     writeoffs=list(self.writeoffs.get(mid, [])), refunds=list(self.refunds.get(mid, [])),
                     transfers_in=list(self.t_in.get(mid, [])), transfers_out=list(self.t_out.get(mid, [])),
@@ -1644,19 +1689,28 @@ class LedgerLoader:
         for sid in wanted:
             self._centre[sid] = sid in found
 
-    def classify(self, ledger: bl.Ledger, student_id: Any, membership_id: Any = None) -> pay_due.DueResult:
-        """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched)."""
+    def classify(self, ledger: bl.Ledger, student_id: Any, membership_id: Any = None, inp: Optional[bl.LedgerInput] = None) -> pay_due.DueResult:
+        """PAY-DUE: the name of the unpaid sum of ``ledger`` by the settings of the centre (the ONE function ``pay_due.classify``; the ledger is untouched).  MONEY-ISSUED Д-1.5: ``inp`` = the input of the SAME world as ``ledger`` (in
+        the probe of a payment the world «after»); the standing sum of a record is measured in it.  No input: the membership as it stands now."""
         return pay_due.classify(ledger, self.today, self.settings.pay_due_days, self.settings.pay_due_lessons, self.in_centre(student_id),
                                 closed=membership_id is not None and UUID(str(membership_id)) in self.closing,
-                                confirmed=self.confirmed_days(membership_id) if self.terms and ledger.debt > 0 and membership_id is not None else ())
+                                confirmed=self.confirmed_days(membership_id, ledger, inp) if self.terms and ledger.debt > 0 and membership_id is not None else ())
 
-    def confirmed_days(self, membership_id: Any) -> List[Tuple[date, int]]:
-        """LEDGER-FREEZE Б2: the days the debts of this membership were confirmed on (the journal of money, read ONCE per loader, and only when a debt is looked at)."""
+    def confirmed_days(self, membership_id: Any, ledger: bl.Ledger, inp: Optional[bl.LedgerInput] = None) -> List[Tuple[date, int]]:
+        """LEDGER-FREEZE Б2 / MONEY-ISSUED Д-1.5: ``[(the day a part of a record was confirmed, the sum of it that STANDS)]`` of this membership in the world of ``ledger`` / ``inp``.  The journal of money is read ONCE per loader and only
+        when a debt is looked at; the excess of the returns (the judge) is measured only for a membership that has records."""
         if self._confirmed is None:
             from . import recalc_issued
 
-            self._confirmed = recalc_issued.confirmed_days(self.db, self.org_id)
-        return self._confirmed.get(str(membership_id), [])
+            self._confirmed = recalc_issued.confirmed_lines(self.db, self.org_id)
+        lines = self._confirmed.get(str(membership_id))
+        if not lines:
+            return []
+        from . import recalc_issued
+
+        mid = UUID(str(membership_id))
+        world = inp if inp is not None else self.build_input(mid)
+        return recalc_issued.standing_days(self.db, lines, world, ledger)
 
     def load(self, **select_kwargs) -> List[MembershipLedger]:
         return self.run(self.select(**select_kwargs))

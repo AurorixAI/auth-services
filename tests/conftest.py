@@ -166,6 +166,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "legacy_valid_from: keep the real fallback of a slot without validFrom")
     config.addinivalue_line("markers", "payroll_basis_unset: the centre has NOT chosen the basis of the payroll (the real default); every other test has «за оплаченные уроки»")
     config.addinivalue_line("markers", "load: the result depends on the load of the machine (time, memory); not in the general run, run it alone: pytest -m load")
+    config.addinivalue_line("markers", "slow: a long machine check (a few minutes; the pairs of states of a world); it stays in the general run, its own limit is set by time_limit")
     config.addinivalue_line("markers", "time_limit(seconds): the test fails with its name and the stacks of all threads when it runs longer (default 1200 s, tests/hang_guard.py)")
     config.addinivalue_line("markers", "real_bcrypt: the test is about the production cost of the password hash (12), keep it")
 

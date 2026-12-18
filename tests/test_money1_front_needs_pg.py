@@ -118,6 +118,34 @@ def test_r3_15_a_transfer_has_a_dry_run_that_says_what_travels_and_writes_nothin
     assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=world.group.id, is_active=True).count() == 0     # the bulk dry run did not move him back
 
 
+def test_r3_15_a_bulk_return_to_a_group_the_student_left_today_is_refused_when_a_transfer_that_it_does_not_take_back_stands(world, now_4_nov):
+    """Д-2б (Т4), the other side of the line above: the transfer that THIS request takes back is not money handed out (the test above: A -> Б and back, no refusal), a transfer it does NOT take back is.  By hand: s0 is
+    moved A -> В («Третья»), then В -> Б («Вторая») the same day.  The bulk «back to В from Б» takes back ONLY the second transfer (В -> Б): the stay in В is the one of today, the leaving is cancelled - and the first
+    transfer (A -> В, carried the paid days) stands over it: the row is SKIPPED with ``LEAVE_UNDO_SINGLE_ONLY`` and the words say it was a TRANSFER, naming the group the money went to (not «возвращали деньги»)."""
+    from src.models.auth import StudentGroup
+    from tests.pg_world import make_group
+    from tests.test_payroll_pg import pay_calendar
+
+    s0 = world.students[0]
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30))
+    second = make_group(world.db, world.org, world.teacher2, "Вторая")
+    third = make_group(world.db, world.org, world.teacher2, "Третья")
+    world.db.commit()
+    grant_money_right(world)
+    admin = make_client(world, user=world.admin)
+    for target, source in ((third, world.group), (second, third)):
+        done = admin.post(f"/api/v1/auth/org/groups/{target.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(source.id)})
+        assert done.status_code == 200, done.text
+    bulk = admin.post(f"/api/v1/auth/org/groups/{third.id}/students/bulk", params={"mode": "transfer", "dry_run": True}, json={"student_ids": [str(s0.id)], "from_group_id": str(second.id)})
+    assert bulk.status_code == 200, bulk.text
+    body = bulk.json()
+    assert body["added"] == 0 and len(body["skipped_details"]) == 1, body
+    (skipped,) = body["skipped_details"]
+    assert skipped["code"] == "LEAVE_UNDO_SINGLE_ONLY" and "переводили в группу «Третья»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
+    world.db.expire_all()
+    assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=second.id, is_active=True).count() == 1          # nothing was moved
+
+
 def test_r3_21_who_taught_defaults_to_the_substitute_of_that_date(world, now_4_nov):
     """A lesson of 28.10 had a substitute assigned (teacher2).  The list «Требует разбора» names HIM as the one who leads it (the default of «кто провёл»), and «Оформить» without ``taughtBy``
     gives the lesson to him - not to the teacher of the group."""

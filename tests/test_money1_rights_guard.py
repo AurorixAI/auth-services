@@ -51,6 +51,7 @@ CONDITIONAL = {
     ("POST", f"{P}/org/groups/{{group_id}}/students/{{student_id}}"),       # a transfer
     ("POST", f"{P}/org/groups/{{group_id}}/students/bulk"),                 # a bulk transfer
     ("POST", f"{P}/org/groups"),                                            # Money-1 B2 (LESSONS 99): the field ``price`` - the first price of the group - is money; the group itself is not
+    ("POST", f"{P}/org/schedule/occurrences"),                              # MONEY-ISSUED Д-2б 2.7: a MAKE-UP lifts the deduction of the lesson it makes up for - over money handed out it is a debt: ``money_rights_flag`` decides who may confirm it (an extra lesson moves no money)
 }
 
 # the money check is inside the handler (the answer depends on the student's money): the handler passes ``has_payments_access`` to the service
@@ -103,7 +104,7 @@ NOT_MONEY = {
     ("POST", f"{P}/org/schedule/lessons"): "the schedule of FUTURE lessons", ("PUT", f"{P}/org/schedule/lessons/{{lesson_id}}"): "the schedule",
     ("DELETE", f"{P}/org/schedule/lessons/{{lesson_id}}"): "the schedule; held lessons are protected by the closed-period rule",
     ("PUT", f"{P}/org/schedule/lessons/{{lesson_id}}/recurrence"): "the schedule", ("POST", f"{P}/org/schedule/lessons/{{lesson_id}}/recurrence/end"): "the schedule",
-    ("POST", f"{P}/org/schedule/lessons/{{lesson_id}}/reschedule"): "the schedule", ("POST", f"{P}/org/schedule/occurrences"): "the schedule",
+    ("POST", f"{P}/org/schedule/lessons/{{lesson_id}}/reschedule"): "the schedule",
     ("POST", f"{P}/org/students"): "a student card without money (the enrolment and its fee go through the roster routes, CONDITIONAL)",
     ("PUT", f"{P}/org/students/{{student_id}}"): "the card; the archive goes through its own route",
     ("POST", f"{P}/org/students/{{student_id}}/restore"): "the card comes back and the student is re-enrolled; the accruals begin from the first lesson of the group by the normal rule («Оплата с», Money-1 B1), no money is entered",

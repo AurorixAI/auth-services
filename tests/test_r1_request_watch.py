@@ -58,6 +58,53 @@ def test_a_request_longer_than_five_seconds_is_one_warning_with_the_route_and_wi
     assert "4f1c9d2e" not in line and "secret-name" not in line
 
 
+def _app_with_background(clock, answer, background, limit=2):
+    from fastapi import BackgroundTasks
+
+    app = FastAPI()
+
+    @app.post("/org/payments/{payment_id}/notify")
+    async def notify(payment_id: str, tasks: BackgroundTasks):
+        clock.now += answer                              # the time until the answer is sent
+
+        def later():
+            clock.now += background                      # the work AFTER the answer (the person has the answer already)
+        tasks.add_task(later)
+        return {"ok": True}
+
+    app.add_middleware(overload.ConcurrencyFuse, settings=lambda: (limit, 3.0))
+    app.add_middleware(RequestIDMiddleware)
+    return app
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_a_slow_background_task_after_a_quick_answer_is_not_a_slow_request(clock, caplog, limit):
+    """ALGO-72 А3: the count stops when the answer is sent: answer 0.1 s + a background task of 6 s - no line; the place of the fuse goes back after the task as before."""
+    caplog.set_level(logging.INFO)
+    r = TestClient(_app_with_background(clock, answer=0.1, background=6.0, limit=limit)).post("/org/payments/p1/notify", headers={"X-Request-ID": "req-bg"})
+    assert r.status_code == 200
+    assert [rec for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING] == []
+    assert request_watch.in_work() == 0
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_a_request_that_answers_in_six_seconds_itself_is_still_one_line(clock, caplog, limit):
+    caplog.set_level(logging.INFO)
+    r = TestClient(_app_with_background(clock, answer=6.0, background=0.0, limit=limit)).post("/org/payments/p1/notify", headers={"X-Request-ID": "req-slow-answer"})
+    assert r.status_code == 200
+    lines = [rec.getMessage() for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING]
+    assert len(lines) == 1 and "request_id=req-slow-answer" in lines[0] and "in_work=6.0s" in lines[0], lines     # once, not twice (the end after the answer and after the task)
+
+
+def test_the_end_of_the_same_entry_twice_is_one_line(clock, caplog):
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "GET", "path": "/x", "state": {"request_id": "req-twice"}}, 0.0)
+    clock.now += 6.0
+    request_watch.end(entry)
+    request_watch.end(entry)
+    assert len([rec for rec in caplog.records if rec.name == WATCH and rec.levelno == logging.WARNING]) == 1
+
+
 def test_a_quick_request_writes_nothing(clock, caplog):
     caplog.set_level(logging.INFO)
     assert TestClient(_app(clock, advance=4.9)).get("/org/students/1/card").status_code == 200
@@ -246,3 +293,82 @@ def test_a_new_stuck_request_with_the_reused_id_of_an_ended_one_is_not_held_back
     assert dog.scan() is False                                                     # inside the minute: no heavy evidence
     lines = [r.getMessage() for r in caplog.records if "request in work too long" in r.getMessage()]
     assert len(lines) == 1 and "request_id=req-new" in lines[0]                  # but the line of the new request is there
+
+
+# ---- MONEY-ISSUED Д-3 (VI-4): the entry of an answered request stays while a background task holds the place ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_vi4_the_answered_request_stays_in_the_registry_marked_while_its_background_task_works(clock, limit):
+    """After the answer the entry is not gone: the background task sees it in the registry, marked «ответ отдан» (``answered``), counted in «in work» and «in background»; after the task it is gone."""
+    from fastapi import BackgroundTasks
+
+    seen = []
+    app = FastAPI()
+
+    @app.post("/org/payments/{payment_id}/notify")
+    async def notify(payment_id: str, tasks: BackgroundTasks):
+        def later():
+            seen.append((request_watch.in_work(), request_watch.in_background(), [e.answered is not None for e in request_watch._ACTIVE.values()]))
+        tasks.add_task(later)
+        return {"ok": True}
+
+    app.add_middleware(overload.ConcurrencyFuse, settings=lambda: (limit, 3.0))
+    app.add_middleware(RequestIDMiddleware)
+    assert TestClient(app).post("/org/payments/p1/notify").status_code == 200
+    assert seen == [(1, 1, [True])] and request_watch.in_work() == 0 and request_watch.in_background() == 0
+
+
+def test_vi4_a_hung_background_task_is_an_error_of_its_own_counted_from_the_answer(clock, caplog):
+    """The request answered in 0.1 s (a quick one: no line), the task after it hangs: 19 s after the answer - silence, 21 s - an ERROR with the words «фоновая задача», the time of the answer and of the background, the count
+    of the places (1 in work, 1 in background); not the line «request in work too long»."""
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pid=1"])
+    entry = request_watch.begin({"method": "POST", "path": "/org/payments/9/notify", "state": {"request_id": "req-hung-bg"}}, 0.0)
+    clock.now += 0.1
+    request_watch.answer_sent(entry)
+    assert [r for r in caplog.records if r.name == WATCH] == []          # a quick answer: no slow line
+    clock.now += 19.0
+    assert dog.scan() is False
+    clock.now += 2.0                                                      # 21.0 s after the answer, 21.1 s after the start
+    assert dog.scan() is True
+    first = [r.getMessage() for r in caplog.records if r.name == WATCH and r.levelno == logging.ERROR][0]
+    assert "фоновая задача" in first and "request_id=req-hung-bg" in first and "answered_after=0.1s" in first and "in_background=21.0s" in first and "in work now 1 (in background 1)" in first, first
+    assert "request in work too long" not in first
+    request_watch.end(entry)
+    assert request_watch.in_work() == 0
+
+
+def test_vi4_a_slow_answer_is_one_line_at_the_answer_and_the_task_after_it_adds_nothing(clock, caplog):
+    """The time to the answer 6 s: one WARNING at the answer with in_work=6.0s; the background 30 s after it does not make a second line and not a longer time."""
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-ans6"}}, 0.0)
+    clock.now += 6.0
+    request_watch.answer_sent(entry)
+    clock.now += 30.0
+    request_watch.answer_sent(entry)
+    request_watch.end(entry)
+    lines = [r.getMessage() for r in caplog.records if r.name == WATCH and r.levelno == logging.WARNING]
+    assert len(lines) == 1 and "in_work=6.0s" in lines[0], lines
+
+
+def test_vi4_an_error_before_the_answer_is_still_one_line_at_the_end(clock, caplog):
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-noans"}}, 0.0)
+    clock.now += 7.0
+    request_watch.end(entry)
+    assert len([r for r in caplog.records if r.name == WATCH and r.levelno == logging.WARNING]) == 1
+
+
+def test_vi4_the_time_of_a_background_task_counts_from_the_answer_not_from_the_start(clock, caplog):
+    """A request that worked 30 s and answered: a task that began a moment ago is not stuck - the 30 s before the answer are not the task's (the watchdog is silent at once after the answer, writes at 21 s after it)."""
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pid=1"])
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-late-answer"}}, 0.0)
+    clock.now += 30.0
+    request_watch.answer_sent(entry)
+    caplog.clear()
+    assert dog.scan() is False and [r for r in caplog.records if r.levelno == logging.ERROR] == []
+    clock.now += 21.0
+    assert dog.scan() is True
+    request_watch.end(entry)

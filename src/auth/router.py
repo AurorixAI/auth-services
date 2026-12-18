@@ -36,7 +36,7 @@ from .student_archive import (
     actor_role_for_audit,
 )
 from .membership_periods import naive_utc
-from . import business_clock as bc, import_limits, import_ops, import_service, xlsx_style
+from . import business_clock as bc, import_limits, import_ops, import_service, money_effects, xlsx_style
 from .ops_router import router as ops_router
 from .days_off_router import router as days_off_router
 from .centre_policy_router import router as centre_policy_router
@@ -71,6 +71,7 @@ from .ops_schemas import (
     ScheduleLessonRevisedB,
     SeriesRevisionsOut,
     ScheduleLessonResponseB,
+    ScheduleOccurrenceCreatedB,
     ScheduleOccurrenceResponseB,
     StartAttendanceOut,
     StudentResponseB,
@@ -1298,6 +1299,18 @@ def bulk_add_students(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
 
 
+def _students_memberships(db: Session, org_id: str, student_id: str, group_id: str) -> list:
+    """Д-2а 2.6: the participations of the student in this centre - the one in THIS group first: the check of the money handed out reads all of them from any one."""
+    from src.models.auth import Group as GroupRow, StudentGroup
+
+    try:
+        sid, gid = UUID(str(student_id)), UUID(str(group_id))
+    except ValueError:
+        return []          # a code that is not a code: the adding itself answers it (404 / 400), as before the check existed
+    rows = db.query(StudentGroup.id, StudentGroup.group_id).join(GroupRow, GroupRow.id == StudentGroup.group_id).filter(StudentGroup.student_id == sid, GroupRow.org_id == org_id).all()
+    return [m for m, g in sorted(rows, key=lambda r: (r[1] != gid, str(r[0])))]
+
+
 @router.post("/org/groups/{group_id}/students/{student_id}")
 def add_student_to_group(
     group_id: str,
@@ -1316,24 +1329,26 @@ def add_student_to_group(
     _check_fee_right(price_override or opening_balance or pay_from, user, db)       # Money-1 B1 (LESSONS 99): the field that changes the charge is money
     from . import pricing  # lazy: money modules (the refusal of a price that moves a closed month)
     try:
-        add = lambda: _svc(db).add_student_to_group(
+        add = lambda dry=dry_run: _svc(db).add_student_to_group(
             user["org_id"], group_id, student_id,
             mode=mode, price_override=price_override, actor_id=user["user_id"],
-            payments_detail=has_payments_access(user, db), opening_balance=opening_balance, money_right=money_right, dry_run=dry_run, pay_from=pay_from,
+            payments_detail=has_payments_access(user, db), opening_balance=opening_balance, money_right=money_right, dry_run=dry, pay_from=pay_from,
             from_group_id=request.from_group_id if request else None,
             expected_carried=request.expected_carried if request else None,
-            expected_as_of=request.expected_as_of if request else None,
+            expected_as_of=request.expected_as_of if request else None, single=True,          # Д-2а 2.6: the SINGLE road - the only one that may cancel a leaving over money handed out (a bulk request and an import are refused ``LEAVE_UNDO_SINGLE_ONLY``)
         )
-        if dry_run or not opening_balance:
-            return add()          # no money of the past is written (an ordinary adding, a chosen «Оплата с» - it begins after the earlier stay (``check_pay_from_after_stay``), a transfer, the window of the adding: its own dry run)
-        from . import issued_check          # LEDGER-FREEZE Б1: an opening balance of the past is written inside the check of the money handed out (the window of the adding has no block: its dry run writes nothing)
+        from . import issued_check          # LEDGER-FREEZE Б1 / Д-2а 2.6: an opening balance of the past, the cancel of a leaving of today (the stay comes back WITH its debt) - inside the check of the money handed out
 
-        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), groups=[group_id], actor_role=user.get("org_role"),
-                                         confirm=request.confirmDebts if request else None, what="ученик добавлен с остатком на начало", source={"kind": "add_student", "groupId": str(group_id)},
-                                         guard=_deadlock_as_before)          # the answer of a deadlock is the one this road gave before the check (the plain text, 409)
-        out = watch.around(add)()
-        if isinstance(out, dict) and watch.block is not None:
-            out = {**out, "issued": watch.block}
+        mine = _students_memberships(db, user["org_id"], student_id, group_id)
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), memberships=mine[:1], lock_groups=[group_id], actor_role=user.get("org_role"),
+                                         confirm=request.confirmDebts if request else None, what="ученик добавлен с остатком на начало" if opening_balance else "уход ученика отменён", source={"kind": "add_student", "groupId": str(group_id)},
+                                         guard=_deadlock_as_before,          # the answer of a deadlock is the one this road gave before the check (the plain text, 409)
+                                         applies=lambda out: bool(opening_balance) or bool(isinstance(out, dict) and (out.get("leave_undo") or {}).get("undone")))          # an ordinary return of a student is a new service: no window (theory 7.1)
+        if not mine or not watch.holds_money():
+            return add()          # nobody of the student's participations holds money handed out: nothing to measure (ONE cheap query, no account is run)
+        out, block = issued_check.run(db, watch, add, dry_run=dry_run)
+        if isinstance(out, dict) and block is not None:
+            out = {**out, "issued": block}
         return out
     except MembershipConflict as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e))
@@ -1574,22 +1589,36 @@ def create_lesson(
 
 @router.post(
     "/org/schedule/occurrences",
-    response_model=ScheduleOccurrenceResponseB,
+    response_model=ScheduleOccurrenceCreatedB,
     status_code=201,
+    responses=money_effects.probe_responses(ScheduleOccurrenceCreatedB),
 )
 def create_one_off_lesson(
     request: CreateOneOffLessonRequestB,
+    response: Response,
+    dry_run: bool = Query(False, description="1 — только последствия для денег (``issued``), ничего не записывать"),
     user: dict = Depends(require_org_member),
+    money_right: bool = Depends(money_rights_flag),
     db: Session = Depends(get_db),
 ):
     """Создать разовое занятие только на выбранную календарную дату."""
+    from . import issued_check          # MONEY-ISSUED Д-2б 2.7 / 2.9: a make-up LIFTS the deduction of the lesson it makes up for - over money already handed out it is a debt: the check, the probe, the confirmation
+
     try:
-        return _svc(db).create_one_off_lesson(
-            user["org_id"],
-            request,
-            actor_id=user["user_id"],
-            is_org_admin=is_org_manager(user),
-        )
+        create = lambda: _svc(db).create_one_off_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
+        if request.purpose != "makeup":          # an extra lesson is free for the students (no money of the family moves): no check, as before; Д-4 п.1: its probe writes NOTHING (200, ``issued: null``)
+            if not dry_run:
+                return create()
+            with money_effects.writes_rolled_back(db):
+                out = create()
+            money_effects.answer_probe(response, dry_run)
+            return {**out.model_dump(), "issued": None}
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, groups=[request.groupId], actor_role=user.get("org_role"), confirm=request.confirmDebts,
+                                         what=f"отработка за {request.madeUpDate.strftime('%d.%m') if request.madeUpDate else 'урок'} назначена на {request.lessonDate.strftime('%d.%m')}",
+                                         source={"kind": "makeup", "groupId": str(request.groupId), "lessonId": request.madeUpLessonId, "lessonDate": request.madeUpDate.isoformat() if request.madeUpDate else None})
+        out, block = issued_check.probe(db, watch, create, dry_run=dry_run)
+        money_effects.answer_probe(response, dry_run)
+        return {**out.model_dump(), "issued": block}
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except ValueError as e:
@@ -1848,7 +1877,7 @@ def save_group_attendance(
 
 def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, request) -> Optional["issued_check.IssuedWatch"]:
     """LEDGER-FREEZE Б1: the check of the money handed out for a MARK of attendance (any role that may mark): only the students whose mark CHANGES are watched (their memberships of the group) - the world of the rest does
-    not move; ``None`` when nobody's mark changes or the lesson is cancelled / moved (a cancellation is not a mark)."""
+    not move; a lesson that BECOMES held (the second request, «Завершить») is watched for every student of ``records`` (Д-2а 2.5); ``None`` when nobody's mark changes or the lesson is cancelled / moved (a cancellation is not a mark)."""
     from src.models.auth import GroupAttendance, StudentGroup
     from . import issued_check
 
@@ -1856,18 +1885,24 @@ def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, reque
         return None
     if not issued_check.codes([group_id]):
         return None          # LEDGER-FREEZE Г1-а: a code of a group that is not a code has no memberships to watch: the mark itself answers (404 GROUP_NOT_FOUND), as for a stranger's group
-    row = db.query(GroupAttendance.records).filter(GroupAttendance.group_id == group_id, GroupAttendance.lesson_date == request.lessonDate.isoformat(), GroupAttendance.lesson_id == request.lessonId).first()
+    row = db.query(GroupAttendance.records, GroupAttendance.status).filter(GroupAttendance.group_id == group_id, GroupAttendance.lesson_date == request.lessonDate.isoformat(), GroupAttendance.lesson_id == request.lessonId).first()
     before = {str(k): v for k, v in ((row[0] if row else None) or {}).items()}
     after = {str(k): v for k, v in request.records.items()}
     changed = [sid for sid, mark in after.items() if before.get(sid) != mark]
+    becomes_held = False
+    if getattr(request.status, "value", request.status) == "completed" and (row is None or row[1] != "completed"):
+        changed, becomes_held = list(after), True          # Д-2а 2.5: the usual road of a teacher is TWO requests - the marks, then «Завершить» with the same marks: the money moves with the second one, so the lesson that BECOMES held is watched for every student of ``records``
     if not changed:
         return None
     members = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.group_id == group_id, StudentGroup.student_id.in_(changed)).all()]
     if not members:
         return None
-    return issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, memberships=members, actor_role=user.get("org_role"), record_only=True,
-                                    what=f"отметка урока {request.lessonDate.strftime('%d.%m')}", source={"kind": "mark", "groupId": str(group_id), "lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat()},
-                                    mark={"lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat(), "before": {sid: before.get(sid) for sid in changed}, "after": {sid: after[sid] for sid in changed}})
+    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=money_right, memberships=members, actor_role=user.get("org_role"), record_only=True,
+                                     what=f"отметка урока {request.lessonDate.strftime('%d.%m')}", source={"kind": "mark", "groupId": str(group_id), "lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat()},
+                                     mark={"lessonId": request.lessonId, "lessonDate": request.lessonDate.isoformat(), "before": {sid: before.get(sid) for sid in changed}, "after": {sid: after[sid] for sid in changed}})
+    if becomes_held and not watch.holds_money():          # Д-4 п.9: «Завершить» of a group where nobody holds money handed out has nothing to measure - no locks of the group and of its memberships, no worlds
+        return None
+    return watch
 
 
 @router.post("/org/groups/{group_id}/attendance/start", response_model=StartAttendanceOut)

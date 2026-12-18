@@ -30,6 +30,17 @@ def money(amount: int) -> str:
     return num(amount) + NBSP + "сум"
 
 
+def kept_fields(ledger) -> dict:
+    """MONEY-ISSUED Д-2б 2.12: the three lines of the window «Вернуть деньги» on a pause (the numbers of the server, the screen shows them): ``account`` = the advance, ``kept`` = ``account`` - ``refundable`` (the money under the period a pause holds back),
+    ``kept_lessons`` / ``kept_from`` / ``kept_to`` - the lessons after the pause it is for (only when ``kept`` > 0; no lessons to count: ``kept_lessons`` ``None``, ``kept_from`` = the day the period begins)."""
+    kept = max(0, ledger.advance - ledger.refundable)
+    if kept <= 0:
+        return {"account": ledger.advance, "kept": 0, "kept_lessons": None, "kept_from": None, "kept_to": None}
+    if ledger.kept_lessons is None:
+        return {"account": ledger.advance, "kept": kept, "kept_lessons": None, "kept_from": ledger.held_on, "kept_to": None}
+    return {"account": ledger.advance, "kept": kept, "kept_lessons": ledger.kept_lessons, "kept_from": ledger.kept_from, "kept_to": ledger.kept_to}
+
+
 def refunded_total_text(total: int, from_earlier: int) -> str:
     """R-В Д3: ``Всего возвращено за период: 140 000 сум (из них 50 000 — из денег прошлых периодов)``; the bracket only when the refunds took older money too."""
     text = f"Всего возвращено за период: {money(total)}"
@@ -37,7 +48,13 @@ def refunded_total_text(total: int, from_earlier: int) -> str:
 
 
 def stale_text(kind: str, was: int, now: int) -> str:
-    """Money-1 V1: the sum the person SAW is not the sum now - ``Сумма изменилась — обновите: было 100 000 сум, сейчас 70 000 сум`` (kind: debt | refundable | advance)."""
+    """Money-1 V1: the sum the person SAW is not the sum now - ``Сумма изменилась — обновите: было 100 000 сум, сейчас 70 000 сум`` (kind: debt | refundable | advance).
+    ALGO-82 15.1: the payment window has its own words (kind: pay_unpaid | pay_advance; the four other places keep the common text byte for byte)."""
+    if kind == "pay_unpaid" and now == 0:
+        return f"Пока окно было открыто, оплата уже внесена: было {money(was)}, сейчас платить нечего."
+    if kind in ("pay_unpaid", "pay_advance"):
+        what = "сумма к оплате изменилась" if kind == "pay_unpaid" else "аванс ученика изменился"
+        return f"Пока окно было открыто, {what}: было {money(was)}, сейчас {money(now)}. Проверьте и нажмите «Внести» ещё раз."
     lead = {"debt": "Сумма изменилась — обновите", "refundable": "Сумма к возврату изменилась", "advance": "Аванс изменился"}[kind]
     return f"{lead}: было {money(was)}, сейчас {money(now)}"
 
@@ -88,6 +105,15 @@ def recalc_note(amount: int) -> str:
 
 
 NOTHING_TO_REFUND = "Возвращать нечего: оплаченных денег сверх начисленного нет"      # PAY-TAILS Р6: an advance is money only; the refusal says what is true
+def refund_backdated_refusal(day: date, allowed: int, later_payment: Optional[date]) -> str:
+    """MONEY-ISSUED Д-2б 2.11: a refund DATED back is refused by the judge of its day - the words name the day and the reason (a payment entered later: «оформите возврат сегодняшним днём»)."""
+    if allowed > 0:
+        return f"На {ddmm(day)} вернуть можно было не больше {money(allowed)}"
+    if later_payment is not None:
+        return f"На {ddmm(day)} вернуть было нечего: оплата внесена {ddmm(later_payment)}. Оформите возврат сегодняшним днём"
+    return f"На {ddmm(day)} вернуть было нечего"
+
+
 NOT_FISCAL = "Не является фискальным чеком"            # Money-1 V5/V6: the receipt of the centre is an internal paper, not a cheque of the tax service (owner 04.11)
 REFUND_SIGNATURE = "Получил(а): ____________________  Подпись"
 

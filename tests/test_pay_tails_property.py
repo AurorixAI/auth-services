@@ -111,7 +111,8 @@ def test_a_payment_entered_last_never_takes_back_a_used_forgiveness_when_nothing
         inp = world(rng)
         before = bl.run_ledger(inp)
         assert before.reconciles and not before.flags, (trial, before.flags)
-        assert before.advance == before.refundable and before.advance <= sum(c.amount for c in inp.credits if c.kind != bl.WRITEOFF)
+        # ALGO-72 Б2: «можно вернуть» is the advance less the floor of a pause (never more, never below 0), exactly the advance when the account has no pause
+        assert 0 <= before.refundable <= before.advance and (before.advance == before.refundable or inp.pauses) and before.advance <= sum(c.amount for c in inp.credits if c.kind != bl.WRITEOFF)
         on_late = max(inp.today, max(c.on for c in inp.credits))
         if rng.random() < 0.4:                                                          # Б6.9: a late payment DATED BACK (entered today, dated a day inside the account): the order of the dates puts it before the others
             earliest = min(c.on for c in inp.credits)

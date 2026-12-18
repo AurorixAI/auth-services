@@ -3,6 +3,7 @@
  "as_of": "2026-11-21",
  "items": [
   {
+   "account": 0,
    "advance": 0,
    "class_level": 9,
    "covered_by": null,
@@ -25,6 +26,10 @@
    "group_name": "Физика 7",
    "is_active": true,
    "is_primary": true,
+   "kept": 0,
+   "kept_from": null,
+   "kept_lessons": null,
+   "kept_to": null,
    "last_payment": null,
    "left_on": null,
    "lessons_left": null,
@@ -80,5 +85,6 @@
  "limit": 50,
  "offset": 0,
  "students": 1,
+ "tab_counts": null,
  "total": 1
 }

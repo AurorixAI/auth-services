@@ -50,7 +50,53 @@ def register_local_cache(clear: Callable[[], None]) -> None:
         _local_caches.append(clear)
 
 
+class LocalGenerations:
+    """ALGO-79 C1b: the counter of THIS process by centre (and a general one).  A write of this process raises it right after the commit and BEFORE the raise in Redis, so a reader of this process sees
+    his own process's write even when Redis does not answer; it is part of the token of a stored result.  Two objects stand for two processes in a test."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._orgs: dict = {}
+        self._general = 0
+
+    def raise_(self, org_ids: Iterable = (), general: bool = False) -> None:
+        with self._lock:
+            for org in org_ids:
+                self._orgs[str(org)] = self._orgs.get(str(org), 0) + 1
+            if general:
+                self._general += 1
+
+    def raise_all(self) -> None:
+        """Every stored result of this process is out of date (the local caches were cleared)."""
+        with self._lock:
+            self._general += 1
+
+    def read(self, org_id) -> Tuple[int, int]:
+        with self._lock:
+            return self._orgs.get(str(org_id), 0), self._general
+
+
+LOCAL = LocalGenerations()
+
+
+def read_full_token(org_id, day: str, local: Optional[LocalGenerations] = None) -> Optional[Tuple[str, str, str, Tuple[int, int]]]:
+    """``read_token`` plus the local counter of the process (read FIRST: a write that lands between the two reads moves the counter of Redis past the token as well); ``None`` = Redis is not available."""
+    mine = (local or LOCAL).read(org_id)
+    token = read_token(org_id, day)
+    return None if token is None else (*token, mine)
+
+
+def local_bump(org_ids: Iterable, general: bool = False) -> None:
+    """After the commit, BEFORE ``bump`` (a failed raise in Redis does not hide the write from this process).  Never raises."""
+    try:
+        LOCAL.raise_([str(o) for o in org_ids], general)
+    except Exception:  # noqa: BLE001 - the data is saved already
+        logger.exception("ledger generations: the local counter could not be raised")
+        LOCAL.raise_all()
+
+
 def clear_local_caches() -> None:
+    LOCAL.raise_all()
     for clear in list(_local_caches):
         try:
             clear()

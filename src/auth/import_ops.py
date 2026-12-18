@@ -711,6 +711,8 @@ def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item
         return ("skipped", "ALREADY_IN_GROUP", SKIP_TEXT["ALREADY_IN_GROUP"], name, {})
     except OpsError as exc:
         db.rollback()
+        if exc.code == "LEAVE_UNDO_SINGLE_ONLY":          # Д-2а 2.6: an import measures nothing - the cancel of a leaving of today over money handed out goes the single road; the row is skipped, the file goes on
+            return ("skipped", "LEAVE_UNDO_SINGLE_ONLY", exc.message, name, {"what": exc.extra["what"]})          # Д-4 п.5: the words of the service - they say what KIND of money stands over it (a refund / a transfer into a group)
         if exc.code in ("MONEY_RIGHT_REQUIRED", "TRANSFER_SOURCE_REQUIRED"):      # the student joined another group between the check above and the enrolment: his transfer is money (and an import names no source), an import does not make it
             others = sorted((g.name for g in _live_groups_of(db, org_id, [student.id]).get(student.id, [])), key=str.casefold) or ["другой"]
             where = _where(others)

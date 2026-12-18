@@ -24,7 +24,7 @@ def test_a_late_payment_names_the_sheet_it_moves_with_the_sum_ЗП05(world, fixe
     body = {"amount": 300_000, "paid_on": _today().isoformat(), "method": "cash"}
     url = f"{API}/org/memberships/{mem2.id}/payments"
     dry = owner(world).post(url, params={"dry_run": True}, json=body)                       # R3 #15: the confirmation BEFORE the payment
-    assert dry.status_code == 201 and dry.json()["dry_run"] is True
+    assert dry.status_code == 200 and dry.json()["dry_run"] is True          # ALGO-72 А1: the probe is 200
     assert world.db.query(StudentPayment).filter_by(membership_id=mem2.id).count() == 1     # nothing was written (the one payment of the world)
     (dry_line,) = [p for p in dry.json()["money_effects"]["payroll"] if p["month"] == m.label]
     assert (dry_line["freshTotal"], dry_line["changedBy"]) == (600_000, 125_000)             # R3 #22: the owner reads the signed sum BEFORE he confirms, not only in the toast after

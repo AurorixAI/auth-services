@@ -6,7 +6,7 @@ Create Date: 2026-12-09
 
 * ``payroll_sheets.price_base`` (``student`` | ``group``, NOT NULL, default ``student``): the base of the month when the sheet was saved; every sheet that exists is ``student`` (the only rule there was).
   The revisions of a sheet do not get the column; no money table is touched.  The rule itself (``payroll_price_base``) lives in the settings of the centre.
-Rollback (downgrade): the constraint and the column are dropped (the rule values in the settings of the centre are removed with their journal lines).
+Rollback (downgrade): the constraint and the column are dropped (the rule values in the settings of the centre are removed; their lines of the journal STAY - the history of the choice is not erased, ALGO-72).
 """
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
-    op.execute("DELETE FROM org_money_audit WHERE action = 'policy_changed' AND details ->> 'key' = 'payroll_price_base'")
     op.execute("UPDATE organizations SET settings = settings #- '{policy,payroll_price_base}' WHERE settings -> 'policy' ? 'payroll_price_base'")
     op.execute(f"ALTER TABLE payroll_sheets DROP CONSTRAINT IF EXISTS {CHECK}")
     op.drop_column("payroll_sheets", "price_base")

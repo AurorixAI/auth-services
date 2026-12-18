@@ -417,7 +417,14 @@ class MembershipPaymentRow(UnpaidFields):
     partial_credit: int = 0
     price_missing: bool = False
     lessons_unpaid: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance). Меньше advance, когда пауза на первых днях периода сдвинула его начало: деньги под периодом, который уже идёт, не возвращаются; окно «Вернуть» показывает и шлёт (expected_refundable) именно это число")
+    # MONEY-ISSUED Д-2б 2.12: the window «Вернуть деньги» on a pause in three lines of the server: ``account`` (= ``advance``), what ``kept`` (= ``account`` - ``refundable``) stays under the period the pause holds back, and ``refundable``.
+    # ``kept_lessons`` / ``kept_from`` / ``kept_to``: the lessons after the pause the kept money is for (only when ``kept`` > 0; ``kept_lessons`` null = no schedule: the words say «Останется на период с …», ``kept_from`` is the day the period begins)
+    account: int = 0
+    kept: int = 0
+    kept_lessons: Optional[int] = None
+    kept_from: Optional[date_type] = None
+    kept_to: Optional[date_type] = None
     writeoff_allowed: bool = False
     # LOGIC-A.  ``paused``: today lies inside a live pause (status ``paused``); ``opening``: the live "opening balance" of
     # the membership; ``price_ends_on_leave``: the individual price of the membership was ended by a departure.
@@ -502,6 +509,11 @@ class PaymentsSummary(BaseModel):
     pay_due_package_max_days: int = 14        # read only: an unpaid lesson stops being «к оплате» this many days after its date whatever the setting is
 
 
+class TabCount(BaseModel):
+    students: int               # DISTINCT students of the tab for the filter - the number the tab shows
+    rows: int                   # memberships (rows) of the tab for the filter
+
+
 class PaymentStatusPage(BaseModel):
     items: List[MembershipPaymentRow]
     total: int                  # memberships (rows) of the filter
@@ -512,6 +524,7 @@ class PaymentStatusPage(BaseModel):
     amount_total: int = 0       # the sum of the tab's part over ALL the rows of the filter (``debtors``: ``debt_amount``; ``to_pay``: ``due_amount``; ``advance``: ``advance``; the other tabs: 0)
     left_students: int = 0      # PAY-TAILS Б5.5, tab ``advance``: DISTINCT students with an advance on a CLOSED membership among the filter (the other filters of the request kept, ``left_only`` not)
     left_count: int = 0         # PAY-TAILS Б1.2, ``bucket=left_open`` of a group: the number of its closed memberships that still have a settlement (the number of the band «Ушли из группы»)
+    tab_counts: Optional[Dict[str, TabCount]] = None      # ALGO-79: the six tabs (``debtors``, ``to_pay``, ``expiring``, ``active``, ``paused``, ``advance``) for the group / teacher filter of the request, from the same calculation; ``null`` without such a filter (the summary of the centre says it)
 
 
 # ---- group price and individual price (ROADMAP #105) ------------------------------------------------
@@ -614,8 +627,8 @@ class PriceImpact(BaseModel):
 
     students_following: int  # active students who follow the group price and so get the new one
     students_with_override: int  # active students with an individual price: not touched
-    stale_payroll_sheets: int  # saved payroll sheets that would turn «данные изменились»
-    stale_sheets: List[PriceImpactSheet] = Field(default_factory=list)  # the sheets themselves: the owner only
+    stale_payroll_sheets: Optional[int]  # saved payroll sheets that would turn «данные изменились»; null (ALGO-72 А7): the measure did not happen (the window only; the write answers a number)
+    stale_sheets: Optional[List[PriceImpactSheet]] = Field(default_factory=list)  # the sheets themselves: the owner only; null together with ``stale_payroll_sheets`` (Д-3 VI-7, А7: the measure did not happen)
     # LOGIC-A (decision 4): the money effect, computed by the ledger "what if"; null for a caller without access to money.
     money: Optional["PriceImpactMoney"] = None
     # Money-1 B2: present only when this is the FIRST price of the group (the day it really acts from and why).
@@ -725,12 +738,21 @@ class PriceOverrideChanged(MembershipPriceOut):
     impact: Optional["PriceImpact"] = None
 
 
-class PaymentCreate(BaseModel):
-    """PAY-2: amount only.  ``amount`` 1..``MAX_MONEY`` (422 ``AMOUNT_RANGE``), ``paid_on`` not in the future and not older
-    than 3 years (422 ``PAID_ON_RANGE``).  ``method``: absent -> ``other`` (old front, one release); ``unknown`` ->
-    422 ``METHOD_REQUIRED``.  ``valid_from`` / ``valid_to`` / ``lessons_count`` are accepted and IGNORED (one release).
-    The header ``Idempotency-Key: <uuid>``: a second POST with the same key creates nothing and answers 409
-    ``DUPLICATE_PAYMENT`` whose detail carries ``payment_id`` of the payment the first call created."""
+class GroupPricesCancelOut(GroupPricesOut):
+    """``DELETE /org/groups/{id}/prices/{row}``: the prices as ``GET /prices`` says them after the cancel, and the block of the money handed out the cancel leaves a debt over (MONEY-ISSUED Д-2б 2.9; null when nothing is handed out).
+    ``dry_run``: the answer of the probe ``?dry_run=true`` - nothing was deleted."""
+
+    issued: Optional[Dict[str, Any]] = None
+    dry_run: bool = False
+
+
+class ScheduledPriceCancel(BaseModel):
+    """The OPTIONAL body of the cancel of a planned price (``DELETE``): the confirmation of the debt the cancel leaves over money already handed out (MONEY-ISSUED Д-2б 2.9)."""
+
+    confirmDebts: Optional[List[DebtConfirm]] = Field(None, max_length=500)      # the list «membership -> debt» the screen saw in the block ``issued`` of the probe
+
+
+class PaymentBody(BaseModel):  # ALGO-82 15.2: the fields a new payment and a corrected one share
     confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
 
     amount: StrictInt  # MN-42: ``true`` / "100" / 1.5 are 422, never coerced
@@ -748,7 +770,17 @@ class PaymentCreate(BaseModel):
         return value or None
 
 
-class PaymentReplace(PaymentCreate):
+class PaymentCreate(PaymentBody):  # a new payment: + the pair the window SHOWED (ALGO-82)
+    """PAY-2: amount only.  ``amount`` 1..``MAX_MONEY`` (422 ``AMOUNT_RANGE``), ``paid_on`` not in the future and not older
+    than 3 years (422 ``PAID_ON_RANGE``).  ``method``: absent -> ``other`` (old front, one release); ``unknown`` ->
+    422 ``METHOD_REQUIRED``.  ``valid_from`` / ``valid_to`` / ``lessons_count`` are accepted and IGNORED (one release).
+    The header ``Idempotency-Key: <uuid>``: a second POST with the same key creates nothing and answers 409
+    ``DUPLICATE_PAYMENT`` whose detail carries ``payment_id`` of the payment the first call created."""
+    expected_unpaid: Optional[StrictInt] = Field(None, description="ALGO-82: «к оплате» из блока ``due`` расчёта, который показало окно (``due.unpaid``); отличается от нынешнего - 409 ``BALANCE_CHANGED``. null - без проверки (старый клиент, скрипт). Только приём оплаты; исправление поле не читает.")
+    expected_advance: Optional[StrictInt] = Field(None, description="ALGO-82: аванс из блока ``due`` расчёта окна (``due.advance``): оплата вперёд при «к оплате 0» меняет только его. Сверяется после «к оплате». null - без проверки.")
+
+
+class PaymentReplace(PaymentBody):
     reason: Optional[str] = Field(None, max_length=500)  # Money-1 V6: mandatory (3..500) - 422 REASON_REQUIRED without it
 
 
@@ -1045,6 +1077,12 @@ class RecordVoid(BaseModel):
         return value
 
 
+class WriteoffVoid(RecordVoid):
+    """ALGO-72 В5: the cancellation of a forgiveness brings the debt back - over money already handed out it is asked to be confirmed like the cancellation of a payment: ``confirmDebts`` = the list the person saw in ``issued`` of the window."""
+
+    confirmDebts: Optional[List[DebtConfirm]] = None      # LEDGER-FREEZE Б1: the list «membership -> debt» the screen saw in the block ``issued`` (409 ``ISSUED_DEBTS_REQUIRED`` / ``ISSUED_DEBTS_CHANGED`` without / with another)
+
+
 class WriteoffOut(PayModel):
     id: str
     membership_id: str
@@ -1075,6 +1113,7 @@ class WriteoffCreated(PayModel):
 class WriteoffVoided(PayModel):
     writeoff: WriteoffOut
     row: MembershipPaymentRow
+    issued: Optional[Dict[str, Any]] = None      # ALGO-72 В5: the block «деньги уже выданы — возникнет долг» (the same form as the window of the cancellation of a payment); the window and the answer of a write; None - nothing handed out
     money_effects: Optional[Dict[str, Any]] = None  # Money-1 A3: the saved payroll sheets whose pay the operation moves (``money_effects.run_with_effects``)
     dry_run: bool = False                            # Money-1 R3 #15: the answer of ``?dry_run=true`` - nothing was written, the ids are provisional
 
@@ -1421,7 +1460,7 @@ class BalanceRow(UnpaidFields, PayModel):
     paid_until: Optional[date_type] = None
     unpaid: int = 0               # everything unpaid (``debt_amount + due_amount``)
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)")
 
 
 class BalancesPage(PayModel):
@@ -1465,7 +1504,7 @@ class AccountingStartImpact(PayModel):
     debt_delta: int = 0
     memberships_with_changed_advance: int = 0
     advance_delta: int = 0
-    refundable_delta: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable_delta: int = Field(0, description="Изменение суммы «можно вернуть» (сумма по затронутым участиям: после − до)")
     openings_to_review: int = 0  # OPENING-BULK: openings whose «оплачено до» is before the day preceding the new start (kept as they are; review them)
 
 
@@ -1519,7 +1558,7 @@ class FreshBalance(PayModel):
     membership_id: str
     debt: int = 0
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса можно вернуть сейчас (не больше advance; меньше — когда пауза на первых днях периода сдвинула его начало)")
 
 
 class PriceBlockedStudent(PayModel):
@@ -1539,8 +1578,8 @@ class ImpactMoney(PayModel):
     charged_delta: int = 0
     recalc_delta: int = Field(0, description="Б11.51 С3': перерасчёт за уроки, отменённые центром: «после» − «до»")
     forgiven_delta: int = Field(0, description="Б11.51 С3': использованное прощение: «после» − «до»")
-    refundable_before: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
-    refundable_after: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable_before: int = Field(0, description="«Можно вернуть» до действия (не больше advance_before)")
+    refundable_after: int = Field(0, description="«Можно вернуть» после действия (не больше advance_after)")
 
 
 class PausedRange(BaseModel):
@@ -1733,7 +1772,7 @@ class LeaveMoney(PayModel):
     due_until: Optional[date_type] = None
     becomes_debt: int = 0                      # the part that is «к оплате» now and the action turns into a debt
     advance: int = 0
-    refundable: int = Field(0, description="Устарело: равно advance; экраны читают advance", json_schema_extra={"deprecated": True})
+    refundable: int = Field(0, description="Сколько из аванса уйдёт возвратом при уходе (не больше advance; уход закрывает участие сегодня — пауза первого дня пола не даёт, число равно advance)")
     paid_until: Optional[date_type] = None
     charged_after_leave: int = 0
     individual_price_ends: bool = False

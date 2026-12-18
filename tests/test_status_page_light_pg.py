@@ -12,12 +12,13 @@ from src.auth import billing_ledger as bl
 from src.auth import ledger_service as ls
 from src.auth import payments_service as pservice
 from src.models.auth import Student
+from tests.ledger_redis_helpers import old_way  # noqa: F401  (fixture)
 from tests.money1b_helpers import MWF, add, set_schedule, transfer
 from tests.pg_world import ensure_billing, give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_pay2_api_pg import API, fixed_today, owner, settings_block  # noqa: F401  (fixtures)
 from tests.test_payments_service_pg import pay
 
-pytestmark = [needs_pg, pytest.mark.time_limit(900)]
+pytestmark = [needs_pg, pytest.mark.time_limit(900), pytest.mark.usefixtures("old_way")]      # ALGO-79 C1a: this file is about the light path of the old way (the new one is compared with it in ``test_payments_index_equal_pg``)
 D = date
 LAST = ["Ёлкин", "Абдуллаев", "Юсупов", "Каримов", "О'Нил", "Зуев", "Ахмедов", "Ёжиков", "Орлова", "Тошматов"]
 

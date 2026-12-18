@@ -1,5 +1,5 @@
-"""Revision ``pp1a2b3c4d5e`` (ALGO-64): ``payroll_sheets.price_base`` (``student`` | ``group``, NOT NULL, default ``student``, CHECK); up, down and up again; no money table is written; the rule values of the settings and their lines of the
-journal go with the downgrade, the basis of the payroll stays."""
+"""Revision ``pp1a2b3c4d5e`` (ALGO-64): ``payroll_sheets.price_base`` (``student`` | ``group``, NOT NULL, default ``student``, CHECK); up, down and up again; no money table is written; the rule values of the settings go with the downgrade, their lines of the
+journal STAY (ALGO-72 А2), the basis of the payroll stays."""
 import pytest
 from alembic import command
 from sqlalchemy import inspect, text
@@ -15,6 +15,12 @@ MONEY = ("student_payments", "org_money_audit", "payroll_sheets", "membership_pa
 def column(engine):
     with engine.connect() as c:
         return c.execute(text("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = 'payroll_sheets' AND column_name = 'price_base'")).first()
+
+
+def journal_ids(engine):
+    """The ids of the lines of the journal of the centre (the rule of the base and the basis): a set of identities, so that «erased and written again» is not «the same»."""
+    with engine.connect() as c:
+        return sorted(str(r[0]) for r in c.execute(text(f"SELECT id FROM org_money_audit WHERE org_id = '{ORG}'")))
 
 
 def check_exists(engine):
@@ -39,14 +45,17 @@ def test_up_down_up_the_column_the_check_and_the_rule_values(engine):
     assert nullable == "NO" and "student" in (default or "") and check_exists(engine)
     with engine.connect() as c:
         assert {t: c.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in MONEY} == before          # a money table is not written
+    ids_before = journal_ids(engine)
+    assert len(ids_before) == 2
     command.downgrade(cfg, BEFORE)
     assert version(engine) == BEFORE and column(engine) is None and not check_exists(engine)
     with engine.connect() as c:
         settings = c.execute(text(f"SELECT settings FROM organizations WHERE id = '{ORG}'")).scalar()
-        keys = [r[0] for r in c.execute(text(f"SELECT details ->> 'key' FROM org_money_audit WHERE org_id = '{ORG}'"))]
-    assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"] and keys == ["payroll_basis"]
+    assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"]
+    assert journal_ids(engine) == ids_before                      # the journal of the choice is not erased by the rollback: the SAME two rows (by id, not by a count that a delete-and-write-again would also keep)
     command.upgrade(cfg, "head")
     assert version(engine) == REVISION and check_exists(engine)
+    assert journal_ids(engine) == ids_before                      # and the second roll-up neither duplicates nor rewrites them (a row written again would have a new id)
     command.upgrade(cfg, "head")                                                       # repeating is harmless
     command.stamp(cfg, BEFORE)
     command.upgrade(cfg, "head")                                                       # the revision runs again over the column that is there

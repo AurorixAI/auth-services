@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 from src.auth import billing_ledger as bl
 from src.auth import payment_status as ps
+from src.auth import issued_check
 from src.auth import recalc_issued as ri
 from tests.pay2_ledger_helpers import D, at, credit, flat, make, outflow
 
@@ -33,7 +34,7 @@ def world(today, credits=(), outflows=(), *, cancelled=True, since=D(2026, 3, 1)
 
 def mw(mid, inp, group=GROUP, transfers=()):
     ledger = bl.run_ledger(inp)
-    return ri.MoneyWorld(mid, "s-" + mid, group, inp, ledger.debt, ledger.recalculated, tuple(transfers))
+    return ri.MoneyWorld(mid, "s-" + mid, group, inp, ledger.debt, ledger.recalculated, tuple(transfers), ledger.owed, ledger.held_from, ledger)
 
 
 def pair(today, credits, outflows):
@@ -43,7 +44,7 @@ def pair(today, credits, outflows):
 
 def lines(today, credits, outflows):
     was, now = pair(today, credits, outflows)
-    return was, now, ri.issued_lines(was, now, GROUP)
+    return was, now, issued_check.grown_lines(was, now)
 
 
 def test_the_deduction_of_the_example_is_50_000_and_taking_it_away_makes_the_debt_50_000():
@@ -113,16 +114,16 @@ def test_g_a_transfer_to_another_group_is_a_debt_of_50_000_on_the_account_it_wen
     was = {"old": mw("old", old_before, transfers=[("tr:t1", "new")]), "new": mw("new", new_before, OTHER)}
     now = {"old": mw("old", old_after, transfers=[("tr:t1", "new")]), "new": mw("new", new_after, OTHER)}
     assert (was["new"].debt, now["new"].debt) == (0, 50_000) and (was["old"].debt, now["old"].debt) == (0, 0)
-    got = ri.issued_lines(was, now, GROUP)
+    got = issued_check.grown_lines(was, now)
     assert [(x.source_membership, x.debt_membership, x.outflow.kind, x.outflow.amount, x.debt) for x in got] == [("old", "new", bl.TRANSFER_OUT, 50_000, 50_000)]
     assert ri.debts_of(got) == {"new": 50_000}
-    assert ri.issued_lines(was, was, GROUP) == []          # control: nothing taken away - nothing handed out
+    assert issued_check.grown_lines(was, was) == []          # control: nothing taken away - nothing handed out
 
 
 def test_a_world_that_lost_no_deduction_has_no_debt_whatever_was_returned():
     cr, out = [credit("p", D(2026, 3, 1), 600_000)], [outflow("r", D(2026, 3, 28), 50_000)]
     was = {"m1": mw("m1", world(D(2026, 3, 29), cr, out))}
-    assert ri.issued_lines(was, was, GROUP) == []
+    assert issued_check.grown_lines(was, was) == []
 
 
 # ===================================================================================== FIX1 СФ5: the definition in the other modes, three and more outflows
@@ -136,7 +137,7 @@ def pd_world(today, credits=(), outflows=(), *, cancelled=True):
 
 def pd_lines(today, credits, outflows):
     was, now = {"m1": mw("m1", pd_world(today, credits, outflows))}, {"m1": mw("m1", pd_world(today, credits, outflows, cancelled=False))}
-    return was, now, ri.issued_lines(was, now, GROUP)
+    return was, now, issued_check.grown_lines(was, now)
 
 
 def test_a_in_the_month_from_the_date_of_the_payment_the_refund_of_the_deduction_is_the_debt():
@@ -169,7 +170,7 @@ def test_a_and_e_in_the_mode_of_packages_there_is_no_deduction_so_nothing_is_eve
     line «выдано» would be a lie in a window that cannot take anything away)."""
     was, now = {"m1": mw("m1", lessons_world(True))}, {"m1": mw("m1", lessons_world(False))}
     assert (was["m1"].recalculated, now["m1"].recalculated, was["m1"].debt, now["m1"].debt) == (0, 0, 0, 0)
-    assert ri.issued_lines(was, now, GROUP) == [] and bl.outflows_over_limit(now["m1"].inp) == ()
+    assert issued_check.grown_lines(was, now) == [] and bl.outflows_over_limit(now["m1"].inp) == ()
 
 
 def test_three_outflows_two_refunds_and_a_transfer_share_the_deduction_in_the_order_they_were_made():
@@ -185,6 +186,6 @@ def test_three_outflows_two_refunds_and_a_transfer_share_the_deduction_in_the_or
     was = {"old": mw("old", old_before, transfers=[("tr:t1", "new")]), "new": mw("new", new_before, OTHER)}
     now = {"old": mw("old", old_after, transfers=[("tr:t1", "new")]), "new": mw("new", new_after, OTHER)}
     assert (was["old"].debt, now["old"].debt, was["new"].debt, now["new"].debt) == (0, 20_000, 0, 30_000)
-    got = ri.issued_lines(was, now, GROUP)
+    got = issued_check.grown_lines(was, now)
     assert [(x.outflow.id, x.debt_membership, x.debt) for x in got] == [("r1", "old", 10_000), ("r2", "old", 10_000), ("tr:t1", "new", 30_000)]
     assert ri.debts_of(got) == {"old": 20_000, "new": 30_000}

@@ -111,6 +111,11 @@
     "price_missing": false,
     "lessons_unpaid": 0,
     "refundable": 80000,
+    "account": 0,
+    "kept": 0,
+    "kept_lessons": null,
+    "kept_from": null,
+    "kept_to": null,
     "writeoff_allowed": false,
     "paused": {
       "from": "2026-10-20",

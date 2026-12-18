@@ -57,14 +57,15 @@ def test_c4_taken_back_with_no_payment_is_the_whole_sum(world, fixed_today):
 
 
 def test_c4_forgiven_part_then_taken_back(world, fixed_today):
-    # hand: 100 000 confirmed; the owner forgives 40 000 -> 60 000 stand (no line of its own); the price goes back: the line shows what stood after the forgiveness, 60 000 → 0 (the fact of the run, equal to the hand).
+    # hand: 100 000 confirmed; the owner forgives 40 000 -> 60 000 stand; ALGO-72 Б5: the forgiveness writes its own opposite line - what stood before and after it, «100 000 → 60 000» (the words «долг прощён», 40 000);
+    # the price goes back: the line shows what stood after the forgiveness, «60 000 → 0».  (Before Б5 the forgiveness wrote no line: ``before == []``.)
     g, s = confirmed(world, fixed_today)
     forgive(world, s, g, 40_000)
-    before = sorted(pair(r) for r in lines(world))
+    before = sorted((pair(r), r["line"]) for r in lines(world))
     fixed_today(D(2026, 11, 25))
     set_price(world, g, 800_000)
     got = sorted(pair(r) for r in lines(world))
-    assert (before, got) == ([], [(60_000, 0, 0)])          # the forgiveness writes no line of its own; the taking back shows what stood after it
+    assert (before, got) == ([((100_000, 60_000, 0), "долг прощён")], [(60_000, 0, 0), (100_000, 60_000, 0)])
     assert (60_000, 0, 0) in got
 
 

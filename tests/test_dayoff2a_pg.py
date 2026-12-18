@@ -17,7 +17,7 @@ from tests.payf_helpers import D, cancel, pay
 
 pytestmark = [needs_pg, pytest.mark.time_limit(300)]  # a hang is a failure with a name (tests/hang_guard.py)
 FUTURE_MON = "2026-11-30"
-LINES = "recalc_removed_with_debt"
+LINES = "debt_confirmed_after_correction"          # Д-2а 2.3: ONE kind of record (``recalc_removed_with_debt`` is not written any more)
 TITLE = "Появится долг 50\u00a0000\u00a0сум"          # LEDGER-FREEZE Д3: the title of the block carries the sum (the old words «Из этого перерасчёта уже выдано — возникнет долг» are gone)
 
 
@@ -266,15 +266,16 @@ def test_r2_1_a_refund_that_comes_while_the_change_holds_the_locks_waits_and_is_
     teacher_cancels(w, g, who="owner", cancellationKind="centre")
     engine = pg_session.get_bind()
     locked, release = threading.Event(), threading.Event()
-    real_worlds = ri.centre_worlds
+    real_worlds = ri.lock_memberships          # the pause point: AFTER the locks of the memberships (the measured world is read by the check after them)
 
     def paused(*args, **kwargs):
+        out = real_worlds(*args, **kwargs)          # the locks of the memberships are TAKEN, then the thread waits: the other one has to meet them
         if not locked.is_set():
             locked.set()
             assert release.wait(60)
-        return real_worlds(*args, **kwargs)
+        return out
 
-    monkeypatch.setattr(ri, "centre_worlds", paused)
+    monkeypatch.setattr(ri, "lock_memberships", paused)
     ta, oa = run_in_thread(engine, lambda s: _change_in(s, w, g))
     assert locked.wait(60)
     tb, ob = run_in_thread(engine, lambda s: _refund_in(s, w, members[0]))
@@ -341,7 +342,7 @@ def test_c6_the_warning_of_a_cancellation_on_a_day_off_date_has_no_money_words_f
 
 # ===================================================================================== Р2-5: the family sees where the debt came from
 def test_r2_5_the_statement_after_the_removal_carries_the_reference_line_in_no_total(pg_session, clock):
-    """Hand: the first of three was refunded 50 000, the owner changed the kind and confirmed the debt: the statement of the first has ONE reference line «Перерасчёт снят 26.11: урок 23.11, причина отмены
+    """Hand: the first of three was refunded 50 000, the owner changed the kind and confirmed the debt: the statement of the first has ONE reference line «Долг после исправления 26.11: урок 23.11, причина отмены
     изменена — 50 000 сум» (the Excel too), the summary and the rows are what the ledger says ((0, 50 000, 0): no row of the recalculation); the statement of the second has none; after a RETURN of the lesson the
     line says «урок возвращён»."""
     import io
@@ -355,14 +356,14 @@ def test_r2_5_the_statement_after_the_removal_carries_the_reference_line_in_no_t
     refund(w, members[0], 50_000)
     change(w, g, confirm=debts_of(window(w, g)["issued"]))
     st = client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement").json()
-    assert [(r["date"], r["amount"], r["text"]) for r in st["references"]] == [("2026-11-26", 50_000, f"Перерасчёт снят 26.11: урок 23.11, причина отмены изменена — {tx.money(50_000)}")]
+    assert [(r["date"], r["amount"], r["text"]) for r in st["references"]] == [("2026-11-26", 50_000, f"Долг после исправления 26.11: урок 23.11, причина отмены изменена — {tx.money(50_000)}")]
     assert st["summary"]["unpaid"] == 50_000 and st["summary"]["recalculated"] == 0 and all(r["type"] != "recalc" for r in st["rows"])
     assert client(w, "owner").get(f"{API}/org/memberships/{members[1].id}/statement").json().get("references", []) == []          # an empty list is not in the answer (the frozen statements stay as they are)
     export_answer("r2_5_statement_references", st["references"])
     x = client(w, "owner").get(f"{API}/org/memberships/{members[0].id}/statement/export", params={"format": "xlsx"})
     assert x.status_code == 200, x.text[:200]
     cells = [c.value for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row if isinstance(c.value, str)]
-    assert any("Перерасчёт снят 26.11: урок 23.11" in c for c in cells)
+    assert any("Долг после исправления 26.11: урок 23.11" in c for c in cells)
 
 
 # ===================================================================================== С8: the words of the window of a day off
@@ -566,13 +567,13 @@ def test_sf1_the_reference_of_a_confirmed_debt_is_gone_when_the_refund_is_cancel
         return [c.value for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row if isinstance(c.value, str)]
 
     assert [r["amount"] for r in refs(members[0])] == [50_000] and [r["amount"] for r in refs(members[1])] == [50_000]
-    assert any("Перерасчёт снят" in c for c in excel(members[0]))
+    assert any("Долг после исправления" in c for c in excel(members[0]))
     r = client(w, "owner").post(f"{API}/org/refunds/{_refund_of(w, members[0]).id}/void", json={"reason": "Ошибка"})
     assert r.status_code == 200, r.text
-    assert refs(members[0]) == [] and not any("Перерасчёт снят" in c for c in excel(members[0]))
+    assert refs(members[0]) == [] and not any("Долг после исправления" in c for c in excel(members[0]))
     assert [r["amount"] for r in refs(members[1])] == [50_000]
     _kind_back(w, g, day=FUTURE_MON)
-    assert refs(members[1]) == [] and not any("Перерасчёт снят" in c for c in excel(members[1])) and refs(members[2]) == []
+    assert refs(members[1]) == [] and not any("Долг после исправления" in c for c in excel(members[1])) and refs(members[2]) == []
 
 
 def test_sf1_an_old_line_without_the_id_of_the_outflow_is_read_as_not_acting(pg_session, clock):
@@ -641,17 +642,18 @@ def test_sf2_a_refund_from_the_new_membership_waits_for_the_change_and_does_not_
     block = window(w, g)["issued"]
     engine = pg_session.get_bind()
     locked, release = threading.Event(), threading.Event()
-    real_worlds = ri.centre_worlds
+    real_worlds = ri.lock_memberships          # the pause point: AFTER the locks of the memberships (the measured world is read by the check after them)
     calls = []
 
     def paused(*args, **kwargs):
         calls.append(1)
-        if len(calls) == 2 and not locked.is_set():          # the world AFTER the change: the locks are held
+        out = real_worlds(*args, **kwargs)          # the locks of the memberships are TAKEN (the first and only call), then the thread waits
+        if len(calls) == 1 and not locked.is_set():
             locked.set()
             assert release.wait(60)
-        return real_worlds(*args, **kwargs)
+        return out
 
-    monkeypatch.setattr(ri, "centre_worlds", paused)
+    monkeypatch.setattr(ri, "lock_memberships", paused)
     from src.auth.cancellation_kind import ChangeCancellationKind, change_cancellation_kind
 
     body = ChangeCancellationKind(lessonDate=PAST_MON, lessonId=MON, cancellationKind="holiday", reason="Это был праздник", expectedKind="centre", confirmDebts=debts_of(block))
@@ -784,7 +786,7 @@ def test_sf9_the_reference_lines_are_only_in_the_whole_statement_on_the_screen_a
     for params in ({"from": "2026-11-01"}, {"to": "2026-11-30"}, {"from": "2026-11-01", "to": "2026-11-30"}):
         assert client(w, "owner").get(url, params=params).json().get("references", []) == [], params
         x = client(w, "owner").get(f"{url}/export", params={"format": "xlsx", **params})
-        assert x.status_code == 200 and not any("Перерасчёт снят" in str(c.value) for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row), params
+        assert x.status_code == 200 and not any("Долг после исправления" in str(c.value) for row in load_workbook(io.BytesIO(x.content)).active.iter_rows() for c in row), params
 
 
 def test_sf12_the_return_of_a_lesson_holds_the_locks_and_a_refund_that_comes_meanwhile_waits(pg_session, clock, monkeypatch):
@@ -800,15 +802,16 @@ def test_sf12_the_return_of_a_lesson_holds_the_locks_and_a_refund_that_comes_mea
     cancel(w, g, MON, FUTURE_MON, kind="centre")
     engine = pg_session.get_bind()
     locked, release = threading.Event(), threading.Event()
-    real_worlds = ri.centre_worlds
+    real_worlds = ri.lock_memberships          # the pause point: AFTER the locks of the memberships (the measured world is read by the check after them)
 
     def paused(*args, **kwargs):
+        out = real_worlds(*args, **kwargs)          # the locks of the memberships are TAKEN, then the thread waits: the other one has to meet them
         if not locked.is_set():
             locked.set()
             assert release.wait(60)
-        return real_worlds(*args, **kwargs)
+        return out
 
-    monkeypatch.setattr(ri, "centre_worlds", paused)
+    monkeypatch.setattr(ri, "lock_memberships", paused)
 
     def go(session):
         from src.auth.lesson_substitutions import Substitutions

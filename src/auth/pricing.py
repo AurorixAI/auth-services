@@ -1179,6 +1179,7 @@ class PricingService:
         correction_reason: Optional[str] = None,
         lock: bool = True,
         first_price_of_new_group: bool = False,
+        skip_backdate_refusal: bool = False,
     ) -> Dict[str, Any]:
         """Set the price of a group from a day (default: today).  ``commit=False`` (R3 code №7): the caller owns the transaction (the creation of a group with a price) - it is flushed, not committed, and a failure rolls EVERYTHING back.  A past day is allowed - the impact says what it
         touches.  The same day again corrects the amount of that day; a row of that day written by somebody else
@@ -1232,7 +1233,8 @@ class PricingService:
                 correction_reason = check_correction_reason(correction_reason) if not dry_run else clean_text(correction_reason)           # (в)
                 impact["correction"] = {"students": released, "reason": correction_reason}
                 blocked = []
-            self._refuse_backdate(blocked)          # LOGIC-A: a backdated price that rewrites charged periods with money in them
+            if not skip_backdate_refusal:           # ALGO-72 А8: only the rolled-back measure of the window skips it (it asks «is a closed month moved?» before «are there payments?»)
+                self._refuse_backdate(blocked)      # LOGIC-A: a backdated price that rewrites charged periods with money in them
             if dry_run:
                 self.db.rollback()
                 return {"dry_run": True, "impact": impact, "current": None, "history": None}
@@ -1480,6 +1482,7 @@ class PricingService:
         correction: bool = False,
         correction_reason: Optional[str] = None,
         lock: bool = True,
+        skip_backdate_refusal: bool = False,
     ) -> Dict[str, Any]:
         """The individual price of a student from a day (reason mandatory), or ``amount=None``: the group price again.
 
@@ -1512,7 +1515,8 @@ class PricingService:
                 self._refuse_forgiveness_to_advance(converted)                                                                                  # Б11.8 п. 9
                 correction_reason = check_correction_reason(correction_reason or reason) if not dry_run else clean_text(correction_reason or reason)      # also for «вернуть цену группы»
                 blocked = []
-            self._refuse_backdate(blocked)
+            if not skip_backdate_refusal:           # ALGO-72 А8 (see ``set_group_price``)
+                self._refuse_backdate(blocked)
             impact = {
                 "students_following": 1 if amount is None else 0, "students_with_override": 0 if amount is None else 1,
                 "stale_payroll_sheets": 0, "stale_sheets": [],          # LEDGER-FREEZE Д: measured by the write itself below (``measured``)

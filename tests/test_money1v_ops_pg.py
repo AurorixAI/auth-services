@@ -69,6 +69,7 @@ def test_v1_voiding_a_forgiveness_checks_the_debt_the_person_saw_and_a_second_vo
     wid = c.post(f"{API}/org/memberships/{m.id}/writeoffs", json={"amount": 40_000, "reason": "льгота"}).json()["writeoff"]["id"]      # debt 60 000
     stale = c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ошибка", "expected_debt": 100_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["debt"] == 60_000
+    assert stale.json()["detail"]["message"] == f"Сумма изменилась — обновите: было 100{NB}000{NB}сум, сейчас 60{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ошибка", "expected_debt": 60_000}).status_code == 200
     second = c.post(f"{API}/org/writeoffs/{wid}/void", json={"reason": "ещё раз"})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "ALREADY_VOIDED" and second.json()["detail"]["voided_at"]
@@ -88,6 +89,7 @@ def test_v1_a_refund_of_an_advance_that_moved_is_refused_and_a_double_click_writ
     c, h = owner(world), key()
     stale = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 300_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["refundable"] == 367_000
+    assert stale.json()["detail"]["message"] == f"Сумма к возврату изменилась: было 300{NB}000{NB}сум, сейчас 367{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert refunds(world) == []
     body = {"amount": 100_000, "method": "cash", "reason": "ученик ушёл", "expected_refundable": 367_000}
     assert c.post(f"{API}/org/memberships/{m.id}/refunds", json=body, headers=h).status_code == 201
@@ -104,6 +106,7 @@ def test_v1_voiding_a_refund_checks_the_advance_and_names_the_voider_twice(world
     rid = c.post(f"{API}/org/memberships/{m.id}/refunds", json={"amount": 100_000, "method": "cash", "reason": "ушёл"}).json()["refund"]["id"]
     stale = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 367_000})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "BALANCE_CHANGED" and stale.json()["detail"]["advance"] == 267_000
+    assert stale.json()["detail"]["message"] == f"Аванс изменился: было 367{NB}000{NB}сум, сейчас 267{NB}000{NB}сум"       # ALGO-82 15.1: the common text of the place, byte for byte as before
     assert c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ошибка", "expected_advance": 267_000}).status_code == 200
     second = c.post(f"{API}/org/refunds/{rid}/void", json={"reason": "ещё раз"})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "ALREADY_VOIDED" and second.json()["detail"]["voided_at"]
@@ -718,13 +721,29 @@ def _refunded_world(w, fixed_today):
     return m, fifty
 
 
+def _void_with_the_window(w, payment_id, reason="ошиблись суммой"):
+    """Д-2а (П2): the refund of 140 000 stands above what the judge of its day allowed (the world below is written to the table by the test: the paid money of 25.10 was 371 000 against two periods of 500 000 - the judge says 0), so
+    the cancel of the payment 50 000 (the cover 371 000 -> 321 000) grows the expected debt by 50 000 over the unrecognised excess 140 000: the window asks the LESSER of the two = 50 000.  The first request without the list is
+    409 ISSUED_DEBTS_REQUIRED, the payment is alive; the second with the list of the window cancels it (200)."""
+    url = f"{API}/org/payments/{payment_id}/void"
+    first = owner(w).post(url, json={"reason": reason})
+    assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", first.text
+    block = first.json()["detail"]["issued"]
+    assert block["total"] == 50_000, block
+    w.db.expire_all()
+    assert w.db.get(StudentPayment, payment_id).voided_at is None          # the payment is alive
+    done = owner(w).post(url, json={"reason": reason, "confirmDebts": [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]})
+    assert done.status_code == 200, done.text
+    return done
+
+
 def test_r3_d3_cancelling_a_payment_does_not_move_the_refunded_of_the_period(world, fixed_today):
     m, fifty = _refunded_world(world, fixed_today)
     income = lambda: owner(world).get(f"{API}/org/payments/income", params={"from": "2026-10-01", "to": "2026-10-31"}).json()
     before = income()
     assert (before["current"]["received"], before["current"]["refunded"]) == (140_000, 140_000) and before["ok"] is True
     assert [c for c in before["checks"] if c["code"] == "refunded_eq_rows"][0]["left"] == 140_000
-    assert owner(world).post(f"{API}/org/payments/{fifty.id}/void", json={"reason": "ошиблись суммой"}).status_code == 200
+    _void_with_the_window(world, fifty.id)
     after = income()
     cur = after["current"]
     assert (cur["received"], cur["refunded"], cur["net_received"]) == (90_000, 140_000, -50_000)     # the refund did not change; the money of the period lost the cancelled 50 000
@@ -741,7 +760,7 @@ def test_r3_d3_the_summary_names_all_refunds_and_the_part_taken_from_earlier_per
     before = income()
     assert (before["refunded_total"], before["refunded_from_earlier"]) == (140_000, 0)
     assert before["refunded_text"] == f"Всего возвращено за период: 140{NB}000{NB}сум"
-    assert owner(world).post(f"{API}/org/payments/{fifty.id}/void", json={"reason": "ошиблись суммой"}).status_code == 200
+    _void_with_the_window(world, fifty.id)
     after = income()
     row = {p["kind"]: p for p in after["strip"]}["refunded"]
     assert (row["label"], row["amount"]) == ("возвращено из этих денег", 90_000)

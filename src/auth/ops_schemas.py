@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
+from .recalc_issued import DebtConfirm
 from .import_service import (
     ImportCommitResponse,
     ImportCounts,
@@ -103,6 +104,7 @@ class CreateOneOffLessonRequestB(CreateOneOffLessonRequest):
     money: Optional[str] = None                   # extra: none | wait | paid (the role decides which)
     madeUpLessonId: Optional[str] = None          # makeup: the cancelled lesson it makes up for ...
     madeUpDate: Optional[date] = None             # ... and its date
+    confirmDebts: Optional[List[DebtConfirm]] = Field(None, max_length=500)      # MONEY-ISSUED Д-2б 2.9: the list «membership -> debt» of the block ``issued`` the screen showed; required when the make-up leaves a debt over money handed out
 
 
 class SeriesRevision(BaseModel):
@@ -215,6 +217,13 @@ class ScheduleOccurrenceResponseB(ScheduleOccurrenceResponse):
     reportedBy: Optional[str] = None
     reportedByRole: Optional[str] = None                   # ``teacher`` | ``admin``
     canWithdraw: Optional[bool] = None
+
+
+class ScheduleOccurrenceCreatedB(ScheduleOccurrenceResponseB):
+    """``POST /org/schedule/occurrences``: the lesson that was created (or, with ``?dry_run=true``, that WOULD be) and the block of the money handed out a make-up leaves a debt over (MONEY-ISSUED Д-2б 2.9; the money right only,
+    null when nothing is handed out).  The list ``GET /org/schedule/occurrences`` keeps its own shape."""
+
+    issued: Optional[Dict[str, Any]] = None
 
 
 # -------------------------------------------------------------------------------- 4.2 journal and marks

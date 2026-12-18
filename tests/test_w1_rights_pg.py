@@ -222,7 +222,8 @@ def test_s28_every_route_takes_its_rights_from_the_org_role_only():
         assert "is_org_admin(" not in text, name
     router = (root / "router.py").read_text()
     block = router[router.index("def create_one_off_lesson("):]
-    assert "is_org_admin=is_org_manager(user)" in block[:700]
+    block = block[:block.index("\n@router")]          # Д-2б 2.7: the whole function (the signature and the check of the make-up grew past the old 700 characters), not the next one
+    assert "is_org_admin=is_org_manager(user)" in block
     assert "def restore_cancelled_lesson" in (root / "substitution_router.py").read_text()
     sub = (root / "substitution_router.py").read_text()
     assert "user: dict = Depends(_manager)" in sub[sub.index("def restore_cancelled_lesson"):][:300]

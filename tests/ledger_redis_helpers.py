@@ -70,3 +70,15 @@ def generations(fake, org_id):
     from src.core import ledger_generation as lg
 
     return int(fake.get(lg.org_key(org_id)) or 0), int(fake.get(lg.all_key()) or 0)
+
+
+@pytest.fixture
+def old_way(monkeypatch):
+    """ALGO-79 C1a: the flag ``PAYMENTS_INDEX`` is OFF - the routes of «Оплаты» take the old way (every reader works the centre out himself; the summary has its cache under the generations).
+    For the tests that are ABOUT that way: the cache of the summary, the light path of the tab «Все», the reference of the new one."""
+    from src.core.config import get_settings
+
+    monkeypatch.setenv("PAYMENTS_INDEX", "0")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()

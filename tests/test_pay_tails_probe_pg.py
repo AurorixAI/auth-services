@@ -55,7 +55,7 @@ def test_the_probe_of_a_new_pause_the_save_and_the_ledger_after_say_the_same(wor
     body = {"first_day": "2026-11-17", "last_day": "2026-11-30", "reason": "Болезнь"}
     url = f"{API}/org/memberships/{membership(world, s, g).id}/pauses"
     probe = owner(world).post(url, params={"dry_run": "true"}, json=body)
-    assert probe.status_code == 201, probe.text
+    assert probe.status_code == 200, probe.text          # ALGO-72 А1: the probe is 200, the write 201
     saved = owner(world).post(url, json=body)
     assert saved.status_code == 201, saved.text
     assert numbers(probe.json()["impact"]) == numbers(saved.json()["impact"]) == (0, 0, 0), (probe.json()["impact"], saved.json()["impact"])
@@ -104,7 +104,7 @@ def test_the_probe_of_a_correction_of_a_payment_the_save_and_the_ledger_after_sa
     body = {"amount": 300_000, "paid_on": "2026-11-10", "method": "cash", "reason": "Неверная сумма"}
     url = f"{API}/org/payments/{payment['id']}/replace"
     probe = owner(world).post(url, params={"dry_run": "true"}, json=body)
-    assert probe.status_code == 201, probe.text
+    assert probe.status_code == 200, probe.text          # ALGO-72 А1: the probe is 200, the write 201
     saved = owner(world).post(url, json=body)
     assert saved.status_code == 201, saved.text
     assert _row_numbers(probe.json()) == _row_numbers(saved.json()) == (0, 75_000), (probe.json()["row"], saved.json()["row"])
@@ -130,7 +130,7 @@ def test_the_probe_of_a_forgiveness_the_save_and_the_ledger_after_say_the_same(w
     body = {"all": True, "reason": "Договорённость с родителем"}
     url = f"{API}/org/memberships/{membership(world, s, g).id}/writeoffs"
     probe = owner(world).post(url, params={"dry_run": "true"}, json=body)
-    assert probe.status_code == 201, probe.text
+    assert probe.status_code == 200, probe.text          # ALGO-72 А1: the probe is 200, the write 201
     saved = owner(world).post(url, json=body)
     assert saved.status_code == 201, saved.text
     assert (probe.json()["unpaid_before"], probe.json()["unpaid_after"]) == (saved.json()["unpaid_before"], saved.json()["unpaid_after"]) == (225_000, 0)
@@ -165,7 +165,7 @@ def _probe_and_save(world, url, body=None, *, method="post", **kw):
     call = getattr(owner(world), method)
     probe = call(url, params={"dry_run": "true"}, json=body or {}, **kw)
     saved = call(url, json=body or {}, **kw)
-    assert probe.status_code == saved.status_code, (probe.text, saved.text)
+    assert (probe.status_code, saved.status_code) in ((200, 200), (200, 201)), (probe.text, saved.text)          # ALGO-72 А1: the probe is 200, the write keeps its own code (201 of a creation, 200 of a cancellation)
     return probe.json(), saved.json()
 
 

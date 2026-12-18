@@ -228,7 +228,7 @@ def test_c9_a_personal_period_has_no_lines(world, fixed_today):
     for first, last in (("2026-11-24", "2026-11-30"), ("2026-11-01", "2026-11-07")):
         before = led(world, s, g, D(2026, 11, 24)).charged
         probe, saved = make(world, s, g, first, last)(True), make(world, s, g, first, last)(False)
-        assert probe.status_code == saved.status_code == 201, (probe.text[:200], saved.text[:200])
+        assert (probe.status_code, saved.status_code) == (200, 201), (probe.text[:200], saved.text[:200])          # ALGO-72 А1: the probe is 200, the write 201
         if first == "2026-11-24":
             dump("pause_probe_create_personal", probe.json())
         assert probe.json()["charge_rows"] == saved.json()["charge_rows"] == [] and probe.json()["charge_later"] is None and saved.json()["charge_later"] is None
@@ -248,7 +248,7 @@ def test_c9_packages_have_no_lines(world, fixed_today):
     hold_lessons(world, s, days(D(2026, 10, 1), D(2026, 10, 16)), group=g)
     fixed_today(D(2026, 10, 20))
     probe, saved = make(world, s, g, "2026-10-27", "2026-11-10")(True), make(world, s, g, "2026-10-27", "2026-11-10")(False)
-    assert probe.status_code == saved.status_code == 201, (probe.text[:200], saved.text[:200])
+    assert (probe.status_code, saved.status_code) == (200, 201), (probe.text[:200], saved.text[:200])          # ALGO-72 А1: the probe is 200, the write 201
     dump("pause_probe_create_packages", probe.json())
     assert probe.json()["charge_rows"] == saved.json()["charge_rows"] == [] and probe.json()["charge_later"] is None and saved.json()["charge_later"] is None
     gone = void(world, saved.json()["pause"]["id"])(False)

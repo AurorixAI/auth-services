@@ -100,8 +100,8 @@ def mark_down(error: BaseException) -> None:
     global _down_until
     first = _now() >= _down_until
     _down_until = _now() + RETRY_AFTER_FAILURE_SECONDS
-    if first:  # one line per outage, not one per request
-        logger.warning(
+    if first:  # one line per outage, not one per request; ERROR (ALGO-72 А5): ALGO-68 puts the alert rule on this line - the counters of the protection from guessing are in the memory of the process now
+        logger.error(
             "Redis unavailable (%s: %s): rate limits and login throttling fall back to per-process memory",
             type(error).__name__,
             error,

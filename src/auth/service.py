@@ -22,6 +22,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from . import payment_status as ps
+from . import issued_check
 from . import lesson_not_marked
 from . import student_identity
 from . import user_sessions
@@ -2669,6 +2670,7 @@ class AuthService:
         expected_carried: Optional[int] = None,
         expected_as_of: Optional[date] = None,
         batch_common: bool = False,
+        single: bool = False,
     ) -> dict:
         """Enrol a student in a group.
 
@@ -2769,14 +2771,15 @@ class AuthService:
             and not other_active_memberships
             and str(student.group_id) == str(group.id)
         ):
-            if price_override is not None and not dry_run:
+            if price_override is not None:      # ALGO-72 А9: the window (dry_run) measures the closed month like the write: the same call, rolled back below
                 # Nothing moves, but an authorised individual price is still the admin's intent.
                 pricing.write_override_measured(      # T4: a price with no price before it (a gap) moves the saved sheets: measured, a closed month refuses (PERIOD_CLOSED)
                     self.db, org_id, existing, actor_id, amount=override_amount,
                     valid_from=ps.business_today(), reason=override_reason,
                 )
-                self.db.commit()
-            elif dry_run:
+                if not dry_run:
+                    self.db.commit()
+            if dry_run:
                 self.db.rollback()
             return {
                 "student_id": str(student_id),
@@ -2803,6 +2806,10 @@ class AuthService:
             cache_now = getattr(self, "_billing_cache", None)
             if pay_from == billing_start.default_pay_from(self.db, group, ps.business_date(now_dt), billing_start.accounting_start_of(self.db, org_id, cache_now), cache_now, naive_utc(now_dt))["default_pay_from"]:
                 pay_from = None
+        held_money = issued_check.student_holds(self.db, org_id, student.id, undone_into=[m.id for m in closing], undone_from=existing.id) if will_undo and not single else None      # Д-2а 2.6 / Д-2б: a bulk request and an import measure nothing - the cancel of a leaving that brings the stay (and its debt) back over money handed out goes the SINGLE road, where the window asks; the transfer that THIS request takes back is not money handed out
+        if held_money is not None:
+            what = "ему уже возвращали деньги" if held_money[0] == "refund" else f"его деньги уже переводили в группу «{held_money[1]}»"
+            raise ops_rules.unprocessable("LEAVE_UNDO_SINGLE_ONLY", f"Ученика убрали сегодня, и {what} — добавьте ученика отдельно: там окно покажет, что изменится", what=what)
         if will_undo and batch_common:
             pay_from = price_override = override_amount = override_reason = None
         if will_undo and (pay_from is not None or opening_balance is not None or price_override is not None):      # R3 П1 + stage 7 М3: the stay goes on as if he had not left - no new start, no new opening, no new individual price; refused BEFORE the cancel writes anything
@@ -3939,6 +3946,10 @@ class AuthService:
         # only a change of the DAY takes lessons away from their dates (the exam bound to (lesson, date) would hang on a date that is no lesson); a change of the time keeps that identity
         # (R3 4) the check starts at the EARLIEST date where the day really changes: the date of the revision itself or the date of a later revision the patch moves to another day
         day_dates = ([req.effectiveFrom] if "dayOfWeek" in changed_now else []) + [date.fromisoformat(rev.effective_date) for rev, _, fields in later if "dayOfWeek" in fields]
+        if day_dates:          # MONEY-ISSUED Д-Р (Р2): a day may not be taken off a date the centre cancelled with a deduction inside a begun / held period: BEFORE the bridge to the exams and before the first write
+            from .schedule_cancel_guard import assert_not_removing_cancelled, revision_stands
+
+            assert_not_removing_cancelled(self, group, lesson_id, min(day_dates), revision_stands(self, group, lesson_id, req.effectiveFrom, updated_payload, later))
         exams = (self._exams_of_changed_schedule(org_id, group, lesson_id, min(day_dates), release=bool(getattr(req, "releaseAffectedExams", False))) if day_dates else None)
 
         # Inspect the first two weeks after the effective date. That covers
@@ -4219,6 +4230,9 @@ class AuthService:
             lesson_id,
             effective_from=effective_from,
         )
+        from .schedule_cancel_guard import assert_not_removing_cancelled  # MONEY-ISSUED Д-Р (Р2): the probe gives the refusal of the stop
+
+        assert_not_removing_cancelled(self, group, lesson_id, effective_from, lambda day: False)
         impact = self._fetch_exam_recurring_end_impact(
             org_id=org_id,
             group_id=str(group.id),
@@ -4266,6 +4280,9 @@ class AuthService:
             effective_from=req.effectiveFrom,
             lock=True,
         )
+        from .schedule_cancel_guard import assert_not_removing_cancelled  # MONEY-ISSUED Д-Р (Р2): the stop takes the lesson off every date from the day: the same refusal, before the bridge
+
+        assert_not_removing_cancelled(self, group, lesson_id, req.effectiveFrom, lambda day: False)
         impact = self._fetch_exam_recurring_end_impact(
             org_id=org_id,
             group_id=str(group.id),

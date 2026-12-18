@@ -24,6 +24,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import sys
 import time
 from types import SimpleNamespace
 from dataclasses import dataclass, field, replace
@@ -69,6 +70,7 @@ from . import ledger_service as ls
 from .money_journal_actions import TRACE_ACTIONS
 from . import pay_due
 from . import payment_status as ps
+from . import payments_index as pi
 from . import payments_texts as tx
 from . import payments_views as pv
 from . import pricing
@@ -96,6 +98,7 @@ from .payments_schemas import (
     OpeningBrief,
     PaymentsBuckets,
     PausedRange,
+    PaymentBody,
     PaymentCreate,
     PaymentCreated,
     PaymentFileOut,
@@ -485,6 +488,7 @@ class _Moved:
     debt_after: int
     advance_before: int
     advance_after: int
+    days_changed: Dict[Any, set] = field(default_factory=dict)  # ALGO-77 Д1 (a pause, ``LogicaService._others``): {group id: the days the counted days of that group's account CHANGED on} - the days a closed month is judged by
     gains: List[Dict[str, Any]] = field(default_factory=list)  # Money-2 T7: the OTHER groups whose account GROWS (a restored payment brings a transferred sum back): [{membership_id, group_id, group_name, debt_fell, debt, advance_grew, advance}]
 
     def audit_fields(self) -> Dict[str, Any]:
@@ -542,6 +546,7 @@ class PaymentService:
         before = self.get_settings(org_id)
         return self._regime_differs(self._regime_fields(before), self._regime_fields(self._wanted_settings(before, changes)))
 
+    @deadlock_guard          # ALGO-72 А15: the branch without the check of the money handed out had no answer for a deadlock (the centre row FOR UPDATE meets a batch of openings): 409 «повторите», never 500
     def update_settings(
         self, org_id: str, actor_id: str, patch: PaymentSettingsUpdate, *, dry_run: bool = False
     ) -> PaymentSettingsChanged:
@@ -1005,7 +1010,7 @@ class PaymentService:
                     last_payment=self._payment_out(payment, users, None, files, l) if payment else None,
                     unpaid=l.debt, advance=l.advance,
                     partial_credit=l.partial_credit, price_missing=bl.F_PRICE_MISSING in l.flags,
-                    lessons_unpaid=l.lessons.unpaid if l.lessons else 0, refundable=l.refundable,
+                    lessons_unpaid=l.lessons.unpaid if l.lessons else 0, refundable=l.refundable, **tx.kept_fields(l),
                     writeoff_allowed=l.debt > 0,
                     paused=self._paused_range(e), opening=self._opening_brief(e),
                     price_ends_on_leave=bool(e.membership.is_active and e.price.source == pricing.SOURCE_OVERRIDE and e.price.amount is not None),
@@ -1042,9 +1047,13 @@ class PaymentService:
 
     # -------------------------------------------------------------- reading
 
-    def summary(self, org_id: str, *, use_cache: bool = False) -> PaymentsSummary:
+    def summary(self, org_id: str, *, use_cache: bool = False, use_index: bool = False, fresh: bool = False, arrived_at: Optional[float] = None) -> PaymentsSummary:
         """The counters of the menu and of the banner.  ``use_cache=True`` is for the GET of the summary ONLY (the router): a stored answer is served while the generations (Redis) and the
-        business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3)."""
+        business day are the same as when it was worked out and its time is not out.  The default - and every answer of a write - is the calculation, never the cache (READY-1 Б И3).
+        ``use_index=True`` (ALGO-79, the router only, flag ``PAYMENTS_INDEX``): the readers who come before a calculation starts share ONE calculation of the centre, and its result is kept while nothing is
+        written (``payments_index``); no old cache then.  ``fresh=True``: the reader has just written himself - never a kept result.  ``arrived_at``: ``time.monotonic()`` of the arrival of the request."""
+        if use_index:
+            return self._indexed(org_id, fresh, arrived_at).summary.model_copy()
         today = ps.business_today()      # ONE call of the clock: the day of the key and the ``today`` of the calculation
         token = lg.read_token(org_id, today.isoformat()) if use_cache and SUMMARY_TTL_SECONDS > 0 else None      # BEFORE the calculation: a write that lands meanwhile moves the counters past this token
         if token is not None:
@@ -1054,7 +1063,19 @@ class PaymentService:
         loader = self._loader(org_id, today)
         # wave C MN-05: ONE select - "all" holds every tracked membership (``select``: tracked OR a stay since the start OR money), and the tracked ones are told apart by the same condition in Python
         entries = loader.run(loader.select(scope="all"))
-        tracked = {e.membership.id for e in entries if e.membership.is_active is True and e.group.status == "active" and e.student.status is not None and e.student.status != "archived"}
+        result = self._summary_of(entries, loader, org_id)
+        if token is not None:
+            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
+        return result
+
+    @staticmethod
+    def _is_tracked_entry(e: ls.MembershipLedger) -> bool:
+        """Active membership of an active group of a student who is not archived (the same condition as the SQL of ``tracked`` in ``LedgerLoader``)."""
+        return bool(e.membership.is_active is True and e.group.status == "active" and e.student.status is not None and e.student.status != "archived")
+
+    def _summary_of(self, entries: Sequence[ls.MembershipLedger], loader: ls.LedgerLoader, org_id: str) -> PaymentsSummary:
+        """The summary of the centre from the ledgers of ``scope="all"`` (the body of ``summary`` - read by the old path and by the calculation of the index)."""
+        tracked = {e.membership.id for e in entries if self._is_tracked_entry(e)}
         counts = {s: 0 for s in ps.STATUSES}
         tracked_total = 0
         debt_total = due_total = advance_total = with_debt = 0
@@ -1127,37 +1148,34 @@ class PaymentService:
             pay_due_days=settings.pay_due_days, pay_due_lessons=settings.pay_due_lessons, pay_due_package_max_days=pay_due.PACKAGE_DUE_MAX_DAYS,
             debt_ages=[DebtAgeBasket(bucket=k, students=len(v["students"]), memberships=v["memberships"], debt_total=v["debt_total"]) for k, v in ages.items()],
         )
-        if token is not None:
-            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
         return result
 
     @staticmethod
-    def _sort_key(bucket: str, by_debt: bool):
+    def _sort_keys() -> Dict[str, Any]:
+        """The six sort keys of the lists by the name of their kind (``pi.sort_kind`` says which kind a tab and ``sort`` use); the index stores the six of every row."""
         def name(e: ls.MembershipLedger):
             return (person_name(e.student.last_name, e.student.first_name) or "").lower(), e.group.name.lower(), str(e.membership.id)
 
-        if bucket == pv.BUCKET_ADVANCE:          # PAY-TAILS Б1.1: the closed memberships first (the freshest leaving on top, the archive after them), then the open ones by the advance, the biggest first
-            def advance_key(e: ls.MembershipLedger):
-                gone = pv.left_on(e)
-                return (not pv.is_closed(e), -(gone.toordinal() if gone else 0), -e.ledger.advance, *name(e))
-            return advance_key
-        if bucket == pv.BUCKET_LEFT_OPEN:        # the debt first (the biggest), then «к оплате», then the advance (the biggest), then the name
-            def settled_key(e: ls.MembershipLedger):
-                weight = 0 if e.due.debt_amount > 0 else 1 if e.due.due_amount > 0 else 2
-                return (weight, -(e.ledger.advance if weight == 2 else e.due.unpaid), *name(e))
-            return settled_key
-        if bucket == pv.BUCKET_TO_PAY:           # the nearest term first; the same term - by the name (stable pages)
-            return lambda e: (e.due.due_until or date.max, *name(e))
-        if by_debt or bucket == pv.BUCKET_DEBTORS:       # the biggest debt first, then the oldest (K)
-            return lambda e: (-e.due.debt_amount, -e.due.overdue_days, *name(e))
-        if bucket == pv.BUCKET_EXPIRING:
-            return lambda e: (e.ledger.status.days_left if e.ledger.status.days_left is not None else 10**9, *name(e))
-        if bucket == ps.BUCKET_EXPIRING:
-            def remaining(e: ls.MembershipLedger):
-                r = e.ledger.status
-                return r.days_left if r.period_mode == ps.CALENDAR else r.lessons_left
-            return lambda e: (remaining(e) if remaining(e) is not None else 10**9, *name(e))
-        return name
+        def advance_key(e: ls.MembershipLedger):      # PAY-TAILS Б1.1: the closed memberships first (the freshest leaving on top, the archive after them), then the open ones by the advance, the biggest first
+            gone = pv.left_on(e)
+            return (not pv.is_closed(e), -(gone.toordinal() if gone else 0), -e.ledger.advance, *name(e))
+
+        def settled_key(e: ls.MembershipLedger):      # the debt first (the biggest), then «к оплате», then the advance (the biggest), then the name
+            weight = 0 if e.due.debt_amount > 0 else 1 if e.due.due_amount > 0 else 2
+            return (weight, -(e.ledger.advance if weight == 2 else e.due.unpaid), *name(e))
+
+        return {
+            "advance": advance_key,
+            "left_open": settled_key,
+            "to_pay": lambda e: (e.due.due_until or date.max, *name(e)),          # the nearest term first; the same term - by the name (stable pages)
+            "debt": lambda e: (-e.due.debt_amount, -e.due.overdue_days, *name(e)),          # the biggest debt first, then the oldest (K)
+            "expiring": lambda e: (e.ledger.status.days_left if e.ledger.status.days_left is not None else 10**9, *name(e)),
+            "name": name,
+        }
+
+    @staticmethod
+    def _sort_key(bucket: str, by_debt: bool):
+        return PaymentService._sort_keys()[pi.sort_kind(bucket, by_debt)]
 
     def _status_page_light(self, org_id: str, *, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int) -> Optional[PaymentStatusPage]:
         """READY1-FIX-B 4.2: the tab «Все» - the light list of the scope (the same SQL filters), sorted by the SAME ``_sort_key``, the ledger only for the page.
@@ -1168,8 +1186,7 @@ class PaymentService:
         fake = [SimpleNamespace(membership=SimpleNamespace(id=r[0]), student=SimpleNamespace(id=r[1], last_name=r[2], first_name=r[3]), group=SimpleNamespace(name=r[4])) for r in rows]
         fake.sort(key=self._sort_key(ps.BUCKET_ALL, False))
         page = [e.membership.id for e in fake[offset : offset + limit]]
-        students = {e.student.id for e in fake[offset : offset + limit]}
-        entries = loader.run(page, also=[e.membership.id for e in fake if e.student.id in students])      # READY1-FIX-B 12.1: the pauses of the OTHER participations of the student (``_load_left_days`` -> ``_holds_day``) are read as the full way reads them, in one call
+        entries = loader.run(page)          # the pauses of the OTHER participations of the student are read by the loader itself (``_load_other_pauses``, ALGO-77): no second list of ids (ALGO-72 Д3)
         if loader.chain_cut:
             return None
         return PaymentStatusPage(
@@ -1190,7 +1207,15 @@ class PaymentService:
         sort: Optional[str] = None,
         age: Optional[str],
         left_only: bool = False,
+        use_index: bool = False,
+        fresh: bool = False,
+        arrived_at: Optional[float] = None,
     ) -> PaymentStatusPage:
+        """``use_index=True`` (ALGO-79 C1a, the router only, flag ``PAYMENTS_INDEX``): the list is a slice of the ONE calculation of the centre the readers share (``payments_index``); a request of one group reads the
+        group alone (one load of the scope ``all``: the tab and the six counters of the group come from the same load).  The default is the old way, unchanged (the reference of the tests)."""
+        if use_index:
+            return self._status_page_indexed(org_id, bucket=bucket, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
+                                             fresh=fresh, arrived_at=arrived_at)
         if LIGHT_STATUS_PAGE and bucket == ps.BUCKET_ALL and sort != "debt" and age is None and not left_only:
             light = self._status_page_light(org_id, group_id=group_id, teacher_id=teacher_id, search=search, limit=limit, offset=offset)
             if light is not None:
@@ -1218,6 +1243,82 @@ class PaymentService:
             students=len({e.student.id for e in picked}), amount_total=sum(part(e) for e in picked),
             left_students=left_students, left_count=len(picked) if bucket == pv.BUCKET_LEFT_OPEN else 0,
         )
+
+    # ---------------------------------------------------- the index (ALGO-79 C1a)
+
+    def _indexed(self, org_id: str, fresh: bool = False, arrived_at: Optional[float] = None) -> pi.CentreResult:
+        """The kept result of the centre when nothing was written since (never for ``fresh``), else the result of a calculation that starts after THIS call (``pi.COALESCER``: one calculation for all the
+        readers who came before it started)."""
+        bind = self.db.get_bind()
+        return pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at), fresh=fresh, arrived_at=arrived_at)
+
+    @staticmethod
+    def _lead(bind: Any, org_id: str, at: Any) -> pi.CentreResult:
+        """What a LEADER does: his own session and connection, the snapshot of one moment (``REPEATABLE READ``, read only: the summary and every tab are equal by the sum); closed in any outcome."""
+        session = Session(bind=bind)
+        try:
+            options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True} if session.get_bind().dialect.name == "postgresql" else {}
+            session.connection(execution_options=options)      # the FIRST command: the level is set before the first query
+            return PaymentService(session)._centre_result(org_id, at)      # (the snapshot of PostgreSQL is taken by the first QUERY, not by BEGIN: the read of the settings of the centre by the loader)
+        finally:
+            try:
+                session.rollback()
+            finally:
+                session.close()
+
+    def _centre_result(self, org_id: str, at: Any = None) -> pi.CentreResult:
+        """ONE calculation of the whole centre: the summary and the finished rows of every participation (``scope="all"``).  Nothing of the loader, the session or the ORM is kept in the result.
+        ``at`` (the points of the leader, tests only) is called when the snapshot is open: the loader's first query - the settings of the centre - has taken it."""
+        today = ps.business_today()
+        loader = self._loader(org_id, today)
+        if at is not None:
+            at("after_snapshot")
+        entries = loader.run(loader.select(scope="all"))
+        summary = self._summary_of(entries, loader, org_id)
+        return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=self._index_rows(entries), settings=loader.settings)
+
+    INDEX_CHUNK = 400      # rows worked into their pydantic form at once (whole groups: the forecast of a package reads the schedule of a group once per run)
+
+    def _index_rows(self, entries: Sequence[ls.MembershipLedger]) -> Tuple[pi.IndexRow, ...]:
+        """The compact rows of ``entries``: the pydantic rows are made a chunk at a time and turned into their JSON bytes at once, so the full set of them never lives together with the calculation."""
+        count = len(entries)
+        ranks = pi.ranks_of(count, {kind: (lambda i, key=key: key(entries[i])) for kind, key in self._sort_keys().items()})
+        order = sorted(range(count), key=lambda i: str(entries[i].group.id))      # a chunk is made of whole groups
+        out: List[Optional[pi.IndexRow]] = [None] * count
+        at = 0
+        while at < count:
+            stop = min(at + self.INDEX_CHUNK, count)
+            while stop < count and entries[order[stop]].group.id == entries[order[stop - 1]].group.id:
+                stop += 1
+            chunk = order[at:stop]
+            rows = self._rows([entries[i] for i in chunk])
+            for i, row in zip(chunk, rows):
+                e = entries[i]
+                out[i] = pi.IndexRow(
+                    payload=row.model_dump_json(by_alias=True).encode("utf-8"), membership_id=row.membership_id, student_id=row.student_id,
+                    teacher_id=sys.intern(row.teacher_id) if row.teacher_id else None, tracked=self._is_tracked_entry(e), status=sys.intern(e.ledger.status.status),
+                    tabs=pi.tabs_mask([tab for tab in pi.ROW_TABS if pv.in_tab(e, tab)]), closed=pv.is_closed(e), debt=e.due.debt_amount, due=e.due.due_amount, advance=e.ledger.advance,
+                    age_bucket=row.debt_age_bucket, advance_words=pv.tab_words(e, pv.BUCKET_ADVANCE), ranks=ranks[i],
+                )
+            at = stop
+        return tuple(out)  # type: ignore[arg-type]
+
+    def _status_page_indexed(self, org_id: str, *, bucket: str, group_id: Optional[UUID], teacher_id: Optional[UUID], search: Optional[str], limit: int, offset: int, sort: Optional[str],
+                             age: Optional[str], left_only: bool, fresh: bool = False, arrived_at: Optional[float] = None) -> PaymentStatusPage:
+        if bucket == pv.BUCKET_DEBT_ALIAS:                   # the old name of the debtors tab
+            bucket = pv.BUCKET_DEBTORS
+        counts = group_id is not None or teacher_id is not None
+        if group_id is not None:                             # a group: never the result of the centre (it would be a calculation of the centre for one group); ONE load of the scope ``all`` of the group
+            loader = self._loader(org_id)
+            entries = loader.load(group_id=group_id, teacher_id=teacher_id, scope="all")
+            rows = self._index_rows(entries)
+            wanted = {str(i) for i in loader.select(group_id=group_id, teacher_id=teacher_id, search=search, scope="all")} if search else None
+            as_of = loader.today.isoformat()
+        else:
+            result = self._indexed(org_id, fresh, arrived_at)
+            rows, as_of = result.rows, result.as_of
+            wanted = {str(i) for i in ls.LedgerLoader(self.db, str(org_id), result.day, result.settings).select(search=search, scope="all")} if search else None      # the SAME SQL of the search as the old path; the settings are given: no query to build the loader
+        return pi.page_of(rows, as_of=as_of, bucket=bucket, teacher_id=teacher_id, wanted=wanted, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only, counts=counts)
 
     def student_memberships(self, org_id: str, student_id: UUID) -> List[MembershipPaymentRow]:
         student = self.db.query(Student.id).filter(Student.id == student_id, Student.org_id == org_id).first()
@@ -1509,7 +1610,7 @@ class PaymentService:
             raise DuplicatePayment("Эта оплата уже внесена", payment_id=str(existing[0]))
 
     def _guard_duplicate(
-        self, org_id: str, membership: StudentGroup, data: PaymentCreate, key: Optional[UUID], *, soft: bool = True
+        self, org_id: str, membership: StudentGroup, data: PaymentBody, key: Optional[UUID], *, soft: bool = True
     ) -> None:
         self._guard_key(org_id, key)
         # the same student + date + sum a moment ago is a double click - only for a request WITHOUT a key (a key says it is
@@ -1531,7 +1632,7 @@ class PaymentService:
                 raise DuplicatePayment("Такая оплата только что внесена", payment_id=str(recent[0]))
 
     def _insert(
-        self, membership: StudentGroup, org_id: str, actor_id: str, data: PaymentCreate, method: str,
+        self, membership: StudentGroup, org_id: str, actor_id: str, data: PaymentBody, method: str,
         key: Optional[UUID], *, replaces: Optional[StudentPayment] = None, at: Optional[datetime] = None,
     ) -> StudentPayment:
         created_at = at or _utcnow()              # TIME-TESTS: the action gives its one moment
@@ -1658,6 +1759,8 @@ class PaymentService:
             self._guard_duplicate(org_id, membership, data, idempotency_key)
             before_entry = self._loader(org_id, today).run([membership_id])
             before = before_entry[0].ledger
+            self._check_seen("pay_unpaid", data.expected_unpaid, before.debt, debt=before.debt, advance=before.advance)      # ALGO-82: the pair the window SHOWED (``due.unpaid``, ``due.advance``); under the lock of the membership, in the real pass of ``run_with_effects``
+            self._check_seen("pay_advance", data.expected_advance, before.advance, advance=before.advance, debt=before.debt)
             if self._is_left(membership):
                 self._check_left_ceiling(data.amount, before.debt)
             payment = self._insert(membership, org_id, actor_id, data, method, idempotency_key, at=_utcnow())
@@ -1769,7 +1872,7 @@ class PaymentService:
         org_id: str,
         payment_id: UUID,
         actor_id: str,
-        data: PaymentCreate,
+        data: PaymentBody,
         reason: Optional[str] = None,
         idempotency_key: Optional[UUID] = None,
         *,
@@ -2137,7 +2240,7 @@ class PaymentService:
             self._check_seen("refundable", expected_refundable, before.refundable, refundable=before.refundable, advance=before.advance)
             limit = bl.refund_limit(inp, effective_on)
             if amount > limit.amount:
-                raise RefundExceedsAdvance(self._refund_refusal(limit, membership.id, before.transferred_out), refundable=limit.amount)
+                raise RefundExceedsAdvance(self._refund_refusal(limit, membership.id, before.transferred_out, effective_on), refundable=limit.amount)
             moment = _utcnow()
             row = self._add_refund(
                 org_id, lambda number: StudentRefund(
@@ -2165,7 +2268,7 @@ class PaymentService:
         return (self.db.query(Group.name).join(StudentGroup, StudentGroup.group_id == Group.id).join(MembershipTransfer, MembershipTransfer.to_membership_id == StudentGroup.id)
                 .filter(MembershipTransfer.from_membership_id == membership_id, MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at.desc()).limit(1).scalar())
 
-    def _refund_refusal(self, limit: "bl.RefundLimit", membership_id: UUID, carried: int = 0) -> str:
+    def _refund_refusal(self, limit: "bl.RefundLimit", membership_id: UUID, carried: int = 0, day: Optional[date] = None) -> str:
         """Money-1 G-13: a refund that does not fit says WHY: because of the money of its own day / today, or because a later outflow was made when the account held more.
         Money-2 T8: nothing left to return because the advance went to another group on a transfer - the refusal names that group."""
         later = limit.blocked_by
@@ -2173,6 +2276,8 @@ class PaymentService:
             moved_to = self._group_of_transfer_out(membership_id)
             if moved_to:
                 return f"Аванс ученика перешёл в группу «{moved_to}» — возврат оформите там"
+        if later is None and limit.by_judge and day is not None:          # Д-2б 2.11: a refund dated back is held by the judge of its day: the day and the reason
+            return tx.refund_backdated_refusal(day, limit.amount, limit.later_payment)
         if later is None:
             return f"Вернуть можно не больше {_sum(limit.amount)}" if limit.amount else tx.NOTHING_TO_REFUND
         fact = f"уже есть {'возврат' if later.kind == bl.REFUND else 'перевод в другую группу'} от {later.on.strftime('%d.%m')} — выберите дату не раньше"
@@ -2211,6 +2316,9 @@ class PaymentService:
                 "refund_id": str(row.id), "amount": int(row.amount), "method": row.method, "reason": reason, "effective_on": row.effective_on.isoformat(),
                 "debt_before": before.debt, "debt_after": after.debt, "advance_before": before.advance,
                 "advance_after": after.advance}, consequence=consequence, at=moment)
+            from . import issued_check          # lazy: it reads the accounts through this service
+
+            issued_check.retire(self.db, org_id, [row.membership_id], actor_id=actor_id, what="возврат отменён", source={"kind": "refund_void", "refundId": str(row.id)})          # Д-2а 2.4: the excess of this refund is gone - the records that stood on it do not act any more
             self.db.commit()
         except PaymentError:
             self.db.rollback()
@@ -2276,6 +2384,9 @@ class PaymentService:
                     "actor_id": str(actor_id), "student_id": str(link.student_id), "transfer_id": str(link.id), "from_membership_id": str(link.from_membership_id),
                     "to_membership_id": str(link.to_membership_id), "amount": int(carried), "at": link.at.isoformat(),
                     "pay_from": pay_from.isoformat() if pay_from is not None else None}, at=stamps.next())
+        from . import issued_check          # lazy: it reads the accounts through this service
+
+        issued_check.retire(self.db, org_id, [target.id, *[m.id for m in sources]], actor_id=actor_id, what="перевод в другую группу", source={"kind": "transfer", "toMembershipId": str(target.id)})          # Д-2а 2.4: the old stays are closed, the money went on - the records that stood on it do not act any more
         logger.info("transfer recorded to=%s from=%s actor=%s", target.id, [str(m.id) for m in sources], actor_id)
         notes: List[Dict[str, Any]] = []
         if total > 0:
@@ -2395,7 +2506,7 @@ class PaymentService:
         inp = loader.build_input(membership_id, exclude_payment=exclude)
         before = bl.run_ledger(inp)
         price = loader.books.price(membership_id, membership.group_id, today)
-        due_before = loader.classify(before, membership.student_id, membership_id)
+        due_before = loader.classify(before, membership.student_id, membership_id, inp)
         preview = PaymentPreview(
             as_of=today, mode=before.mode, price=PriceOut(**pricing.price_dict(price)), due=pv.due_block(before, due_before, today, archived),
             suggested_amount=self._correction_ceiling(org_id, before.debt, old_payment) if archived else self._suggested(loader, membership, before, price.amount), amount=amount, result=None,
@@ -2410,10 +2521,11 @@ class PaymentService:
             warnings.append(PaymentWarningOut(code="left_debt_only", message=message))
         if amount is not None:
             if old_payment is not None:        # К1 (круг 3): a correction is read on books where the NEW sum stands instead of the old one - also in the slices that fix what a transfer carried
-                after = bl.run_ledger(self._replaced_input(org_id, today, membership, old_payment, amount, paid_on))
+                after_inp = self._replaced_input(org_id, today, membership, old_payment, amount, paid_on)
             else:
-                after = bl.run_ledger(ls.with_probe(inp, bl.PAYMENT, paid_on, amount))
-            preview.result = pv.preview_result(before, after, "preview", price.amount, due_before, loader.classify(after, membership.student_id, membership_id), today, archived)
+                after_inp = ls.with_probe(inp, bl.PAYMENT, paid_on, amount)
+            after = bl.run_ledger(after_inp)
+            preview.result = pv.preview_result(before, after, "preview", price.amount, due_before, loader.classify(after, membership.student_id, membership_id, after_inp), today, archived)
             more = self._warnings(after, "preview", paid_on, today, price.amount, archived=False)
             seen = {w.code for w in warnings}
             warnings.extend(w for w in more if w.code not in seen or w.code == "price_change_ahead")

@@ -349,6 +349,10 @@ class SeriesDecisions:
                 closed = freeze.closed()
                 if closed is not None:          # a saved sheet of a CLOSED month moved: the same refusal as the price (the order: before any check of the money handed out)
                     raise ClosedPeriods.of(self.db, org_id).month_conflict(closed, actor_id)
+        if changed and not dry_run:          # Д-2а 2.4: the decision «бесплатно» lowers what the accounts owe - the records that stood on money handed out may not act any more
+            from . import issued_check
+
+            issued_check.retire(self.db, org_id, groups=[group.id], actor_id=actor_id, what="решение по новым урокам", source={"kind": "series_decision", "groupId": str(group.id), "lessonId": lesson_id})
         answer = {"groupId": str(group.id), "lessonId": lesson_id, "students": row.students, "payroll": row.payroll, "changed": changed, "dryRun": dry_run,
                   "text": _decision_text(row.students, row.payroll), "newLessons": self._actual_block(org_id, group, row, now)}
         if dry_run:

@@ -15,16 +15,18 @@ import logging
 from typing import Annotated, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BeforeValidator, Field
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from src.core.config import get_settings
 from src.core.database import get_db
+from src.core.overload import ARRIVED_KEY
 
-from . import issued_check, payments_group_prices, pricing
+from . import issued_check, payments_group_prices, payments_index, pricing
 from .dependencies import require_payments_access, require_payments_settings
 from .payments_files import MAX_BODY_BYTES, MAX_FILE_BYTES, file_headers
 from .logica_router import router as logica_router
@@ -35,6 +37,7 @@ from .payments_schemas import (
     MAX_MONEY,
     GroupPriceChanged,
     GroupPriceList,
+    GroupPricesCancelOut,
     GroupPricesOut,
     GroupPriceUpdate,
     MembershipPaymentRow,
@@ -56,6 +59,7 @@ from .payments_schemas import (
     PriceOverrideChanged,
     PriceOverrideUpdate,
     ReceiptOut,
+    ScheduledPriceCancel,
 )
 from . import payment_status as ps
 from .payments_service import PaymentError, PaymentService
@@ -152,14 +156,42 @@ def payment_settings_history(limit: int = Query(50, ge=1, le=200), user: dict = 
 # ---- status -----------------------------------------------------------------
 
 
+def _use_shared_calculation(db: Session) -> bool:
+    """ALGO-79, the flag ``PAYMENTS_INDEX``: ``True`` = the two heavy reads below take the shared calculation of the centre (``payments_index``: the readers who came before it started share one, and its result
+    is kept while nothing is written).  A reader waits for it without a transaction of his own (the connection goes back to the pool): the session is rolled back first - but only when it holds nothing unsaved."""
+    if not get_settings().payments_index:
+        return False
+    if not (db.new or db.dirty or db.deleted):
+        db.rollback()
+    return True
+
+
+def _arrived_at(request: Request) -> Optional[float]:
+    """When the request came to the application (``core/overload`` writes it BEFORE the queues): the wait of the shared calculation is counted from there."""
+    state = request.scope.get("state")
+    return state.get(ARRIVED_KEY) if isinstance(state, dict) else None
+
+
+def _busy() -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": payments_index.BUSY_TEXT, "code": payments_index.BUSY_CODE}, headers={"Retry-After": payments_index.RETRY_AFTER})
+
+
 @router.get("/org/payments/summary", response_model=PaymentsSummary)
-def payments_summary(user: dict = Depends(require_payments_access), db: Session = Depends(get_db)):
+def payments_summary(
+    request: Request,
+    fresh: bool = Query(False, description="ALGO-79: 1 — запрос сразу после СВОЕЙ записи: без готового результата, расчёт начат после прихода запроса"),
+    user: dict = Depends(require_payments_access), db: Session = Depends(get_db),
+):
     """Счётчики для меню и баннера."""
-    return PaymentService(db).summary(user["org_id"], use_cache=True)
+    try:
+        return PaymentService(db).summary(user["org_id"], use_cache=True, use_index=_use_shared_calculation(db), fresh=fresh, arrived_at=_arrived_at(request))
+    except payments_index.PaymentsBusy:
+        return _busy()
 
 
 @router.get("/org/payments/status", response_model=PaymentStatusPage)
 def payments_status(
+    request: Request,
     bucket: Literal["debtors", "debt", "to_pay", "expiring", "active", "paused", "advance", "left_open", "all", "none"] = "all",
     group_id: Optional[UUID] = None,
     teacher_id: Optional[UUID] = None,
@@ -169,6 +201,7 @@ def payments_status(
     sort: Optional[Literal["debt"]] = Query(None, description="debt — по убыванию долга (PAY-2)"),
     age: Optional[Literal["to_30", "31_60", "61_90", "over_90"]] = Query(None, description="Деньги-2 Т18: корзина возраста долга в днях (до 30 / 31–60 / 61–90 / старше 90)"),
     left_only: bool = Query(False, description="PAY-TAILS: вкладка advance — только закрытые участия (ушли, архив)"),
+    fresh: bool = Query(False, description="ALGO-79: 1 — запрос сразу после СВОЕЙ записи: без готового результата, расчёт начат после прихода запроса"),
     user: dict = Depends(require_payments_access),
     db: Session = Depends(get_db),
 ):
@@ -176,11 +209,16 @@ def payments_status(
     в том числе у должников) / ``expiring`` Заканчивается оплата / ``active`` Без долга / ``paused`` На паузе; обе вкладки неоплаты читают и закрытые участия. ``students`` — число разных учеников фильтра,
     ``amount_total`` — сумма части вкладки по всем строкам фильтра. ``sort=debt`` — по убыванию ``debt_amount`` (``to_pay`` — по ближайшему сроку).
     PAY-TAILS: ``advance`` — все участия центра с авансом (открытые, ушедшие, из архива), закрытые первыми; ``left_only=true`` — только закрытые; ``left_students`` — сколько разных учеников с авансом на закрытом участии.
-    ``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число."""
-    return PaymentService(db).status_page(
-        user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
-        search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
-    )
+    ``left_open`` (с ``group_id``) — закрытые участия группы с любым остатком (долг, «к оплате», аванс), ``left_count`` — их число.
+    ALGO-79: ``fresh=1`` — чтение сразу после своей записи (экран шлёт его): готовый результат не берётся, расчёт начат после прихода запроса.  ``tab_counts`` — ``{вкладка: {students, rows}}`` шести вкладок для фильтра «группа» / «преподаватель» из того же расчёта (поиск, ``age``, ``left_only`` на них не влияют); без такого фильтра — ``null``."""
+    try:
+        return PaymentService(db).status_page(
+            user["org_id"], bucket=bucket, group_id=group_id, teacher_id=teacher_id,
+            search=search, limit=limit, offset=offset, sort=sort, age=age, left_only=left_only,
+            use_index=_use_shared_calculation(db), fresh=fresh, arrived_at=_arrived_at(request),
+        )
+    except payments_index.PaymentsBusy:
+        return _busy()
 
 
 @router.get("/org/students/{student_id}/memberships", response_model=list[MembershipPaymentRow])
@@ -213,6 +251,19 @@ def set_membership_fee_gone(membership_id: UUID, user: dict = Depends(require_pa
 # ---- group price and individual price (ROADMAP #105) ------------------------------------------------
 
 
+def _refuse_if_a_closed_month_moves(db, write) -> None:
+    """ALGO-72 А8 (+ В6): the window of a price that the write refuses with payments: does the same write move a saved sheet of a CLOSED month?  Yes - ``PERIOD_CLOSED`` (the real text, ``month``, ``can_reopen``) is
+    the answer of the window, the person reopens the month first; no (a teacher whose pay does not depend on this price, an open sheet) or the measure cannot be made - nothing is raised here, the old refusal stands.
+    Nothing is written (the write runs to its last line inside a transaction that is rolled back); the real write keeps its own order."""
+    try:
+        with money_effects.writes_rolled_back(db):
+            write(False, True, True, True)
+    except Exception as exc:                                    # noqa: BLE001
+        if getattr(exc, "code", None) == "PERIOD_CLOSED":
+            raise
+        logger.warning("the closed month of a refused backdated price could not be measured: %s", type(exc).__name__)
+
+
 def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, dry_run: bool, watch: issued_check.IssuedWatch):
     """Money-1 V9: a price write with the block of what it does to the saved sheets of the teachers (``money_effects``).  The window (``dry_run``) keeps its own answer (the impact and the
     ``warnings`` of an unusual sum) and measures the effect with a real write inside a transaction that is rolled back (the sum was asked about separately, so it is confirmed there);
@@ -221,7 +272,12 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
     owner = user.get("org_role") == "owner"
     if not dry_run:
         return watch.around(lambda: write(False, confirmed))(), None, watch.block      # the write itself runs once and in its own order (the lock of the group first: MN-39); the effects are the business of the window before it
-    out = write(True, confirmed)
+    try:
+        out = write(True, confirmed)
+    except pricing.PriceConflict as refused:
+        if refused.code == "PRICE_BACKDATE_WITH_PAYMENTS":      # ALGO-72 А8: «the month is closed» is told before «there are payments» - by the EXACT measure (the real write inside a rolled-back transaction, the refusal skipped), not by a range
+            _refuse_if_a_closed_month_moves(db, write)
+        raise
     preview = None
     try:
         preview, effects = money_effects.run_with_effects(db, user["org_id"], membership_ids, owner, watch.around(lambda: write(False, True, True)), dry_run=True)
@@ -236,6 +292,9 @@ def _price_with_effects(db, user: dict, membership_ids, write, confirmed: bool, 
     if preview is not None:          # the sheets the window names are the ones the REAL write of the preview moved (``SheetFreeze``): the same write, rolled back
         for key in ("stale_payroll_sheets", "stale_sheets"):
             out["impact"][key] = preview["impact"][key]
+    else:                            # ALGO-72 А7: the pass of the measure fell - «not measured» is not «no sheets»: null in the window (the write keeps the number); the screen says it in words
+        out["impact"]["stale_payroll_sheets"] = None
+        out["impact"]["stale_sheets"] = None          # Д-3 VI-7 (А7): «not measured» is null in BOTH fields (an empty list would say «measured, no sheets»)
     watch.refuse_without_right()
     return out, effects, watch.block
 
@@ -288,11 +347,11 @@ def set_group_price(
     try:
         service = pricing.PricingService(db)
         ids = service._money_ids(user["org_id"], group_id=group_id)
-        def write(dry: bool, confirmed: bool, measure: bool = False):
+        def write(dry: bool, confirmed: bool, measure: bool = False, skip_backdate: bool = False):
             return service.set_group_price(
                 user["org_id"], group_id, user["user_id"], amount=request.amount, valid_from=request.valid_from,
                 note=request.note, dry_run=dry, owner_view=user.get("org_role") == "owner",
-                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
+                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure, skip_backdate_refusal=skip_backdate)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts,
                                          what="цена группы исправлена" if request.correction else "цена группы изменена", source={"kind": "group_price", "groupId": str(group_id)}, guard=pricing.write_guard)
@@ -306,15 +365,23 @@ def set_group_price(
         raise _http(exc)
 
 
-@router.delete("/org/groups/{group_id}/prices/{row_id}", response_model=GroupPricesOut)
+@router.delete("/org/groups/{group_id}/prices/{row_id}", response_model=GroupPricesCancelOut)
 def cancel_group_price(
-    group_id: UUID, row_id: UUID, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
+    group_id: UUID,
+    row_id: UUID,
+    request: Optional[ScheduledPriceCancel] = Body(None),
+    dry_run: bool = Query(False, description="1 — только последствия (``issued``), ничего не удалять"),
+    user: dict = Depends(require_payments_access),
+    db: Session = Depends(get_db),
 ):
     """Отменить ЗАПЛАНИРОВАННУЮ цену группы (``valid_from`` позже сегодняшнего дня): строка удаляется, в аудит
     (``group_audit``, ``group_price_cancelled``) пишется снимок удалённой строки — в той же транзакции. Ответ — как у GET
     ``/prices`` (отмена видна в ``cancelled``). Цена, которая уже действует: 409; чужая или неизвестная строка: 404."""
     try:
-        return pricing.PricingService(db).cancel_group_price(user["org_id"], group_id, row_id, user["user_id"])
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, groups=[group_id], actor_role=user["org_role"], confirm=request.confirmDebts if request else None,
+                                         what="запланированная цена группы отменена", source={"kind": "group_price_cancel", "groupId": str(group_id), "rowId": str(row_id)}, guard=pricing.write_guard)
+        out, block = issued_check.probe(db, watch, lambda: pricing.PricingService(db).cancel_group_price(user["org_id"], group_id, row_id, user["user_id"]), dry_run=dry_run)
+        return {**out, "issued": block, "dry_run": dry_run}
     except pricing.PriceError as exc:
         raise _http(exc)
 
@@ -349,12 +416,12 @@ def set_price_override(
     той же транзакции — она видна в ``history[].changes``. Повтор того же запроса (сумма, причина, ``valid_from``)
     ничего не меняет и аудит не дублирует."""
     try:
-        def write(dry: bool, confirmed: bool, measure: bool = False):
+        def write(dry: bool, confirmed: bool, measure: bool = False, skip_backdate: bool = False):
             return pricing.PricingService(db).set_override(
                 user["org_id"], membership_id, user["user_id"], amount=request.amount,
                 valid_from=request.valid_from, reason=request.reason, dry_run=dry,
                 owner_view=user.get("org_role") == "owner",
-                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure)
+                confirm_unusual=confirmed, correction=request.correction, correction_reason=request.correction_reason or ("замер" if measure else None), lock=not measure, skip_backdate_refusal=skip_backdate)
 
         watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts,
                                          what="индивидуальная цена исправлена" if request.correction else "индивидуальная цена изменена", source={"kind": "membership_price", "membershipId": str(membership_id)}, guard=pricing.write_guard)
@@ -370,15 +437,26 @@ def set_price_override(
 
 @router.delete("/org/memberships/{membership_id}/price-override/{row_id}", response_model=PriceOverrideChanged)
 def cancel_price_override(
-    membership_id: UUID, row_id: UUID, user: dict = Depends(require_payments_access), db: Session = Depends(get_db)
+    membership_id: UUID,
+    row_id: UUID,
+    request: Optional[ScheduledPriceCancel] = Body(None),
+    dry_run: bool = Query(False, description="1 — только последствия (``issued``), ничего не удалять"),
+    user: dict = Depends(require_payments_access),
+    db: Session = Depends(get_db),
 ):
     """Отменить ЗАПЛАНИРОВАННУЮ индивидуальную цену (``valid_from`` позже сегодняшнего дня): строка удаляется, в аудит
     (``membership_price_cancelled``) пишется снимок — в той же транзакции. Ответ — как у PUT: история, ``cancelled`` и
     обновлённая строка членства (``row``). Уже действующая: 409; чужая или неизвестная строка: 404."""
     try:
-        out = pricing.PricingService(db).cancel_override(user["org_id"], membership_id, row_id, user["user_id"])
-        out["row"] = PaymentService(db)._row(user["org_id"], membership_id)
-        return out
+        def cancel() -> dict:
+            out = pricing.PricingService(db).cancel_override(user["org_id"], membership_id, row_id, user["user_id"])
+            out["row"] = PaymentService(db)._row(user["org_id"], membership_id)          # read inside the check: a probe answers the row as the cancel would leave it
+            return out
+
+        watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=True, memberships=[membership_id], actor_role=user["org_role"], confirm=request.confirmDebts if request else None,
+                                         what="запланированная индивидуальная цена отменена", source={"kind": "membership_price_cancel", "membershipId": str(membership_id), "rowId": str(row_id)}, guard=pricing.write_guard)
+        out, block = issued_check.probe(db, watch, cancel, dry_run=dry_run)
+        return {**out, "issued": block, "dry_run": dry_run}
     except (PaymentError, pricing.PriceError) as exc:
         raise _http(exc)
 
@@ -426,8 +504,9 @@ def payment_quote(
         raise _http(exc)
 
 
-@router.post("/org/memberships/{membership_id}/payments", response_model=PaymentCreated, status_code=201)
+@router.post("/org/memberships/{membership_id}/payments", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def create_payment(
+    response: Response,
     membership_id: UUID,
     request: PaymentCreate,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -444,13 +523,15 @@ def create_payment(
             lambda: PaymentService(db).create_payment(user["org_id"], membership_id, user["user_id"], request, idempotency_key, actor_role=user["org_role"]), dry_run=dry_run, watch=watch)
         out.issued = watch.block
         out.money_effects, out.dry_run = effects, dry_run                   # A3: a late payment moves the saved sheets - ALL the months it touches (R3 #17)
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)
 
 
-@router.post("/org/payments/{payment_id}/replace", response_model=PaymentCreated, status_code=201)
+@router.post("/org/payments/{payment_id}/replace", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def replace_payment(
+    response: Response,
     payment_id: UUID,
     request: PaymentReplace,
     idempotency_key: Optional[UUID] = Header(None, alias="Idempotency-Key"),
@@ -466,13 +547,15 @@ def replace_payment(
             lambda texts: PaymentService(db).replace_payment(user["org_id"], payment_id, user["user_id"], request, request.reason, idempotency_key, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.new_debts_text(out.new_debts, done=not dry_run, advance_drops=out.advance_drops)), dry_run
         out.issued = watch.block
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)
 
 
-@router.post("/org/payments/{payment_id}/restore", response_model=PaymentCreated, status_code=201)
+@router.post("/org/payments/{payment_id}/restore", response_model=PaymentCreated, status_code=201, responses=money_effects.probe_responses(PaymentCreated))
 def restore_payment(
+    response: Response,
     payment_id: UUID,
     request: PaymentRestore,
     dry_run: bool = Query(False, description="только последствия для денег (ничего не записывается)"),
@@ -487,6 +570,7 @@ def restore_payment(
             lambda texts: PaymentService(db).restore_payment(user["org_id"], payment_id, user["user_id"], request.reason, actor_role=user["org_role"], consequence=texts), dry_run=dry_run, journal=True, watch=watch)
         out.money_effects, out.dry_run = money_effects.with_sentence(effects, tx.other_gains_text(out.other_gains, done=not dry_run)), dry_run
         out.issued = watch.block
+        money_effects.answer_probe(response, dry_run)
         return out
     except PaymentError as exc:
         raise _http(exc)

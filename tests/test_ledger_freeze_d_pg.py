@@ -699,7 +699,7 @@ def test_d14_1_a_payment_correction_one_key_through_the_409_and_the_confirmed_re
     key = {"Idempotency-Key": str(uuid.uuid4())}
     body = {"amount": 700_000, "paid_on": "2026-11-03", "method": "cash", "reason": "Опечатка в сумме"}
     win = owner(world).post(f"{API}/org/payments/{pid}/replace", params={"dry_run": "true"}, json=body, headers=key)
-    assert win.status_code == 201 and win.json()["issued"]["total"] == 100_000, win.text
+    assert win.status_code == 200 and win.json()["issued"]["total"] == 100_000, win.text          # ALGO-72 А1: the probe is 200
     first = owner(world).post(f"{API}/org/payments/{pid}/replace", json=body, headers=key)
     assert first.status_code == 409 and first.json()["detail"]["code"] == "ISSUED_DEBTS_REQUIRED", first.text
     world.db.expire_all()
