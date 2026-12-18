@@ -348,8 +348,8 @@ class Segment:
     # PAY-TAILS Б7.7: the PLACE of the period among the periods of the account, the same in every world (see ``_worlds``): a cell of the fixed billing day - ``("c", start of the cell)``;
     # a period of a personal chain - ``("p", first day of the piece of the stay, number in the chain)``; a package - ``("k", number of the chain of its regime window, number of the package)``; ``None`` (the opening debt) = no other world
     slot: Optional[tuple] = field(default=None, repr=False)
-    # PAY-TAILS Б11.40 С2': the dates of the lessons (one entry per lesson) the period itself counted inside its billable days - the SAME set the sum comes from (a whole month too); ``None`` = the period
-    # is not counted by the lessons of a calendar month.  It decides no money: the answers of a pause read the lessons a pause took out of the price from it.  Read LAZILY (``dates_fn``): a whole month asks the
+    # PAY-TAILS Б11.40 С2': the dates of the lessons (one entry per lesson) the period itself counted inside its billable days - the SAME set the sum comes from (a whole month too; a personal period gives
+    # its dates as well: the lessons of its billable days, ``own_lessons``); ``None`` = the period has no lessons to count (a package of lessons has its own ``days``, the opening debt has none).  It decides no money: the answers of a pause read the lessons a pause took out of the price from it.  Read LAZILY (``dates_fn``): a whole month asks the
     # lessons of the group only when a pause asks (the lists and the journals that never read it pay no query for it).
     dates_fn: Optional[Callable[[], Tuple[date, ...]]] = field(default=None, repr=False, compare=False)
     # TRANSFER-PRORATION А6: the units the money of a period COVERS - the days of the lessons (one entry per lesson) of a charge that is a SHARE by lessons (a part of a period after a leaving, a part of a cell of the common month);

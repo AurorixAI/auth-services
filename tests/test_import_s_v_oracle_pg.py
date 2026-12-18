@@ -48,3 +48,30 @@ def test_v15_the_oracle_of_the_sweep_names_kind_5_for_the_row_of_the_other_group
     assert facts.kinds(3) == ["5 two students and the person in another group"] and facts.kinds(2) == ["5 two students and the person in another group"]
     alone = Facts([(2, "M", "P", "A")], [Stu("a", "M", None, {"A"}, False), Stu("b", "M", None, {"B"}, False)])
     assert alone.kinds(2) == []      # no person in another group: the default decides, no question of kind 5
+
+
+def _rows(second=True, chosen="student:x"):
+    was = {"result": "Добавим в «8‑В». Платить будет за каждую группу" if second else "Добавим в «8‑В»", "required": False, "chosen": chosen}
+    gone = {"result": "Добавим в «8‑В»", "required": False, "chosen": chosen}
+    return was, gone
+
+
+def test_v16_the_sentence_about_the_second_group_may_be_gone_only_when_the_neighbour_row_is_really_skipped_and_the_person_has_no_other_group_or_row():
+    """REL-2 п.8 (the oracle of the rule (з), S-V8 narrowed): the exception of 78 is a CONSEQUENCE of a temporary obstacle (43.1) of another row of the same person.  By hand, the row 3 of the file «Саидов Азиз» (7-Б row 2,
+    8-В row 3): with the seats of 7-Б gone the row 2 is skipped, the row 3 says «Добавим в «8‑В»» - allowed.  NOT allowed (the sentence must stay): (1) the neighbour row is NOT in the skipped of the preview after the change
+    (it is still written - he still pays for every group); (2) the person is already in ANOTHER live group of the centre (the question of the second group is about THAT group); (3) the person has ANOTHER written row outside
+    the changed group.  Without the sentence in the first place, or with another outcome (``required`` / ``chosen`` moved) it is no exception either."""
+    from tests.import_identity_sweep import second_sentence_gone
+
+    was, gone = _rows()
+    assert second_sentence_gone(was, gone, mates=[2], skipped_now={2}, others=[], in_other_group=False) is True
+    assert second_sentence_gone(was, gone, mates=[2], skipped_now=set(), others=[], in_other_group=False) is False          # (1) the neighbour is not skipped
+    assert second_sentence_gone(was, gone, mates=[2], skipped_now={2}, others=[], in_other_group=True) is False          # (2) he is in another live group
+    assert second_sentence_gone(was, gone, mates=[2], skipped_now={2}, others=[4], in_other_group=False) is False          # (3) another written row of his
+    assert second_sentence_gone(was, gone, mates=[2], skipped_now={2, 4}, others=[4], in_other_group=False) is True          # ... the other row is skipped too: nothing else is written
+    assert second_sentence_gone(was, gone, mates=[], skipped_now={2}, others=[], in_other_group=False) is False          # no neighbour in the changed group at all
+    plain, same = _rows(second=False)
+    assert second_sentence_gone(plain, same, mates=[2], skipped_now={2}, others=[], in_other_group=False) is False          # no sentence before: nothing is explained
+    assert second_sentence_gone(was, {**gone, "required": True}, mates=[2], skipped_now={2}, others=[], in_other_group=False) is False          # the answer moved too
+    assert second_sentence_gone(was, {**gone, "result": "Добавим в «8‑В» (мест мало)"}, mates=[2], skipped_now={2}, others=[], in_other_group=False) is False          # a different text is still a violation
+    assert second_sentence_gone(was, None, mates=[2], skipped_now={2}, others=[], in_other_group=False) is False

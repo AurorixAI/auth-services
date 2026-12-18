@@ -53,6 +53,7 @@ import time
 from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -113,6 +114,19 @@ def send_transfer(w, student_id, to_group_id, from_group_id) -> int:
 
 
 # ------------------------------------------------------------------------------------------------------------------ the oracle (written from the rules of the owner, not from the code)
+SECOND_SENTENCE = ". Платить будет за каждую группу"
+
+
+def second_sentence_gone(was: Dict[str, Any], now: Optional[Dict[str, Any]], mates: List[int], skipped_now: set, others: List[int], in_other_group: bool) -> bool:
+    """S-V8 (78) + REL-2 п.8: the sentence about the SECOND group of a row may legitimately be gone after a temporary obstacle (43.1) - and ONLY then.  The row says the same without it (``required`` and ``chosen`` are the same), and
+    (1) the other row of the same person in the changed group (``mates``) is REALLY skipped now (``skipped_now``: the rows the preview after the change names) - a neighbour that is still written keeps the second group;
+    (2) the person has NO other live group (``in_other_group``) and NO other written row (``others``: rows of the same person outside the changed group that are not skipped) - he would still be paying for every group, and the
+    sentence must stay."""
+    if now is None or not mates or in_other_group or any(q not in skipped_now for q in mates) or any(q not in skipped_now for q in others):
+        return False
+    return SECOND_SENTENCE in was["result"] and now["result"] == was["result"].replace(SECOND_SENTENCE, "") and (now["required"], now["chosen"]) == (was["required"], was["chosen"])
+
+
 def strict_eq(a: str, b: str) -> bool:
     return a == b or {a, b} in ({"M", "L"}, {"Y", "Z"})      # M and L: no «ё», no «э», no leading «e»: equal strict keys; E and F are NOT
 
@@ -1378,9 +1392,11 @@ class World(Walker):
             for r_no, e in was_rows.items():
                 other = now_rows.get(r_no)
                 refers = (e["chosen"] or "").startswith("row:") and sc.rows[int(e["chosen"][4:]) - 2][2] == hit
-                SECOND = ". Платить будет за каждую группу"
-                mates = [q for q, qe in was_rows.items() if q != r_no and qe["group"] == GROUPS[hit] and qe["chosen"] and qe["chosen"] == e["chosen"]]      # S-V8 (78): the sentence about the SECOND group is the outcome of ANOTHER row of the same person: the row of the changed group (seats / lesson - a temporary obstacle, 43.1) is skipped now, so the person has no second group in this write
-                lost_second = bool(mates) and other is not None and SECOND in e["result"] and other["result"] == e["result"].replace(SECOND, "") and (other["required"], other["chosen"]) == (e["required"], e["chosen"])
+                chosen = e["chosen"] or ""
+                mates = [q for q, qe in was_rows.items() if q != r_no and qe["group"] == GROUPS[hit] and qe["chosen"] and qe["chosen"] == e["chosen"]]      # S-V8 (78): the sentence about the SECOND group is the outcome of ANOTHER row of the same person in the changed group
+                others = [q for q, qe in was_rows.items() if q != r_no and qe["chosen"] and qe["chosen"] == e["chosen"] and q not in mates]      # REL-2 п.8: the rows of the same person outside the changed group
+                in_other_group = chosen.startswith("student:") and db.query(StudentGroup).filter(StudentGroup.student_id == UUID(chosen.split(":", 1)[1]), StudentGroup.is_active.is_(True)).count() > 0
+                lost_second = second_sentence_gone(e, other, mates, {x["row"] for x in now["skipped"]}, others, in_other_group)
                 if other is not None and e["group"] != GROUPS[hit] and not refers and not lost_second and (other["result"], other["required"], other["chosen"]) != (e["result"], e["required"], e["chosen"]):
                     self.report("з", f"{kind}: row {r_no} of {e['group']} says «{e['result']}» in the preview and «{other['result']}» after the change of {GROUPS[hit]}", path)
         deep_before = self.deep()
@@ -1751,7 +1767,7 @@ PINNED: Dict[int, Dict[str, int]] = {
     10: {'race_refused_candidate_moved': 0, 'л_kept_new': 2, 'л_kept_row': 21, 'л_cut': 25, 'л_cut_missed': 10, 'л_neighbour': 40, 'м_refused': 384, 'м_accepted': 116, 'м_late': 30, 'м_edit_phone': 23, 'м_edit_name': 13, 'м_race': 39, 'м_gone': 10, 'м_same': 26, 'м_undo': 26, 'м_own': 28, 'м_na_own': 3, 'м_na_edit': 2, 'м_with_new': 311, 'г_buttons': 220, 'г_btn_they': 12, 'г_btn_same': 2, 'г_btn_new': 206, 'и_opt_to_req': 3},
     11: {'race_refused_candidate_moved': 0, 'л_kept_new': 4, 'л_kept_row': 22, 'л_cut': 20, 'л_cut_missed': 7, 'л_neighbour': 23, 'м_refused': 254, 'м_accepted': 120, 'м_late': 23, 'м_edit_phone': 19, 'м_edit_name': 6, 'м_race': 34, 'м_gone': 6, 'м_same': 14, 'м_undo': 14, 'м_own': 24, 'м_na_own': 1, 'м_na_edit': 1, 'м_with_new': 176, 'г_buttons': 137, 'г_btn_they': 7, 'г_btn_same': 2, 'г_btn_new': 128, 'и_opt_to_req': 2},
     12: {'race_refused_candidate_moved': 0, 'л_kept_new': 2, 'л_kept_row': 22, 'л_cut': 7, 'л_cut_missed': 12, 'л_neighbour': 26, 'м_refused': 210, 'м_accepted': 99, 'м_late': 17, 'м_edit_phone': 18, 'м_edit_name': 5, 'м_race': 40, 'м_gone': 12, 'м_same': 13, 'м_undo': 13, 'м_own': 16, 'м_na_own': 1, 'м_na_edit': 0, 'м_with_new': 144, 'г_buttons': 82, 'г_btn_they': 10, 'г_btn_same': 2, 'г_btn_new': 70, 'и_opt_to_req': 5},
-}      # S-V6: the numbers are pinned from the long run of the lead on 6a021b1 (twelve parts, 0 violations) (the failure of ``check_big_enough`` prints the numbers of the part it ran)
+}      # S-V6 / REL-2 п.9: the numbers are pinned from the long run ``runC`` of the lead on ef213521 (twelve parts; the counters of the parts 2-4 were checked on fa5cdbc3: the same; the scenarios of S-V7 are in them), not from 6a021b1 (the failure of ``check_big_enough`` prints the numbers of the part it ran)
 
 
 def check_big_enough(part: int, pg_session, clock) -> None:
