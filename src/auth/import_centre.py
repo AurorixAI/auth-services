@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 class Centre:
     def __init__(self, db: Session, org_id: Any, live_of: Callable[[List[Any]], Dict[Any, List[Group]]], today: date) -> None:
         self.db, self.live_of, self.today, self.org_id = db, live_of, today, org_id
-        self._holds: Optional[Dict[Any, Tuple[str, Optional[str]]]] = None
+        self._facts: Any = None
         self.students: List[Student] = db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all()
         self.order = {s.id: i for i, s in enumerate(self.students)}
         self.srd = {s.id: readings(s.last_name, s.first_name) for s in self.students}      # the readings of the names (IMPORT_NAMES_THEORY §8): the ONE degree of likeness is ``name_keys.similarity``
@@ -141,16 +141,21 @@ class Centre:
     def others_of(self, student: Student, group: Optional[Group]) -> List[Group]:
         return sorted((g for g in self.live.get(student.id, []) if group is None or g.id != group.id), key=lambda g: g.name.casefold())
 
-    def holds_of(self, student: Student) -> Optional[Tuple[str, Optional[str]]]:
-        """The money handed out that stands over a cancel of the leaving of today (``issued_check.student_holds``): ``("refund", None)`` / ``("transfer", group)`` / ``None``.  Read ONCE for a file, for every student that left a
-        group of the file TODAY, in three queries (none at all when nobody did) - never per row."""
-        if self._holds is None:
+    def holds_of(self, student: Student, group: Optional[Group]) -> Optional[Tuple[str, Optional[str]]]:
+        """The money handed out that stands over THIS row's cancel of the leaving of today - what the write says (``issued_check.student_holds`` with ``undone_from`` = the participation THIS row restores): ``("refund", None)`` /
+        ``("transfer", group)`` / ``None``.  The facts are read ONCE for a file, for every student that left a group of the file TODAY, in three queries (none at all when nobody did); the decision is the same pure function
+        as the write's, per row (REL-3 п.2: a student that left two groups today is judged by the group of the row, not by any of them)."""
+        info = self.history.get((student.id, group.id)) if group is not None else None
+        if info is None:
+            return None
+        if self._facts is None:
             from . import issued_check
 
-            today = [(sid, info["membership"].id) for (sid, _gid), info in self.history.items() if leave_undo.left_today(info["left_at"], self.today)]
-            restorable = {mid for _sid, mid in today}          # REL-2 п.7: a transfer INTO the participation a cancel of the leaving restores is money that came in - not counted (as in ``student_holds``)
-            self._holds = issued_check.holds_of_students(self.db, self.org_id, sorted({sid for sid, _mid in today}, key=str), not_money=lambda _from_id, to_id: to_id in restorable)
-        return self._holds.get(student.id)
+            today = {sid for (sid, _gid), seen in self.history.items() if leave_undo.left_today(seen["left_at"], self.today)}
+            self._facts = issued_check.money_facts(self.db, self.org_id, sorted(today, key=str))
+        from . import issued_check
+
+        return self._facts.holds(student.id, issued_check.not_counted(info["membership"].id, ()))      # a bare import has no ``closing``: its mode is «add» or a transfer from nowhere (``undone_into`` is empty, as in the write)
 
     def return_kind(self, student: Student, group: Optional[Group]) -> Tuple[Optional[str], bool]:
         """``(kind, undone)``: the student left the group before: ``today`` (the leave is cancelled by ``leave_undo.would_undo``), ``today_kept`` (it is not), ``transferred_today`` (moved OUT of this group today), ``earlier``;

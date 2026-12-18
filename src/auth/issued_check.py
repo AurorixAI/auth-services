@@ -124,13 +124,17 @@ def holders(db: Session, ids: Sequence[Any]) -> List[Any]:
 
 def student_holds(db: Session, org_id: Any, student_id: Any, *, undone_into: Sequence[Any] = (), undone_from: Any = None) -> Optional[Tuple[str, Optional[str]]]:
     """Д-2а 2.6 / Д-2б (the transfer that THIS request cancels is not money handed out): does any participation of the student hold money handed out - ``("refund", None)`` for a live refund, ``("transfer", group name)`` for a live
-    transfer out of one - or ``None``.  ONE RULE with the import (REL-2 п.10): this is ``holds_of_students`` for one student; the transfers the request does not count: ``undone_into`` - the participations it moves the student OUT of
-    (``coming_from`` of ``leave_undo``), ``undone_from`` - the participation it RESTORES.  Not money handed out: the transfer FROM the restored participation INTO one of ``undone_into`` (a transfer back on the day of the leaving cancels
-    the leaving - the rule of ``leave_undo._blocker``; Д-4 п.12: a transfer of ANOTHER participation into the same group is money handed over and stands) and, REL-2 п.7, any transfer INTO the restored participation (that money came
-    IN; the cancel of the leaving takes nothing out of it)."""
+    transfer out of one - or ``None``.  ONE RULE with the import (REL-2 п.10, REL-3 п.2): the facts are ``money_facts`` and the decision is ``MoneyFacts.holds`` - the same pure function for the single road and for a row of the import;
+    the transfers the request does not count: ``undone_into`` - the participations it moves the student OUT of (``coming_from`` of ``leave_undo``), ``undone_from`` - the participation it RESTORES (``not_counted``)."""
+    return money_facts(db, org_id, [student_id]).holds(student_id, not_counted(undone_from, undone_into))
+
+
+def not_counted(undone_from: Any, undone_into: Sequence[Any] = ()) -> Callable[[Any, Any], bool]:
+    """Not money handed out: the transfer FROM the restored participation INTO one of ``undone_into`` (a transfer back on the day of the leaving cancels the leaving - the rule of ``leave_undo._blocker``; Д-4 п.12: a transfer of
+    ANOTHER participation into the same group is money handed over and stands) and, REL-2 п.7, any transfer INTO the restored participation (that money came IN; the cancel of the leaving takes nothing out of it)."""
     restored = None if undone_from is None else str(undone_from)
     taken_back = {str(x) for x in undone_into}
-    return holds_of_students(db, org_id, [student_id], not_money=lambda from_id, to_id: restored is not None and (str(to_id) == restored or (str(from_id) == restored and str(to_id) in taken_back))).get(student_id)
+    return lambda from_id, to_id: restored is not None and (str(to_id) == restored or (str(from_id) == restored and str(to_id) in taken_back))
 
 
 def held_words(held: Tuple[str, Optional[str]]) -> str:
@@ -138,26 +142,41 @@ def held_words(held: Tuple[str, Optional[str]]) -> str:
     return "ему уже возвращали деньги" if held[0] == "refund" else f"его деньги уже переводили в группу «{held[1]}»"
 
 
-def holds_of_students(db: Session, org_id: Any, student_ids: Sequence[Any], *, not_money: Optional[Callable[[Any, Any], bool]] = None) -> Dict[Any, Tuple[str, Optional[str]]]:
-    """THE ONE RULE «is the money handed out» (REL-2 п.10): EVERY participation of the students of this centre (a closed one too: a leaving may hold a refund), THREE statements whatever the number of students - the check of an
-    import reads it once per file, never per row; the single road is the same function for one student (``student_holds``).  A live refund comes first, then the LATEST live transfer out.  ``not_money(from membership, to
-    membership)`` says of a transfer that it is NOT counted (the one the request takes back / the one INTO the restored participation); ``None`` counts them all.  A student with no money handed out is not in the answer."""
-    if not student_ids:
-        return {}
+class MoneyFacts:
+    """What the books say of the money handed out of some students - read ONCE (``money_facts``), judged any number of times (``holds``) with no statement."""
+
+    def __init__(self, owner: Mapping[Any, Any], refunded: Mapping[Any, bool], moved: Sequence[Tuple[Any, Any, str]]) -> None:
+        self.owner, self.refunded, self.moved = owner, refunded, moved
+
+    def holds(self, student_id: Any, not_money: Optional[Callable[[Any, Any], bool]] = None) -> Optional[Tuple[str, Optional[str]]]:
+        """THE ONE RULE «is the money handed out»: a live refund of any participation of the student comes first, then the LATEST live transfer out of one; ``not_money(from membership, to membership)`` says of a transfer that it is
+        NOT counted; ``None`` counts them all."""
+        if student_id in self.refunded:
+            return ("refund", None)
+        for from_id, to_id, name in self.moved:
+            if self.owner[from_id] == student_id and (not_money is None or not not_money(from_id, to_id)):
+                return ("transfer", name)
+        return None
+
+
+def money_facts(db: Session, org_id: Any, student_ids: Sequence[Any]) -> MoneyFacts:
+    """EVERY participation of the students of this centre (a closed one too: a leaving may hold a refund), THREE statements whatever the number of students - the import reads it once per file, never per row."""
     mine: Dict[Any, Any] = {}
-    for mid, sid in db.query(StudentGroup.id, StudentGroup.student_id).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == org_id, StudentGroup.student_id.in_(list(student_ids))).all():
-        mine[mid] = sid
+    if student_ids:
+        for mid, sid in db.query(StudentGroup.id, StudentGroup.student_id).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == org_id, StudentGroup.student_id.in_(list(student_ids))).all():
+            mine[mid] = sid
     if not mine:
-        return {}
-    held: Dict[Any, Tuple[str, Optional[str]]] = {}
-    for (mid,) in db.query(StudentRefund.membership_id).filter(StudentRefund.membership_id.in_(list(mine)), StudentRefund.voided_at.is_(None)).all():
-        held[mine[mid]] = ("refund", None)
-    moved = (db.query(MembershipTransfer.from_membership_id, MembershipTransfer.to_membership_id, Group.name).join(StudentGroup, StudentGroup.id == MembershipTransfer.to_membership_id).join(Group, Group.id == StudentGroup.group_id)
-             .filter(MembershipTransfer.from_membership_id.in_(list(mine)), MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at.desc()).all())
-    for from_id, to_id, name in moved:
-        if not_money is None or not not_money(from_id, to_id):
-            held.setdefault(mine[from_id], ("transfer", name))      # a refund comes first; of the transfers the LATEST
-    return held
+        return MoneyFacts({}, {}, [])
+    refunded = {mine[mid]: True for (mid,) in db.query(StudentRefund.membership_id).filter(StudentRefund.membership_id.in_(list(mine)), StudentRefund.voided_at.is_(None)).all()}
+    moved = [(f, t, n) for f, t, n in (db.query(MembershipTransfer.from_membership_id, MembershipTransfer.to_membership_id, Group.name).join(StudentGroup, StudentGroup.id == MembershipTransfer.to_membership_id)
+             .join(Group, Group.id == StudentGroup.group_id).filter(MembershipTransfer.from_membership_id.in_(list(mine)), MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at.desc()).all())]
+    return MoneyFacts(mine, refunded, moved)
+
+
+def holds_of_students(db: Session, org_id: Any, student_ids: Sequence[Any], *, not_money: Optional[Callable[[Any, Any], bool]] = None) -> Dict[Any, Tuple[str, Optional[str]]]:
+    """The answer of ``MoneyFacts.holds`` for every student of the list that has money handed out (three statements); a student with none is not in the answer."""
+    facts = money_facts(db, org_id, student_ids)
+    return {sid: held for sid in dict.fromkeys(student_ids) if (held := facts.holds(sid, not_money)) is not None}
 
 
 def student_participations(db: Session, org_id: Any, *, memberships: Sequence[Any] = (), groups: Sequence[Any] = ()) -> List[UUID]:

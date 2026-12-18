@@ -85,15 +85,29 @@ def test_the_check_reads_the_money_of_the_students_once_for_the_file_and_not_at_
     from tests.import_q_helpers import preview, settle
 
     calls = []
-    real = issued_check.holds_of_students
-    monkeypatch.setattr(issued_check, "holds_of_students", lambda *a, **k: calls.append(1) or real(*a, **k))
+    from sqlalchemy import event
+
+    real = issued_check.money_facts
+    seen = []
+    listener = lambda conn, cursor, statement, parameters, context, executemany: seen.append(statement)          # noqa: E731
+
+    def counted(*a, **k):          # the facts of the file: one call, and THREE statements at most (REL-3 п.2)
+        engine = a[0].get_bind()
+        event.listen(engine, "before_cursor_execute", listener)
+        try:
+            return real(*a, **k)
+        finally:
+            event.remove(engine, "before_cursor_execute", listener)
+
+    monkeypatch.setattr(issued_check, "money_facts", lambda *a, **k: calls.append(1) or counted(*a, **k))
     monkeypatch.setattr(issued_check, "student_holds", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the check asked the money of ONE student")))
     gname, left, _what = refund_world(world, request)
     data = _data(gname, left)
     decisions, _pv = settle(world, data, answer_with("student"), who="owner")
     calls.clear()
+    seen.clear()
     preview(world, data, decisions, who="owner")
-    assert calls == [1], "one batch per file (for the whole list), not per row"
+    assert calls == [1] and 0 < len(seen) <= 3, (calls, len(seen), "one batch per file (for the whole list), not per row; three statements at most")
     calls.clear()
     preview(world, _data("Нет такой", left), decisions, who="owner")          # nobody of the file is in a group he left today: the batch is not asked
     assert calls == []
@@ -158,3 +172,32 @@ def test_the_single_road_and_the_batch_of_the_import_are_one_function_three_stat
         event.remove(engine, "before_cursor_execute", listener)
     assert single == ("refund", None) and plain is None and batch == {student_id: ("refund", None)}
     assert (after_single, after_batch) == (3, 3)
+
+
+# ----------------------------------------------------------------------------------------------------------------- REL-3 п.2: the check says what the write says, row by row
+def _two_groups_data(left, first, second):
+    wb = Workbook()
+    wb.remove(wb.active)
+    wb.create_sheet("Группы").append(["Название группы*", "Класс (1-11)", "Email учителя", "Макс. учеников"])
+    sheet = wb.create_sheet("Ученики")
+    sheet.append(["Фамилия*", "Имя*", "Класс (1-11)*", "Телефон", "Группа*", "Комментарий", "Оплачено до (дата)", "Долг, сум", "Долг на дату"])
+    for name in (first, second):
+        sheet.append([left.last_name, left.first_name, left.class_level or 7, left.student_phone, name, None, None, None, None])
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def test_a_student_removed_from_two_groups_today_is_judged_by_the_group_of_each_row_the_check_and_the_write_agree(world, request):
+    """REL-3 п.2.  The world of ``transfer_world``: s0 moved «Третья» -> «Вторая» (money handed out: his paid days went into «Вторая»), then was removed from «5А» and «Вторая» TODAY.  The file puts him back into BOTH groups.
+    By the rule of the write, counted by hand BEFORE the call: the row «Вторая» restores the participation the money CAME INTO (``to`` = it) - not handed out, the stay comes back; the row «5А» restores another participation
+    and the transfer «Третья» -> «Вторая» stands over it - handed out (LEAVE_UNDO_SINGLE_ONLY, «переводили в группу «Вторая»»).  Before the fix the check counted a transfer INTO ANY group he left today as no money: it promised
+    both rows, the write refused the row «5А»."""
+    gname, left, what = transfer_world(world, request)
+    data = _two_groups_data(left, gname, "Вторая")
+    pv, cm, _ = both_q(world, data, answer_with("student"), who="owner")
+    assert [(x["row"], x["code"]) for x in cm["skipped"]] == [(2, "LEAVE_UNDO_SINGLE_ONLY")] and what in cm["skipped"][0]["message"], cm["skipped"]
+    assert [(x["row"], x["code"], x["message"]) for x in pv["skipped"]] == [(x["row"], x["code"], x["message"]) for x in cm["skipped"]], "the check refuses the same row in the same words"
+    assert (cm["counts"]["students_enrolled"], cm["counts"]["students_skipped"]) == (1, 1), cm["counts"]
+    world.db.expire_all()
+    assert [m.group.name for m in world.db.query(StudentGroup).filter_by(student_id=left.id, is_active=True).all()] == ["Вторая"]
