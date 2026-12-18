@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import date
 from typing import Any, Callable, ContextManager, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
@@ -429,7 +428,3 @@ def probe(db: Session, watch: IssuedWatch, action: Callable[[], Any], *, dry_run
         watch.refuse_without_right()
         return result, watch.block
     return watch.around(action)(), watch.block
-
-
-def dated(day: date) -> str:
-    return day.strftime("%d.%m")

@@ -361,21 +361,6 @@ def standing_days(db: Session, lines: Sequence[ConfirmedLine], inp: bl.LedgerInp
     return list(per_entry.values())
 
 
-def confirmed_days(db: Session, org_id: Any) -> Dict[str, List[Tuple[date, int]]]:
-    """LEDGER-FREEZE Б2: ``{debt membership: [(the business day of the line, the sum still confirmed)]}`` - what the term of a debt (``pay_due.classify``) counts from.  One line of the journal is one entry (the sums of its outflows
-    added), the opposite lines are already taken off (``confirmed_lines``)."""
-    per_entry: Dict[Tuple[str, str, str], Tuple[date, int]] = {}
-    for mid, lines in confirmed_lines(db, org_id).items():
-        for line in lines:
-            key = (mid, line.entry_id, line.since)          # ALGO-72 Б3-2: a debt confirmed AGAIN keeps the day of its first confirmation
-            day, total = per_entry.get(key, (line.day, 0))
-            per_entry[key] = (day, total + line.debt)
-    out: Dict[str, List[Tuple[date, int]]] = {}
-    for (mid, _entry, _since), value in per_entry.items():
-        out.setdefault(mid, []).append(value)
-    return out
-
-
 @dataclass(frozen=True)
 class StandingItem:
     """One part of a record for the pure rule of ``standing_parts``: its key, the day its term runs from, its sum, the outflow it stands on (a transfer: ``tr:...`` and whether it is alive)."""

@@ -28,6 +28,7 @@ from src.auth import money_reconcile as mr
 from src.auth import recalc_issued as ri
 from src.models.auth import MembershipPause, OrgMoneyAudit, StudentPayment
 from tests.money1b_helpers import account, clock_at
+from tests.money_issued_helpers import standing_days_of
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
@@ -114,6 +115,12 @@ def expect_block(call, total, now, later, ok, needs=NEEDS):
     assert done.status_code == ok, done.text
     assert done.json()["issued"]["total"] == total
     return block
+
+
+def alive(w, m):
+    """What the records of the membership say that is ALIVE (the journal less «снято»)."""
+    w.db.expire_all()
+    return sum(line.debt for line in ri.confirmed_lines(w.db, w.org.id).get(str(m.id), []))
 
 
 def books(w, s, g, m, *, today, debt_today, debt_on_day=None, day=None):
@@ -496,14 +503,14 @@ def day_off_call(w, day_off_id):
 def test_a_line_of_a_future_debt_follows_the_money_that_comes_and_stands_when_the_period_begins(world, fixed_today):
     """Д-2а П5 (the old test said «no line is taken back by a write that followed»; the final rule: a record ACTS for the least of its sum, the excess of its refund and what the account OWES - the money that comes lowers
     what is owed, so the part it covers is taken back at once, and never «sleeps»).  LATER world, the payment 144 000 is cancelled and confirmed (the record 144 000, owed 144 000, the debt of today 0).  A payment of 10 000 on
-    14.11 lowers owed to 134 000: ONE line «снято» 10 000 (before 144 000 -> after 134 000); a payment of 5 000 on 15.11: «снято» 5 000; ``confirmed_days`` keeps the record for what is left.  21.11 the period begins: the debt
+    14.11 lowers owed to 134 000: ONE line «снято» 10 000 (before 144 000 -> after 134 000); a payment of 5 000 on 15.11: «снято» 5 000; ``standing_days`` keeps the record for what is left.  21.11 the period begins: the debt
     144 000 - 15 000 = 129 000 is owed, the record stands on all of it: the night finds nothing."""
     g, s, m = later_world(world, fixed_today)
     pid = payment_id(world, m, 144_000)
     expect_block(lambda dry=False, confirm=None: void_payment(world, pid, dry=dry, confirm=confirm), 144_000, 0, 144_000, ok=200)
     first = journal(world, "debt_confirmed_after_correction")
     assert len(first) == 1 and first[0].details["total"] == 144_000
-    assert ri.confirmed_days(world.db, world.org.id).get(str(m.id)) == [(D(2026, 11, 13), 144_000)]
+    assert alive(world, m) == 144_000          # (the day of the record is read at the end, where the period has begun and the record stands)
     taken = 0
     for day, amount in ((D(2026, 11, 14), 10_000), (D(2026, 11, 15), 5_000)):
         fixed_today(day)
@@ -514,8 +521,9 @@ def test_a_line_of_a_future_debt_follows_the_money_that_comes_and_stands_when_th
         assert (lines[-1].details["debt"], lines[-1].details["before"], lines[-1].details["after"]) == (amount, 144_000 - taken, 144_000 - taken - amount)
         taken += amount
         assert sum(u.details["debt"] for u in lines) == taken, "the money that came takes back exactly its part of the record"
-        assert ri.confirmed_days(world.db, world.org.id).get(str(m.id)) == [(D(2026, 11, 13), 144_000 - taken)]
+        assert alive(world, m) == 144_000 - taken
     fixed_today(LATER_DAY)
+    assert standing_days_of(world, m) == [(D(2026, 11, 13), 144_000 - taken)], "the record keeps the day of its confirmation and stands on what is left"
     world.db.expire_all()
     led = account(world, m.id, LATER_DAY)
     assert led.debt == 129_000          # 267 000 - (300 000 + 10 000 + 5 000 - 177 000 = 138 000) = 129 000

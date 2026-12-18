@@ -16,6 +16,7 @@ from src.auth import issued_check
 from src.auth import recalc_issued as ri
 from src.models.auth import MembershipPause, StudentPayment, StudentRefund
 from tests.money1b_helpers import account
+from tests.money_issued_helpers import standing_days_of
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
@@ -134,7 +135,8 @@ def test_row_06_a_record_144_the_family_paid_144_the_payment_is_cancelled_the_ne
     (st,) = new[0].details["students"]
     assert (st["debt"], st["since"], st["returnOf"]) == (144_000, "2026-11-13", part_key(old)), st
     assert live_sum(world, m) == 144_000 and acting_sum(world, m) == 144_000
-    days = ri.confirmed_days(world.db, world.org.id)[str(m.id)]
+    fixed_today(LATER_DAY)          # the period the pause held begins: the record stands on the debt of today (the term reads it only then)
+    days = standing_days_of(world, m)
     assert days == [(D(2026, 11, 13), 144_000)], days          # one live record of 144 000, the day of the FIRST confirmation
 
 
@@ -277,8 +279,9 @@ def test_c4_the_same_actions_in_two_orders_give_one_sum_of_records_and_one_term(
             probe = second(True)
             assert probe.status_code == 200 and probe.json()["issued"] is None, probe.text
             assert second().status_code == 200
-        results[order] = (live_sum(world, m), {day: total for day, total in ri.confirmed_days(world.db, world.org.id)[str(m.id)]} if True else None)
-        results[order] = (live_sum(world, m), sorted(ri.confirmed_days(world.db, world.org.id)[str(m.id)]))
+        sums_now = live_sum(world, m)
+        fixed_today(LATER_DAY)
+        results[order] = (sums_now, standing_days_of(world, m))
     sums = {order: results[order][0] for order in ("ab", "ba")}
     by_day = {order: {} for order in ("ab", "ba")}
     for order in ("ab", "ba"):
@@ -442,7 +445,8 @@ def test_leave_undo_04_a_record_the_leaving_and_its_cancel_the_record_comes_back
     (new,) = [line for line in journal(world, DEBT) if line.id != old.id]
     (st,) = new.details["students"]
     assert (st["debt"], st["since"], st["returnOf"]) == (144_000, "2026-11-13", part_key(old)) and live_sum(world, m) == 144_000
-    assert ri.confirmed_days(world.db, world.org.id)[str(m.id)] == [(D(2026, 11, 13), 144_000)]
+    fixed_today(LATER_DAY)
+    assert standing_days_of(world, m) == [(D(2026, 11, 13), 144_000)]
 
 
 def test_leave_undo_03_a_bulk_request_refuses_the_row_with_a_code_and_writes_the_others(world, fixed_today):
@@ -647,7 +651,8 @@ def test_a_part_that_did_not_act_before_the_action_is_taken_back_before_the_new_
     (new,) = [line for line in journal(world, DEBT) if line.id != old.id]
     (st,) = new.details["students"]
     assert (st["since"], st["returnOf"]) == ("2026-11-13", part_key(old)), st
-    assert live_sum(world, m) == 144_000 and ri.confirmed_days(world.db, world.org.id)[str(m.id)] == [(D(2026, 11, 13), 144_000)]
+    fixed_today(LATER_DAY)
+    assert live_sum(world, m) == 144_000 and standing_days_of(world, m) == [(D(2026, 11, 13), 144_000)]
 
 
 def test_a_record_of_two_parts_with_two_days_taken_back_whole_comes_back_part_by_part_each_under_its_own_first_day(world, fixed_today):
@@ -672,7 +677,8 @@ def test_a_record_of_two_parts_with_two_days_taken_back_whole_comes_back_part_by
     (e3,) = [x for x in journal(world, DEBT) if x.id not in (e1.id, e2.id)]
     got = sorted((st["debt"], st["since"], st["returnOf"]) for st in e3.details["students"])
     assert got == sorted([(144_000, "2026-11-13", part_key(e2, part_key(e1))), (33_000, "2026-11-15", part_key(e2))]), got
-    assert live_sum(world, m) == 177_000 and sorted(ri.confirmed_days(world.db, world.org.id)[str(m.id)]) == [(D(2026, 11, 13), 144_000), (D(2026, 11, 15), 33_000)]
+    fixed_today(LATER_DAY)
+    assert live_sum(world, m) == 177_000 and standing_days_of(world, m) == [(D(2026, 11, 13), 144_000), (D(2026, 11, 15), 33_000)]
 
 
 def test_the_chain_enrol_pay_pause_refund_all_a_mistaken_leaving_and_its_cancel_then_the_pause_cut_asks_the_whole_444_000(world, fixed_today):

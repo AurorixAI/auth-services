@@ -11,6 +11,7 @@ the debt is 1 000 000 + 1 000 000 - 800 000 (the money that stayed) = 1 200 000 
 import pytest
 
 from tests.money1b_helpers import account
+from tests.money_issued_helpers import standing_days_of
 
 from src.auth import recalc_issued as ri
 from tests.test_algo72_b5_forgiveness_watch_pg import confirmed, forgive, journal, stands  # noqa: F401
@@ -42,7 +43,7 @@ def with_ordinary_debt(world, fixed_today):
 
 def days_of(world, m):
     world.db.expire_all()
-    return sorted(ri.confirmed_days(world.db, world.org.id).get(str(m.id), []))
+    return standing_days_of(world, m)
 
 
 def cancel(world, writeoff, *, confirm=None, dry=False):
