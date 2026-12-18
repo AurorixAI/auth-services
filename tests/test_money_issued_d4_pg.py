@@ -1,8 +1,11 @@
 """MONEY-ISSUED Д-4 (PostgreSQL, through the routes of the product, the expectation counted by hand BEFORE the call): the corrections after the full check of the money packs - one test (or more) per item of the spec.
 
 Worlds are those of Д-2б (``test_money_issued_d2b_pg``): November 2026, 800 000 a month, Mon + Wed, one lesson = 89 000 (800 000 / 9 = 88 889), pause 12-20.11 -> the held period counts from 21.11."""
+from datetime import date
+
 import pytest
 
+from tests.money1_helpers import now_4_nov  # noqa: F401  (fixture)
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import needs_pg  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
@@ -37,3 +40,44 @@ def test_item1_the_probe_of_a_lesson_without_purpose_is_the_refusal_of_the_write
         r = owner(world).post(f"{API}/org/schedule/occurrences", params=params, json=body)
         assert r.status_code == 422 and r.json()["detail"]["code"] == "PURPOSE_REQUIRED", r.text
     assert one_offs(world, g) == before
+
+
+# ----------------------------------------------------------------------------------------------------------------- item 5: the words of the import skip say what kind of money it was
+def test_item5_an_import_row_whose_money_was_transferred_says_transfer_not_refund(world, now_4_nov):
+    """The student s0 is moved A -> «Третья» (the paid days go with him: money handed over, not out), removed from «Третья» the same day, and the file adds him to «Третья» again: the cancel of his leaving would bring the stay
+    back over money that stands transferred.  The row is SKIPPED ``LEAVE_UNDO_SINGLE_ONLY``; its words are the words of the service (``exc.message``): «его деньги уже переводили в группу «Третья»», not «возвращали деньги»;
+    the short reason of the screen says the same kind."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from src.models.auth import Student, StudentGroup
+    from tests.pg_world import make_group
+    from tests.test_payroll_pg import pay_calendar
+
+    s0 = world.students[0]
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30))
+    third = make_group(world.db, world.org, world.teacher2, "Третья")
+    world.db.commit()
+    admin = make_client(world, user=world.owner)
+    moved = admin.post(f"/api/v1/auth/org/groups/{third.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(world.group.id)})
+    assert moved.status_code == 200, moved.text
+    gone = admin.post(f"/api/v1/auth/org/groups/{third.id}/students/{s0.id}/leave", json={})
+    assert gone.status_code == 200, gone.text
+    world.db.expire_all()
+    left = world.db.query(Student).filter_by(id=s0.id).one()
+    wb = Workbook()
+    wb.remove(wb.active)
+    wb.create_sheet("Группы").append(["Название группы*", "Класс (1-11)", "Email учителя", "Макс. учеников"])
+    sheet = wb.create_sheet("Ученики")
+    sheet.append(["Фамилия*", "Имя*", "Класс (1-11)*", "Телефон", "Группа*", "Комментарий", "Оплачено до (дата)", "Долг, сум", "Долг на дату"])
+    sheet.append([left.last_name, left.first_name, left.class_level or 7, left.student_phone, "Третья", None, None, None, None])
+    out = BytesIO()
+    wb.save(out)
+    r = admin.post(f"{API}/org/import/commit", files={"file": ("import.xlsx", out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    assert r.status_code == 200, r.text
+    (skipped,) = [x for x in r.json()["skipped"] if x["code"] == "LEAVE_UNDO_SINGLE_ONLY"]
+    assert "переводили в группу «Третья»" in skipped["message"] and "возвращали деньги" not in skipped["message"], skipped
+    assert "переводили в группу «Третья»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
+    world.db.expire_all()
+    assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=third.id, is_active=True).count() == 0

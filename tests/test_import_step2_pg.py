@@ -19,7 +19,7 @@ from tests.test_import_existing_group_pg import (  # noqa: F401  (fixtures and h
 
 pytestmark = needs_pg
 SKIP_CODES = ("GROUP_ARCHIVED", "IN_OTHER_GROUP", "STUDENT_ARCHIVED", "HOMONYM_NO_PHONE", "HOMONYM_PHONE_MISSING", "DUPLICATE_IN_FILE", "DUPLICATE_OTHER_GROUP",
-              "ALREADY_IN_GROUP", "GROUP_FULL", "ROW_ERROR", "LESSON_IN_PROGRESS", "ROW_LOCKED")
+              "ALREADY_IN_GROUP", "GROUP_FULL", "ROW_ERROR", "LESSON_IN_PROGRESS", "ROW_LOCKED", "LEAVE_UNDO_SINGLE_ONLY")
 
 
 def both(w, data, who="admin", rows=None):
@@ -284,7 +284,7 @@ def test_l3_an_individual_group_follows_the_rule_of_the_adding_by_hand(w):
 def test_s1_every_code_of_a_skipped_row_has_a_kind_and_a_reason_without_names():
     expected_kind = {"ALREADY_IN_GROUP": "info", "ROW_ERROR": "failed", "ROW_LOCKED": "failed"}
     for code in SKIP_CODES:
-        s = import_ops.skipped_row(2, code, "m", "Новиков Ильдар", "7-Б", other="8-В", limit=20, taken=20)
+        s = import_ops.skipped_row(2, code, "m", "Новиков Ильдар", "7-Б", other="8-В", limit=20, taken=20, what="его деньги уже переводили в группу «8-В»")
         assert s.kind == expected_kind.get(code, "refused") and s.reason, code
         assert "Новиков" not in s.reason and "7-Б" not in s.reason, code
     assert set(import_ops.REASON_TEXT) == set(SKIP_CODES)
