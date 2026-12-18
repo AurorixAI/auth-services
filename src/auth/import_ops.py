@@ -612,6 +612,10 @@ def _where(names: List[str]) -> str:
     return ("группе " if len(names) == 1 else "группах ") + qt.quoted_groups(names)
 
 
+# REL-3 п.3 (the ``ISSUED_*`` codes and the watch of ``_add_to_group`` are KEPT, on purpose): an opening is written only to a student the file itself made (``item["existing"] is None``: the new one, or the one the first row of the same
+# person made a moment ago) - an import writes no refund and no transfer, so in the normal run such a student holds nothing handed out and the watch is not built (``test_i...`` of ``test_import_matches_pg``: no watch at all).  What cannot be
+# PROVED away is a person of the centre who pays out / moves the money of that student BETWEEN two rows of one file (each row commits alone) - the row is then judged by the same check as the adding by hand, and its refusal is
+# the refusal of THIS row.  Cutting the branch would let an import move a debt over money already handed out unseen; the cost of keeping it is one statement per row with an opening.
 ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER", "ISSUED_NEEDS_MONEY_RIGHT", "ISSUED_DEBTS_REQUIRED", "ISSUED_DEBTS_CHANGED")
 
 
