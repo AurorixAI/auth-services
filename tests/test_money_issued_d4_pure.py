@@ -67,3 +67,13 @@ def test_item8_a_held_period_a_cancel_of_the_centre_inside_it_and_a_forgiveness_
     - forgiveness 267 000: it lay on the period of 13.11 up to 267 000; the edit makes the place 178 000, the 89 000 above it are cut off: alive 178 000, ``owed`` = 178 000 - 178 000 = 0."""
     assert [bl.run_ledger(_held_world(f)).owed for f in (0, 100_000, 267_000)] == [178_000, 78_000, 0]
     assert bl.run_ledger(_held_world(0, cancel=False)).owed == 267_000          # without the cancel the place is the whole 267 000
+
+
+# ----------------------------------------------------------------------------------------------------------------- item 10
+def test_item10_the_lines_undone_are_written_by_one_function():
+    """Д-4 п.10: the three loops that wrote «снято» (``retire``, the dormant part, the part after the action) go through ONE function: ``_undone_line`` is called from ``_retire_parts`` only."""
+    import inspect
+
+    source = inspect.getsource(issued_check)
+    assert source.count("_undone_line(") == 2, "the definition and the one call in ``_retire_parts``"
+    assert source.count("_retire_parts(") == 4, "the definition and the three roads"

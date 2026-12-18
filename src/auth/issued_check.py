@@ -157,6 +157,16 @@ def _undone_line(db: Session, org_id: Any, actor_id: Any, *, what: str, line: ri
         "studentId": student_id, "groupId": line.group_id or group_id, "source": source or {}}))
 
 
+def _retire_parts(db: Session, org_id: Any, actor_id: Any, *, what: str, mid: str, world: ri.MoneyWorld, parts: Iterable[Tuple[ri.ConfirmedLine, int]], source: Optional[Dict[str, Any]]) -> int:
+    """Д-4 п.10: THE ONE loop that writes the lines «снято» of a participation: for every live part of a record (``parts``: the part and the sum of it that ACTS) the sum above what acts is taken back.  The number of lines written."""
+    written = 0
+    for line, part in parts:
+        if line.debt - part > 0:
+            _undone_line(db, org_id, actor_id, what=what, line=line, mid=mid, student_id=world.student_id, group_id=world.group_id, gone=line.debt - part, before=line.debt, after=part, source=source)
+            written += 1
+    return written
+
+
 def retire(db: Session, org_id: Any, memberships: Iterable[Any] = (), *, actor_id: Any, what: str, source: Optional[Dict[str, Any]] = None, groups: Iterable[Any] = ()) -> int:
     """MONEY-ISSUED Д-2а 2.4 (П5): the retirement of the records that do not ACT any more, for an action that never asks (a cancelled lesson, a leaving, a transfer, an archive of a student, a cancelled refund, a confirmed cancellation).
     Called INSIDE the transaction of the service, before its ``commit``, with NO locks of its own.  ONE read of the journal first: no live record of the students' participations - no account is run.  Returns the number of lines written."""
@@ -165,13 +175,8 @@ def retire(db: Session, org_id: Any, memberships: Iterable[Any] = (), *, actor_i
     if not lines:
         return 0
     db.flush()
-    written = 0
-    for mid, world in ri.worlds_of(db, org_id, [UUID(m) for m in lines], transfers=False).items():
-        for line, part in ri.standing(db, lines[mid], world.inp, world.debt, world.ledger, acting=True):
-            if line.debt - part > 0:
-                _undone_line(db, org_id, actor_id, what=what, line=line, mid=mid, student_id=world.student_id, group_id=world.group_id, gone=line.debt - part, before=line.debt, after=part, source=source)
-                written += 1
-    return written
+    return sum(_retire_parts(db, org_id, actor_id, what=what, mid=mid, world=world, parts=ri.standing(db, lines[mid], world.inp, world.debt, world.ledger, acting=True), source=source)
+               for mid, world in ri.worlds_of(db, org_id, [UUID(m) for m in lines], transfers=False).items())
 
 
 class IssuedWatch:
@@ -382,10 +387,7 @@ class IssuedWatch:
     def _retire_dormant(self) -> None:
         """Step 1 of ``settle``: the part of an old record that did NOT act before the action is taken back BEFORE the new lines are written: the new line then takes its day (``_again``) and there is ONE live record."""
         for mid, parts in self._acting_before.items():
-            world = self.was[mid]
-            for line, part in parts:
-                if line.debt - part > 0:
-                    _undone_line(self.db, self.org_id, self.actor_id, what=self.what, line=line, mid=mid, student_id=world.student_id, group_id=world.group_id, gone=line.debt - part, before=line.debt, after=part, source=self.source)
+            _retire_parts(self.db, self.org_id, self.actor_id, what=self.what, mid=mid, world=self.was[mid], parts=parts, source=self.source)
 
     def _retire_after(self) -> None:
         """Step 3 of ``settle``: what of the live records (the old ones and the lines just written) does not ACT in the world AFTER the action is taken back (the correction was cancelled, the money came): ``gone`` = the live sum less
@@ -395,11 +397,8 @@ class IssuedWatch:
         self.db.flush()
         lines = ri.confirmed_lines(self.db, self.org_id, memberships=list(self.now))
         for mid, world in self.now.items():
-            if mid not in lines:
-                continue
-            for line, part in ri.standing(self.db, lines[mid], world.inp, world.debt, world.ledger, acting=True):
-                if line.debt - part > 0:
-                    _undone_line(self.db, self.org_id, self.actor_id, what=self.what, line=line, mid=mid, student_id=world.student_id, group_id=world.group_id, gone=line.debt - part, before=line.debt, after=part, source=self.source)
+            if mid in lines:
+                _retire_parts(self.db, self.org_id, self.actor_id, what=self.what, mid=mid, world=world, parts=ri.standing(self.db, lines[mid], world.inp, world.debt, world.ledger, acting=True), source=self.source)
 
 
 def run(db: Session, watch: IssuedWatch, action: Callable[[bool], Any], *, dry_run: bool) -> Tuple[Any, Optional[Dict[str, Any]]]:
