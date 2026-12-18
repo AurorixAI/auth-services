@@ -58,3 +58,16 @@ def test_the_clause_of_the_money_that_was_handed_out():
     assert ri.outflow_clause([one, two]) == "деньги уже возвращены (возвраты 12.11, 14.11)"
     assert ri.outflow_clause([move]) == "деньги уже переведены (перевод 15.11)"
     assert ri.outflow_clause([one, move]) == "деньги уже возвращены или переведены (возврат 12.11, перевод 15.11)"
+
+
+def test_refund_backdated_words_2_11():
+    """Д-2б 2.11: the three words of a refund dated back that the judge of its day holds."""
+    from datetime import date
+
+    from src.auth import payments_texts as tx
+
+    nb = "\u00a0"
+    day = date(2026, 11, 20)
+    assert tx.refund_backdated_refusal(day, 0, date(2026, 11, 24)) == "На 20.11 вернуть было нечего: оплата внесена 24.11. Оформите возврат сегодняшним днём"
+    assert tx.refund_backdated_refusal(day, 0, None) == "На 20.11 вернуть было нечего"
+    assert tx.refund_backdated_refusal(day, 100_000, date(2026, 11, 24)) == f"На 20.11 вернуть можно было не больше 100{nb}000{nb}сум"

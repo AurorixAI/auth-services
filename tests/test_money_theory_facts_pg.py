@@ -106,10 +106,13 @@ def test_m1_fact_3b532d9_cancel_ahead_refund_same_day_judge_sees_excess_89_000_t
 
 
 # ----------------------------------------------------------------------------------------------------------------- М2
-def test_m2_fact_3b532d9_refund_dated_back_the_product_allows_266_000_judge_sees_excess_266_000_theory_266_000(world, fixed_today):
-    """М2 (Г, BACKDATED).  444 000 paid 12.11, 800 000 paid 24.11 (the family pays the next month early); 25.11 the owner enters a refund DATED 20.11.  The product (``refund_limit``: the stay is cut on 20.11 = 2 lessons 16, 18
-    = 178 000) allows 444 000 - 178 000 = 266 000; the judge of 20.11 keeps the stay open (5 lessons 444 000, the money of 24.11 is not there yet): its limit 0 -> excess 266 000 (the theory: 266 000).  Then the cancellation
-    of the payment 800 000: a block or a silence, the debt."""
+def test_m2_refund_dated_back_the_judge_allows_nothing_the_words_name_the_later_payment_Д_2б(world, fixed_today):
+    """М2 (Г, BACKDATED), rewritten in Д-1 / Д-2б 2.11 (the fact of 3b532d9: the product allowed 266 000 on 20.11, the judge saw excess 266 000, the cancel of the payment 800 000 made a debt 266 000 without a window).
+    444 000 paid 12.11, 800 000 paid 24.11 (the family pays the next month early); today 25.11.
+    By hand: the judge of 20.11 sees the payments up to 20.11 only: 444 000; the stay is open, November (5 of 9 lessons) is charged whole from 12.11 = 444 000: free 444 000 - 444 000 = 0.  Today: 1 244 000 - 444 000 = 800 000.
+    A refund DATED 20.11 may take min(800 000; 0) = 0: 422 REFUND_EXCEEDS_ADVANCE, refundable 0, the words «На 20.11 вернуть было нечего: оплата внесена 24.11. Оформите возврат сегодняшним днём» (2.11); nothing is written.
+    Dated TODAY the same refund takes 800 000: the judge of 25.11 sees 1 244 000 - 444 000 = 800 000 -> excess 0 (С1).  The cancel of the payment 800 000 then would leave 444 000 of money against 800 000 returned: the HARD refusal
+    of the rule (П4, «возвращено больше, чем внесено») - no debt on top of money handed out is made behind a window."""
     g = centre(world, fixed_today)
     s = enrol(world, fixed_today, g)
     m = membership(world, s, g)
@@ -117,21 +120,21 @@ def test_m2_fact_3b532d9_refund_dated_back_the_product_allows_266_000_judge_sees
     fixed_today(D(2026, 11, 24))
     pay(world, m, 800_000, D(2026, 11, 24))
     fixed_today(D(2026, 11, 25))
-    allowed = allowed_on(world, m, D(2026, 11, 20))
     before = snap(world, m, D(2026, 11, 25))
-    r = refund_on(world, m, allowed, D(2026, 11, 20))          # no ``expected_refundable``: the window of a dated refund compares it with TODAY's number (800 000), not with the dated one (measured: 409 «сумма изменилась»)
-    assert r.status_code == 201, r.text
+    r = refund_on(world, m, 10_000_000, D(2026, 11, 20), dry=True)
+    detail = r.json()["detail"]
+    assert (r.status_code, detail["code"], detail["refundable"], detail["message"]) == (422, "REFUND_EXCEEDS_ADVANCE", 0, "На 20.11 вернуть было нечего: оплата внесена 24.11. Оформите возврат сегодняшним днём")
+    r1 = refund_on(world, m, 1_000, D(2026, 11, 20))
+    assert r1.status_code == 422 and r1.json()["detail"]["message"] == detail["message"] and lines_of(world) == [] and snap(world, m, D(2026, 11, 25))["refunded"] == 0          # nothing was written
+    today_refund = refund_on(world, m, 800_000, D(2026, 11, 25))
+    assert today_refund.status_code == 201, today_refund.text
     after = snap(world, m, D(2026, 11, 25))
     pid = payment_id(world, m, 800_000)
-    probe = answer(void_payment(world, pid, dry=True))
-    write = answer(void_payment(world, pid))
-    done = None
-    if write["status"] == 409 and write["block"]:
-        done = answer(void_payment(world, pid, confirm=[{"membershipId": str(m.id), "debt": write["block"]["total"]}]))
-    assert (allowed, r.status_code, before["refundable"], after["over"], after["over_watch"]) == (266_000, 201, 800_000, 266_000, 266_000)          # the theory: 266 000 - the same
-    assert probe["block"] is None and write == {"status": 200, "code": None, "block": None} and done is None and lines_of(world) == []          # the cancellation of the payment 800 000: SILENT
-    assert snap(world, m, D(2026, 11, 25))["debt"] == 266_000          # the debt 266 000 without a block and without a line
-    rec("M2", allowed=allowed, refund_status=r.status_code, before=before, after=after, void_probe=probe, void_write=write, void_confirmed=done, journal=lines_of(world), after_void=snap(world, m, D(2026, 11, 25)))
+    probe = void_payment(world, pid, dry=True)
+    write = void_payment(world, pid)
+    assert (before["refundable"], after["over"], after["over_watch"], after["refunded"]) == (800_000, 0, 0, 800_000)
+    assert write.status_code >= 400 and probe.status_code >= 400 and snap(world, m, D(2026, 11, 25))["paid"] == 1_244_000 and lines_of(world) == [], (write.status_code, write.text[:200])
+    rec("M2", refused=detail, before=before, after_today_refund=after, void_probe=probe.status_code, void_write=answer(write), void_text=write.text[:200])
 
 
 # ----------------------------------------------------------------------------------------------------------------- М3

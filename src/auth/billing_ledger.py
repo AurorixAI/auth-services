@@ -2370,6 +2370,8 @@ class RefundLimit:
     """The most that can leave the account on a day, and the later outflow that narrows it (``None``: nothing later does)."""
     amount: int
     blocked_by: Optional[Outflow] = None
+    by_judge: bool = False                       # Д-2б 2.11: a DATED refund is held by the judge of its day (the free money today would allow more)
+    later_payment: Optional[date] = None         # Д-2б 2.11: the first payment entered for a day AFTER the refund's day (the money the judge could not see)
 
 
 def refund_limit(inp: LedgerInput, effective_on: date) -> RefundLimit:
@@ -2378,7 +2380,9 @@ def refund_limit(inp: LedgerInput, effective_on: date) -> RefundLimit:
     made when the account held more: this refund comes before it and must leave it its money).  ``refundable_at`` / ``sliced_input`` stay for a leaving and a transfer."""
     ordered = sorted(inp.outflows, key=_credit_key)
     earlier = [o for o in ordered if o.on <= effective_on]
-    limit = min(run_ledger(inp).refundable, run_ledger(stood_input(inp, effective_on, earlier, PROBE_MOMENT)).refundable)
+    today_free = run_ledger(inp).refundable
+    judge = run_ledger(stood_input(inp, effective_on, earlier, PROBE_MOMENT)).refundable
+    limit = min(today_free, judge)
     blocked_by: Optional[Outflow] = None
     for i, outflow in enumerate(ordered):
         if outflow.on <= effective_on:
@@ -2386,7 +2390,9 @@ def refund_limit(inp: LedgerInput, effective_on: date) -> RefundLimit:
         room = max(0, run_ledger(stood_input(inp, outflow.on, ordered[:i], outflow.created_at)).refundable - outflow.amount)
         if room < limit:
             limit, blocked_by = room, outflow
-    return RefundLimit(limit, blocked_by)
+    by_judge = blocked_by is None and judge < today_free and effective_on < inp.today
+    later = min((c.on for c in inp.credits if c.kind == PAYMENT and c.on > effective_on), default=None) if by_judge else None
+    return RefundLimit(limit, blocked_by, by_judge, later)
 
 
 @dataclass(frozen=True)

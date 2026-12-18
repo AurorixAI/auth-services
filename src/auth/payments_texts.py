@@ -112,6 +112,15 @@ def recalc_note(amount: int) -> str:
 
 
 NOTHING_TO_REFUND = "Возвращать нечего: оплаченных денег сверх начисленного нет"      # PAY-TAILS Р6: an advance is money only; the refusal says what is true
+def refund_backdated_refusal(day: date, allowed: int, later_payment: Optional[date]) -> str:
+    """MONEY-ISSUED Д-2б 2.11: a refund DATED back is refused by the judge of its day - the words name the day and the reason (a payment entered later: «оформите возврат сегодняшним днём»)."""
+    if allowed > 0:
+        return f"На {ddmm(day)} вернуть можно было не больше {money(allowed)}"
+    if later_payment is not None:
+        return f"На {ddmm(day)} вернуть было нечего: оплата внесена {ddmm(later_payment)}. Оформите возврат сегодняшним днём"
+    return f"На {ddmm(day)} вернуть было нечего"
+
+
 NOT_FISCAL = "Не является фискальным чеком"            # Money-1 V5/V6: the receipt of the centre is an internal paper, not a cheque of the tax service (owner 04.11)
 REFUND_SIGNATURE = "Получил(а): ____________________  Подпись"
 
