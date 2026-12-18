@@ -115,3 +115,33 @@ def test_item9_finishing_a_lesson_of_a_group_of_30_nobody_refunded_takes_no_lock
         event.remove(engine, "before_cursor_execute", listener)
     locks = sum(1 for q in seen if " FOR UPDATE" in q.upper() or " FOR NO KEY UPDATE" in q.upper() or " FOR KEY SHARE" in q.upper())
     assert (len(seen), locks) == (FINISH_STATEMENTS, FINISH_LOCKS)
+
+
+# ----------------------------------------------------------------------------------------------------------------- item 12 (Т4): a transfer is «not money handed out» only when it comes from the participation the request restores
+def test_item12_a_transfer_of_another_participation_into_the_group_the_request_leaves_is_money_handed_out(world, now_4_nov):
+    """s0 is in the group A and, besides, in the group «Третья» (an ordinary adding: the other groups of a student stay as they are).  He is moved «Третья» -> «Вторая» (a transfer of the money of «Третья»), and the same day he is
+    removed from A.  The bulk «back to A from «Вторая»» (a transfer: the request moves him OUT of «Вторая») cancels the leaving from A: the transfer that stands over it is the one «Третья» -> «Вторая» - NOT a transfer FROM A, so
+    it is not the one this request takes back (as ``leave_undo._blocker``: the link of the restored participation only).  The row is SKIPPED ``LEAVE_UNDO_SINGLE_ONLY`` (the window of the single road asks what changes); nothing moves."""
+    from src.models.auth import StudentGroup
+    from tests.pg_world import make_group
+    from tests.test_payroll_pg import pay_calendar
+
+    s0 = world.students[0]
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30))
+    third = make_group(world.db, world.org, world.teacher2, "Третья")
+    second = make_group(world.db, world.org, world.teacher2, "Вторая")
+    world.db.commit()
+    c = make_client(world, user=world.owner)
+    added = c.post(f"/api/v1/auth/org/groups/{third.id}/students/{s0.id}", params={"mode": "add"}, json={})
+    assert added.status_code == 200, added.text
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30), group=third)
+    moved = c.post(f"/api/v1/auth/org/groups/{second.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(third.id)})
+    assert moved.status_code == 200, moved.text
+    gone = c.post(f"/api/v1/auth/org/groups/{world.group.id}/students/{s0.id}/leave", json={})
+    assert gone.status_code == 200, gone.text
+    bulk = c.post(f"/api/v1/auth/org/groups/{world.group.id}/students/bulk", params={"mode": "transfer", "dry_run": True}, json={"student_ids": [str(s0.id)], "from_group_id": str(second.id)})
+    assert bulk.status_code == 200, bulk.text
+    body = bulk.json()
+    assert body["added"] == 0 and [x["code"] for x in body["skipped_details"]] == ["LEAVE_UNDO_SINGLE_ONLY"], body
+    world.db.expire_all()
+    assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=second.id, is_active=True).count() == 1          # nothing was moved
