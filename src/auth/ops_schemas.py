@@ -767,7 +767,7 @@ class ReviewRow(BaseModel):
     chosen_by: Optional[Literal["default", "answer"]] = None
     second: Optional[ReviewSecond] = None
     required: bool = False
-    situation: str
+    situation: Literal["already_here", "similar", "similar_spelling", "similar_row", "second_group"]      # the CLOSED list of the situations (``import_review_view.situations``)
     situation_title: str
     summary: str = ""
     result: str = ""

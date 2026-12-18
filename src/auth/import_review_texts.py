@@ -92,7 +92,7 @@ NOTE_ALREADY = "Имя совпало, а телефон в файле или в
 
 # the hints of the option «Это он» of a row that the server cannot settle without the person (36.3)
 HINT_PHONES = "Телефоны разные. Если это он — исправьте телефон в карточке или в файле, и вопрос больше не появится."
-HINT_ROWS = "В файле несколько строк с этим именем в одной группе. Если это один человек — удалите лишнюю строку из файла"
+HINT_ROWS = "В файле несколько строк с похожими именами в одной группе. Если это один человек — удалите лишнюю строку из файла"
 HINT_SPELLING = "Исправьте написание в карточке — и вопрос больше не появится"
 
 # 48.10: the folded line of an optional row without an answer (its group cannot take it now): «<name> · строка N — <this>»

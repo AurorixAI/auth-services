@@ -241,8 +241,8 @@ def test_s5_the_same_rows_button_one_group_none_two_groups_taken(w):
 
 def test_s5_the_same_rows_button_a_third_row_alike_to_one_of_them_stops_it(w):
     pv = preview(w, book([], [["Исламов", "Шахрух", 9, None, "7-Б"], ["Islomov", "Shohruh", 9, None, "8-В"], ["Islomov", "Shohruh", 9, None, "9-А"]]))
-    assert action(pv, "similar_row", "Это одни и те же") is None or "3" not in action(pv, "similar_row", "Это одни и те же")["answers"]
-    assert len(row_keys(pv)) >= 1
+    assert action(pv, "similar_row", "Это одни и те же") is None      # one exact outcome: the third row is alike to one of the two, so the button is gone
+    assert [(e["row"], e["situation"], e["required"]) for e in pv["review"]] == [(3, "similar_row", True), (4, "similar_row", False)]
 
 
 # ------------------------------------------------------------------------------------------------------------------ SPEC 69.1 / 70.1 (4): the words of the two active groups with one name do not depend on the order of creation
@@ -265,7 +265,7 @@ def test_s61_the_same_phone_and_a_card_in_another_group_is_the_question_of_the_s
     data = book([], [[la_last, la_first, 9, "90 555 44 33", "7-Б"]])
     pv = preview(w, data)
     (e,) = pv["review"]
-    assert e["situation"] in ("second_group", "similar", "similar_spelling") and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0, e["situation"]
+    assert e["situation"] == "second_group" and e["view"] == "short" and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0, e["situation"]
     _pv, cm, _d = both_q(w, data, answer_with("student", second="add"))
     assert len(people(w, ru_last)) == 1 and len(people(w, la_last)) == 0 and cm["counts"]["students_new"] == 0 and live_groups(w, ru_last) == ["7-Б", "8-В"]
 
@@ -276,7 +276,7 @@ def test_s61_without_a_phone_it_is_a_question_not_a_silent_new_student(w, ru_las
     data = book([], [[la_last, la_first, 9, None, "7-Б"]])
     pv = preview(w, data)
     (e,) = pv["review"]
-    assert e["situation"] in ("similar", "similar_spelling") and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0
+    assert e["situation"] == "similar" and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0
     _pv, cm, _d = both_q(w, data, answer_with("student"))
     assert len(people(w, ru_last)) == 1 and cm["counts"]["students_new"] == 0 and live_groups(w, ru_last) == ["7-Б"]
 

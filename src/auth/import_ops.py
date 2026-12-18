@@ -12,7 +12,7 @@ role as a teacher, no audit, status "new").  This module plans and writes the sa
   a write without all the answers, with answers that are not the options of their rows, or with a list the centre no longer matches, writes nothing (``QUESTIONS_PENDING`` / ``QUESTIONS_INVALID`` / ``QUESTIONS_CHANGED``);
 * refusals by STATE skip the row with a code in ``skipped``: ``GROUP_FULL``, ``GROUP_ARCHIVED``, ``LESSON_IN_PROGRESS``, ``IN_OTHER_GROUP``, ``STUDENT_ARCHIVED``, ``DUPLICATE_IN_FILE``, ``SECOND_GROUP_DECLINED``
   (information: ``ALREADY_IN_GROUP``); a rule that says no is ``ROW_REFUSED``; every skipped row carries a ``kind`` and a short ``reason`` for the screen;
-* one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
+* one key of a phone (``phone_key``) and one key of a group name (``match_key``) and one key of a person's name (``name_keys.name_key_strict``) and ONE rule of likeness (``name_keys.similarity``) for every match; the lines of the group level (no price, seats differ, groups made bare) and the one line of the openings that are not read;
 * a row with a payment or a debt of the file goes through the check of the money handed out (``issued_check.IssuedWatch``), as the same adding by hand does;
 * one import per centre at a time (advisory lock): a parallel one gets 409 ``IMPORT_IN_PROGRESS``.
 """
