@@ -97,13 +97,18 @@ def grown_lines(was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorl
 
 
 def _split_today(lines: List[ri.IssuedLine], was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld]) -> List[ri.IssuedLine]:
-    """MONEY-ISSUED Д-2б 2.10: «сейчас» and «позже».  The growth of the debt of TODAY is ONE room per participation the debt falls on (not one per line): it is shared out among the lines of the participation in
-    the order they stand (the refunds first, the transfers second); a line's ``now`` is what it got, the rest of its sum comes ``later_from`` the day the earliest held period of that participation counts."""
-    today = {mid: max(0, after.debt - was[mid].debt) for mid, after in now.items() if mid in was}
+    """MONEY-ISSUED Д-2б 2.10 / Д-4 п.4: «сейчас» и «позже».  What of the lines of ONE participation comes later is bounded by the growth of what the account owes that is NOT a debt of today (``owed - debt``: a period a pause
+    holds back): ONE reserve per participation, not one per line.  The rest of the lines is «сейчас» (the debt of today).  Shared out in the order the lines stand: the first lines get the «сейчас» first, the last ones
+    carry the «позже» (the growth of the debt of today is not the room of a line - an unpaid October is not the November a pause holds); ``later_from`` is the day the earliest held period of that participation counts."""
+    later = {mid: max(0, (after.owed - after.debt) - (was[mid].owed - was[mid].debt)) for mid, after in now.items() if mid in was}
+    totals: Dict[str, int] = {}
+    for line in lines:
+        totals[line.debt_membership] = totals.get(line.debt_membership, 0) + line.debt
+    today = {mid: total - min(total, later.get(mid, 0)) for mid, total in totals.items()}          # the sum that is a debt of today, per participation
     out: List[ri.IssuedLine] = []
     for line in lines:
-        take = min(line.debt, today.get(line.debt_membership, 0))
-        today[line.debt_membership] = today.get(line.debt_membership, 0) - take
+        take = min(line.debt, today[line.debt_membership])
+        today[line.debt_membership] -= take
         after = now.get(line.debt_membership)
         out.append(replace(line, now=take, later_from=(after.held_on if after is not None else None) if line.debt > take else None))
     return out

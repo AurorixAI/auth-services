@@ -23,3 +23,24 @@ def test_item3_a_transfer_is_never_a_line_of_the_refund_pass_only_a_shrinking_tr
     was, now = {"m1": world([move], 0, 0)}, {"m1": world([move], 100_000, 100_000)}
     assert [x.over for x in bl.outflows_over_limit(now["m1"].inp)] == [100_000]          # the judge DOES name the transfer ...
     assert issued_check.grown_lines(was, now) == []          # ... the lines do not
+
+
+# ----------------------------------------------------------------------------------------------------------------- item 4
+def test_item4_the_cancel_of_244_with_an_unpaid_october_and_a_held_november_says_now_0_later_144():
+    """The example of the spec: a payment of 244 000 is cancelled; 100 000 of it was the UNPAID October (it is a debt of TODAY: ``debt`` 0 -> 100), 144 000 the November a pause holds back (``owed`` grows 244 in all); the
+    refund stands 144 000 over.  The growth of the debt of today (100) is NOT the room of this line: the October debt is not the November one.  The room of «позже» = the growth of (owed - debt) = 244 - 100 = 144:
+    later = min(144, 144) = 144, now = 144 - 144 = 0 -> «Сейчас — 0, с 21.11, … — 144 000 сум»."""
+    one = ri.IssuedLine("m1", "m1", "s1", bl.Outflow("r1", bl.REFUND, D(2026, 11, 12), at(D(2026, 11, 12), 10), 177_000), 144_000)
+    was, now = {"m1": world([], 0, 0)}, {"m1": world([], 244_000, 100_000, held_on=D(2026, 11, 21))}
+    (got,) = issued_check._split_today([one], was, now)
+    assert (got.debt, got.now, got.later_from) == (144_000, 0, D(2026, 11, 21))
+
+
+def test_item4_one_reserve_of_later_per_participation_is_shared_out_in_the_order_of_the_lines():
+    """Two refunds of 100 each; ``owed`` 0 -> 200, ``debt`` 0 -> 50: the room of «позже» = 200 - 50 = 150, the room of «сейчас» is the rest: of 200 in all 150 is later, 50 now; the first line (the oldest refund) gets the
+    «сейчас» first: line 1 = 50 now + 50 later, line 2 = 0 now + 100 later (150 in all)."""
+    a = ri.IssuedLine("m1", "m1", "s1", bl.Outflow("r1", bl.REFUND, D(2026, 11, 12), at(D(2026, 11, 12), 10), 100_000), 100_000)
+    b = ri.IssuedLine("m1", "m1", "s1", bl.Outflow("r2", bl.REFUND, D(2026, 11, 12), at(D(2026, 11, 12), 20), 100_000), 100_000)
+    was, now = {"m1": world([], 0, 0)}, {"m1": world([], 200_000, 50_000, held_on=D(2026, 11, 21))}
+    got = issued_check._split_today([a, b], was, now)
+    assert [(x.now, x.debt - x.now) for x in got] == [(50_000, 50_000), (0, 100_000)] and [x.later_from for x in got] == [D(2026, 11, 21)] * 2
