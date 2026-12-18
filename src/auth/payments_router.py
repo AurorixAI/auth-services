@@ -37,6 +37,7 @@ from .payments_schemas import (
     MAX_MONEY,
     GroupPriceChanged,
     GroupPriceList,
+    GroupPricesCancelOut,
     GroupPricesOut,
     GroupPriceUpdate,
     MembershipPaymentRow,
@@ -363,7 +364,7 @@ def set_group_price(
         raise _http(exc)
 
 
-@router.delete("/org/groups/{group_id}/prices/{row_id}", response_model=GroupPricesOut)
+@router.delete("/org/groups/{group_id}/prices/{row_id}", response_model=GroupPricesCancelOut)
 def cancel_group_price(
     group_id: UUID,
     row_id: UUID,

@@ -575,8 +575,6 @@ class GroupPricesOut(BaseModel):
     current: Optional[GroupPriceCurrent] = None
     history: List[GroupPriceRow] = Field(default_factory=list)
     cancelled: List[GroupPriceCancelled] = Field(default_factory=list)  # the last 20 scheduled prices taken back, newest first
-    issued: Optional[Dict[str, Any]] = None  # MONEY-ISSUED Д-2б 2.9: the block «Появится долг» of the cancel of a planned price over money handed out (null on GET and when nothing is handed out)
-    dry_run: bool = False  # the answer of the probe ``?dry_run=true`` of the cancel: nothing was deleted
 
 
 class GroupPriceCurrentLite(BaseModel):
@@ -733,6 +731,14 @@ class PriceOverrideChanged(MembershipPriceOut):
     # LOGIC-A: what this price of this membership touches - the same block as the group price: the counters, the stale sheets (the list for
     # the owner only) and ``money`` (the ledger "what if": debt / advance / «оплачено до» of this membership).  ``null`` on GET / cancel.
     impact: Optional["PriceImpact"] = None
+
+
+class GroupPricesCancelOut(GroupPricesOut):
+    """``DELETE /org/groups/{id}/prices/{row}``: the prices as ``GET /prices`` says them after the cancel, and the block of the money handed out the cancel leaves a debt over (MONEY-ISSUED Д-2б 2.9; null when nothing is handed out).
+    ``dry_run``: the answer of the probe ``?dry_run=true`` - nothing was deleted."""
+
+    issued: Optional[Dict[str, Any]] = None
+    dry_run: bool = False
 
 
 class ScheduledPriceCancel(BaseModel):
