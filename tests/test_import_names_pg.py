@@ -291,3 +291,11 @@ def test_s64_a_row_of_another_group_that_contradicts_the_student_is_not_the_same
     data = book([], [["Islomov", "Shohruh", 9, None, "7-Б"], ["Islomov", "Shohruh", 9, "90 555 44 33", "8-В"]])      # the same phone P1: one child in two groups, both rows are taken
     pv = preview(w, data)
     assert sorted(action(pv, "similar_spelling", "Это они")["answers"]) == ["2", "3"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ S-V6 73.5: «Похожий уже в группе» is for a SPELLING only; a guess is the plain «нет мест»
+def test_s65_a_group_that_is_full_and_a_student_in_it_alike_only_by_a_guess_is_the_plain_no_seats(w):
+    data = book([], [["Каримов", "Алишержон", 9, None, "9-А"]])      # 9-А is 3 of 3, Каримов Алишер is in it: the ending -жон on one side is a GUESS
+    pv = preview(w, data)
+    messages = {s["message"] for s in pv["skipped"]}
+    assert messages and "Похожий ученик уже в группе; новых группа сейчас не принимает" not in messages and any("нет мест" in m for m in messages), messages

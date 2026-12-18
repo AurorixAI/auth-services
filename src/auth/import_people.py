@@ -71,7 +71,7 @@ class Row:
     default: Optional[Student] = None      # 36.1: the student the matching gives the row (the person «already in the group»)
     ncompat: int = 0      # the number of the students the row may take as a DEFAULT in its pair (38.1: a default with ONE may be offered as «строка N»)
     over: bool = False      # the pair has more rows than students (the hint of 36.3 (2))
-    similar_in_group: bool = False      # a live student of the link who is alike to the row (any degree) and not contradicted by the phone is in the group of the row (the words of 38.6)
+    similar_in_group: bool = False      # a live student of the link who is alike to the row (a SPELLING, not a guess) and not contradicted by the phone is in the group of the row (the words of 38.6)
     inherits: Optional["Row"] = None      # 38.1 (в): the first row of the class whose default this row took
     link: int = -1
     hidden: bool = False
@@ -290,7 +290,7 @@ class Resolver:
         for st in self.rows:
             st.gate = self._gate(st, permanent=True)
             st.over = self._over(st)
-            st.similar_in_group = any(self.near(st, s) for s in self.inside(st))
+            st.similar_in_group = any(self.near(st, s) and st.direct.get(s.id) == SPELLING for s in self.inside(st))      # a guess (Азиз — Азизжон) is the plain «no seats»: most likely another child
         self._match()
         for st in self.rows:
             st.options = self._option_list(st)
