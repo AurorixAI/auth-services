@@ -153,3 +153,12 @@ def test_s10_after_the_write_the_file_checked_again_with_the_old_answer_new(w):
     assert [e["row_key"] for e in body["review"]] != [e["row_key"] for e in first["review"]]
     assert body["dropped_rows"] == [3]      # 62.1: the old key of row 3 is not its key now: the preview does not count the answer and says the row
     check("c3v_preview_s10_after_write.json", body, "s10", made)
+
+
+def test_s11_a_name_written_otherwise_asks_with_both_writings(w):
+    """S-V5 (theory §5): the situation ``similar_spelling``: the card says «Исламов Шахрух», the file «Islomov Shohruh» (no phone, the same class): the question has the two writings side by side and the button «Это они» takes the rows that
+    are alike by the writing (the third row is alike by a guess only: «o» may be «ў», so the button does not take it and says «Для 2 из 3»)."""
+    students = [("shah", stranger(w, "shah", "Исламов", "Шахрух", w.G2, None, class_level=7).id), ("dil", stranger(w, "dil", "Каримов", "Дилшод", w.G2, None, class_level=8).id),
+                ("anv", stranger(w, "anv", "Юлдашев", "Анвар", w.G2, None, class_level=9).id)]
+    data = book([], [["Islomov", "Shohruh", 7, None, "7-Б"], ["Karimov", "Dilshod Rustam o'g'li", 8, None, "7-Б"], ["Yoldoshev", "Anvar", 9, None, "7-Б"]])
+    check("c3v_preview_s11_similar_spelling.json", preview(w, data), "s11", students)

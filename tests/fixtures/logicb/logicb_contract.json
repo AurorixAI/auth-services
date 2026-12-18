@@ -5089,7 +5089,7 @@
             "type": "integer"
           },
           "key": {
-            "description": "CLOSED list: `similar` (a similar student of the centre), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)",
+            "description": "CLOSED list: `similar` (a similar student of the centre, the same strict key), `similar_spelling` (a similar student whose name is written otherwise), `similar_row` (a similar row of the file), `second_group` (the consent for a second group), `already_here` (rows with the default «already in the group»)",
             "title": "Key",
             "type": "string"
           },

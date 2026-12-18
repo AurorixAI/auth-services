@@ -74,7 +74,32 @@
   ],
   "situations": [
     {
-      "actions": [],
+      "actions": [
+        {
+          "answers": {
+            "6": {
+              "key": "00000000000000000006",
+              "second_group": null,
+              "who": "student:STUDENT_ID"
+            }
+          },
+          "label": "Это они",
+          "result_text": "Это ученик центра — новую карточку не создаём",
+          "scope_text": "Для всех 1:"
+        },
+        {
+          "answers": {
+            "6": {
+              "key": "00000000000000000006",
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "result_text": "Добавим 1 нового ученика",
+          "scope_text": "Для всех 1:"
+        }
+      ],
       "count": 1,
       "key": "similar",
       "note": "",

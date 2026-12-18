@@ -1,0 +1,185 @@
+{
+  "counts": {
+    "groups_existing": 0,
+    "groups_new": 0,
+    "openings": 0,
+    "students_enrolled": 0,
+    "students_existing": 0,
+    "students_failed": 0,
+    "students_new": 0,
+    "students_pending": 3,
+    "students_skipped": 0,
+    "students_total": 3,
+    "students_unchanged": 0,
+    "teachers_existing": 0,
+    "teachers_new": 0
+  },
+  "dropped_rows": [],
+  "groups_preview": [],
+  "import_running": false,
+  "issues": [],
+  "ok": true,
+  "plan_token": "97439d2f76775ec97fc793f3c4c28aa5f76d045de672b87c95cf8a21d8f534f0",
+  "review": [
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "телефон не указан · 7 класс",
+      "full_name": "Islomov Shohruh",
+      "group": "7-Б",
+      "note": "",
+      "options": [
+        {
+          "hint": "Исправьте написание в карточке — и вопрос больше не появится",
+          "key": "student:1edfc6fa-5bab-5759-9fcb-c293f624e7eb",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 2,
+      "row_key": "2a321304b5fc620a91a7",
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "Исламов Шахрух · 7‑Б · телефон не указан · 7 класс · добавлен 01.09.2026"
+        }
+      ],
+      "situation": "similar_spelling",
+      "situation_title": "Похожий ученик есть, имя написано иначе",
+      "summary": "",
+      "view": "compare"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "телефон не указан · 8 класс",
+      "full_name": "Karimov Dilshod Rustam o'g'li",
+      "group": "7-Б",
+      "note": "",
+      "options": [
+        {
+          "hint": "Исправьте написание в карточке — и вопрос больше не появится",
+          "key": "student:755dcd13-bf0d-52d2-afd7-6ffbe0188f23",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 3,
+      "row_key": "a36eb1f91890b5d7874b",
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "Каримов Дилшод · 7‑Б · телефон не указан · 8 класс · добавлен 01.09.2026"
+        }
+      ],
+      "situation": "similar_spelling",
+      "situation_title": "Похожий ученик есть, имя написано иначе",
+      "summary": "",
+      "view": "compare"
+    },
+    {
+      "chosen": null,
+      "chosen_by": null,
+      "file_line": "телефон не указан · 9 класс",
+      "full_name": "Yoldoshev Anvar",
+      "group": "7-Б",
+      "note": "",
+      "options": [
+        {
+          "hint": "Исправьте написание в карточке — и вопрос больше не появится",
+          "key": "student:ca53f69e-e8a5-5d5b-8f93-3e46f9f390f5",
+          "label": "Это он"
+        },
+        {
+          "hint": "",
+          "key": "new",
+          "label": "Новый ученик"
+        }
+      ],
+      "question": "Это он или новый ученик?",
+      "required": true,
+      "result": "Выберите, кто это",
+      "row": 4,
+      "row_key": "b9970a4b154c0b96a1b0",
+      "second": null,
+      "similar": [
+        {
+          "label": "В центре",
+          "text": "Юлдашев Анвар · 7‑Б · телефон не указан · 9 класс · добавлен 01.09.2026"
+        }
+      ],
+      "situation": "similar_spelling",
+      "situation_title": "Похожий ученик есть, имя написано иначе",
+      "summary": "",
+      "view": "compare"
+    }
+  ],
+  "situations": [
+    {
+      "actions": [
+        {
+          "answers": {
+            "2": {
+              "key": "2a321304b5fc620a91a7",
+              "second_group": null,
+              "who": "student:1edfc6fa-5bab-5759-9fcb-c293f624e7eb"
+            },
+            "3": {
+              "key": "a36eb1f91890b5d7874b",
+              "second_group": null,
+              "who": "student:755dcd13-bf0d-52d2-afd7-6ffbe0188f23"
+            }
+          },
+          "label": "Это они",
+          "result_text": "Это ученики центра (2) — новые карточки не создаём",
+          "scope_text": "Для 2 из 3:"
+        },
+        {
+          "answers": {
+            "2": {
+              "key": "2a321304b5fc620a91a7",
+              "second_group": null,
+              "who": "new"
+            },
+            "3": {
+              "key": "a36eb1f91890b5d7874b",
+              "second_group": null,
+              "who": "new"
+            },
+            "4": {
+              "key": "b9970a4b154c0b96a1b0",
+              "second_group": null,
+              "who": "new"
+            }
+          },
+          "label": "Новые ученики",
+          "result_text": "Добавим 3 новых учеников",
+          "scope_text": "Для всех 3:"
+        }
+      ],
+      "count": 3,
+      "key": "similar_spelling",
+      "note": "",
+      "title": "Похожий ученик есть, имя написано иначе"
+    }
+  ],
+  "skipped": [],
+  "students_preview": [],
+  "teachers_preview": []
+}

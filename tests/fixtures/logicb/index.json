@@ -24,6 +24,7 @@
   "c3v_commit_questions_invalid.json": "ImportCommitResponseB",
   "c3v_commit_questions_pending.json": "ImportCommitResponseB",
   "c3v_preview_s10_after_write.json": "ImportPreviewResponseB",
+  "c3v_preview_s11_similar_spelling.json": "ImportPreviewResponseB",
   "c3v_preview_s1_repeat.json": "ImportPreviewResponseB",
   "c3v_preview_s2_matches.json": "ImportPreviewResponseB",
   "c3v_preview_s3_group_a.json": "ImportPreviewResponseB",
