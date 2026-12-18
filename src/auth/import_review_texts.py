@@ -38,6 +38,7 @@ SKIP_TEXT = {
     "DUPLICATE_ACTIVE_GROUP_DASH": "В центре две группы с названиями, которые отличаются только видом тире: «{a}» и «{b}». Переименуйте одну и загрузите файл снова.",
     "LESSON_IN_PROGRESS": "В группе «{group}» идёт урок — загрузите файл после урока.",
     "ROW_LOCKED": "Группа или ученик заняты другой операцией. Загрузите файл ещё раз — уже добавленные строки пропустятся",
+    "LEAVE_UNDO_SINGLE_ONLY": "Ученика убрали сегодня, и {what} — добавьте ученика отдельно: там окно покажет, что изменится",      # the words of the single adding (``service.add_student_to_group``)
     "ROW_REFUSED": "{reason}",      # 15.2: the refusal of a rule of the enrolment, in its own words (a fault of the row is ROW_ERROR)
     "SECOND_GROUP_DECLINED": "Ученик уже ходит в «{other}» — вы решили не добавлять его в «{group}»",
 }

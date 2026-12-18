@@ -142,6 +142,31 @@ def student_holds(db: Session, org_id: Any, student_id: Any, *, undone_into: Seq
     return None
 
 
+def held_words(held: Tuple[str, Optional[str]]) -> str:
+    """The words of the money that stands over a cancel of a leaving (``student_holds``): ONE place for the single adding (``LEAVE_UNDO_SINGLE_ONLY``) and for the check of the import."""
+    return "ему уже возвращали деньги" if held[0] == "refund" else f"его деньги уже переводили в группу «{held[1]}»"
+
+
+def holds_of_students(db: Session, org_id: Any, student_ids: Sequence[Any]) -> Dict[Any, Tuple[str, Optional[str]]]:
+    """``student_holds`` of MANY students (no transfer is being taken back: ``undone_into`` empty) in THREE queries whatever their number - the check of an import reads it once per file, never per row.
+    A student with no money handed out is not in the answer."""
+    if not student_ids:
+        return {}
+    mine: Dict[Any, Any] = {}
+    for mid, sid in db.query(StudentGroup.id, StudentGroup.student_id).join(Group, Group.id == StudentGroup.group_id).filter(Group.org_id == org_id, StudentGroup.student_id.in_(list(student_ids))).all():
+        mine[mid] = sid
+    if not mine:
+        return {}
+    held: Dict[Any, Tuple[str, Optional[str]]] = {}
+    for (mid,) in db.query(StudentRefund.membership_id).filter(StudentRefund.membership_id.in_(list(mine)), StudentRefund.voided_at.is_(None)).all():
+        held[mine[mid]] = ("refund", None)
+    moved = (db.query(MembershipTransfer.from_membership_id, Group.name).join(StudentGroup, StudentGroup.id == MembershipTransfer.to_membership_id).join(Group, Group.id == StudentGroup.group_id)
+             .filter(MembershipTransfer.from_membership_id.in_(list(mine)), MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at.desc()).all())
+    for from_id, name in moved:
+        held.setdefault(mine[from_id], ("transfer", name))      # a refund comes first; of the transfers the LATEST (the order of ``student_holds``)
+    return held
+
+
 def student_participations(db: Session, org_id: Any, *, memberships: Sequence[Any] = (), groups: Sequence[Any] = ()) -> List[UUID]:
     """MONEY-ISSUED Д-2а 2.2 (П8): EVERY participation (a closed one too: a leaving may hold a refund) of the students of the given memberships / groups of this centre - ONE query.  The others are only read, never locked."""
     if not memberships and not groups:

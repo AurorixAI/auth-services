@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from . import import_review_texts as rt
+from . import issued_check
 from .import_centre import Centre
 from .import_review_texts import student_name
 from .import_review_view import ReviewView
@@ -458,12 +459,15 @@ class Resolver:
                 return {**self._skip(res, "SECOND_GROUP_DECLINED", other="», «".join(rt.gname(n) for n in others)), "consent": "skip", "others": others}
         elif self.planned[who]:
             self.multi.add(who)
+        kind, undone = self.c.return_kind(student, st.group)
+        held = self.c.holds_of(student) if kind == "today" and undone else None
+        if held is not None:      # REL-1 68.1: the check says what the write will say (the cancel of the leaving of today over money handed out goes the single road) - by the words of the money
+            return {**self._skip(res, "LEAVE_UNDO_SINGLE_ONLY", what=issued_check.held_words(held)), **({"others": others} if others else {})}
         item = self._enrol(st, res, mode="add" if (others or self.planned[who]) else "transfer", existing=student, person=None, base=self.c.live_ids(student))
         self.planned[who].append(st.gname)
         if item.get("opening") is not None:
             res["warns"].append(("Остаток", "В файле у него указаны оплата или долг — для уже существующего ученика они не запишутся. Внесите в его карточке", None))
             item["opening"] = None
-        kind, undone = self.c.return_kind(student, st.group)
         if kind is not None:
             res["warns"].append(("Группа", rt.RETURN_EARLIER if kind == "earlier" else (rt.RETURN_TODAY if undone else rt.RETURN_TODAY_KEPT), "RETURN_TO_GROUP"))
         return {**res, "code": "enrol", "consent": consent, "mode": item["mode"], **({"others": others} if others else {})}
@@ -491,7 +495,7 @@ class Resolver:
         for s in st.link_students:
             kind, undone = self.c.return_kind(s, st.group)
             cands.append([str(s.id), s.status == "archived", [str(i) for i in self.c.live_ids(s)], self.c.in_group(s, st.group), kind in ("today", "transferred_today"), undone,
-                          self.c.srd[s.id].digest, self.c.srd[s.id].strict, self.c.spk[s.id], s.class_level])      # 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
+                          self.c.srd[s.id].digest, self.c.srd[s.id].strict, self.c.spk[s.id], s.class_level, self.c.holds_of(s) if kind == "today" and undone else None])      # REL-2 п.2: the money that makes the cancel a skip is in the key and the token; 62.2 (а): the inputs of the compatibility of the student - a phone or a name changed at the card moves the default of the row
         return [st.row, st.rule, str(st.sure.id) if st.sure is not None else None, st.leader.row if st.leader is not None else None, st.hidden, [o["row"].row for o in st.options if "row" in o], cands,
                 str(st.default.id) if st.default is not None else None, str(st.group.id) if st.group is not None else st.gkey, st.ncompat, st.over,
                 [st.rd.digest, st.rd.strict, st.pk, st.gkey, st.item["class_level"]]]      # 62.2 (б): the cells of the row itself (the name, the phone and the group by their keys) - an answer is not carried to another person at the same number of the row

@@ -2808,7 +2808,7 @@ class AuthService:
                 pay_from = None
         held_money = issued_check.student_holds(self.db, org_id, student.id, undone_into=[m.id for m in closing], undone_from=existing.id) if will_undo and not single else None      # Д-2а 2.6 / Д-2б: a bulk request and an import measure nothing - the cancel of a leaving that brings the stay (and its debt) back over money handed out goes the SINGLE road, where the window asks; the transfer that THIS request takes back is not money handed out
         if held_money is not None:
-            what = "ему уже возвращали деньги" if held_money[0] == "refund" else f"его деньги уже переводили в группу «{held_money[1]}»"
+            what = issued_check.held_words(held_money)
             raise ops_rules.unprocessable("LEAVE_UNDO_SINGLE_ONLY", f"Ученика убрали сегодня, и {what} — добавьте ученика отдельно: там окно покажет, что изменится", what=what)
         if will_undo and batch_common:
             pay_from = price_override = override_amount = override_reason = None

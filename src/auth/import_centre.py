@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 
 class Centre:
     def __init__(self, db: Session, org_id: Any, live_of: Callable[[List[Any]], Dict[Any, List[Group]]], today: date) -> None:
-        self.db, self.live_of, self.today = db, live_of, today
+        self.db, self.live_of, self.today, self.org_id = db, live_of, today, org_id
+        self._holds: Optional[Dict[Any, Tuple[str, Optional[str]]]] = None
         self.students: List[Student] = db.query(Student).filter(Student.org_id == org_id).order_by(Student.created_at, Student.id).all()
         self.order = {s.id: i for i, s in enumerate(self.students)}
         self.srd = {s.id: readings(s.last_name, s.first_name) for s in self.students}      # the readings of the names (IMPORT_NAMES_THEORY §8): the ONE degree of likeness is ``name_keys.similarity``
@@ -139,6 +140,16 @@ class Centre:
 
     def others_of(self, student: Student, group: Optional[Group]) -> List[Group]:
         return sorted((g for g in self.live.get(student.id, []) if group is None or g.id != group.id), key=lambda g: g.name.casefold())
+
+    def holds_of(self, student: Student) -> Optional[Tuple[str, Optional[str]]]:
+        """The money handed out that stands over a cancel of the leaving of today (``issued_check.student_holds``): ``("refund", None)`` / ``("transfer", group)`` / ``None``.  Read ONCE for a file, for every student that left a
+        group of the file TODAY, in three queries (none at all when nobody did) - never per row."""
+        if self._holds is None:
+            from . import issued_check
+
+            ids = {sid for (sid, _gid), info in self.history.items() if leave_undo.left_today(info["left_at"], self.today)}
+            self._holds = issued_check.holds_of_students(self.db, self.org_id, sorted(ids, key=str))
+        return self._holds.get(student.id)
 
     def return_kind(self, student: Student, group: Optional[Group]) -> Tuple[Optional[str], bool]:
         """``(kind, undone)``: the student left the group before: ``today`` (the leave is cancelled by ``leave_undo.would_undo``), ``today_kept`` (it is not), ``transferred_today`` (moved OUT of this group today), ``earlier``;
