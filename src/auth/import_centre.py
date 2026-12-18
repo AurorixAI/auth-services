@@ -148,13 +148,11 @@ class Centre:
         info = self.history.get((student.id, group.id)) if group is not None else None
         if info is None:
             return None
-        if self._facts is None:
-            from . import issued_check
-
-            today = {sid for (sid, _gid), seen in self.history.items() if leave_undo.left_today(seen["left_at"], self.today)}
-            self._facts = issued_check.money_facts(self.db, self.org_id, sorted(today, key=str))
         from . import issued_check
 
+        if self._facts is None:
+            today = {sid for (sid, _gid), seen in self.history.items() if leave_undo.left_today(seen["left_at"], self.today)}
+            self._facts = issued_check.money_facts(self.db, self.org_id, sorted(today, key=str))
         return self._facts.holds(student.id, issued_check.not_counted(info["membership"].id, ()))      # a bare import has no ``closing``: its mode is «add» or a transfer from nowhere (``undone_into`` is empty, as in the write)
 
     def return_kind(self, student: Student, group: Optional[Group]) -> Tuple[Optional[str], bool]:
