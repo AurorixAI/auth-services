@@ -279,3 +279,15 @@ def test_s61_without_a_phone_it_is_a_question_not_a_silent_new_student(w, ru_las
     assert e["situation"] in ("similar", "similar_spelling") and e["required"] and e["chosen"] is None and pv["counts"]["students_new"] == 0
     _pv, cm, _d = both_q(w, data, answer_with("student"))
     assert len(people(w, ru_last)) == 1 and cm["counts"]["students_new"] == 0 and live_groups(w, ru_last) == ["7-Б"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ S-V6 73.4: «one child in two groups» is judged against the student (or the row) the button puts them on
+def test_s64_a_row_of_another_group_that_contradicts_the_student_is_not_the_same_child_the_button_takes_neither(w):
+    stranger(w, "x", "Исламов", "Шахрух", w.G3, P1)
+    data = book([], [["Islomov", "Shohruh", 9, None, "7-Б"], ["Islomov", "Shohruh", 9, "90 555 44 34", "8-В"]])      # the second row has the phone P2: not the child of the card with P1
+    pv = preview(w, data)
+    answers = (action(pv, "similar_spelling", "Это они") or {"answers": {}})["answers"]
+    assert answers == {}, answers
+    data = book([], [["Islomov", "Shohruh", 9, None, "7-Б"], ["Islomov", "Shohruh", 9, "90 555 44 33", "8-В"]])      # the same phone P1: one child in two groups, both rows are taken
+    pv = preview(w, data)
+    assert sorted(action(pv, "similar_spelling", "Это они")["answers"]) == ["2", "3"]

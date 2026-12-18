@@ -169,12 +169,13 @@ class Resolver:
         return st.strict == sstrict or (st.pk is not None and st.pk == self.c.spk[s.id] and extra_words_only(st.strict, sstrict))
 
     # ------------------------------------------------------------------------------------------------------------------ the mass buttons (theory §5)
-    def one_child(self, st: Row, other: Row) -> bool:
-        """§5 (в): another row of the file that is alike to the same student (or row) and still does not make the button a doubt: the rows of rule 2 in ONE group are one row; the same strict key, the same class and
-        phones that do not contradict in ANOTHER group are one child in two groups of the file."""
+    def one_child(self, st: Row, other: Row, pk: Optional[str], level: Optional[int]) -> bool:
+        """§5 (в): another row of the file that is alike to the same student (or row: ``pk``, ``level`` are HIS phone and class) and still does not make the button a doubt: the rows of rule 2 in ONE group are one row; the same strict key, the same class
+        and phones that do not contradict each other AND the student (the class by one at most) in ANOTHER group are one child in two groups of the file."""
         if other in st.mates and other.gkey == st.gkey:
             return True
-        return other.gkey != st.gkey and other.strict == st.strict and other.item["class_level"] == st.item["class_level"] and agree(st.pk, other.pk, None, None)
+        return (other.gkey != st.gkey and other.strict == st.strict and other.item["class_level"] == st.item["class_level"] and agree(st.pk, other.pk, None, None)
+                and agree(other.pk, pk, other.item["class_level"], level))
 
     def bulk_student(self, st: Row) -> Optional[Student]:
         """«Это они»: the student the button may put the row on - ONLY when (а) the row is alike to him DIRECTLY and not by a guess, (б) neither the phones nor the classes (by more than one) contradict, (в) no other row of the
@@ -184,7 +185,7 @@ class Resolver:
         s = st.link_students[0]
         if s.status == "archived" or st.direct.get(s.id) != SPELLING or not agree(st.pk, self.c.spk[s.id], st.item["class_level"], s.class_level):
             return None
-        return None if any(not self.one_child(st, r) for r in self.c.rows_of[s.id] if r is not st) else s
+        return None if any(not self.one_child(st, r, self.c.spk[s.id], s.class_level) for r in self.c.rows_of[s.id] if r is not st) else s
 
     def bulk_row(self, st: Row) -> Optional[Row]:
         """«Это одни и те же»: the same conditions, where the «student» is the ONE row above, in ANOTHER group, with the same class; no other row of the file is alike to either of the two."""
@@ -197,7 +198,7 @@ class Resolver:
         if st.direct_rows.get(up.row) != SPELLING or up.gkey == st.gkey or not agree(st.pk, up.pk, None, None) or st.item["class_level"] != up.item["class_level"]:
             return None
         for mine, other in ((st, up), (up, st)):
-            if any(not self.one_child(mine, self.by_no[no]) for no in mine.direct_rows if no != other.row):
+            if any(not self.one_child(mine, self.by_no[no], other.pk, other.item["class_level"]) for no in mine.direct_rows if no != other.row):
                 return None
         return up
 
