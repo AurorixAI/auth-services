@@ -78,7 +78,7 @@ def test_the_day_off_itself_writes_the_mark_with_the_second_try(w, monkeypatch, 
     sync.mode = "down"                                                                    # the exam-service does not answer: the day off is not finished
     flaky = Flaky(monkeypatch, failures=1)
     made = give(w, "2026-10-28", reason="Хайит")
-    assert made["complete"] is False and made["dayOff"]["incomplete"] is True and made["notice"] is None          # the mark is written: no words of a way out are needed
+    assert made["complete"] is False and made["dayOff"]["incomplete"] is True and "обновите страницу" not in made["summary"]          # the mark is written: no words of a way out are needed
     assert (flaky.calls, flaky.pauses, _flag(w, made)) == (2, 1, True)
 
 
@@ -89,7 +89,7 @@ def test_the_day_off_itself_after_three_failures_answers_not_complete_and_writes
     made = give(w, "2026-10-28", reason="Хайит")                                          # 201, not 500
     assert made["complete"] is False                                                      # the answer says «not finished» as before
     assert made["dayOff"]["incomplete"] is True                                           # Д-3 VI-7 (А4): the mark did not reach the database, the answer says what the STEP says (before: false - a way out nowhere)
-    assert "обновите страницу" in made["notice"] and "«Продолжить»" in made["notice"]
+    assert "обновите страницу" in made["summary"] and "«Продолжить»" in made["summary"]          # the way out is in the sentence the screen shows
     assert (flaky.calls, flaky.pauses) == (3, 2)
     assert len([rec for rec in caplog.records if rec.levelno == logging.ERROR and "not written" in rec.getMessage()]) == 1
 
