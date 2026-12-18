@@ -671,7 +671,7 @@ class DaysOffService:
         from . import issued_check
 
         try:
-            issued_check.retire(self.db, org_id, groups=list(groups), actor_id=actor_id, what=f"выходной «{reason}»", source={"kind": "day_off", "dayOffId": str(day_off_id)})
+            issued_check.retire(self.db, org_id, groups=list(groups), actor_id=actor_id, what=f"выходной «{reason}»", source={"kind": "day_off", "dayOffId": str(day_off_id)}, lock=True)          # Д-4 п.11: under the locks of the groups - a write in flight is waited for
             self.db.commit()
         except Exception:
             self.db.rollback()

@@ -157,6 +157,14 @@ def _undone_line(db: Session, org_id: Any, actor_id: Any, *, what: str, line: ri
         "studentId": student_id, "groupId": line.group_id or group_id, "source": source or {}}))
 
 
+def lock_families(db: Session, groups: Sequence[Any]) -> None:
+    """THE order of the locks of a write that may leave a family with a debt: the groups in ascending id, then the memberships of each of them in ascending id (``recalc_issued.lock_memberships``): the order of the refund and
+    of ``IssuedWatch.start`` - two roads that take them never wait for each other in a circle."""
+    db.query(Group.id).filter(Group.id.in_(list(groups))).order_by(Group.id).with_for_update(key_share=True).all()
+    for group_id in groups:
+        ri.lock_memberships(db, group_id)
+
+
 def _retire_parts(db: Session, org_id: Any, actor_id: Any, *, what: str, mid: str, world: ri.MoneyWorld, parts: Iterable[Tuple[ri.ConfirmedLine, int]], source: Optional[Dict[str, Any]]) -> int:
     """Д-4 п.10: THE ONE loop that writes the lines «снято» of a participation: for every live part of a record (``parts``: the part and the sum of it that ACTS) the sum above what acts is taken back.  The number of lines written."""
     written = 0
@@ -167,13 +175,20 @@ def _retire_parts(db: Session, org_id: Any, actor_id: Any, *, what: str, mid: st
     return written
 
 
-def retire(db: Session, org_id: Any, memberships: Iterable[Any] = (), *, actor_id: Any, what: str, source: Optional[Dict[str, Any]] = None, groups: Iterable[Any] = ()) -> int:
+def retire(db: Session, org_id: Any, memberships: Iterable[Any] = (), *, actor_id: Any, what: str, source: Optional[Dict[str, Any]] = None, groups: Iterable[Any] = (), lock: bool = False) -> int:
     """MONEY-ISSUED Д-2а 2.4 (П5): the retirement of the records that do not ACT any more, for an action that never asks (a cancelled lesson, a leaving, a transfer, an archive of a student, a cancelled refund, a confirmed cancellation).
-    Called INSIDE the transaction of the service, before its ``commit``, with NO locks of its own.  ONE read of the journal first: no live record of the students' participations - no account is run.  Returns the number of lines written."""
+    Called INSIDE the transaction of the service, before its ``commit``, with NO locks of its own - except ``lock`` (Д-4 п.11: a day off retires AFTER its cycle in a transaction of its own, where nothing holds the groups): then, when
+    a live record exists, the locks of the participations of ``groups`` are taken (``lock_families``) and the journal is read AGAIN under them - a write in flight that holds its own lines of «снято» is waited for, never doubled.
+    ONE read of the journal first: no live record of the students' participations - no account is run (and no lock is taken).  Returns the number of lines written."""
     ids = student_participations(db, org_id, memberships=codes(memberships), groups=codes(groups))
     lines = ri.confirmed_lines(db, org_id, memberships=ids) if ids else {}
     if not lines:
         return 0
+    if lock:
+        lock_families(db, sorted(set(codes(groups)), key=str))
+        lines = ri.confirmed_lines(db, org_id, memberships=ids)
+        if not lines:
+            return 0
     db.flush()
     return sum(_retire_parts(db, org_id, actor_id, what=what, mid=mid, world=world, parts=ri.standing(db, lines[mid], world.inp, world.debt, world.ledger, acting=True), source=source)
                for mid, world in ri.worlds_of(db, org_id, [UUID(m) for m in lines], transfers=False).items())
@@ -212,9 +227,7 @@ class IssuedWatch:
         if lock and self.centre_first:
             self.db.query(Organization.id).filter(Organization.id == self.org_id).with_for_update().first()
         if ordered and lock:
-            self.db.query(Group.id).filter(Group.id.in_(ordered)).order_by(Group.id).with_for_update(key_share=True).all()
-            for group_id in ordered:
-                ri.lock_memberships(self.db, group_id)
+            lock_families(self.db, ordered)
         held = self._holders(ids)
         self.was = ri.worlds_of(self.db, self.org_id, held, transfers=True) if held else {}          # nobody holds money handed out: NO account is run
         self._lines = ri.confirmed_lines(self.db, self.org_id, memberships=list(self.was)) if self.was else {}          # the confirmed debts stand on money handed out: a scope with none of it has nothing to read
