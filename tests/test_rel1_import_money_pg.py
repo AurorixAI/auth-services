@@ -148,7 +148,7 @@ def test_the_order_of_the_checks_of_the_enrolment_the_price_of_the_same_group_th
 
 # ----------------------------------------------------------------------------------------------------------------- REL-2 п.10: ONE rule «is the money handed out» - the single road and the batch of the import ask the same function
 def test_the_single_road_and_the_batch_of_the_import_are_one_function_three_statements_each(world, request):
-    """Before: the single road (``student_holds``) took FOUR statements (the memberships of the student, the same with the centre, the refunds, the transfers), the batch of the import (``holds_of_students``) three - two copies of
+    """Before: the single road (``student_holds``) took FOUR statements (the memberships of the student, the same with the centre, the refunds, the transfers), the batch of the import (``holds_of_students``, removed in REL-4 п.6; now ``money_facts().holds``) three - two copies of
     the rule.  Now ONE function answers both: THREE statements whatever the number of students, and the single road is the same function for one student.  The answers are the same words."""
     from sqlalchemy import event
 
@@ -166,7 +166,8 @@ def test_the_single_road_and_the_batch_of_the_import_are_one_function_three_stat
         seen[:] = []
         plain = issued_check.student_holds(world.db, org_id, plain_id)
         after_single, seen[:] = len(seen), []
-        batch = issued_check.holds_of_students(world.db, org_id, [student_id, plain_id])
+        facts = issued_check.money_facts(world.db, org_id, [student_id, plain_id])          # the facts of the file, read once (REL-4 п.6: ``holds_of_students`` is gone - ``money_facts().holds`` is the one batch)
+        batch = {sid: held for sid in (student_id, plain_id) if (held := facts.holds(sid)) is not None}
         after_batch = len(seen)
     finally:
         event.remove(engine, "before_cursor_execute", listener)

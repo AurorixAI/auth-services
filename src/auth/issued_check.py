@@ -173,12 +173,6 @@ def money_facts(db: Session, org_id: Any, student_ids: Sequence[Any]) -> MoneyFa
     return MoneyFacts(mine, refunded, moved)
 
 
-def holds_of_students(db: Session, org_id: Any, student_ids: Sequence[Any], *, not_money: Optional[Callable[[Any, Any], bool]] = None) -> Dict[Any, Tuple[str, Optional[str]]]:
-    """The answer of ``MoneyFacts.holds`` for every student of the list that has money handed out (three statements); a student with none is not in the answer."""
-    facts = money_facts(db, org_id, student_ids)
-    return {sid: held for sid in dict.fromkeys(student_ids) if (held := facts.holds(sid, not_money)) is not None}
-
-
 def student_participations(db: Session, org_id: Any, *, memberships: Sequence[Any] = (), groups: Sequence[Any] = ()) -> List[UUID]:
     """MONEY-ISSUED Д-2а 2.2 (П8): EVERY participation (a closed one too: a leaving may hold a refund) of the students of the given memberships / groups of this centre - ONE query.  The others are only read, never locked."""
     if not memberships and not groups:
