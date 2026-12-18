@@ -138,8 +138,8 @@ class Stats:
         if not (self.waited or self.refused or self.dropped):
             return
         logger.warning(
-            "request fuse in the last %ds: waited for a place %d, refused with 503 %d, hung up while waiting %d, longest queue %d, in work now %d",
-            int(REPORT_SECONDS), self.waited, self.refused, self.dropped, self.max_queue, request_watch.in_work(),
+            "request fuse in the last %ds: waited for a place %d, refused with 503 %d, hung up while waiting %d, longest queue %d, in work now %d (in background after the answer %d)",
+            int(REPORT_SECONDS), self.waited, self.refused, self.dropped, self.max_queue, request_watch.in_work(), request_watch.in_background(),
         )
         self.waited = self.refused = self.dropped = self.max_queue = 0
 
@@ -202,12 +202,13 @@ async def _watch(receive: Receive, buffered: List[Message]) -> bool:
 
 
 def _ending_with_answer(send: Send, entry: "request_watch.Entry") -> Send:
-    """ALGO-72 А3: the count of a long request stops when the LAST part of the answer is sent, not after the background tasks (the person has the answer already). ``request_watch.end`` is
-    called again after the app returns and writes nothing the second time. The place of the fuse goes back after the tasks, as before."""
+    """ALGO-72 А3 / MONEY-ISSUED Д-3 (VI-4): the time of a long request stops when the LAST part of the answer is sent, not after the background tasks (the person has the answer already): ``request_watch.answer_sent``
+    writes the line of a slow answer and marks the entry «ответ отдан» - it STAYS in the registry, because the place of the fuse is held until the tasks are done (a hung task is seen by the watchdog and counted in
+    «in work»).  ``request_watch.end`` takes it out after the app returns, at the very moment the place goes back."""
     async def wrapped(message: Message) -> None:
         await send(message)
         if message.get("type") == "http.response.body" and not message.get("more_body", False):
-            request_watch.end(entry)
+            request_watch.answer_sent(entry)
     return wrapped
 
 

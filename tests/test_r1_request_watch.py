@@ -293,3 +293,68 @@ def test_a_new_stuck_request_with_the_reused_id_of_an_ended_one_is_not_held_back
     assert dog.scan() is False                                                     # inside the minute: no heavy evidence
     lines = [r.getMessage() for r in caplog.records if "request in work too long" in r.getMessage()]
     assert len(lines) == 1 and "request_id=req-new" in lines[0]                  # but the line of the new request is there
+
+
+# ---- MONEY-ISSUED Д-3 (VI-4): the entry of an answered request stays while a background task holds the place ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("limit", [2, 0], ids=["fuse on", "fuse off"])
+def test_vi4_the_answered_request_stays_in_the_registry_marked_while_its_background_task_works(clock, limit):
+    """After the answer the entry is not gone: the background task sees it in the registry, marked «ответ отдан» (``answered``), counted in «in work» and «in background»; after the task it is gone."""
+    from fastapi import BackgroundTasks
+
+    seen = []
+    app = FastAPI()
+
+    @app.post("/org/payments/{payment_id}/notify")
+    async def notify(payment_id: str, tasks: BackgroundTasks):
+        def later():
+            seen.append((request_watch.in_work(), request_watch.in_background(), [e.answered is not None for e in request_watch._ACTIVE.values()]))
+        tasks.add_task(later)
+        return {"ok": True}
+
+    app.add_middleware(overload.ConcurrencyFuse, settings=lambda: (limit, 3.0))
+    app.add_middleware(RequestIDMiddleware)
+    assert TestClient(app).post("/org/payments/p1/notify").status_code == 200
+    assert seen == [(1, 1, [True])] and request_watch.in_work() == 0 and request_watch.in_background() == 0
+
+
+def test_vi4_a_hung_background_task_is_an_error_of_its_own_counted_from_the_answer(clock, caplog):
+    """The request answered in 0.1 s (a quick one: no line), the task after it hangs: 19 s after the answer - silence, 21 s - an ERROR with the words «фоновая задача», the time of the answer and of the background, the count
+    of the places (1 in work, 1 in background); not the line «request in work too long»."""
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pid=1"])
+    entry = request_watch.begin({"method": "POST", "path": "/org/payments/9/notify", "state": {"request_id": "req-hung-bg"}}, 0.0)
+    clock.now += 0.1
+    request_watch.answer_sent(entry)
+    assert [r for r in caplog.records if r.name == WATCH] == []          # a quick answer: no slow line
+    clock.now += 19.0
+    assert dog.scan() is False
+    clock.now += 2.0                                                      # 21.0 s after the answer, 21.1 s after the start
+    assert dog.scan() is True
+    first = [r.getMessage() for r in caplog.records if r.name == WATCH and r.levelno == logging.ERROR][0]
+    assert "фоновая задача" in first and "request_id=req-hung-bg" in first and "answered_after=0.1s" in first and "in_background=21.0s" in first and "in work now 1 (in background 1)" in first, first
+    assert "request in work too long" not in first
+    request_watch.end(entry)
+    assert request_watch.in_work() == 0
+
+
+def test_vi4_a_slow_answer_is_one_line_at_the_answer_and_the_task_after_it_adds_nothing(clock, caplog):
+    """The time to the answer 6 s: one WARNING at the answer with in_work=6.0s; the background 30 s after it does not make a second line and not a longer time."""
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-ans6"}}, 0.0)
+    clock.now += 6.0
+    request_watch.answer_sent(entry)
+    clock.now += 30.0
+    request_watch.answer_sent(entry)
+    request_watch.end(entry)
+    lines = [r.getMessage() for r in caplog.records if r.name == WATCH and r.levelno == logging.WARNING]
+    assert len(lines) == 1 and "in_work=6.0s" in lines[0], lines
+
+
+def test_vi4_an_error_before_the_answer_is_still_one_line_at_the_end(clock, caplog):
+    caplog.set_level(logging.INFO)
+    entry = request_watch.begin({"method": "POST", "path": "/x", "state": {"request_id": "req-noans"}}, 0.0)
+    clock.now += 7.0
+    request_watch.end(entry)
+    assert len([r for r in caplog.records if r.name == WATCH and r.levelno == logging.WARNING]) == 1

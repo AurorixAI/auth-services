@@ -38,13 +38,14 @@ clock: Callable[[], float] = time.monotonic          # a test replaces it with i
 
 # ---------------------------------------------------------------------------------------------------------------------------- what is in work
 class Entry:
-    __slots__ = ("scope", "loop", "started", "waited")
+    __slots__ = ("scope", "loop", "started", "waited", "answered")
 
     def __init__(self, scope: Dict[str, Any], loop: Optional[asyncio.AbstractEventLoop], started: float, waited: float) -> None:
         self.scope = scope
         self.loop = loop
         self.started = started                         # the moment the request got its place (work starts here)
         self.waited = waited                           # seconds that it waited for the place of the fuse
+        self.answered: Optional[float] = None          # MONEY-ISSUED Д-3 (VI-4): the moment the LAST part of the answer was sent; the entry stays in the registry (the place of the fuse is held) until the background tasks are done
 
     @property
     def method(self) -> str:
@@ -83,12 +84,18 @@ def begin(scope: Dict[str, Any], waited: float, loop: Optional[asyncio.AbstractE
     return entry
 
 
-def end(entry: Entry) -> None:
-    """Take the request out of the registry; a request that was slow is one WARNING. Never raises: the journal must not break an answer."""
-    if _ACTIVE.pop(id(entry), None) is None:           # ALGO-72 А3: already ended (at the answer; the second call, after the background tasks, writes nothing)
+def answer_sent(entry: Entry) -> None:
+    """MONEY-ISSUED Д-3 (VI-4): the LAST part of the answer is sent - the person has it.  A request that was slow UNTIL the answer is one WARNING now (the time to the answer: the background tasks do not count into it); the entry
+    stays in the registry marked «ответ отдан» (``answered``): the place of the fuse is held until the tasks are done, so the count «in work» and the watchdog still see it.  Never raises; the second call writes nothing."""
+    if entry.answered is not None or id(entry) not in _ACTIVE:
         return
+    entry.answered = clock()
+    _slow_line(entry)
+
+
+def _slow_line(entry: Entry) -> None:
     try:
-        worked = clock() - entry.started
+        worked = (entry.answered if entry.answered is not None else clock()) - entry.started
         if entry.waited + worked > SLOW_SECONDS:
             logger.warning(
                 "slow request %s %s request_id=%s waited_for_place=%.1fs in_work=%.1fs",
@@ -98,9 +105,22 @@ def end(entry: Entry) -> None:
         pass
 
 
+def end(entry: Entry) -> None:
+    """Take the request out of the registry (after the background tasks, when the place of the fuse goes back); a request that was slow and was not answered before is one WARNING.  Never raises: the journal must not break an answer."""
+    if _ACTIVE.pop(id(entry), None) is None:           # already ended: the second call writes nothing
+        return
+    if entry.answered is None:                         # (the answer was not seen - an error before it: the time is the whole of it)
+        _slow_line(entry)
+
+
 def in_work() -> int:
-    """Requests in work right now (for the line of the fuse)."""
+    """Requests that hold a place right now, the ones in the background after the answer included (for the line of the fuse)."""
     return len(_ACTIVE)
+
+
+def in_background() -> int:
+    """Of them: the ones whose answer is given and whose background tasks are not done."""
+    return sum(1 for e in _ACTIVE.copy().values() if e.answered is not None)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- evidence
@@ -222,7 +242,7 @@ class Watchdog:
         now = clock()
         active = _ACTIVE.copy()
         self._reported &= {(k, e.started) for k, e in active.items()}   # a request that has ended is forgotten; the key has the start time: CPython reuses the id of a freed object (A-4)
-        stuck = sorted((e for e in active.values() if now - e.started > STUCK_SECONDS), key=lambda e: e.started)
+        stuck = sorted((e for e in active.values() if now - (e.started if e.answered is None else e.answered) > STUCK_SECONDS), key=lambda e: e.started)          # VI-4: after the answer the time counts from the answer
         if not stuck:
             return False
         heavy = self._last_dump is None or now - self._last_dump >= DUMP_EVERY_SECONDS
@@ -230,6 +250,12 @@ class Watchdog:
         shown = stuck[:MAX_REQUESTS_IN_RECORD] if heavy else [e for e in stuck if (id(e), e.started) not in self._reported][:MAX_REQUESTS_IN_RECORD]
         for entry in shown:
             self._reported.add((id(entry), entry.started))
+            if entry.answered is not None:          # VI-4: the answer is given, a background task holds the place of the fuse
+                logger.error(
+                    "background task after the answer holds a place too long (фоновая задача): %s %s request_id=%s answered_after=%.1fs in_background=%.1fs; in work now %d (in background %d), stuck %d",
+                    entry.method, entry.path, entry.request_id, entry.answered - entry.started, now - entry.answered, in_work(), in_background(), len(stuck),
+                )
+                continue
             logger.error(
                 "request in work too long: %s %s request_id=%s in_work=%.1fs waited_for_place=%.1fs; in work now %d, stuck %d",
                 entry.method, entry.path, entry.request_id, now - entry.started, entry.waited, in_work(), len(stuck),
