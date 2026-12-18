@@ -190,8 +190,8 @@ def test_s5_an_archived_namesake_the_button_does_not_take_the_row(w):
 
 
 def test_s5_a_guess_is_never_taken_by_the_button_one_by_one_only(w):
-    stranger(w, "x", "Каримов", "Азиз", None, None)
-    pv = preview(w, book([], [["Каримов", "Азизжон", 9, None, "7-Б"]]))
+    stranger(w, "x", "Сабиров", "Азиз", None, None)      # the ONLY card alike to the row: nothing but the degree («by a guess») keeps the button off the row
+    pv = preview(w, book([], [["Сабиров", "Азизжон", 9, None, "7-Б"]]))
     assert row_of(pv, 2)["situation"] == "similar_spelling" and action(pv, "similar_spelling", "Это они") is None
     assert action(pv, "similar_spelling", "Новые ученики") is not None
 
