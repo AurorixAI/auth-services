@@ -626,7 +626,11 @@ def _add_to_group(db: Session, svc, org_id: Any, creator_id: Any, actor_role: st
         return
     from . import issued_check
 
-    watch = issued_check.IssuedWatch(db, org_id, actor_id=creator_id, money_right=money_right, groups=[group_id], actor_role=actor_role,
+    if not issued_check.holds_of_students(db, org_id, [student_id]):          # REL-2 п.6: an opening is written to a NEW student (an existing one gets none): nothing of his is handed out, so there is nothing to measure - no lock of the group, no account of its students, and no «снято» of another student under the words of this row
+        add()
+        return
+    mine = [m for (m,) in db.query(StudentGroup.id).filter(StudentGroup.student_id == student_id).all()]          # (a student that holds money handed out): the watch reads HIS participations only
+    watch = issued_check.IssuedWatch(db, org_id, actor_id=creator_id, money_right=money_right, memberships=mine, lock_groups=[group_id], actor_role=actor_role,
                                      what="ученик добавлен с остатком на начало", source={"kind": "import", "groupId": str(group_id)})
     watch.around(add)()
 
