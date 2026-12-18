@@ -117,8 +117,9 @@ class Centre:
                 if seen is None or (m.left_at is not None and (seen["left_at"] is None or m.left_at > seen["left_at"])):
                     self.history[(m.student_id, m.group_id)] = {"membership": m, "left_at": m.left_at}
             if self.history:
-                self.moved_out = {mid for (mid,) in self.db.query(MembershipTransfer.from_membership_id).filter(
-                    MembershipTransfer.from_membership_id.in_([h["membership"].id for h in self.history.values()]), MembershipTransfer.voided_at.is_(None)).all()}
+                left = {h["membership"].id: h["left_at"] for h in self.history.values()}
+                self.moved_out = {mid for mid, at in self.db.query(MembershipTransfer.from_membership_id, MembershipTransfer.at).filter(
+                    MembershipTransfer.from_membership_id.in_(list(left)), MembershipTransfer.voided_at.is_(None)).all() if left[mid] is not None and at >= leave_undo.naive_utc(left[mid])}      # REL-4 п.1: a transfer counts when it ENDED the stay the student is out of (``at >= left_at``, the rule of ``leave_undo._blocker``), not any transfer of the participation's whole life
         bare = [sid for sid in ids if not self.live.get(sid)]
         if bare:
             best: Dict[Any, Any] = {}
