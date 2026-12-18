@@ -532,13 +532,12 @@ def commit(org_id: Any, creator_id: Any, data: bytes, db: Session, *, money: boo
         svc._billing_cache = {}      # 9.7 / 12.9: the first lesson of a group and the accounting start are read ONCE for the whole file, as in a bulk adding (``add_students_to_group``); taken off in ``finally``.
         # Accepted risk (as in the bulk adding): a lesson cancelled or a schedule changed WHILE this long import runs is not seen by it until it ends.
         try:
-            has_money_right = money or opening_closed      # the router splits «has the right» into these two flags (``_import_money_flags``): open now / closed for this role; together they ARE the right
-            return _write(db, svc, plan, org_id, creator_id, money_right=has_money_right)
+            return _write(db, svc, plan, org_id, creator_id)
         finally:
             svc._billing_cache = None
 
 
-def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any, *, money_right: bool) -> ImportCommitResponseB:
+def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> ImportCommitResponseB:
     """The groups of the plan, then the student rows one transaction each (under the lock of ``commit``)."""
     from .schemas import GroupCreateRequest
 
@@ -579,7 +578,7 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any, *, money
     state: Dict[str, Any] = {"created": {}, "added": defaultdict(set)}      # the student a file person became; the groups this write has put each student into
     for item in plan.students:
         try:
-            outcome = _enrol(db, svc, org_id, creator_id, actor_role, item, item["group_id"] or group_ids[item["key"]], state, money_right)
+            outcome = _enrol(db, svc, org_id, creator_id, actor_role, item, item["group_id"] or group_ids[item["key"]], state)
         except Exception as exc:  # noqa: BLE001 - one bad row must not end the file with a 500
             db.rollback()
             logger.exception("import: row %s failed", item.get("row"))
@@ -621,7 +620,7 @@ def _add_to_group(svc, org_id: Any, creator_id: Any, group_id: UUID, student_id:
     svc.add_student_to_group(str(org_id), str(group_id), str(student_id), mode=mode, actor_id=str(creator_id), opening_balance=opening, opening_source="import", money_right=False)
 
 
-def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item: Dict[str, Any], group_id: UUID, state: Dict[str, Any], money_right: bool) -> Tuple[Any, ...]:
+def _enrol(db: Session, svc, org_id: Any, creator_id: Any, actor_role: str, item: Dict[str, Any], group_id: UUID, state: Dict[str, Any]) -> Tuple[Any, ...]:
     """One student row in one transaction: ``("enrolled", created)`` or ``("skipped", code, message, group_name, ctx)`` (``ctx``: the numbers / names the short reason of the screen needs).
     The student of a row is the existing one, or the one this write already made for the same person of the file (the second group of a pair), or a new one."""
     from . import student_edit

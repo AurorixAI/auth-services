@@ -23,7 +23,7 @@ def test_d5_an_import_row_of_a_student_who_joined_another_group_meanwhile_is_ski
     student = w.students[0]
     item = {"existing": student, "group_name": other.name, "opening": None, "mode": "transfer", "base": [], "person": None, "row": 2, "first": "", "last": "", "class_level": 9, "phone": None, "comment": ""}
     monkeypatch.setattr(import_ops, "_live_groups_of", lambda db, org_id, ids: {})      # the check before the enrolment saw nothing: the student joins A between it and the enrolment
-    answer = import_ops._enrol(w.db, w.svc, w.org.id, w.owner.id, "owner", item, other.id, {"created": {}, "added": defaultdict(set)}, True)
+    answer = import_ops._enrol(w.db, w.svc, w.org.id, w.owner.id, "owner", item, other.id, {"created": {}, "added": defaultdict(set)})
     assert answer[:2] == ("skipped", "IN_OTHER_GROUP"), answer
     w.db.expire_all()
     assert [(m.group_id, m.is_active) for m in w.db.query(StudentGroup).filter_by(student_id=student.id)] == [(w.group.id, True)]      # before: he was TRANSFERRED to B with his paid days

@@ -33,7 +33,7 @@ def enrol_with(w, error):
     student = new_loose_student(w)
     item = {"existing": student, "group_name": w.group.name, "row": 2, "mode": "transfer", "base": [], "person": None}
     state = {"created": {}, "added": defaultdict(set)}
-    return import_ops._enrol(w.db, Refusing(error), w.org.id, w.admin.id, "admin", item, w.group.id, state, True)
+    return import_ops._enrol(w.db, Refusing(error), w.org.id, w.admin.id, "admin", item, w.group.id, state)
 
 
 def test_the_import_knows_a_full_group_by_its_type(world):
