@@ -91,6 +91,8 @@
  "tests/test_excuse_decision_mark_pg.py": 33.3,
  "tests/test_excuse_expected_status_pg.py": 10.1,
  "tests/test_excuse_queue_pg.py": 1.0,
+ "tests/test_first_month_original_pg.py": 3.0,
+ "tests/test_first_month_original_pure.py": 3.0,
  "tests/test_group_changes.py": 2.1,
  "tests/test_group_parts_once_pg.py": 8.3,
  "tests/test_group_price_engine.py": 0.0,
