@@ -85,16 +85,17 @@ def vreal(slots):
     return real
 
 
-def composition(f, real, moment, closed, shared=None, transfer=False):
-    kw = {"by_transfer": True} if transfer else {}
+def composition(f, real, moment, closed, shared=None, transfer=False, chain=None):
+    """``chain``: when the stay was closed by a transfer, the moment the LAST stay of the chain of transfers closed (``None`` = a stay of the chain is open)."""
+    kw = {"by_transfer": True, **({"chain_closed_at": chain} if chain is not None else {})} if transfer else {}
     return sc.composition_of(f, moment, closed, real, lambda it: occurrence_start(D.fromisoformat(it["occurrenceDate"]), it), occurrence_start, shared, "g", **kw)
 
 
-def run(slots, stay, today=J(31), credits=(), transfer=False, full=False, start=D(2027, 1, 1), price=800_000):
+def run(slots, stay, today=J(31), credits=(), transfer=False, full=False, start=D(2027, 1, 1), price=800_000, chain=None):
     f = vfacts(slots)
     real = vreal(slots)
     shared = {}
-    comp = lambda m, c: composition(f, real, m, c, shared, transfer)
+    comp = lambda m, c: composition(f, real, m, c, shared, transfer, chain)
     inp = make(today=today, stays=stay if isinstance(stay, list) else [stay], price_at=flat(price), regimes=[bl.Regime(anchor=ps.FIXED_DAY, billing_day=1)], start=start, credits=list(credits))
     days = lambda a, b: [D.fromisoformat(x["occurrenceDate"]) for x in real(a, b)]
     ledger = bl.run_ledger(replace(inp, pauses=(), composition=comp, regular_only_from=D(2026, 1, 1), lesson_days=days, regular_lesson_days=days))
@@ -193,8 +194,9 @@ E3 = [V("mon", 1, J(11), at(D(2026, 12, 20))), V("wed", 3, J(11), at(D(2026, 12,
 
 def test_t10_a_stop_written_and_moved_each_agreement_sees_the_stop_it_knew():
     """A Friday stopped 05.01 «from 22.01» and moved 08.01 «from 15.01»: a contract of 06.01 knew the first stop: Fri 1, 8, 15 -> the month 4 + 4 + 3 = 11; the student from 11.01: 6 (Mon 11, 18, 25, Wed 13, 20, 27) of 11 = 436 000.
-    A contract of 09.01 knew the second: the Friday has no lesson from 11.01, the month 4 + 4 + 0 = 8 and 6 of 8 = 600 000 (before: 436 000 / 480 000)."""
-    assert run(E3, bl.Stay(J(11), None, joined_at=at(J(6), 12))) == (436_000, 6, 11)
+    A contract of 09.01 knew the second: the Friday has no lesson from 11.01, the month 4 + 4 + 0 = 8 and 6 of 8 = 600 000 (before: 436 000 / 480 000).
+    Round three (14.2): before the first lesson of the group (11.01) the schedule is a draft, so the contract of 06.01 is made at 11.01 00:00 and sees the second stop too: 600 000 in both (the first number was 436 000)."""
+    assert run(E3, bl.Stay(J(11), None, joined_at=at(J(6), 12))) == (600_000, 6, 8)      # ALGO-94 round three, 14.2: the agreement is not earlier than the first lesson of the group (11.01 00:00): both see the second stop
     assert run(E3, bl.Stay(J(11), None, joined_at=at(J(9), 12))) == (600_000, 6, 8)
 
 
@@ -350,14 +352,20 @@ def _head_pattern(slots, moment) -> list:
 
 
 def test_property_an_open_agreement_of_a_world_without_stops_and_corrections_is_the_head():
+    """Only the groups that had NO edit before their first lesson: an agreement made before 00:00 of the first lesson of the group is raised to it (ALGO-94, 14.2: before it the schedule is a draft), the others are the head."""
     rnd = random.Random(9403)
+    kept = 0
     for _ in range(WORLDS):
         weekdays = rnd.sample(range(1, 8), rnd.randint(2, 4))
         base = J(rnd.randint(4, 14))
         slots = [V(f"s{k}", wd, max(J(1), first_on(wd, base) + timedelta(days=rnd.choice((0, 0, 7, 14, -2, 1)))), at(base, rnd.randint(7, 20)) + timedelta(minutes=rnd.choice((0, 5, 600, 1400, 2900))) if rnd.random() < 0.9 else None, rnd.choice((9, 15))) for k, wd in enumerate(weekdays)]
         moment = at(J(rnd.randint(1, 20)), rnd.randint(7, 21))
+        if moment < at(min(first_on(x.wd, x.vf) for x in slots), 0):
+            continue
+        kept += 1
         comp = composition(vfacts(slots), vreal(slots), moment, None)
         assert [d for d, _ in comp.pattern(J(1), J(31))] == _head_pattern(slots, moment), ([(x.i, x.wd, str(x.vf), str(x.rec)) for x in slots], moment)
+    assert kept > WORLDS // 3
 
 
 def test_property_the_memory_of_a_loader_gives_the_answers_of_a_fresh_one():

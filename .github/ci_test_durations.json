@@ -91,6 +91,8 @@
  "tests/test_excuse_decision_mark_pg.py": 33.3,
  "tests/test_excuse_expected_status_pg.py": 10.1,
  "tests/test_excuse_queue_pg.py": 1.0,
+ "tests/test_first_month_chain_pg.py": 9.0,
+ "tests/test_first_month_chain_pure.py": 9.0,
  "tests/test_first_month_original_pg.py": 3.0,
  "tests/test_first_month_original_pure.py": 3.0,
  "tests/test_first_month_visible_pg.py": 4.0,

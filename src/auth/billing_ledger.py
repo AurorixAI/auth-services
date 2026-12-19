@@ -83,6 +83,8 @@ class Stay:
     # MONEY-ISSUED Д-1.2: ``(first day, moment of joining)`` of the piece of the participation this one CONTINUES after the cancel of a leaving (the pieces are not merged: the account reads them as they are); the judge of the day of a
     # refund takes the piece when the first of the chain was there by then.  ``None`` = an ordinary piece (its own day and moment); the account of today does not read it
     chain: Optional[Tuple[date, datetime]] = None
+    # ALGO-94 (theory 14.2): the stay was OPENED by a transfer from another group of the centre: the month was already going on, the window of the transfer named the sum - its first day is no «first paid day» of an agreement
+    opened_by_transfer: bool = False
 
 
 @dataclass(frozen=True)
@@ -741,13 +743,15 @@ def apply_outflows(credits: Sequence[Credit], outflows: Sequence[Outflow]):
 
 
 def agreement(stays: Sequence[Stay], start: date, end: date) -> Tuple[datetime, Optional[datetime]]:
-    """LEDGER-FREEZE А1.1: ``(T, closed)`` of the period ``start .. end`` of a student with these ``stays``: ``T`` = the later of the start of the period (00:00 of the business day) and the earliest moment he was written down in the
-    period (``joined_at`` of his stays in it; a stay with no stamp is known always); ``closed`` = the moment the LAST of those stays was closed (``None`` = one of them is open or there is none; closed with no known moment: ``NO_MOMENT``).
+    """LEDGER-FREEZE А1.1: ``(T, closed)`` of the period ``start .. end`` of a student with these ``stays``: ``T`` = the latest of THREE: the start of the period (00:00 of the business day), 00:00 of the first day of his earliest
+    stay in it that no transfer opened (ALGO-94, theory 14.2: a student who pays from 11.01 has no agreement before the 11th, whenever he was written down) and the earliest moment he was written down in the
+    period (``joined_at`` of his stays in it; a stay with no stamp is known always).  (The fourth moment, 00:00 of the first lesson of the group, is the group's own and is added by ``schedule_composition.composition_of``.)  ``closed`` = the moment the LAST of those stays was closed (``None`` = one of them is open or there is none; closed with no known moment: ``NO_MOMENT``).
     The ONE place of the moment of the agreement - the ledger and the loader read it from here."""
     inside = [s for s in stays if s.first <= end and (s.last is None or s.last >= start)]
     joined = min((s.joined_at or datetime.min for s in inside), default=datetime.min)
     ends = [None if s.last is None else (s.left_at or NO_MOMENT) for s in inside]
-    return max(ps.day_start(start), joined), (None if not ends or None in ends else max(ends))
+    first = max(start, min((s.first for s in inside if not s.opened_by_transfer), default=start))
+    return max(ps.day_start(first), joined), (None if not ends or None in ends else max(ends))
 
 
 def closed_inside(stays: Sequence[Stay], start: date, end: date) -> bool:

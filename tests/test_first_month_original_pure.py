@@ -234,7 +234,7 @@ def test_cancel_of_the_centre_reader_sees_only_days_a_lesson_was_held():
     ledger = run(slots, bl.Stay(J(1), None, joined_at=at(J(11), 19)), credits=[credit("p", J(12), 800_000)], cancels=[mon18], full=True)
     assert [r.amount for r in ledger.recalcs] == [62_000]
     f = facts(slots)
-    assert {s.lesson_id for s in f.slots if s.original} == {"mon", "wed", "fri"}
+    assert {s.lesson_id for s in sc._seen_slots(f, at(J(31)), datetime.max, lambda _id: ())[0] if s.original} == {"mon", "wed", "fri"}
     assert not [d for d in range(1, 18) if D(2027, 1, d).isoweekday() == 1 and D(2027, 1, d).isoformat() >= "2027-01-18"]
 
 
