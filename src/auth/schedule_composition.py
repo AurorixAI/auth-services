@@ -5,7 +5,7 @@ The decision (08.12, Р2): what the centre and the family agreed on is the sched
 (00:00 of the business day) and the moment the student was written down (``Stay.joined_at``); the core (``billing_ledger``) works it out and asks this module for the composition at ``T``.
 
 * a slot is in the composition when it was written down not later than ``T`` (``recorded_at``: the line ``GroupAudit(lesson_added)`` of the slot, else 00:00 of its ``validFrom``); the slots of the ORIGINAL schedule of the group
-  (``schedule_rules.ORIGINAL_SCHEDULE_DAYS``) are in it always - the first schedule describes the work the group already does; the one exception: every stay of the student in the period closed before the earliest slot of
+  (``schedule_rules.original_slots``, ALGO-94: written with the first schedule, each from its first lesson that could still be held) are in it always - the first schedule describes the work the group already does; the one exception: every stay of the student in the period closed before the earliest slot of
   the group was written down - the composition is EMPTY (the period goes by days, as a group with no schedule);
 * the DENOMINATOR (``pattern``) of the composition is the weekly template of its slots inside the period: a slot that is not original from its ``validFrom``; up to the stop AS IT WAS WRITTEN at ``T`` (the last line
   ``GroupScheduleAudit(recurring_end)`` of the slot written not after ``T`` - a stop written or moved later does not move it); the day and the time of the slot are those it had at ``T`` (the revisions written not after ``T``,
@@ -68,13 +68,6 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
     from .service import AuthService  # lazy: service is heavy
 
     raw = [s for s in (getattr(group, "schedule", None) or []) if isinstance(s, dict)]
-    with schedule_rules.ignoring_valid_from():
-        pattern_from = {id(s): schedule_rules.slot_valid_from(group, s) for s in raw}
-    slots: List[Slot] = []
-    for s in raw:
-        lesson_id = AuthService._lesson_id_for_slot(group, s)
-        own = schedule_rules.slot_valid_from(group, s)
-        slots.append(Slot(lesson_id, own, added.get(lesson_id) or (datetime.min if own <= "0001-01-01" else day_start(date.fromisoformat(own))), pattern_from[id(s)] == "0001-01-01", AuthService._slot_payload(s)))      # no line: 00:00 of its validFrom (a slot of before the journal: always known)
     revisions: Dict[str, List[Any]] = {}
     stops = {k: list(v) for k, v in stops.items()}
     for o in overrides:
@@ -82,6 +75,13 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
             revisions.setdefault(o.lesson_id, []).append(o)
         elif o.scope == "recurring_end" and o.lesson_id not in stops:
             stops[o.lesson_id] = [(datetime.min, o.effective_date)]      # a stop with no line of the journal (written before the journal / by hand): known always
+    ids = [AuthService._lesson_id_for_slot(group, s) for s in raw]
+    owns = [schedule_rules.slot_valid_from(group, s) for s in raw]
+    original = schedule_rules.original_slots(      # ALGO-94: the original schedule is ``schedule_rules.original_slots`` (journal lines only; a stop with no line is ``datetime.min``)
+        [schedule_rules.SlotFact(i, int(s.get("dayOfWeek") or 0), own, added.get(i)) for s, i, own in zip(raw, ids, owns)], [moment for lines_of in stops.values() for moment, _ in lines_of])
+    slots: List[Slot] = []
+    for s, lesson_id, own in zip(raw, ids, owns):
+        slots.append(Slot(lesson_id, own, added.get(lesson_id) or (datetime.min if own <= "0001-01-01" else day_start(date.fromisoformat(own))), lesson_id in original, AuthService._slot_payload(s)))      # no line: 00:00 of its validFrom (a slot of before the journal: always known)
     return GroupFacts(
         tuple(slots), {k: tuple(sorted(v)) for k, v in stops.items()}, {k: tuple(sorted(v, key=lambda o: (o.effective_date, o.created_at or datetime.min))) for k, v in revisions.items()},
         min((s.recorded_at for s in slots), default=None),

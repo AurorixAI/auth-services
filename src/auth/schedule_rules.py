@@ -13,7 +13,7 @@ import contextlib
 import contextvars
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 from uuid import uuid4
 
 from sqlalchemy.orm.attributes import flag_modified
@@ -82,8 +82,45 @@ def _own_valid_from(group: Group, slot: Dict[str, Any], *, warn: bool = True) ->
 ORIGINAL_SCHEDULE_DAYS = 1          # slots written within a day of the earliest one are the ORIGINAL schedule of the group (an administrator types the days of a new group over a day or two)
 
 
+class SlotFact(NamedTuple):
+    """What ``original_slots`` knows of one weekly slot: its id, ISO weekday, ``validFrom`` (ISO), and the moment (naive UTC) the line ``lesson_added`` of the journal was written (``None`` = no line)."""
+
+    lesson_id: str
+    weekday: int
+    valid_from: str
+    recorded_at: Optional[datetime]
+
+
+def original_slots(slots: Iterable[SlotFact], stops: Iterable[datetime]) -> Set[str]:
+    """ALGO-94 (FIRST_MONTH_THEORY section 8, edition 2): the ids of the weekdays that are the ORIGINAL schedule of the group - the first schedule, written once, that describes the work the group already does.  ``stops`` = the moments
+    the lines ``recurring_end`` of the group were written (a stop with no line is ``datetime.min``: written always).  A day is original when ONE of two holds:
+
+    1. as before: its ``validFrom`` is not later than the earliest ``validFrom`` of the group plus ``ORIGINAL_SCHEDULE_DAYS``;
+    2. all at once: it has a line of the journal; it was written (Tashkent calendar day, not 24 hours) not later than the day of the first record of the group plus a day (the first record is the earliest of ALL the days; a day with no
+       line counts at 00:00 of its ``validFrom``); no stop of a day of the group was written before it; and its ``validFrom`` is not later than the first date of its weekday from the later of «the day of the record + 1» and the
+       earliest ``validFrom`` of the group - the day starts at its first lesson that can still be held."""
+    slots = list(slots)
+    if not slots:
+        return set()
+    one = timedelta(days=ORIGINAL_SCHEDULE_DAYS)
+    earliest = min(date.fromisoformat(s.valid_from) for s in slots)
+    first_record = min(bc.utc_to_business_date(s.recorded_at) if s.recorded_at else date.fromisoformat(s.valid_from) for s in slots)
+    stops = list(stops)
+    out = {s.lesson_id for s in slots if date.fromisoformat(s.valid_from) <= earliest + one}
+    for s in slots:
+        if s.lesson_id in out or s.recorded_at is None:
+            continue
+        written = bc.utc_to_business_date(s.recorded_at)
+        if written > first_record + one or any(moment <= s.recorded_at for moment in stops):
+            continue
+        begin = max(written + one, earliest)
+        if date.fromisoformat(s.valid_from) <= begin + timedelta(days=(s.weekday - begin.isoweekday()) % 7):
+            out.add(s.lesson_id)
+    return out
+
+
 def slot_valid_from(group: Group, slot: Dict[str, Any]) -> str:
-    """From when the slot gives lessons.  In the PATTERN mode (the denominator of a partial month, ``ignoring_valid_from``) the slots of the ORIGINAL schedule - those whose ``validFrom`` is not later than
+    """From when the slot gives lessons.  (The ORIGINAL schedule of ``schedule_composition`` is NOT this pattern rule any more: it is ``original_slots``.)  In the PATTERN mode (the denominator of a partial month, ``ignoring_valid_from``) the slots of the ORIGINAL schedule - those whose ``validFrom`` is not later than
     the earliest ``validFrom`` of the group plus ``ORIGINAL_SCHEDULE_DAYS`` - count from the beginning of time, as before: a group that opens in the middle of a month still has the whole month by its schedule
     (R3 code №11: Monday typed on 15.10 and Wednesday on 16.10 are one schedule, not a Wednesday «added later»).  A slot added LATER (a new day of the week, Money-1 B4 / ДЫРА-13) counts from its real date:
     adding Tuesday from 01.12 no longer makes the cell of October cheaper (115 000 -> 88 000 after the fact).  The warning about a slot without ``validFrom`` is written for the real schedule only
