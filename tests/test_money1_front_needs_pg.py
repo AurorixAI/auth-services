@@ -118,10 +118,24 @@ def test_r3_15_a_transfer_has_a_dry_run_that_says_what_travels_and_writes_nothin
     assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=world.group.id, is_active=True).count() == 0     # the bulk dry run did not move him back
 
 
-def test_r3_15_a_bulk_return_to_a_group_the_student_left_today_is_refused_when_a_transfer_that_it_does_not_take_back_stands(world, now_4_nov):
-    """Д-2б (Т4), the other side of the line above: the transfer that THIS request takes back is not money handed out (the test above: A -> Б and back, no refusal), a transfer it does NOT take back is.  By hand: s0 is
-    moved A -> В («Третья»), then В -> Б («Вторая») the same day.  The bulk «back to В from Б» takes back ONLY the second transfer (В -> Б): the stay in В is the one of today, the leaving is cancelled - and the first
-    transfer (A -> В, carried the paid days) stands over it: the row is SKIPPED with ``LEAVE_UNDO_SINGLE_ONLY`` and the words say it was a TRANSFER, naming the group the money went to (not «возвращали деньги»)."""
+def _account_sum(world, student):
+    """What the live participations of the student hold, by the books: the sum of ``refundable_at`` over his active memberships today (the money of a transfer is a LINK; it is counted where it stands now)."""
+    from src.auth import billing_ledger as bl
+    from src.auth import ledger_service as ls
+    from src.models.auth import StudentGroup
+    from tests.pg_world import business_today
+
+    world.db.expire_all()
+    ids = [m.id for m in world.db.query(StudentGroup).filter_by(student_id=student.id, is_active=True).all()]
+    loader = ls.LedgerLoader(world.db, str(world.org.id), business_today())
+    loader.load_facts(ids)
+    return sum(bl.refundable_at(loader.build_input(i), business_today()) for i in ids)
+
+
+def test_r3_15_a_bulk_return_into_the_group_a_transfer_came_into_takes_that_transfer_back_and_the_money_stays(world, now_4_nov):
+    """REL-6 (REL-2 п.7): the transfer INTO the restored participation is not money handed out - the money came into it and stays there.  By hand: s0 paid through 30.11 in А; А -> В («Третья») the same day, then
+    В -> Б («Вторая»).  The bulk «back to В from Б» takes back ONLY В -> Б: nothing is refused (added == 1, no skip), after the REAL write s0 has ONE live participation - В - and the sum of his accounts is the same X as
+    before (X moved А -> В -> Б -> В: the transfer А -> В was not touched)."""
     from src.models.auth import StudentGroup
     from tests.pg_world import make_group
     from tests.test_payroll_pg import pay_calendar
@@ -136,14 +150,54 @@ def test_r3_15_a_bulk_return_to_a_group_the_student_left_today_is_refused_when_a
     for target, source in ((third, world.group), (second, third)):
         done = admin.post(f"/api/v1/auth/org/groups/{target.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(source.id)})
         assert done.status_code == 200, done.text
-    bulk = admin.post(f"/api/v1/auth/org/groups/{third.id}/students/bulk", params={"mode": "transfer", "dry_run": True}, json={"student_ids": [str(s0.id)], "from_group_id": str(second.id)})
+    before = _account_sum(world, s0)
+    assert before > 0, before                                                                          # X: the paid days stand in Б now
+    url = f"/api/v1/auth/org/groups/{third.id}/students/bulk"
+    body = {"student_ids": [str(s0.id)], "from_group_id": str(second.id)}
+    dry = admin.post(url, params={"mode": "transfer", "dry_run": True}, json=body)
+    assert dry.status_code == 200, dry.text
+    assert dry.json()["added"] == 1 and not dry.json()["skipped_details"], dry.json()                  # not refused
+    world.db.expire_all()
+    assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=second.id, is_active=True).count() == 1          # the probe wrote nothing
+    done = admin.post(url, params={"mode": "transfer"}, json=body)
+    assert done.status_code == 200, done.text
+    assert done.json()["added"] == 1 and not done.json()["skipped_details"], done.json()
+    world.db.expire_all()
+    live = world.db.query(StudentGroup).filter_by(student_id=s0.id, is_active=True).all()
+    assert [m.group_id for m in live] == [third.id], [m.group_id for m in live]                       # one live participation, В
+    assert _account_sum(world, s0) == before                                                           # the same X
+
+
+def test_r3_15_a_bulk_return_is_refused_when_ANOTHER_participation_holds_a_transfer_the_request_does_not_take_back(world, now_4_nov):
+    """REL-6, the case where the refusal is right.  s0 goes to А («Тест») and Д («Четвёртая»), both paid.  Today Д -> Г («Пятая») (the money of Д left) and А -> Б («Вторая»).  The bulk «back to А from Б» takes back ONLY
+    А -> Б; Д -> Г is the money of ANOTHER participation and stands over the student: the row is SKIPPED ``LEAVE_UNDO_SINGLE_ONLY``, the words name «Пятая», nothing is written (s0 is still in Б and Г, not in А and Д)."""
+    from src.models.auth import StudentGroup
+    from tests.pg_world import make_group
+    from tests.test_payroll_pg import pay_calendar
+
+    s0 = world.students[0]
+    second = make_group(world.db, world.org, world.teacher2, "Вторая")
+    fourth = make_group(world.db, world.org, world.teacher2, "Четвёртая")
+    fifth = make_group(world.db, world.org, world.teacher2, "Пятая")
+    world.db.commit()
+    grant_money_right(world)
+    admin = make_client(world, user=world.admin)
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30))
+    assert admin.post(f"/api/v1/auth/org/groups/{fourth.id}/students/{s0.id}", params={"mode": "add"}, json={}).status_code == 200
+    pay_calendar(world, s0, date(2026, 9, 1), date(2026, 11, 30), group=fourth)
+    for target, source in ((fifth, fourth), (second, world.group)):
+        done = admin.post(f"/api/v1/auth/org/groups/{target.id}/students/{s0.id}", params={"mode": "transfer"}, json={"from_group_id": str(source.id)})
+        assert done.status_code == 200, done.text
+    url = f"/api/v1/auth/org/groups/{world.group.id}/students/bulk"
+    bulk = admin.post(url, params={"mode": "transfer"}, json={"student_ids": [str(s0.id)], "from_group_id": str(second.id)})       # the real write is refused too, not only the probe
     assert bulk.status_code == 200, bulk.text
     body = bulk.json()
     assert body["added"] == 0 and len(body["skipped_details"]) == 1, body
     (skipped,) = body["skipped_details"]
-    assert skipped["code"] == "LEAVE_UNDO_SINGLE_ONLY" and "переводили в группу «Третья»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
+    assert skipped["code"] == "LEAVE_UNDO_SINGLE_ONLY" and "переводили в группу «Пятая»" in skipped["reason"] and "возвращали деньги" not in skipped["reason"], skipped
     world.db.expire_all()
-    assert world.db.query(StudentGroup).filter_by(student_id=s0.id, group_id=second.id, is_active=True).count() == 1          # nothing was moved
+    live = {m.group_id for m in world.db.query(StudentGroup).filter_by(student_id=s0.id, is_active=True).all()}
+    assert live == {second.id, fifth.id}, live                                                         # nothing was moved
 
 
 def test_r3_21_who_taught_defaults_to_the_substitute_of_that_date(world, now_4_nov):
