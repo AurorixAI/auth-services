@@ -1,4 +1,4 @@
-"""ALGO-80 step 5 / SPEC 51.2 (а): a file of 300 and of 1000 rows (the limit of 55.5; it was 2000) WITH the columns «Оплачено до» and «Долг» (the owner, the accounting is open, the groups have a price and a schedule - the path of ``IssuedWatch`` and of the opening
+"""ALGO-80 step 5 / SPEC 51.2 (а): a file of 300 and of the limit (``MAX_IMPORT_ROWS``, 500 since SPEC 87; it was 1000, 2000) WITH the columns «Оплачено до» and «Долг» (the owner, the accounting is open, the groups have a price and a schedule - the path of ``IssuedWatch`` and of the opening
 balances is walked, which the file of 43.6 without the columns did not): the time and the queries of the preview, of the repeat of the preview with every answer, and of the write; the size of every answer.
 
 The numbers depend on the load of the machine: the test is marked ``load`` and is not in the general run (rule 206).  Run alone, ``LOAD_PAID_REPORT=<file>`` writes the numbers to the file (the output of a worker is not shown):
@@ -13,6 +13,7 @@ import pytest
 from openpyxl import Workbook
 from sqlalchemy import event
 
+from src.auth.import_limits import MAX_IMPORT_ROWS
 from tests.import_q_helpers import empty, put_answer
 from tests.money1b_helpers import MWF, set_schedule
 from tests.pg_world import give_group_price, make_group, needs_pg, pg_session, world  # noqa: F401  (fixtures)
@@ -27,7 +28,7 @@ LETTERS = "абвгдежзиклмнопрстуфхцчшэюя"
 
 
 def suffix(i: int) -> str:
-    """A unique tail of a first name (letters only): the names of 1000 rows differ by it."""
+    """A unique tail of a first name (letters only): the names of the rows of a file differ by it."""
     out = ""
     while True:
         out = LETTERS[i % len(LETTERS)] + out
@@ -84,7 +85,7 @@ def kb(body) -> int:
     return round(len(json.dumps(body, ensure_ascii=False).encode("utf-8")) / 1024)
 
 
-@pytest.mark.parametrize("n", [300, 1000])
+@pytest.mark.parametrize("n", [300, MAX_IMPORT_ROWS])
 def test_a_file_with_payments_and_debts_the_time_and_the_queries_of_the_preview_the_repeat_and_the_write(n, world, fixed_today):
     w = world
     fixed_today(TODAY)

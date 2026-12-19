@@ -368,6 +368,8 @@ def build_template_xlsx() -> bytes:
 
     example_date = bc.business_today().replace(day=1) - timedelta(days=1)          # the last day of the previous month: a date that is always «before»
 
+    LAST_ROW = limits.MAX_IMPORT_ROWS + 2      # the dropdowns and the checks of the cells reach the last row a file may have (the header, the example row and the rows up to the limit)
+
     def data_sheet(title: str, cols: list[str], example: list, date_cols: tuple[str, ...] = (), phone_col: Optional[str] = None):
         ws = wb.create_sheet(title)
         headers = [*cols, NOTE_HEADER]
@@ -392,13 +394,13 @@ def build_template_xlsx() -> bytes:
         for i, name in enumerate(headers, start=1):
             if name.replace("*", "").strip() in names:
                 letter = get_column_letter(i)
-                dv.add(f"{letter}3:{letter}1000")
+                dv.add(f"{letter}3:{letter}{LAST_ROW}")
 
     # ── Группы ───────────────────────────────────────────────────────────────
     ws_g, head_g = data_sheet(SHEET_GROUPS, COLS_GROUPS, ["Алгебра-9А", 9, "a.karimov@example.com", 25])
     dv_class_g = DataValidation(type="whole", operator="between", formula1=1, formula2=11, allow_blank=True)
     ws_g.add_data_validation(dv_class_g)
-    dv_class_g.add("B3:B1000")
+    dv_class_g.add(f"B3:B{LAST_ROW}")
 
     # ── Ученики ──────────────────────────────────────────────────────────────
     ws_s, head_s = data_sheet(
@@ -407,7 +409,7 @@ def build_template_xlsx() -> bytes:
         date_cols=("Оплачено до (дата)", "Долг на дату"), phone_col="Телефон")
     dv_class_s = DataValidation(type="whole", operator="between", formula1=1, formula2=11, allow_blank=False)
     ws_s.add_data_validation(dv_class_s)
-    dv_class_s.add("C3:C1000")
+    dv_class_s.add(f"C3:C{LAST_ROW}")
     prompt(ws_s, head_s, ("Оплачено до (дата)", "Долг на дату"), DataValidation(
         type="date", operator="greaterThanOrEqual", formula1="DATE(2000,1,1)", allow_blank=True, showInputMessage=True, promptTitle="Дата",
         prompt="ДД.ММ.ГГГГ, например 31.10.2026", showErrorMessage=True, errorTitle="Дата", error="Нужна дата в формате ДД.ММ.ГГГГ"))
@@ -417,11 +419,11 @@ def build_template_xlsx() -> bytes:
 
     # Group-name dropdown in Ученики, sourced from Группы!A (via defined name); the example group of the first row is part of the list - harmless.
     wb.defined_names.add(
-        DefinedName("group_names", attr_text=f"'{SHEET_GROUPS}'!$A$2:$A$1000")
+        DefinedName("group_names", attr_text=f"'{SHEET_GROUPS}'!$A$2:$A${LAST_ROW}")
     )
     dv_group = DataValidation(type="list", formula1="group_names", allow_blank=True)
     ws_s.add_data_validation(dv_group)
-    dv_group.add("E3:E1000")
+    dv_group.add(f"E3:E{LAST_ROW}")
 
     for ws in (ws_g, ws_s):
         xs.autosize(ws, header_row_number=1, last_col=ws.max_column, min_width=14)

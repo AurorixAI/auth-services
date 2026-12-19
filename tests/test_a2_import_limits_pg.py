@@ -1,7 +1,7 @@
 """Pack A2 - DM-001 / DM-054 / DM-050: the xlsx import under load and abuse, through the real app (``src.api.main_v2``: its middleware and handlers).
 
 Matrix: a normal file (7 groups, 41 students) goes through exactly as before; 6 MB -> 413 BEFORE the body is read; no Content-Length -> 411;
-1001 rows -> 422; 11 sheets -> 422; a broken / truncated / non-zip file -> 422; a zip bomb (unpacks to more than the limit) -> 422;
+one row over the limit -> 422; 11 sheets -> 422; a broken / truncated / non-zip file -> 422; a zip bomb (unpacks to more than the limit) -> 422;
 a sheet that "starts" a hundred thousand rows away -> 422; the plan costs a constant number of queries, not a query per row;
 a failure inside the commit never reaches the client as SQL text.
 """
@@ -184,16 +184,21 @@ def test_the_413_carries_cors_headers_like_any_other_error(owner):
 
 
 # ------------------------------------------------------------------------------------------------------ rows, sheets, broken files, bombs
-def test_1000_rows_are_read_and_1001_are_refused_with_422(owner):      # 55.5: the limit went from 2000 to 1000 (the write of 1000 rows with the payments takes ~37 s on a Mac; the proxy waits 120 s)
+MAX = limits.MAX_IMPORT_ROWS
+
+
+def test_the_limit_rows_are_read_and_one_more_is_refused_with_422(owner):      # SPEC 87: 1000 -> 500 (1000 rows with the payments = 101 s, the proxy waits 120 s)
+    assert MAX == 500 and "больше 500 строк" in limits.TOO_MANY_ROWS      # the words of the refusal name the number
+
     def students(n):
         return [[f"Фам{i:04d}", f"Имя{i:04d}", 5, None, "Г-1", None] for i in range(n)]
 
-    assert len(legacy.parse_workbook(book([["Г-1", 5, None, 30]], students(1000))).students) == 1000
+    assert len(legacy.parse_workbook(book([["Г-1", 5, None, 30]], students(MAX))).students) == MAX
     for kind in ("preview", "commit"):
-        r = post(owner, kind, book([["Г-1", 5, None, 30]], students(1001)))
+        r = post(owner, kind, book([["Г-1", 5, None, 30]], students(MAX + 1)))
         assert r.status_code == 422, kind
-        assert "«Ученики»" in r.json()["detail"] and f"{limits.MAX_IMPORT_ROWS}" in r.json()["detail"] and "1000" in r.json()["detail"] and "2000" not in r.json()["detail"]
-    r = post(owner, "preview", book([[f"Г-{i}", 5, None, 30] for i in range(1001)], []))
+        assert "«Ученики»" in r.json()["detail"] and f"больше {MAX} строк" in r.json()["detail"] and "1000" not in r.json()["detail"]
+    r = post(owner, "preview", book([[f"Г-{i}", 5, None, 30] for i in range(MAX + 1)], []))
     assert r.status_code == 422 and "«Группы»" in r.json()["detail"]
 
 
@@ -213,7 +218,7 @@ def test_a_sheet_that_starts_far_below_is_422(owner):
     out = io.BytesIO()
     wb.save(out)
     r = post(owner, "preview", out.getvalue())
-    assert r.status_code == 422 and f"{limits.MAX_IMPORT_ROWS}" in r.json()["detail"] and "1000" in r.json()["detail"] and "2000" not in r.json()["detail"]
+    assert r.status_code == 422 and f"больше {MAX} строк" in r.json()["detail"] and "1000" not in r.json()["detail"]
 
 
 def test_11_sheets_are_422_and_10_are_fine(owner):

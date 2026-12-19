@@ -247,8 +247,8 @@ def test_p5_the_word_of_the_server_about_a_long_group_wraps_by_its_spaces(w):
 def test_p6_the_limit_is_one_thousand_rows_and_the_words_of_the_refusal_name_it():
     from src.auth import import_limits
 
-    assert import_limits.MAX_IMPORT_ROWS == 1000
-    assert "1000" in import_limits.TOO_MANY_ROWS.format(sheet="Ученики") and "2000" not in import_limits.TOO_MANY_ROWS
+    assert import_limits.MAX_IMPORT_ROWS == 500      # SPEC 87: 1000 rows = 101 s against the 120 s of the proxy (M41)
+    assert "больше 500 строк" in import_limits.TOO_MANY_ROWS.format(sheet="Ученики") and "1000" not in import_limits.TOO_MANY_ROWS
 
 
 # ------------------------------------------------------------------------------------------------------------------ 55.6 the sign «a write is going on» looks, it does not take the lock

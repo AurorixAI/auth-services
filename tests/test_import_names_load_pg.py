@@ -1,4 +1,4 @@
-"""ALGO-78 S-V5 (IMPORT_NAMES_THEORY §8): the time of the preview of 1000 rows against 2000 cards of the centre and of the write of 300 rows, with the names written in another way.
+"""ALGO-78 S-V5 (IMPORT_NAMES_THEORY §8): the time of the preview of 500 rows (the limit of the file, SPEC 87) against 2000 cards of the centre and of the write of 300 rows, with the names written in another way.
 
 The numbers depend on the load of the machine: the test is marked ``load`` and is not in the general run (rule 206).  Run alone: ``scripts/test_fast.sh -m load tests/test_import_names_load_pg.py -s``;
 ``NAMES_LOAD_REPORT=<file>`` writes the numbers to a file (a worker does not show the output).  The bound of the theory: the preview grows by 0.1 s at most against the run before the rule."""
@@ -49,17 +49,17 @@ def groups_of(prefix, count):
     return [[f"{prefix}-{g + 1}", 7, None, 60] for g in range(-(-count // 30))]
 
 
-def test_the_preview_of_1000_rows_against_2000_cards_and_the_write_of_300_rows(pg_session, clock):
+def test_the_preview_of_500_rows_against_2000_cards_and_the_write_of_300_rows(pg_session, clock):
     clock.set("2026-10-21 14:00")
     w = build_d0(pg_session, "names_load", with_history=False)
-    for part in (0, 1):      # 2000 cards of the centre: two files of 1000 rows, the Russian writing
-        sent = send(w, "commit", book(groups_of("Г", 1000), rows_of(part * 1000, 1000, "ru")))
+    for part in range(4):      # 2000 cards of the centre: four files of 500 rows (the limit), the Russian writing
+        sent = send(w, "commit", book(groups_of("Г", 500), rows_of(part * 500, 500, "ru")))
         assert sent.status_code == 200 and sent.json()["ok"] is True, sent.text[:300]
-    # the file: 500 old pupils of the centre written in Latin, 500 new ones
-    data = book(groups_of("Л", 1000), rows_of(0, 500, "latin") + rows_of(5000, 500, "latin"))
+    # the file: 250 old pupils of the centre written in Latin, 250 new ones
+    data = book(groups_of("Л", 500), rows_of(0, 250, "latin") + rows_of(5000, 250, "latin"))
     t = time.time()
     pv = preview(w, data)
-    numbers = {"preview_1000_x_2000": round(time.time() - t, 2), "asked": len(pv["review"]), "situations": {s["key"]: s["count"] for s in pv["situations"]}}
+    numbers = {"preview_500_x_2000": round(time.time() - t, 2), "asked": len(pv["review"]), "situations": {s["key"]: s["count"] for s in pv["situations"]}}
     d = empty()
     for e in pv["review"][:300]:
         if e["view"] == "compare":
