@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github" / "workflows" / "deploy.yml").read_text()
 TEST_JOB = "test"                      # the job that runs the suite (the matrix)
-SHARDS = 8                             # 0 = a single job without a matrix
+SHARDS = 16                             # 0 = a single job without a matrix
 
 
 def job(name):
@@ -99,7 +99,7 @@ class HangGuard(unittest.TestCase):
 
     def test_a_test_job_has_a_time_limit_far_below_the_default_six_hours(self):
         limit = int(re.search(r"^    timeout-minutes: (\d+)$", job(TEST_JOB), re.M).group(1))
-        self.assertLessEqual(limit, 60)
+        self.assertLessEqual(limit, 90)
 
     def test_a_test_that_hangs_prints_its_stacks_before_the_job_is_stopped(self):
         text = job(TEST_JOB)
@@ -118,7 +118,7 @@ class HangGuard(unittest.TestCase):
             self.assertIn(f"tests/test_pay_tails_property_b7_{name}.py", known)            # a measured weight of its own, not the median of the others
         sys.path.insert(0, str(ROOT / ".github" / "scripts"))
         import ci_shard
-        _, load = ci_shard.shards(8)
+        _, load = ci_shard.shards(SHARDS)
         self.assertLessEqual(max(load), 1.15 * sum(load) / len(load), load)
 
 

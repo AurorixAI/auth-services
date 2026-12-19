@@ -3,7 +3,7 @@ name: Deploy
 # develop -> stage.algolab.me   (algo-preview stack, built from ~/algo/preview-src)
 # main    -> algolab.me         (algo-staging stack — despite the name, production)
 #
-# The test suite runs as 8 parallel shards (whole test files, balanced by measured
+# The test suite runs as 16 parallel shards (whole test files, balanced by measured
 # duration, see .github/scripts/ci_shard.py); each shard has its own Postgres and
 # Redis. Deploy only runs if every shard passes (tests-ok).
 #
@@ -57,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 .github/scripts/ci_gate.py gate --repo "${{ github.repository }}" --sha "${{ github.sha }}" \
-            --ref-name "${{ github.ref_name }}" --expect-tests 8
+            --ref-name "${{ github.ref_name }}" --expect-tests 16
 
   guards:
     name: deploy guards
@@ -74,18 +74,18 @@ jobs:
           done
 
   test:
-    name: test (shard ${{ matrix.shard }}/8)
+    name: test (shard ${{ matrix.shard }}/16)
     needs: gate
     # Skipped only when the gate proved it. A failed or silent gate leaves skip_tests empty: the tests run.
     if: ${{ !cancelled() && needs.gate.outputs.skip_tests != 'true' }}
     runs-on: ubuntu-latest
-    # A shard runs 8-25 minutes (the biggest one - the property tests of PAY-TAILS, which stand alone in their shard - about 22 on a fast machine). A job that is still running at 60 is hung:
-    # it is stopped (not left for the 6 hours of the default) and the log names the test (faulthandler below). 28.11: shard 6 ran 45+ minutes with no word.
-    timeout-minutes: 60
+    # 19.12: the suite grew to 8 783 tests and 5 of 8 shards were stopped at 60 minutes, unfinished (run 50472768656: 432+ minutes of shards in all). 16 shards: about 30 minutes on average.
+    # A job that is still running at 90 is hung: it is stopped (not left for the 6 hours of the default) and the log names the test (faulthandler below). 28.11: a shard ran 45+ minutes with no word.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     services:
       postgres:
         image: postgres:15-alpine
@@ -143,11 +143,11 @@ jobs:
         run: python -m py_compile $(find src -name "*.py")
 
       - name: Check the shards cover every test file exactly once
-        run: python .github/scripts/ci_shard.py --check 8
+        run: python .github/scripts/ci_shard.py --check 16
 
-      - name: Run tests (shard ${{ matrix.shard }}/8)
+      - name: Run tests (shard ${{ matrix.shard }}/16)
         run: |
-          FILES=$(python .github/scripts/ci_shard.py ${{ matrix.shard }} 8)
+          FILES=$(python .github/scripts/ci_shard.py ${{ matrix.shard }} 16)
           set +e
           pytest $FILES -q --tb=short -rfE -o faulthandler_timeout=1800 --junitxml=junit-${{ matrix.shard }}.xml 2>&1 | tee pytest-${{ matrix.shard }}.log
           code=${PIPESTATUS[0]}

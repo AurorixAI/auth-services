@@ -18,7 +18,7 @@ import ci_gate  # noqa: E402
 SHA = "a" * 40
 OTHER = "b" * 40
 REPO = "Owner/auth"
-SHARDS = [f"test (shard {i}/8)" for i in range(1, 9)]
+SHARDS = [f"test (shard {i}/16)" for i in range(1, 17)]
 DEFAULT = object()
 
 
@@ -41,7 +41,7 @@ def jobs_answer(names=tuple(SHARDS), bad=None, extra=(), total=None):
 
 
 class DecideTests(unittest.TestCase):
-    def decide(self, ref="main", sha=SHA, runs=DEFAULT, jobs=DEFAULT, expect=8):
+    def decide(self, ref="main", sha=SHA, runs=DEFAULT, jobs=DEFAULT, expect=len(SHARDS)):
         runs = runs_answer(run()) if runs is DEFAULT else runs
         jobs = jobs_answer() if jobs is DEFAULT else jobs
         calls = []
@@ -86,20 +86,20 @@ class DecideTests(unittest.TestCase):
             (skip, _), _ = self.decide(runs=runs_answer(run(**kw)))
             self.assertFalse(skip, kw)
 
-    def test_one_failed_shard_out_of_eight_is_not_proof(self):
+    def test_one_failed_shard_is_not_proof(self):
         for shard in SHARDS:
             (skip, reason), _ = self.decide(jobs=jobs_answer(bad=shard))
             self.assertFalse(skip, shard)
             self.assertIn(shard, reason)
 
     def test_a_missing_or_skipped_shard_is_not_proof(self):
-        (skip, _), _ = self.decide(jobs=jobs_answer(names=SHARDS[:7]))
+        (skip, _), _ = self.decide(jobs=jobs_answer(names=SHARDS[:-1]))
         self.assertFalse(skip)
         skipped = jobs_answer()
         skipped["jobs"][3]["conclusion"] = "skipped"
         (skip, _), _ = self.decide(jobs=skipped)
         self.assertFalse(skip)
-        (skip, _), _ = self.decide(jobs=jobs_answer(), expect=9)
+        (skip, _), _ = self.decide(jobs=jobs_answer(), expect=len(SHARDS) + 1)
         self.assertFalse(skip)
 
     def test_tests_ok_must_be_green(self):
@@ -242,7 +242,7 @@ class CommandAgainstFakeApiTests(unittest.TestCase):
         os.environ.update(env)
         try:
             with redirect_stdout(io.StringIO()):
-                code = ci_gate.main(["gate", "--repo", REPO, "--sha", sha, "--ref-name", ref, "--expect-tests", "8", "--api", self.api])
+                code = ci_gate.main(["gate", "--repo", REPO, "--sha", sha, "--ref-name", ref, "--expect-tests", "16", "--api", self.api])
         finally:
             for k, v in old.items():
                 os.environ.pop(k, None)
@@ -288,7 +288,7 @@ class CommandAgainstFakeApiTests(unittest.TestCase):
         os.environ["GITHUB_TOKEN"] = "t"
         try:
             with redirect_stdout(io.StringIO()) as out:
-                code = ci_gate.main(["gate", "--repo", REPO, "--sha", SHA, "--ref-name", "main", "--expect-tests", "8", "--api", "http://127.0.0.1:9"])
+                code = ci_gate.main(["gate", "--repo", REPO, "--sha", SHA, "--ref-name", "main", "--expect-tests", "16", "--api", "http://127.0.0.1:9"])
         finally:
             os.environ.pop("GITHUB_TOKEN", None)
         self.assertEqual(code, 0)

@@ -79,6 +79,6 @@ WORKERS=2 scripts/test_fast.sh       # если Mac греется (выше 4 �
 
 ### CI (GitHub Actions)
 
-- 8 потоков по целым файлам тестов (`.github/scripts/ci_shard.py`, замеры в `.github/ci_test_durations.json`; обновить: `ci_shard.py --rebuild junit-*.xml` по артефактам последних прогонов).
+- 16 потоков по целым файлам тестов (`.github/scripts/ci_shard.py`, замеры в `.github/ci_test_durations.json`; обновить: `ci_shard.py --rebuild junit-*.xml` по артефактам последних прогонов).
 - Ветка `main`: если тот же sha уже прошёл все тест-джобы на `develop`, потоки пропускаются, в логе строка «sha … прошёл тесты в run N (develop)» (`.github/scripts/ci_gate.py`; при любом сомнении тесты идут).
 - Деплой `main` берёт образ, собранный для stage, если на сервере есть образ с той же ревизией, архивом исходников, отпечатком сборки и сервисом (`.github/scripts/release_image.py`); иначе собирает, как раньше.
