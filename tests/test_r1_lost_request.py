@@ -125,6 +125,7 @@ def test_a_request_that_waited_for_a_place_is_answered_whenever_the_place_is_fre
 
 # ---------------------------------------------------------------------------------------------------------------------------- (ii) end to end: real uvicorn
 BURSTS, PER_BURST, ROUTE_PAUSE = 10, 30, 0.02
+QUEUE_WAIT = 3
 PROBE = "/__r1_lost_request_probe"
 
 
@@ -167,7 +168,8 @@ def test_the_chain_of_the_test_is_the_chain_of_the_application():
 
 
 def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: float, limit: int = 2, threaded: bool = False):
-    """The real application on a real uvicorn socket; ``bursts`` volleys of ``per_burst`` simultaneous requests; ``(answered, silent, slowest seconds, route runs)``."""
+    """The real application on a real uvicorn socket; ``bursts`` volleys of ``per_burst`` simultaneous requests; ``(answered, refused, silent, slowest seconds, route runs)``: ``refused`` = the honest 503 of the fuse
+    (the place was not free within the queue wait), any other status fails at once."""
     import uvicorn
 
     import src.api.internal_router  # noqa: F401
@@ -176,7 +178,7 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
 
     loggers = {name: logging.getLogger(name).level for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi")}   # uvicorn sets levels of the shared loggers; no other test may feel it
     saved = {name: os.environ.get(name) for name in ("HTTP_CONCURRENCY_LIMIT", "HTTP_QUEUE_WAIT_SECONDS")}
-    os.environ["HTTP_CONCURRENCY_LIMIT"], os.environ["HTTP_QUEUE_WAIT_SECONDS"] = str(limit), "3"
+    os.environ["HTTP_CONCURRENCY_LIMIT"], os.environ["HTTP_QUEUE_WAIT_SECONDS"] = str(limit), str(QUEUE_WAIT)
     get_settings.cache_clear()
     executions = []
 
@@ -200,14 +202,17 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
         serving = asyncio.ensure_future(server.serve(sockets=[sock]))
         while not server.started:
             await asyncio.sleep(0.01)
-        answered, silent, slowest = 0, 0, 0.0
+        answered, refused, silent, slowest = 0, 0, 0, 0.0
         try:
             for _ in range(bursts):
                 results = await asyncio.gather(*[_http(port, method, 5.0) for _ in range(per_burst)])
                 for status, seconds in results:
                     if status == 200:
                         answered += 1
-                    elif status is None:
+                    elif status == 503:
+                        refused += 1
+                    else:
+                        assert status is None, status
                         silent += 1
                     slowest = max(slowest, seconds)
             await asyncio.sleep(0.5)                      # a route that runs for a hung-up client does it after the client's timeout
@@ -215,17 +220,17 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
             server.should_exit = True
             await serving
             sock.close()
-        return answered, silent, slowest
+        return answered, refused, silent, slowest
 
     try:
         if loop_kind == "uvloop":
             loop = uvloop.new_event_loop()
             try:
-                answered, silent, slowest = loop.run_until_complete(scenario())
+                answered, refused, silent, slowest = loop.run_until_complete(scenario())
             finally:
                 loop.close()
         else:
-            answered, silent, slowest = asyncio.run(scenario())
+            answered, refused, silent, slowest = asyncio.run(scenario())
     finally:
         del app.router.routes[before:]
         for name, value in saved.items():
@@ -233,7 +238,7 @@ def run_bursts(method: str, loop_kind: str, bursts: int, per_burst: int, pause: 
         for name, level in loggers.items():
             logging.getLogger(name).setLevel(level)
         get_settings.cache_clear()
-    return answered, silent, slowest, len(executions)
+    return answered, refused, silent, slowest, len(executions)
 
 
 SHAPES = {
@@ -247,8 +252,11 @@ SHAPES = {
 @pytest.mark.parametrize("method", ["GET", "POST"])
 def test_bursts_on_a_real_uvicorn_are_all_answered_and_the_route_runs_only_for_answered_ones(method, loop_kind, shape):
     cfg = SHAPES[shape]
-    answered, silent, slowest, runs = run_bursts(method, loop_kind, **cfg)
+    answered, refused, silent, slowest, runs = run_bursts(method, loop_kind, **cfg)
     total = cfg["bursts"] * cfg["per_burst"]
-    assert (answered, silent) == (total, 0), f"{method}/{loop_kind}/{shape}: answered {answered} of {total}, no answer {silent}, slowest {slowest:.1f} s"
+    said = f"{method}/{loop_kind}/{shape}: answered {answered} of {total}, refused {refused}, no answer {silent}, slowest {slowest:.1f} s"
+    assert silent == 0 and answered + refused == total, said                # the defect of A-6: a request of the queue left WITHOUT an answer - never
+    # an honest 503 is an answer too, but only when the machine itself stood still for the whole queue wait (a shared runner of GitHub, 19.12: 8 of 1200 at 3.5 s) and for a few requests only
+    assert refused == 0 or (slowest >= QUEUE_WAIT and refused <= total * 0.05), said
     assert slowest < 5.0
     assert runs == answered, f"the route ran {runs} times for {answered} answers 200"
