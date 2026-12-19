@@ -372,3 +372,32 @@ def test_vi4_the_time_of_a_background_task_counts_from_the_answer_not_from_the_s
     clock.now += 21.0
     assert dog.scan() is True
     request_watch.end(entry)
+
+
+# ---------------------------------------------------------------------------------------------------------------- REL-7 п.4: the write of an import is «too long» only past 110 s
+IMPORT_COMMIT = {"path": "/api/v1/auth/org/import/commit", "route": type("R", (), {"path": "/api/v1/auth/org/import/commit"})()}
+
+
+def _errors(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == WATCH and r.levelno == logging.ERROR and "request in work too long" in r.getMessage()]
+
+
+def test_the_write_of_an_import_is_not_a_long_request_at_100_seconds_and_is_one_past_110(clock, caplog):
+    caplog.set_level(logging.INFO)
+    dog = request_watch.Watchdog(snapshot=lambda: ["pg: -"])
+    request_watch.begin({"method": "POST", "state": {"request_id": "req-import"}, **IMPORT_COMMIT}, 0.0, None)
+    for seconds in (25.0, 75.0):      # 25 s, then 100 s in work: the ordinary 20 s are NOT the bound of this route
+        clock.now += seconds
+        assert dog.scan() is False and _errors(caplog) == []
+    clock.now += 12.0      # 112 s
+    assert dog.scan() is True
+    (line,) = _errors(caplog)
+    assert "POST /api/v1/auth/org/import/commit" in line and "request_id=req-import" in line and "in_work=112.0s" in line
+
+
+@pytest.mark.parametrize("method,path", [("POST", "/api/v1/auth/org/import/preview"), ("GET", "/api/v1/auth/org/import/commit"), ("POST", "/api/v1/auth/org/students")])
+def test_every_other_route_keeps_the_twenty_seconds(clock, caplog, method, path):
+    caplog.set_level(logging.INFO)
+    request_watch.begin({"method": method, "state": {"request_id": "req-other"}, "path": path, "route": type("R", (), {"path": path})()}, 0.0, None)
+    clock.now += 25.0
+    assert request_watch.Watchdog(snapshot=lambda: ["pg: -"]).scan() is True and len(_errors(caplog)) == 1

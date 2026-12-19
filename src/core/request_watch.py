@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 SLOW_SECONDS = 5.0
 STUCK_SECONDS = 20.0
+STUCK_SECONDS_IMPORT_COMMIT = 110.0      # REL-7 п.4: the write of an import of up to 500 rows takes up to ~50 s and may take 100 s (M41); the proxy answers at 120 s - the line «too long» is for what outlives THAT
 SCAN_SECONDS = 5.0
 DUMP_EVERY_SECONDS = 60.0
 LOOP_WAIT_SECONDS = 1.0
@@ -60,6 +61,11 @@ class Entry:
     @property
     def path(self) -> str:
         return route_path(self.scope)
+
+    @property
+    def stuck_after(self) -> float:
+        """Seconds of work after which the request is «stuck»: one number for every route, the write of an import has its own (under the term of the proxy)."""
+        return STUCK_SECONDS_IMPORT_COMMIT if self.method == "POST" and self.path.endswith("/org/import/commit") else STUCK_SECONDS
 
 
 _ACTIVE: Dict[int, Entry] = {}
@@ -242,7 +248,7 @@ class Watchdog:
         now = clock()
         active = _ACTIVE.copy()
         self._reported &= {(k, e.started) for k, e in active.items()}   # a request that has ended is forgotten; the key has the start time: CPython reuses the id of a freed object (A-4)
-        stuck = sorted((e for e in active.values() if now - (e.started if e.answered is None else e.answered) > STUCK_SECONDS), key=lambda e: e.started)          # VI-4: after the answer the time counts from the answer
+        stuck = sorted((e for e in active.values() if now - (e.started if e.answered is None else e.answered) > (e.stuck_after if e.answered is None else STUCK_SECONDS)), key=lambda e: e.started)          # VI-4: after the answer the time counts from the answer
         if not stuck:
             return False
         heavy = self._last_dump is None or now - self._last_dump >= DUMP_EVERY_SECONDS
