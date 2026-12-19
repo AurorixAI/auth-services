@@ -2,7 +2,7 @@
 names ``import_people`` gives (LESSONS 143: the screen shows these words, it does not build them).  ``import_people`` decides WHO the rows are; this module says it in words."""
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 from .name_keys import phone_key
 from .payments_texts import money, plural
@@ -193,8 +193,8 @@ def second_question(other: List[str], group: str, today_moved: str = "", file_gr
     return text
 
 
-def moved_today(group: str, to: List[str]) -> str:
-    return f"Сегодня его перевели из «{gname(group)}» в {quoted_groups(to)}."
+def moved_today(group: str, to: str) -> str:
+    return f"Сегодня его перевели из «{gname(group)}» в «{gname(to)}»."
 
 
 def centre_n(i: int, total: int) -> str:
@@ -255,12 +255,18 @@ def result_new_students(n: int) -> str:
     return f"Добавим {n} {_acc(n, 'нового ученика', 'новых учеников')}"
 
 
-def result_add_all(n: int) -> str:
-    return f"Добавим {n} {_acc(n, 'ученика', 'учеников')} и в группы из файла. Оплата — за каждую группу отдельно"
+def _file_groups(groups: Sequence[str]) -> str:
+    """REL-5 п.3: the one group every row of the action has is named; several groups - the general words."""
+    names = sorted({gname(g) for g in groups})
+    return f"«{names[0]}»" if len(names) == 1 else "группы из файла"
 
 
-def result_add_none(n: int) -> str:
-    return f"Никого из {n} не добавляем в группы из файла"
+def result_add_all(n: int, groups: Sequence[str] = ()) -> str:
+    return f"Добавим {n} {_acc(n, 'ученика', 'учеников')} и в {_file_groups(groups)}. Оплата — за каждую группу отдельно"
+
+
+def result_add_none(n: int, groups: Sequence[str] = ()) -> str:
+    return f"Никого из {n} не добавляем в {_file_groups(groups)}"
 
 
 def count_students(n: int) -> str:

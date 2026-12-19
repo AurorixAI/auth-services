@@ -34,7 +34,7 @@ class Centre:
                 self.by_phone[self.spk[s.id]].append(s)
         self.live: Dict[Any, List[Group]] = {}
         self.history: Dict[Tuple[Any, Any], Dict[str, Any]] = {}
-        self.moved_out: Set[Any] = set()
+        self.moved_out: Dict[Any, str] = {}      # the participation that ended by a transfer today -> the NAME of the group the transfer went to (REL-5 п.1)
         self.archived_group: Dict[Any, str] = {}
         self._returns: Dict[Tuple[Any, Any], Tuple[Optional[str], bool]] = {}
 
@@ -118,8 +118,9 @@ class Centre:
                     self.history[(m.student_id, m.group_id)] = {"membership": m, "left_at": m.left_at}
             if self.history:
                 left = {h["membership"].id: h["left_at"] for h in self.history.values()}
-                self.moved_out = {mid for mid, at in self.db.query(MembershipTransfer.from_membership_id, MembershipTransfer.at).filter(
-                    MembershipTransfer.from_membership_id.in_(list(left)), MembershipTransfer.voided_at.is_(None)).all() if left[mid] is not None and at >= leave_undo.naive_utc(left[mid])}      # REL-4 п.1: a transfer counts when it ENDED the stay the student is out of (``at >= left_at``, the rule of ``leave_undo._blocker``), not any transfer of the participation's whole life
+                moved_to = self.db.query(MembershipTransfer.from_membership_id, MembershipTransfer.at, Group.name).join(StudentGroup, StudentGroup.id == MembershipTransfer.to_membership_id).join(Group, Group.id == StudentGroup.group_id).filter(
+                    MembershipTransfer.from_membership_id.in_(list(left)), MembershipTransfer.voided_at.is_(None)).order_by(MembershipTransfer.at, MembershipTransfer.id).all()      # the same ONE query, now with the name of the group the transfer went to
+                self.moved_out = {mid: name for mid, at, name in moved_to if left[mid] is not None and at >= leave_undo.naive_utc(left[mid])}      # REL-4 п.1: a transfer counts when it ENDED the stay the student is out of (``at >= left_at``, the rule of ``leave_undo._blocker``), not any transfer of the participation's whole life; the LAST one names the group
         bare = [sid for sid in ids if not self.live.get(sid)]
         if bare:
             best: Dict[Any, Any] = {}
@@ -165,6 +166,10 @@ class Centre:
         if slot not in self._returns:
             self._returns[slot] = self._return_kind(student, group)
         return self._returns[slot]
+
+    def moved_to(self, student: Student, group: Group) -> str:
+        """REL-5 п.1: the NAME of the group the transfer of today went to, for the stay of ``group`` the student is out of (``return_kind`` said «transferred_today»)."""
+        return self.moved_out.get(self.history[(student.id, group.id)]["membership"].id, "")
 
     def _return_kind(self, student: Student, group: Group) -> Tuple[Optional[str], bool]:
         info = self.history.get((student.id, group.id))

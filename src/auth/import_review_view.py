@@ -138,6 +138,8 @@ class ReviewView:
         if st.rule == 4 and st.chosen.startswith("row:"):
             return rt.summary_who(st.full, st.row, f"тот же, что {rt.row_no(int(st.chosen[4:]))}")
         suffix = {"enrol": f", добавим в «{rt.gname(st.gname)}»", "ALREADY_IN_GROUP": ", уже в группе", "SECOND_GROUP_DECLINED": f", в «{rt.gname(st.gname)}» не добавляем", "STUDENT_ARCHIVED": ", он в архиве"}.get(code, "")
+        if code == "LEAVE_UNDO_SINGLE_ONLY" and res.get("reason"):      # REL-5 п.2: a row skipped for the money handed out says so in the words of the skip, not a bare «это он»
+            suffix = f", не добавляем: {res['reason']}"
         if st.rule != 4:
             suffix = suffix.lstrip(", ")
             return rt.summary_who(st.full, st.row, suffix) if suffix else ""
@@ -159,7 +161,7 @@ class ReviewView:
         r = self.r
         student = st.person[1]
         kind, _undone = r.c.return_kind(student, st.group)
-        moved = rt.moved_today(st.gname, res["others"]) if kind == "transferred_today" else ""
+        moved = rt.moved_today(st.gname, r.c.moved_to(student, st.group)) if kind == "transferred_today" else ""
         chosen = {"add": f"add:{student.id}", "skip": "skip"}.get(res.get("consent") or "")
         return ReviewSecond(question=rt.second_question(res["others"], st.gname, moved, file_groups.get(r.pid(st.person), [])),
                             options=[ReviewSecondOption(key=f"add:{student.id}", label=rt.ADD if short else rt.ADD_LONG), ReviewSecondOption(key="skip", label=rt.SKIP)], chosen=chosen)
@@ -218,14 +220,14 @@ class ReviewView:
                 asked = [r for r in rows if r.chosen is not None and r.chosen.startswith("student:") and r.second is not None and r.second.chosen is None]      # 41.2: «Это он» is the answer, the consent of the second group is not
                 if asked:
                     k = len(asked)
-                    actions.append(SituationAction(label=f"Добавить всех {k}", scope_text=rt.scope_chosen(k), result_text=rt.result_add_all(k),
+                    actions.append(SituationAction(label=f"Добавить всех {k}", scope_text=rt.scope_chosen(k), result_text=rt.result_add_all(k, [r.group for r in asked]),
                                                    answers={str(r.row): ReviewAnswerOut(who=r.chosen, second_group=r.second.options[0].key, key=r.row_key) for r in asked}))
-                    actions.append(SituationAction(label="Не добавлять никого", scope_text=rt.scope_chosen(k), result_text=rt.result_add_none(k),
+                    actions.append(SituationAction(label="Не добавлять никого", scope_text=rt.scope_chosen(k), result_text=rt.result_add_none(k, [r.group for r in asked]),
                                                    answers={str(r.row): ReviewAnswerOut(who=r.chosen, second_group="skip", key=r.row_key) for r in asked}))
             elif key == "second_group":
                 note = rt.note_second(any(len(cards[r.row][1]["others"]) >= 2 for r in rows))
-                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n), answers={str(r.row): ReviewAnswerOut(second_group="skip", key=r.row_key) for r in rows}),
-                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n), answers={str(r.row): ReviewAnswerOut(second_group=r.second.options[0].key, key=r.row_key) for r in rows})]
+                actions = [SituationAction(label="Не добавлять никого", scope_text=rt.scope_all(n), result_text=rt.result_add_none(n, [r.group for r in rows]), answers={str(r.row): ReviewAnswerOut(second_group="skip", key=r.row_key) for r in rows}),
+                           SituationAction(label=f"Добавить всех {n}", scope_text=rt.scope_all(n), result_text=rt.result_add_all(n, [r.group for r in rows]), answers={str(r.row): ReviewAnswerOut(second_group=r.second.options[0].key, key=r.row_key) for r in rows})]
             else:
                 note = rt.NOTE_ALREADY
             title = rt.sit_already(n) if key == "already_here" else rows[0].situation_title

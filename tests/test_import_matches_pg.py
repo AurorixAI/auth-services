@@ -957,8 +957,8 @@ def test_x_after_this_is_he_for_three_rows_the_second_step_has_two_actions_with_
     (s,) = after["situations"]
     assert [a["label"] for a in s["actions"]] == ["Добавить всех 3", "Не добавлять никого"]      # theory §5 (г): the three rows are answered now, the first step is not offered again (it would overwrite the answers)
     add_all, add_none = s["actions"][0], s["actions"][1]
-    assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Добавим 3 учеников и в группы из файла. Оплата — за каждую группу отдельно")
-    assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Никого из 3 не добавляем в группы из файла")
+    assert (add_all["scope_text"], add_all["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Добавим 3 учеников и в «7\u2011Б». Оплата — за каждую группу отдельно")
+    assert (add_none["scope_text"], add_none["result_text"]) == ("Для 3, у кого выбрано «Это он»:", "Никого из 3 не добавляем в «7\u2011Б»")
     keys = row_keys(after)      # 62.3: a ready answer carries the ``row_key`` of its row in THIS answer
     assert clean(add_all["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": f"add:{k.id}", "key": keys[str(i + 2)]} for i, k in enumerate(kids)}
     assert clean(add_none["answers"]) == {str(i + 2): {"who": f"student:{k.id}", "second_group": "skip", "key": keys[str(i + 2)]} for i, k in enumerate(kids)}
@@ -1000,7 +1000,7 @@ def test_x_a_row_answered_new_and_a_row_with_the_consent_are_not_in_the_map(w):
     assert add_all["label"] == "Добавить всех 2" and add_all["scope_text"] == "Для 2, у кого выбрано «Это он»:" and add_all["result_text"].startswith("Добавим 2 учеников")
     keys = row_keys(preview(w, data, d))
     assert clean(add_all["answers"]) == {"4": {"who": f"student:{kids[2].id}", "second_group": f"add:{kids[2].id}", "key": keys["4"]}, "5": {"who": f"student:{extra.id}", "second_group": f"add:{extra.id}", "key": keys["5"]}}
-    assert next(a for a in s["actions"] if a["label"] == "Не добавлять никого")["result_text"] == "Никого из 2 не добавляем в группы из файла"
+    assert next(a for a in s["actions"] if a["label"] == "Не добавлять никого")["result_text"] == "Никого из 2 не добавляем в «7\u2011Б»"
 
 
 def test_x_the_second_step_is_not_offered_when_every_second_question_is_answered(w):
