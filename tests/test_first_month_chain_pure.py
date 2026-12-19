@@ -224,50 +224,49 @@ def replace_written(x: V, written_at: datetime) -> V:
     return x
 
 
-# ---------------------------------------------------------------------------------------------------------------- 14.3: a participation closed by a TRANSFER reads the chain
+# ---------------------------------------------------------------------------------------------------------------- the worlds of the review (dates from the probe s1.py)
 
-LATE = [V("mon", 1, J(11), at(J(11), 9)), V("wed", 3, J(13), at(J(12), 9)), V("fri", 5, J(15), at(J(12), 9))]              # Monday written 11.01 09:00, Wed / Fri the next morning
-OUT = bl.Stay(J(11), J(11), joined_at=at(J(11), 10), left_at=at(J(11), 20))                                                    # closed by a transfer 11.01 20:00
-
-
-def test_14_3_an_open_descendant_reads_the_schedule_now_all_closed_the_schedule_of_the_last_closing():
-    """The old group: Mon 11.01 09:00, Wed / Fri written 12.01 09:00.  The stay of 11.01 is closed by a transfer at 20:00.  A descendant is OPEN: the schedule NOW, 1 of 13 = 62 000.  The chain ended by a leaving 11.01 21:00 (before the
-    writing): the schedule of that moment, Monday only: 1 of 4 = 200 000.  The chain ended 12.01 12:00 (after it): 1 of 13 = 62 000."""
-    assert run(LATE, OUT, transfer=True, today=J(12)) == (62_000, 1, 13)
-    assert run(LATE, OUT, transfer=True, today=J(12), chain=at(J(11), 21)) == (200_000, 1, 4)
-    assert run(LATE, OUT, transfer=True, today=J(12), chain=at(J(12), 12)) == (62_000, 1, 13)
+OLD = at(D(2026, 12, 1), 9)
 
 
-def test_14_3_a_chain_that_ends_in_a_leaving_is_the_same_as_the_leaving_itself():
-    """Closed by a transfer 11.01 20:00 and the chain ended 11.01 21:00 = the stay left at 21:00: the same pattern and the same numerator."""
-    f, real = vfacts(LATE), vreal(LATE)
-    chain = composition(f, real, at(J(11), 10), at(J(11), 20), None, True, at(J(11), 21))
-    left = composition(f, real, at(J(11), 10), at(J(11), 21), None, False)
-    assert chain.pattern(J(1), J(31)) == left.pattern(J(1), J(31)) and chain.starts(J(1), J(31)) == left.starts(J(1), J(31)) and chain.agreed(J(1), J(31)) == left.agreed(J(1), J(31))
+def old_week(*extra):
+    return [V("mon", 1, D(2026, 12, 7), OLD), V("wed", 3, D(2026, 12, 7), OLD), *extra]
 
 
-def test_14_3_two_contracts_of_one_loader_with_different_chains_do_not_share_a_template():
-    f, real = vfacts(LATE), vreal(LATE)
-    memory = {}
-    short = composition(f, real, at(J(11), 10), at(J(11), 20), memory, True, at(J(11), 21)).pattern(J(1), J(31))
-    open_ = composition(f, real, at(J(11), 10), at(J(11), 20), memory, True, None).pattern(J(1), J(31))
-    assert len(short) == 4 and len(open_) == 13
+REPLACED = old_week(V("fri", 5, D(2026, 12, 7), OLD, stops=[(FRI_STOPPED, J(8))]), V("thu", 4, J(7), FRI_STOPPED + timedelta(minutes=5)))      # 05.01: the Friday is taken off «from 08.01», a Thursday written «from 07.01»
 
 
-def test_property_a_chain_is_a_leaving_at_its_last_closing_and_open_is_open():
-    """3 000 worlds of days written at random moments: closed by a transfer + the chain closed at X = closed by a leaving at X (pattern, numerator, the agreed lessons); closed by a transfer + an open descendant = an open stay."""
-    rnd = random.Random(9413)
-    for _ in range(WORLDS):
-        slots = [V(f"s{k}", rnd.randint(1, 7), J(rnd.randint(11, 18)), at(J(rnd.randint(10, 14)), rnd.randint(8, 20))) for k in range(rnd.randint(2, 4))]
-        f, real = vfacts(slots), vreal(slots)
-        moment = at(J(rnd.randint(10, 13)), rnd.randint(8, 20))
-        closed = moment + timedelta(minutes=rnd.randint(1, 3000))
-        last = closed + timedelta(minutes=rnd.randint(0, 6000))
-        if closed < min(x.rec for x in slots):
-            continue          # A1.3 judges the closing of the STAY itself (an empty composition), the chain moves only what is seen
-        chain = composition(f, real, moment, closed, None, True, last)
-        left = composition(f, real, moment, last, None, False)
-        open_ = composition(f, real, moment, None, None, False)
-        for call in (lambda c: c.pattern(J(1), J(31)), lambda c: c.agreed(J(1), J(31)), lambda c: c.starts(J(1), J(31))):
-            assert call(chain) == call(left), (moment, closed, last)
-            assert call(composition(f, real, moment, closed, None, True, None)) == call(open_), (moment, closed)
+def january(slots, stay, pauses):
+    ledger = run(slots, stay, start=D(2026, 12, 1), pauses=pauses, full=True)
+    (seg,) = [x for x in ledger.segments if x.kind == "period" and x.period_start == J(1)]
+    return seg.amount, seg.lessons_in_part, seg.lessons_in_period
+
+
+def test_world_pause_from_the_first_the_old_group_and_the_replacement_of_a_day():
+    """A student of the old group on a pause 01-10.01 (the pause was written 28.12): the agreement is the start of the period, the replacement of 05.01 is not in it: Mon 4 + Wed 4 + Fri 5 = 13, he has Mon 11, 18, 25 + Wed 13, 20, 27 = 6 of 13 =
+    369 000.  Without the replacement 9 of 13 = 554 000 (the Friday and the three Thursdays are not there yet)."""
+    pause = [bl.Pause(J(1), J(10), forms=((at(D(2026, 12, 28), 9), J(1), J(10)),))]
+    stay = bl.Stay(D(2026, 12, 7), None, joined_at=OLD)
+    assert january(REPLACED, stay, pause) == (369_000, 6, 13)
+    assert january(old_week(V("fri", 5, D(2026, 12, 7), OLD)), stay, pause) == (554_000, 9, 13)
+
+
+def test_world_two_stays_in_one_period_the_agreement_is_the_first_paid_day():
+    """Two stays: 04-08.01 (written 25.12) and from 20.01 (written 19.01), the replacement of 05.01: the agreement is 04.01 00:00 (before the replacement): Mon 4 + Wed 4 + Fri 5 = 13, he has Mon 4 + Wed 6 + Fri 8 and Mon 25 + Wed 27 = 5 of 13 =
+    308 000."""
+    stays = [bl.Stay(J(4), J(8), joined_at=at(D(2026, 12, 25), 12), left_at=at(J(8), 20)), bl.Stay(J(20), None, joined_at=at(J(19), 12))]
+    ledger = run(REPLACED, stays, start=D(2026, 12, 1), full=True)
+    assert [(x.amount, x.lessons_in_part, x.lessons_in_period) for x in ledger.segments if x.kind == "period" and x.period_start == J(1)] == [(308_000, 5, 13)]
+
+
+def test_world_the_group_began_before_the_edit_an_edit_of_the_second_day_does_not_move_a_student_who_pays_from_the_eleventh():
+    """The days written 05.01 «from 16.01» (a Saturday) before the first lesson of the group are in the agreement of a student who pays from 11.01 whenever he was written down: 25.12 or 08.01 - 600 000."""
+    sat = old_week(V("fri", 5, D(2026, 12, 7), OLD), V("sat", 6, J(16), FRI_STOPPED))
+    assert run(sat, bl.Stay(J(11), None, joined_at=at(D(2026, 12, 25), 12)), start=D(2026, 12, 1)) == run(sat, bl.Stay(J(11), None, joined_at=at(J(8), 12)), start=D(2026, 12, 1))
+
+
+def test_14_3_a_stay_closed_by_a_transfer_reads_the_schedule_now_a_leaving_at_the_closing():
+    """The same stay closed at 20:00 by a transfer reads the schedule now, 1 of 13 = 62 000; closed by a leaving it reads the schedule of that moment, 1 of 4 = 200 000 (t11 of round two stays)."""
+    slots = [V("mon", 1, J(11), at(J(11), 9)), V("wed", 3, J(13), at(J(12), 9)), V("fri", 5, J(15), at(J(12), 9))]
+    out = bl.Stay(J(11), J(11), joined_at=at(J(11), 10), left_at=at(J(11), 20))
+    assert run(slots, out, transfer=True, today=J(12)) == (62_000, 1, 13) and run(slots, out, today=J(12)) == (200_000, 1, 4)

@@ -85,20 +85,19 @@ def vreal(slots):
     return real
 
 
-def composition(f, real, moment, closed, shared=None, transfer=False, chain=None):
-    """``chain``: when the stay was closed by a transfer, the moment the LAST stay of the chain of transfers closed (``None`` = a stay of the chain is open)."""
-    kw = {"by_transfer": True, **({"chain_closed_at": chain} if chain is not None else {})} if transfer else {}
+def composition(f, real, moment, closed, shared=None, transfer=False):
+    kw = {"by_transfer": True} if transfer else {}
     return sc.composition_of(f, moment, closed, real, lambda it: occurrence_start(D.fromisoformat(it["occurrenceDate"]), it), occurrence_start, shared, "g", **kw)
 
 
-def run(slots, stay, today=J(31), credits=(), transfer=False, full=False, start=D(2027, 1, 1), price=800_000, chain=None):
+def run(slots, stay, today=J(31), credits=(), transfer=False, full=False, start=D(2027, 1, 1), price=800_000, pauses=()):
     f = vfacts(slots)
     real = vreal(slots)
     shared = {}
-    comp = lambda m, c: composition(f, real, m, c, shared, transfer, chain)
+    comp = lambda m, c: composition(f, real, m, c, shared, transfer)
     inp = make(today=today, stays=stay if isinstance(stay, list) else [stay], price_at=flat(price), regimes=[bl.Regime(anchor=ps.FIXED_DAY, billing_day=1)], start=start, credits=list(credits))
     days = lambda a, b: [D.fromisoformat(x["occurrenceDate"]) for x in real(a, b)]
-    ledger = bl.run_ledger(replace(inp, pauses=(), composition=comp, regular_only_from=D(2026, 1, 1), lesson_days=days, regular_lesson_days=days))
+    ledger = bl.run_ledger(replace(inp, pauses=tuple(pauses), composition=comp, regular_only_from=D(2026, 1, 1), lesson_days=days, regular_lesson_days=days))
     if full:
         return ledger
     found = [(x.amount, x.lessons_in_part, x.lessons_in_period) for x in ledger.segments if x.kind == "period"]

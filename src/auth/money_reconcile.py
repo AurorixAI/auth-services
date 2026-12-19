@@ -17,8 +17,8 @@ R3 round: the checks verify the CALCULATION, not only its shape, and a check tha
 * I-7 (LEDGER-FREEZE А5) a CLOSED calculation (a membership with no open stay) does not move: its charged / debt / advance of the night equal those of the last night, unless a record of the paths of the money (a payment, a
   refund, a forgiveness and their cancels, a pause, an excuse, a mark, a day off, a cancellation kind, an opening balance, the start of the accounting, a price, a return to the group, an undo of a leaving, a line of a
   correction of the past) of the membership or of its family (the transfers) was made after the last night.  The first night after the release only writes the numbers (no finding).  An edit of the SCHEDULE explains
-  nothing here - the schedule written later must not move a closed calculation (that is the point of the rule) - EXCEPT a participation closed by a TRANSFER whose chain of transfers is still open (ALGO-94, theory 14.3):
-  it reads the schedule as it stands now, so a writing into the schedule (a day added, a stop, a correction) of ANY group of the chain explains the move of every participation after it (I-7 of the closed ones, I-2 of the open one);
+  nothing here - the schedule written later must not move a closed calculation (that is the point of the rule); a participation closed by a TRANSFER in the first two days of the schedule of a group may move (it reads the schedule
+  as it stands now, ALGO-94 14.3) - that is a finding;
 * I-5 the immutable money rows (payments, refunds, write-offs, openings, transfers, payouts, rates) are compared row by row with the baseline of the last night (``money_reconcile_rows.py``);
 * I-3 a SAVED payroll sheet: its total is the sum of its lines (every saved sheet); and for a CLOSED month (the sheet saved after the month ended) - no line pays without a counted mark, no mark
   pays a lesson that was not held, and the fresh total of the month, recalculated by the payroll itself, equals the saved one (a drift is a teacher who is paid less or more than the data says);
@@ -52,7 +52,6 @@ from src.models.auth import (
 from src.models.platform import PlatformStaff
 
 from . import business_clock as bc
-from . import membership_periods
 from . import money_reconcile_probes as mprobes
 from .money_journal_actions import (ACCEPTED, DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, RECALC_REMOVED, REBASELINED,
                                     SERIES_DECIDED)
@@ -367,71 +366,6 @@ def _journal_explains(db, org_id: Any, oldest: datetime, by_group: Dict[Any, dat
     return centre
 
 
-def _open_chains(db, org_id: Any, ids: List[UUID], groups: Dict[UUID, UUID]) -> Dict[UUID, List[Tuple[UUID, set]]]:
-    """ALGO-94 (theory 14.3): for every membership of ``ids`` that a transfer closed and whose chain of transfers (the stays the links opened, forward in time) ends in a stay that is OPEN: the chain as ``[(membership, the groups of the
-    chain up to it)]`` - the membership itself and every one after it.  A chain that ended in a leaving is not here: a closed calculation does not move with the schedule.  The links are the live ones; the stay a link opened is the period of the
-    new membership that began at the instant of the link."""
-    from src.models.auth import StudentGroupPeriod
-
-    links: Dict[UUID, List[Tuple[UUID, datetime]]] = {}
-    frontier, known = set(ids), set(ids)
-    for _hop in range(8):
-        found = db.query(MembershipTransfer.from_membership_id, MembershipTransfer.to_membership_id, MembershipTransfer.at).filter(
-            MembershipTransfer.org_id == org_id, MembershipTransfer.voided_at.is_(None), MembershipTransfer.from_membership_id.in_(list(frontier))).all() if frontier else []
-        frontier = set()
-        for source, target, at in found:
-            links.setdefault(source, []).append((target, at))
-            if target not in known:
-                known.add(target)
-                frontier.add(target)
-    if not links:
-        return {}
-    periods: Dict[UUID, List[Tuple[datetime, Optional[datetime]]]] = {}
-    group_of = dict(groups)
-    for membership_id, joined, left in db.query(StudentGroupPeriod.membership_id, StudentGroupPeriod.joined_at, StudentGroupPeriod.left_at).filter(StudentGroupPeriod.membership_id.in_(list(known))).all():
-        periods.setdefault(membership_id, []).append((joined, left))
-    for membership_id, group_id in db.query(StudentGroup.id, StudentGroup.group_id).filter(StudentGroup.id.in_(list(known - set(group_of)))).all():
-        group_of[membership_id] = group_id
-
-    undone: Dict[UUID, set] = {}          # the leavings a cancel took back: ``leave_undone`` lines of the journal of the groups
-    for snap, in db.query(GroupAudit.snapshot).filter(GroupAudit.org_id == org_id, GroupAudit.group_id.in_(list(set(group_of.values()))), GroupAudit.action == "student_left_group").all():
-        snap = snap or {}
-        if snap.get("event") == "leave_undone" and snap.get("membership_id") and snap.get("left_at"):
-            undone.setdefault(UUID(str(snap["membership_id"])), set()).add(membership_periods.naive_utc(datetime.fromisoformat(snap["left_at"])))
-
-    def open_end(source: UUID, at: datetime, seen: frozenset) -> Optional[List[UUID]]:
-        """The memberships after ``source`` along the links at ``at`` when the stay they open is open at the end of the chain, else ``None`` (a leaving a cancel took back is no end: the next period goes on)."""
-        for target, link_at in links.get(source, ()):
-            if link_at != at or (source, target, at) in seen:
-                continue
-            rows = sorted(periods.get(target, ()), key=lambda p: (p[0], p[1] is None, p[1] or datetime.min))
-            index = next((i for i, (joined, _) in enumerate(rows) if joined == at), None)
-            while index is not None and index < len(rows):
-                left = rows[index][1]
-                if left is None:
-                    return [target]
-                if membership_periods.naive_utc(left) in undone.get(target, ()) and index + 1 < len(rows):
-                    index += 1
-                    continue
-                for onward, onward_at in links.get(target, ()):
-                    if onward_at == left:
-                        rest = open_end(target, left, seen | {(source, target, at)})
-                        if rest is not None:
-                            return [target] + rest
-                break
-        return None
-
-    out: Dict[UUID, List[Tuple[UUID, set]]] = {}
-    for source in ids:
-        for _, at in links.get(source, ()):
-            path = open_end(source, at, frozenset())
-            if path is not None:
-                chain = [source] + path
-                out[source] = [(member, {group_of[c] for c in chain[:i + 1] if c in group_of}) for i, member in enumerate(chain)]
-                break
-    return out
-
-
 def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime], record_out: Optional[set] = None) -> Tuple[set, set]:
     """``(money_explained, coverage_explained)``: the memberships with a record created / cancelled after their snapshot.  MONEY records move the gross payments; anything that can lawfully move what
     the payments COVER moves the coverage - and only a record that changes the money of THIS student (LEDGER-FREEZE А5, I-2): the price of his group, a lesson the centre cancelled, HIS mark, HIS excuse, his pause, payment and
@@ -473,8 +407,6 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
 
     # ---- what moves the coverage but not the gross payments: per group (the price, a lesson the centre cancelled), per student (his marks, his excuses), the edits of the schedule (a day of effect), and for the whole centre
     group_ids = set(groups.values())
-    chains = _open_chains(db, org_id, ids, groups)           # ALGO-94 (theory 14.3): the memberships a chain of transfers that is still OPEN reads the schedule through - the writings into the schedule of an earlier group explain them
-    sched_groups = group_ids | {g for members in chains.values() for _, gs in members for g in gs}
     by_group: Dict[UUID, datetime] = {}
     his: Dict[UUID, datetime] = {}                                    # membership -> the last record of HIS mark / HIS excuse
     schedule: List[Tuple[UUID, datetime, str]] = []                   # (group, when written, the first day it acts on)
@@ -483,13 +415,13 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
         for group_id, moment in db.query(GroupPrice.group_id, func.max(GroupPrice.created_at)).filter(GroupPrice.group_id.in_(group_ids), GroupPrice.created_at > oldest).group_by(GroupPrice.group_id).all():
             _latest(by_group, group_id, moment)
         for group_id, effective, moment in db.query(GroupScheduleOverride.group_id, GroupScheduleOverride.effective_date, func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at)).filter(
-                GroupScheduleOverride.group_id.in_(sched_groups), func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at) > oldest).all():
+                GroupScheduleOverride.group_id.in_(group_ids), func.greatest(GroupScheduleOverride.created_at, GroupScheduleOverride.updated_at) > oldest).all():
             schedule.append((group_id, moment, effective))
         for group_id, lesson_date, moment in db.query(GroupScheduleOneOffLesson.group_id, GroupScheduleOneOffLesson.lesson_date, func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at)).filter(
-                GroupScheduleOneOffLesson.group_id.in_(sched_groups), func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at) > oldest).all():
+                GroupScheduleOneOffLesson.group_id.in_(group_ids), func.greatest(GroupScheduleOneOffLesson.created_at, GroupScheduleOneOffLesson.updated_at) > oldest).all():
             schedule.append((group_id, moment, lesson_date))
         for group_id, snapshot, moment in db.query(GroupAudit.group_id, GroupAudit.snapshot, GroupAudit.created_at).filter(
-                GroupAudit.group_id.in_(sched_groups), GroupAudit.action == "lesson_added", GroupAudit.created_at > oldest).all():
+                GroupAudit.group_id.in_(group_ids), GroupAudit.action == "lesson_added", GroupAudit.created_at > oldest).all():
             schedule.append((group_id, moment, str((snapshot or {}).get("validFrom") or "0001-01-01")))
         for group_id, status, records, roster, moment in db.query(GroupAttendance.group_id, GroupAttendance.status, GroupAttendance.records, GroupAttendance.roster_snapshot, func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at)).filter(
                 GroupAttendance.group_id.in_(group_ids), func.greatest(GroupAttendance.created_at, GroupAttendance.updated_at) > oldest).all():
@@ -560,12 +492,6 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
         first_day = bc.utc_to_business_date(since).isoformat()
         if any(g == groups.get(membership_id) and moment > since and effective >= first_day for g, moment, effective in schedule):
             coverage_explained.add(membership_id)       # an edit of the schedule acts on the coming days of HIS group: it moves what he has paid for (a past day is no longer his to move)
-    for membership_id, members in chains.items():          # 14.3: a writing into the schedule of any group of an OPEN chain (any day it acts on) moves the closed participations of the chain (I-7) and the stay that is open (I-2)
-        for member, member_groups in members:
-            since = since_by_membership.get(member)
-            if since is not None and any(g in member_groups and moment > since for g, moment, _ in schedule):
-                recorded.add(member)
-                coverage_explained.add(member)
     if record_out is not None:
         record_out.update(recorded)
     return money_explained, coverage_explained

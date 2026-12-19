@@ -578,9 +578,7 @@ class LedgerLoader:
         self.t_in: Dict[UUID, List[MembershipTransfer]] = {}
         self.t_out: Dict[UUID, List[MembershipTransfer]] = {}
         self.transfers: Dict[UUID, MembershipTransfer] = {}
-        self.out_at: Dict[Tuple[UUID, datetime], Dict[UUID, MembershipTransfer]] = {}      # ALGO-94 14.3: ``(group of the old membership, the instant of the closing)`` -> the links that closed it by a transfer
-        self.periods: Dict[UUID, List[Any]] = {}                      # the periods of the loaded memberships (the moment a stay of a chain of transfers was closed is read from them)
-        self._undone_by_group: Dict[UUID, Dict[UUID, Set[datetime]]] = {}      # group -> membership -> the moments of its leavings that a cancel took back
+        self.closed_by_transfer: Set[Tuple[UUID, datetime]] = set()      # ALGO-94: ``(group of the old membership, the instant of the closing)`` of every stay closed by a transfer
         self.books = pricing.PriceBooks()
         self.counted: Dict[UUID, List[bl.CountedLesson]] = {}
         self.mark_groups: Dict[UUID, Group] = {}      # membership id -> its group, for every membership ``load_marks`` was given (``_Marked.between`` asks the schedule of THAT group, whoever loaded the marks)
@@ -739,7 +737,6 @@ class LedgerLoader:
         if not found:
             return
         periods = membership_periods.periods_by_membership(self.db, found)
-        self.periods.update(periods)
         for payment in self.db.query(StudentPayment).filter(
             StudentPayment.org_id == self.org_id, StudentPayment.membership_id.in_(found),
             StudentPayment.voided_at.is_(None), StudentPayment.kind == "payment",
@@ -795,7 +792,7 @@ class LedgerLoader:
         ):
             self.transfers[t.id] = t
             if t.from_membership_id in self.members:
-                self.out_at.setdefault((self.members[t.from_membership_id][2].id, t.at), {})[t.id] = t
+                self.closed_by_transfer.add((self.members[t.from_membership_id][2].id, t.at))
             self._links_at.setdefault((t.student_id, t.at), {})[t.id] = t
             # a link is met again from its other end in a later hop: each side is indexed exactly once
             for side, mid, table in (("in", t.to_membership_id, self.t_in), ("out", t.from_membership_id, self.t_out)):
@@ -1188,63 +1185,12 @@ class LedgerLoader:
     def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
         """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
         and the cancellations of regular lessons are read from.  Memoised by the agreement."""
-        transfer, chain_end = self._chain_end(group, closed_at)
-        key = ("composition", group.id, moment, closed_at, transfer, chain_end)
+        transfer = closed_at is not None and (group.id, closed_at) in self.closed_by_transfer          # ALGO-94: a stay closed by a TRANSFER reads the schedule as it stands now (no cash was paid out, the rest is recounted in the new group)
+        key = ("composition", group.id, moment, closed_at, transfer)
         if key not in self._lesson_days_cache:
             self._lesson_days_cache[key] = sc.composition_of(
-                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start, self._template_memo, group.id,
-                by_transfer=transfer, chain_closed_at=chain_end)
+                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start, self._template_memo, group.id, by_transfer=transfer)
         return self._lesson_days_cache[key]
-
-    def _chain_end(self, group: Group, closed_at: Optional[datetime]) -> Tuple[bool, Optional[datetime]]:
-        """ALGO-94 (theory 14.3): ``(closed by a transfer?, the moment the chain of transfers ended)`` of the stay of ``group`` that closed at ``closed_at`` (naive UTC).  The links that carry that very instant of the closing are looked up by
-        ``(group, instant)`` (``out_at``, filled where the transfers are read).  Then forward in time, stay by stay: the stay a link OPENED (its period begins at the instant of the link) is still open - the chain is open (``None``: the
-        schedule as it stands now); it was closed by a leaving - the chain ended at that moment (a leaving a cancel took back is no end: the next period of the membership goes on); it was closed by another transfer - on to that link.  The moment
-        is read from the PERIODS of the membership, not from ``stays`` (a stay of no day, left the same evening, is not there).  A link whose new stay is not known (beyond the hops of the loader) is an open end."""
-        if closed_at is None:
-            return False, None
-        links = self.out_at.get((group.id, closed_at))
-        if not links:
-            return False, None
-        ends: List[Optional[datetime]] = []
-        for link in links.values():
-            ends.append(self._end_after(link, {link.id}))
-        return True, (None if None in ends else max(ends))
-
-    def _end_after(self, link: MembershipTransfer, seen: Set[UUID]) -> Optional[datetime]:
-        periods = self.periods.get(link.to_membership_id)
-        if link.to_membership_id not in self.members or periods is None:
-            return None
-        at = membership_periods.naive_utc(link.at)
-        index = next((i for i, p in enumerate(periods) if p.joined_at is not None and membership_periods.naive_utc(p.joined_at) == at), None)
-        if index is None:
-            return None
-        undone = self._undone_of(self.members[link.to_membership_id][2].id).get(link.to_membership_id, ())
-        while index < len(periods):
-            left = periods[index].left_at
-            if left is None:
-                return None
-            left = membership_periods.naive_utc(left)
-            if left in undone and index + 1 < len(periods):
-                index += 1
-                continue
-            onward = [t for t in self.t_out.get(link.to_membership_id, []) if t.at == left and t.id not in seen and t.at >= link.at]
-            if onward:
-                ends = [self._end_after(t, seen | {t.id}) for t in onward]
-                return None if None in ends else max(ends)
-            return left
-        return None
-
-    def _undone_of(self, group_id: UUID) -> Dict[UUID, Set[datetime]]:
-        """The moments of the leavings of a group that a cancel took back (``leave_undone`` in the journal of the group), per membership - read once per group."""
-        if group_id not in self._undone_by_group:
-            found: Dict[UUID, Set[datetime]] = {}
-            for (snap,) in self.db.query(GroupAudit.snapshot).filter(GroupAudit.org_id == self.org_id, GroupAudit.group_id == group_id, GroupAudit.action == AUDIT_LEFT):
-                snap = snap or {}
-                if snap.get("event") == "leave_undone" and snap.get("membership_id") and snap.get("left_at"):
-                    found.setdefault(UUID(str(snap["membership_id"])), set()).add(membership_periods.naive_utc(datetime.fromisoformat(snap["left_at"])))
-            self._undone_by_group[group_id] = found
-        return self._undone_by_group[group_id]
 
     def composition_on(self, group: Group, stays: Sequence[bl.Stay], day: date) -> bl.Composition:
         """The composition of the period that holds ``day`` of a student with these ``stays`` (the readers of the loader that ask «has the group lessons around this day»: ``by_moments``, ``_holds_day``): the period of a fixed billing

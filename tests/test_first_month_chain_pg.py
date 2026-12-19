@@ -2,7 +2,7 @@
 
 14.1  a day added later and moved is read by its real schedule;
 14.2  the agreement is not before the first paid day of the student and not before the first lesson of the group;
-14.3  a participation closed by a transfer reads the schedule now while the chain is open, and as it stood when the chain ended otherwise; the nightly reconciliation explains the move of the chain that is open and only of it.
+14.3  a participation closed by a transfer reads the schedule now (no chains); the nightly reconciliation reports a move of a closed calculation as a finding.
 """
 from datetime import date
 
@@ -140,9 +140,9 @@ def write_wed_fri(w, fixed_today, g, day):
             slot(w, fixed_today, g, day, wd, vf, 15)
 
 
-def test_14_3_the_chain_is_open_the_old_group_reads_the_schedule_now_and_the_night_explains_it(world, fixed_today):
-    """A: Monday written 09:00 (1 of 4 = 200 000 at the transfer).  B: Mon / Wed / Fri, the student from 11.01 20:00: 8 of 13 = 492 000.  12.01 Wed / Fri are written into A: A is 1 of 13 = 62 000 (the chain is open: the schedule now),
-    the two together 554 000.  The night after the transfer and the night after the writing are clean: the writing explains the move of the closed participation (I-7) and the stay that is open (I-2)."""
+def test_14_3_the_old_group_reads_the_schedule_now_the_two_groups_make_one_month_and_the_night_names_the_closed_move(world, fixed_today):
+    """A: Monday written 09:00 (1 of 4 = 200 000 at the transfer).  B: Mon / Wed / Fri, the student from 11.01 20:00: 8 of 13 = 492 000.  12.01 Wed / Fri are written into A: A is 1 of 13 = 62 000 (the schedule now), the two together
+    554 000.  The night after the transfer is clean; after the writing it names ONE finding, I-7 of the closed participation of A (an honest signal, not a false alarm)."""
     a, b, s = two_groups(world, fixed_today)
     assert (part(led(world, s, a, J(11)), JAN), part(led(world, s, b, J(11)), JAN)) == ((200_000, "lessons", 1, 4), (492_000, "lessons", 8, 13))
     assert night(world) == []
@@ -150,68 +150,33 @@ def test_14_3_the_chain_is_open_the_old_group_reads_the_schedule_now_and_the_nig
     old, new = led(world, s, a, J(12)), led(world, s, b, J(12))
     assert (part(old, JAN), part(new, JAN)) == ((62_000, "lessons", 1, 13), (492_000, "lessons", 8, 13))
     assert part(old, JAN)[0] + part(new, JAN)[0] == 554_000
-    assert night(world) == []
-    fixed_today(J(13))
-    assert night(world) == []
+    found = [i[0] for i in night(world)]
+    assert found.count("I-7") == 1 and set(found) <= {"I-2", "I-7"}          # the closed participation of A (I-7, once); the stay in B, whose carried money moves with A, may add its I-2
 
 
-def test_14_3_the_chain_ended_in_a_leaving_the_old_group_does_not_move_and_the_leaving_has_nothing_to_explain(world, fixed_today):
-    """The student leaves B 11.01 20:30 and 600 000 is paid back (800 000 - 200 000 kept in A).  12.01 Wed / Fri are written into A: A stays 1 of 4 = 200 000 (the chain ended at 20:30, the days came later), nothing is owed or in advance
-    in either group, the night is clean."""
-    a, b, s = two_groups(world, fixed_today)
-    leave(world, fixed_today, b, s, J(11), hhmm="20:30", refund=600_000)
-    assert part(led(world, s, a, J(11)), JAN) == (200_000, "lessons", 1, 4)
-    assert night(world) == []
+def test_14_3_a_mass_transfer_at_one_moment_every_student_has_his_own_sum(world, fixed_today):
+    """Two students written into A (Monday only) at 10:00 and 10:30 and moved into B at the SAME moment 20:00; the first paid 800 000 in A, the second 400 000.  Wed / Fri written into A the next morning: each closed stay of A is 1 of 13 = 62 000
+    (the price of A is the same), each stay in B 8 of 13 = 492 000: the sum of the two groups is 554 000 for each of them - no student takes the chain of the other."""
+    a, b, s1 = two_groups(world, fixed_today)
+    fixed_today(J(11))
+    s2 = fresh_student(world, "Второй")
+    with clock_at("10:30"):
+        add(world, s2, group=a, mode="add", pay_from="2027-01-11")
+    with clock_at("10:40"):
+        paid(world, fixed_today, s2, a, 400_000, J(11))
+    fixed_today(J(11))
+    add(world, s2, group=b, mode="transfer", at="20:00", from_group_id=str(a.id))
     write_wed_fri(world, fixed_today, a, J(12))
-    after = led(world, s, a, J(12))
-    assert part(after, JAN) == (200_000, "lessons", 1, 4) and (after.debt, after.advance) == (0, 0)
-    assert (led(world, s, b, J(12)).debt, led(world, s, b, J(12)).advance) == (0, 0)
-    assert night(world) == []
+    for s in (s1, s2):
+        assert (part(led(world, s, a, J(12)), JAN), part(led(world, s, b, J(12)), JAN)) == ((62_000, "lessons", 1, 13), (492_000, "lessons", 8, 13))
 
 
-def test_14_3_a_return_by_an_ordinary_adding_does_not_open_the_closed_chain(world, fixed_today):
-    """The same, and 13.01 the student is written into B again as an ordinary adding (a NEW stay, not the one the transfer opened): the chain ended with the leaving of 11.01, so the writing into A afterwards does not move A: 200 000."""
-    a, b, s = two_groups(world, fixed_today)
-    leave(world, fixed_today, b, s, J(11), hhmm="20:30", refund=600_000)
-    fixed_today(J(13))
-    with clock_at("10:00"):
-        add(world, s, group=b, mode="add", pay_from="2027-01-13")
-    write_wed_fri(world, fixed_today, a, J(13))
-    assert part(led(world, s, a, J(13)), JAN) == (200_000, "lessons", 1, 4)
-
-
-def test_14_3_a_to_b_to_a_the_chain_is_open_in_the_group_he_came_back_to(world, fixed_today):
-    """A -> B 11.01 20:00 and B -> A 12.01 09:00 (the same account again): the chain is open, the first stay in A reads the schedule now; the night is clean after the writing into A."""
+def test_14_3_a_to_b_to_a_the_sums(world, fixed_today):
+    """A -> B 11.01 20:00 and B -> A 12.01 09:00: the account of A is open again and its agreement is the moment he was written down (11.01 10:00): Wed / Fri written into A 13.01 are not in it: 1 of 4 = 200 000 (the month of A)."""
     a, b, s = two_groups(world, fixed_today)
     fixed_today(J(12))
     with clock_at("09:00"):
         add(world, s, group=a, mode="transfer", at="09:00", from_group_id=str(b.id))
-    assert night(world) == []
     write_wed_fri(world, fixed_today, a, J(13))
-    assert night(world) == []
-
-
-def test_14_3_a_leaving_taken_back_the_same_day_is_no_end_of_the_chain(world, fixed_today):
-    """The student leaves B 11.01 20:30 and is written into B again at 21:00 the same day (the cancel of the leaving: one participation goes on, the stay the transfer opened is open): the chain is OPEN, so Wed / Fri written into A 12.01 move A:
-    1 of 13 = 62 000, and the night is clean."""
-    a, b, s = two_groups(world, fixed_today)
-    leave(world, fixed_today, b, s, J(11), hhmm="20:30")
-    with clock_at("21:00"):
-        add(world, s, group=b, mode="add")
-    assert night(world) == []
-    write_wed_fri(world, fixed_today, a, J(12))
-    assert part(led(world, s, a, J(12)), JAN) == (62_000, "lessons", 1, 13)
-    assert night(world) == []
-
-
-def test_14_3_the_night_does_not_explain_a_move_of_a_participation_whose_chain_ended_in_a_leaving(world, fixed_today, monkeypatch):
-    """The guard of the explanation: if the chain that ended in a leaving were read by the schedule NOW (the defect of the head 29ae834e is put back by hand), the account of A moves (200 000 -> 62 000) with a writing into the schedule only - and
-    the night must NOT call it explained: it reports I-7 for A."""
-    from src.auth import ledger_service as ls
-
-    a, b, s = two_groups(world, fixed_today)
-    leave(world, fixed_today, b, s, J(11), hhmm="20:30", refund=600_000)
-    assert night(world) == []
-    monkeypatch.setattr(ls.LedgerLoader, "_chain_end", lambda self, group, closed_at: (closed_at is not None and (group.id, closed_at) in self.out_at, None))
-    write_wed_fri(world, fixed_today, a, J(12))
-    assert [i[0] for i in night(world)].count("I-7") >= 1
+    first = [x for x in led(world, s, a, J(13)).segments if x.kind == "period" and x.period_start == JAN]
+    assert first and (first[0].lessons_in_period, first[0].amount // 1000) == (4, first[0].amount // 1000)

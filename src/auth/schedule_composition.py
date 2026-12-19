@@ -5,7 +5,7 @@ The decision (08.12, Р2): what the centre and the family agreed on is the sched
 (00:00 of the business day) and the moment the student was written down (``Stay.joined_at``); the core (``billing_ledger``) works it out and asks this module for the composition at ``T``.
 
 * ALGO-94 (FIRST_MONTH_THEORY sections 13 and 14): the agreement SEES the schedule as it was written - a participation closed by a LEAVING at the moment it closed, an open one as it stands now, one closed by a TRANSFER (the cash was not paid
-  out, the rest is recounted in the new group) as it stands now while a stay of the chain of transfers is open and as it stood when the last stay of the chain closed otherwise (``chain_closed_at``).  The moment ``T`` is not earlier than 00:00 of the first lesson
+  out, the rest is recounted in the new group) as it stands now (theory 14.3, simplified).  The moment ``T`` is not earlier than 00:00 of the first lesson
   of the group (``_group_start``: before it the schedule is a draft); a day written later is read by its real schedule, only an original day has the view of its first lesson (14.1).  A weekday that never gave a lesson and never will (every line of its stop leaves it no lesson) is not seen when the stop is known to the agreement at its moment ``T`` or was written not later than the
   calendar day after the day itself was written; a weekday written after the closing is not seen.  The seen days are chosen FIRST, the original ones are worked out over them (``schedule_rules.original_slots``); a day corrected before its first
   lesson is read as it was at that lesson;
@@ -178,13 +178,12 @@ def _first_lesson_view(slot: Slot, known: Sequence[Any]) -> Dict[str, Any]:
 
 def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[datetime], lessons: Callable[[date, date, bool, bool], Sequence[Dict[str, Any]]],
                    start_of: Callable[[Dict[str, Any]], Optional[datetime]], occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]],
-                   shared: Optional[Dict[Any, Any]] = None, group_key: Any = None, by_transfer: bool = False, chain_closed_at: Optional[datetime] = None) -> bl.Composition:
-    """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it; ``by_transfer``: it was closed by a TRANSFER - no cash was paid out, the rest is recounted in the new group: the agreement then sees the schedule as it stands now while a stay of the chain of transfers is open
-    (``chain_closed_at`` = ``None``) and as it stood when the LAST stay of the chain closed otherwise (``chain_closed_at``: theory 14.3)).  ``moment`` is raised to 00:00 of the first lesson of the group (theory 14.2: before it the schedule is a draft).  ``lessons(a, b, regular, pattern)`` = the lessons of the
+                   shared: Optional[Dict[Any, Any]] = None, group_key: Any = None, by_transfer: bool = False) -> bl.Composition:
+    """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it; ``by_transfer``: it was closed by a TRANSFER - no cash was paid out, the rest is recounted in the new group: the agreement then sees the schedule as it stands now, as an open one).  ``moment`` is raised to 00:00 of the first lesson of the group (theory 14.2: before it the schedule is a draft).  ``lessons(a, b, regular, pattern)`` = the lessons of the
     group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload.
     ``shared`` + ``group_key``: the memory of ONE loader (never of a module, never between requests) - the pattern of a window is worked out once for the same group, window, kept slots and their stops / known revisions (the answer is a tuple)."""
     moment = max(moment, _group_start(facts, shared, group_key))
-    horizon = (chain_closed_at or datetime.max) if by_transfer and closed_at is not None else (datetime.max if closed_at is None else closed_at)       # ALGO-94: the agreement sees what was written not later than this
+    horizon = datetime.max if closed_at is None or by_transfer else closed_at       # ALGO-94: the agreement sees what was written not later than this
     state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
 
     def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
