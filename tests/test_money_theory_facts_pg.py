@@ -7,8 +7,6 @@ the excess of the judge (``bl.outflows_over_limit`` of the plain world and of th
 World (hand-counted, LESSONS 137, 144): «Общий месяц» from the 1st, 800 000 a month, Mon + Wed 10:00, November 2026: Mon 2 9 16 23 30, Wed 4 11 18 25 = 9 lessons.  Entering Thu 12.11: 16 18 23 25 30 = 5 of 9
 = 444 444 -> 444 000; three lessons (23, 25, 30) = 267 000; two (16, 18) = 178 000; one = 89 000 (800 000 / 9 = 88 889 -> 89 000 is the deduction of a lesson cancelled by the centre).
 """
-import json
-import os
 from datetime import date
 
 import pytest
@@ -18,6 +16,7 @@ from src.auth import ledger_service as ls
 from src.auth import recalc_issued as ri
 from src.models.auth import OrgMoneyAudit
 from tests.money1b_helpers import account
+from tests.money_theory_single_read import VARIANTS, over_pair, rec, refund_on, run_variant  # noqa: F401  (the instruments of М6 live in the module of the single-read files, CI-1)
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, needs_pg, pay, put_pause, refund  # noqa: F401
 from tests.test_algo72_b2_pause_first_day_refund_pg import no_exams  # noqa: F401  (autouse fixture)
@@ -28,7 +27,6 @@ from tests.test_pay2_api_pg import API, fixed_today, membership, owner  # noqa: 
 
 pytestmark = [needs_pg, pytest.mark.time_limit(240)]
 D = date
-OUT = "/Users/arslan/Desktop/ALGO/artifacts/money1-stage/.cache/tailsb7/facts.jsonl"
 
 
 # ----------------------------------------------------------------------------------------------------------------- the instruments
@@ -46,17 +44,6 @@ def snap(w, m, day):
             "refundable": led.refundable, "floor": floor, "free": led.free, "over": sum(x.over for x in bl.outflows_over_limit(inp)), "over_watch": sum(x.over for x in bl.outflows_over_limit(watch.inp))}
 
 
-def rec(name, **kv):
-    line = json.dumps({"name": name, **kv}, ensure_ascii=False, default=str)
-    print("FACT", line)
-    try:
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
-        with open(OUT, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError:
-        pass
-
-
 def lines_of(w):
     w.db.expire_all()
     return sorted((r.action, (r.details or {}).get("total")) for r in w.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == w.org.id).all() if r.action.startswith(("debt_", "recalc_")))
@@ -69,11 +56,6 @@ def answer(r):
     issued = (detail.get("issued") if isinstance(detail, dict) else None) or (body.get("issued") if isinstance(body, dict) else None)
     return {"status": r.status_code, "code": code(r) if isinstance(detail, (dict, str)) else None,
             "block": None if not issued else {"total": issued.get("total"), "now": issued.get("now"), "later": issued.get("later")}}
-
-
-def refund_on(w, m, amount, on, *, dry=False, expected=None):
-    body = {"amount": amount, "method": "cash", "reason": "ученик не придёт", "effective_on": on.isoformat(), **({"expected_refundable": expected} if expected is not None else {})}
-    return owner(w).post(f"{API}/org/memberships/{m.id}/refunds", params={"dry_run": "true"} if dry else {}, json=body)
 
 
 def allowed_on(w, m, on):
@@ -332,188 +314,14 @@ def test_m5_continuity_of_the_free_money_over_the_end_of_a_pause_Д_1(world, fix
 
 # ----------------------------------------------------------------------------------------------------------------- М6
 from collections import defaultdict  # noqa: E402
-from datetime import timedelta  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 from src.auth.payments_service import PaymentService  # noqa: E402
 from tests.money1b_helpers import clock_at  # noqa: E402
-from tests.single_read_world import build_world, centre_entries, mark_many, pairs_by_regime  # noqa: E402
+from tests.single_read_world import build_world, mark_many  # noqa: E402
 from tests.test_algo72_b3_pause_refund_chain_pg import over_now  # noqa: E402
 from tests.test_pay2_api_pg import settings_block  # noqa: E402
 
-M6_SINGLE_READ = {
-    # (regime, today, two lessons of А, variant): (refunds tried, accepted, accepted with an excess > 0).  Д-1 (С1), by hand: every refund is judged by the min of «can leave TODAY» and the judge of ITS day (the world of that day with
-    # the cancellations and the pauses as they are known now); the judge of the day of an accepted refund answers at least the refund -> the excess of every ACCEPTED refund is 0 (the last number is 0 in all 95 rows; 25 of them were 1 or 2
-    # in the fact of 3b532d9).  «tried» is the number of the participations listed with «можно вернуть» > 0 (the variants «today / back1 / back5» try one refund each, «twice / second_earlier» two) and «accepted» = «tried» in every
-    # row: the product accepts what it itself allowed (the same numbers as at 3b532d9: the new judge changes the excess, not the count).  Identities that hold in the table: accepted <= tried, today: tried = accepted.
-    ('cm', 12, True, 'back1'): (1, 1, 0),
-    ('cm', 12, True, 'back5'): (1, 1, 0),
-    ('cm', 12, True, 'second_earlier'): (3, 3, 0),
-    ('cm', 12, True, 'today'): (2, 2, 0),
-    ('cm', 12, True, 'twice'): (4, 4, 0),
-    ('cm', 13, False, 'back1'): (5, 5, 0),
-    ('cm', 13, False, 'back5'): (2, 2, 0),
-    ('cm', 13, False, 'second_earlier'): (7, 7, 0),
-    ('cm', 13, False, 'today'): (5, 5, 0),
-    ('cm', 13, False, 'twice'): (10, 10, 0),
-    ('cm', 16, False, 'back1'): (7, 7, 0),
-    ('cm', 16, False, 'back5'): (3, 3, 0),
-    ('cm', 16, False, 'second_earlier'): (14, 14, 0),
-    ('cm', 16, False, 'today'): (7, 7, 0),
-    ('cm', 16, False, 'twice'): (14, 14, 0),
-    ('cm', 16, True, 'back1'): (3, 3, 0),
-    ('cm', 16, True, 'back5'): (1, 1, 0),
-    ('cm', 16, True, 'second_earlier'): (6, 6, 0),
-    ('cm', 16, True, 'today'): (3, 3, 0),
-    ('cm', 16, True, 'twice'): (6, 6, 0),
-    ('cm2pk', 16, False, 'back1'): (4, 4, 0),
-    ('cm2pk', 16, False, 'back5'): (1, 1, 0),
-    ('cm2pk', 16, False, 'second_earlier'): (8, 8, 0),
-    ('cm2pk', 16, False, 'today'): (4, 4, 0),
-    ('cm2pk', 16, False, 'twice'): (8, 8, 0),
-    ('cm2pk', 16, True, 'back1'): (7, 7, 0),
-    ('cm2pk', 16, True, 'back5'): (4, 4, 0),
-    ('cm2pk', 16, True, 'second_earlier'): (14, 14, 0),
-    ('cm2pk', 16, True, 'today'): (7, 7, 0),
-    ('cm2pk', 16, True, 'twice'): (14, 14, 0),
-    ('pk', 12, False, 'back1'): (1, 1, 0),
-    ('pk', 12, False, 'back5'): (1, 1, 0),
-    ('pk', 12, False, 'second_earlier'): (4, 4, 0),
-    ('pk', 12, False, 'today'): (3, 3, 0),
-    ('pk', 12, False, 'twice'): (6, 6, 0),
-    ('pk', 12, True, 'back1'): (3, 3, 0),
-    ('pk', 12, True, 'back5'): (3, 3, 0),
-    ('pk', 12, True, 'second_earlier'): (7, 7, 0),
-    ('pk', 12, True, 'today'): (4, 4, 0),
-    ('pk', 12, True, 'twice'): (8, 8, 0),
-    ('pk', 13, False, 'back1'): (5, 5, 0),
-    ('pk', 13, False, 'back5'): (2, 2, 0),
-    ('pk', 13, False, 'second_earlier'): (7, 7, 0),
-    ('pk', 13, False, 'today'): (5, 5, 0),
-    ('pk', 13, False, 'twice'): (10, 10, 0),
-    ('pk', 13, True, 'back1'): (3, 3, 0),
-    ('pk', 13, True, 'back5'): (2, 2, 0),
-    ('pk', 13, True, 'second_earlier'): (5, 5, 0),
-    ('pk', 13, True, 'today'): (3, 3, 0),
-    ('pk', 13, True, 'twice'): (6, 6, 0),
-    ('pk', 16, False, 'back1'): (14, 14, 0),
-    ('pk', 16, False, 'back5'): (6, 6, 0),
-    ('pk', 16, False, 'second_earlier'): (28, 28, 0),
-    ('pk', 16, False, 'today'): (14, 14, 0),
-    ('pk', 16, False, 'twice'): (28, 28, 0),
-    ('pk', 16, True, 'back1'): (18, 18, 0),
-    ('pk', 16, True, 'back5'): (10, 10, 0),
-    ('pk', 16, True, 'second_earlier'): (36, 36, 0),
-    ('pk', 16, True, 'today'): (18, 18, 0),
-    ('pk', 16, True, 'twice'): (36, 36, 0),
-    ('pk2cm', 16, False, 'back1'): (18, 18, 0),
-    ('pk2cm', 16, False, 'back5'): (7, 7, 0),
-    ('pk2cm', 16, False, 'second_earlier'): (36, 36, 0),
-    ('pk2cm', 16, False, 'today'): (18, 18, 0),
-    ('pk2cm', 16, False, 'twice'): (36, 36, 0),
-    ('pk2cm', 16, True, 'back1'): (20, 20, 0),
-    ('pk2cm', 16, True, 'back5'): (11, 11, 0),
-    ('pk2cm', 16, True, 'second_earlier'): (40, 40, 0),
-    ('pk2cm', 16, True, 'today'): (20, 20, 0),
-    ('pk2cm', 16, True, 'twice'): (40, 40, 0),
-    ('pp', 12, False, 'back1'): (1, 1, 0),
-    ('pp', 12, False, 'back5'): (1, 1, 0),
-    ('pp', 12, False, 'second_earlier'): (2, 2, 0),
-    ('pp', 12, False, 'today'): (1, 1, 0),
-    ('pp', 12, False, 'twice'): (2, 2, 0),
-    ('pp', 12, True, 'back1'): (2, 2, 0),
-    ('pp', 12, True, 'back5'): (2, 2, 0),
-    ('pp', 12, True, 'second_earlier'): (4, 4, 0),
-    ('pp', 12, True, 'today'): (2, 2, 0),
-    ('pp', 12, True, 'twice'): (4, 4, 0),
-    ('pp', 13, True, 'back1'): (1, 1, 0),
-    ('pp', 13, True, 'back5'): (1, 1, 0),
-    ('pp', 13, True, 'second_earlier'): (2, 2, 0),
-    ('pp', 13, True, 'today'): (1, 1, 0),
-    ('pp', 13, True, 'twice'): (2, 2, 0),
-    ('pp', 16, False, 'back1'): (2, 2, 0),
-    ('pp', 16, False, 'back5'): (1, 1, 0),
-    ('pp', 16, False, 'second_earlier'): (4, 4, 0),
-    ('pp', 16, False, 'today'): (2, 2, 0),
-    ('pp', 16, False, 'twice'): (4, 4, 0),
-    ('pp', 16, True, 'back1'): (2, 2, 0),
-    ('pp', 16, True, 'back5'): (1, 1, 0),
-    ('pp', 16, True, 'second_earlier'): (4, 4, 0),
-    ('pp', 16, True, 'today'): (2, 2, 0),
-    ('pp', 16, True, 'twice'): (4, 4, 0),
-}
-VARIANTS = ("today", "back1", "back5", "twice", "second_earlier")
-
-
-def over_pair(w, mid, day):
-    """The excess of the judge right after a write: (the plain world, the world the watch reads)."""
-    w.db.expire_all()
-    loader = ls.LedgerLoader(w.db, str(w.org.id), day)
-    loader.load_facts([mid])
-    inp = loader.build_input(mid)
-    watch = ri.worlds_of(w.db, w.org.id, [mid], transfers=True)[str(mid)]
-    return sum(x.over for x in bl.outflows_over_limit(inp)), sum(x.over for x in bl.outflows_over_limit(watch.inp))
-
-
-def run_variant(w, mid, day, variant):
-    """The refunds of one participation of one variant, each ACCEPTED one measured at once.  Returns [{kind, amount, on, status, over, over_watch}]."""
-    ref = SimpleNamespace(id=mid)
-    out = []
-
-    def one(kind, amount, on):
-        with clock_at("23:30"):          # the judge reads the MOMENT of a refund (Д-1.2): a refund comes AFTER the events of the world built up to 17:40 (a leaving, a transfer, a lesson marked) - never by the time of day of the machine (LESSONS 212; the same as ``test_g14_4a``)
-            r = refund_on(w, ref, amount, on)
-        row = {"kind": kind, "amount": amount, "on": on.isoformat(), "status": r.status_code}
-        if r.status_code == 201:
-            row["over"], row["over_watch"] = over_pair(w, mid, day)
-        out.append(row)
-        return r.status_code == 201
-
-    def allowed(on):
-        r = refund_on(w, ref, 10_000_000, on, dry=True)
-        return r.json()["detail"]["refundable"] if r.status_code == 422 else 0
-
-    if variant == "today":
-        a = allowed(day)
-        a and one(variant, a, day)
-    elif variant in ("back1", "back5"):
-        on = day - timedelta(days=1 if variant == "back1" else 5)
-        a = allowed(on)
-        a and one(variant, a, on)
-    elif variant in ("twice", "second_earlier"):
-        a = allowed(day)
-        half = (a // 2) // 1000 * 1000
-        if half and one(variant + "#1", half, day):
-            on2 = day if variant == "twice" else day - timedelta(days=3)
-            b = allowed(on2)
-            b and one(variant + "#2", b, on2)
-    return out
-
-
-def table(name, **head):
-    return head
-
-
-@pytest.mark.slow
-@pytest.mark.time_limit(1500)
-@pytest.mark.parametrize("variant", VARIANTS)
-@pytest.mark.parametrize("key", sorted({(c.regime, c.today, c.a2) for c in pairs_by_regime()}), ids=lambda k: f"{k[0]}-d{k[1]}-{'two' if k[2] else 'one'}")
-def test_m6_fact_3b532d9_single_read_worlds_excess_right_after_every_accepted_refund(world, fixed_today, key, variant):
-    """М6 (С1) over the worlds of ``single_read_world``: every participation the centre lists with «можно вернуть» > 0 gets the refund of the variant (today / backdated 1 and 5 days / two in a row / the second one dated 3 days
-    EARLIER); the product accepts or refuses it; for each ACCEPTED refund the excess of the judge is read at once.  The theory: 0 everywhere (С1) - the fact is whatever it is, each number is recorded."""
-    regime, today, _a2 = key
-    cells = [c for c in pairs_by_regime() if (c.regime, c.today, c.a2) == key]
-    built = build_world(world, fixed_today, cells, today=today, regime=regime)
-    ref = centre_entries(PaymentService(world.db), str(world.org.id), built.today)
-    rows = []
-    for mid, entry in sorted(ref.items(), key=lambda kv: str(kv[0])):
-        if entry.ledger.refundable > 0:
-            rows += [dict(row, mid=str(mid)) for row in run_variant(world, mid, built.today, variant)]
-    accepted = [r for r in rows if r["status"] == 201]
-    rec("M6", source="single_read", key=list(key), variant=variant, tried=len(rows), accepted=len(accepted), over_gt0=[r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])
-    got = (len(rows), len(accepted), len([r for r in accepted if r["over"] > 0 or r["over_watch"] > 0]))
-    assert got[2] == 0, ("С1: an accepted refund stands above the limit", key, variant, [r for r in accepted if r["over"] > 0 or r["over_watch"] > 0])          # Д-1: the property of the theory - the excess of every ACCEPTED refund is 0 (the fact of 3b532d9 had up to 2)
-    assert got == M6_SINGLE_READ[(*key, variant)], ("got", got, "pinned", M6_SINGLE_READ[(*key, variant)], key, variant)
 
 
 # ---- the own worlds: the three regimes, one participation

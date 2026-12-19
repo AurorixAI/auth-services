@@ -121,6 +121,24 @@ class HangGuard(unittest.TestCase):
         _, load = ci_shard.shards(SHARDS)
         self.assertLessEqual(max(load), 1.15 * sum(load) / len(load), load)
 
+    UNMEASURED = (      # CI-1: the files of tests with no measured seconds (the median stands for them in the packing).  The list only shrinks: a file that gets a measure leaves it, a new file is NAMED here or measured.
+        "tests/test_algo72_b6_first_price_window_load.py", "tests/test_import_load300_pg.py", "tests/test_import_load_paid_pg.py", "tests/test_import_names_load_pg.py",      # `load`: not in the general run (rule 206)
+        "tests/test_ledger_freeze_b_timing_pg.py", "tests/test_money_issued_d2b_timing_pg.py", "tests/test_money_issued_d3_timing_pg.py",
+        "tests/test_rel7_import_money_unwritten_pg.py",      # new on 19.12, seconds are small
+    )
+
+    def test_every_test_file_has_a_measured_weight_or_is_named_in_the_short_list_of_the_unmeasured(self):
+        """CI-1 (19.12): 230 of 597 files had a measure and the 37-minute file counted as the median - a shard ran 78 minutes of its 90.  A file without seconds is a hole in the packing: it is named here (at most 20) or measured."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / ".github" / "scripts"))
+        import ci_shard
+        known = json.loads((ROOT / ".github" / "ci_test_durations.json").read_text())
+        without = sorted(f for f in ci_shard.test_files() if f not in known)
+        self.assertEqual(without, sorted(self.UNMEASURED), "a file without a measure that is not in UNMEASURED (or a measured one that is still named)")
+        self.assertLessEqual(len(self.UNMEASURED), 20)
+        self.assertEqual([f for f in known if not (ROOT / f).is_file()], [], "a measure of a file that does not exist")
+
 
 class ReuseWiring(unittest.TestCase):
     def test_the_build_step_decides_between_reuse_and_build_before_up(self):
