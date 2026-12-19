@@ -10,6 +10,7 @@ from openpyxl import Workbook
 
 from src.auth import business_clock as bc
 from src.models.auth import StudentGroup
+from tests.import_book_cache import same_file
 from tests.import_q_helpers import answer_with, empty, preview, put_answer, send, settle
 from tests.pg_world import ensure_billing, make_client, make_group, make_student
 
@@ -28,6 +29,7 @@ def at(day: int, hour: int, minute: int = 0) -> None:
     bc.set_clock(clock)
 
 
+@same_file
 def book(rows: List[List[Any]]) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)

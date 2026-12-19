@@ -84,7 +84,7 @@ def test_e_the_opening_changed_by_hand_after_the_write_and_the_old_file_says_the
 
 def test_f_a_student_of_two_groups_is_compared_with_the_participation_of_THIS_group(w):
     stranger(w, "x", "Двугруппов", "Фарид", w.G3, None)
-    assert client(w, "admin").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.db.query(Student).filter_by(last_name='Двугруппов').one().id}", params={"mode": "add"}, json={}).status_code == 200
+    assert client(w, "admin").post(f"/api/v1/auth/org/groups/{w.G2.id}/students/{w.db.query(Student).filter_by(org_id=w.org.id, last_name='Двугруппов').one().id}", params={"mode": "add"}, json={}).status_code == 200
     put_opening(w, "Двугруппов", w.G2, paid_until="2026-10-31")
     put_opening(w, "Двугруппов", w.G3, paid_until="2026-11-15")
     assert both_checks(w, [["Двугруппов", "Фарид", 7, None, "7-Б", None, D(2026, 10, 31)]]) == []      # equal to the opening of 7-Б (8-В has another one)

@@ -17,6 +17,7 @@ from openpyxl import Workbook
 
 from src.models.auth import GroupAttendance, Student, StudentGroup
 
+from tests.import_book_cache import same_file
 from tests.import_q_helpers import answer_with, empty, put_answer, required_rows
 from tests.money1b_helpers import MWF, account, add, clock_at, set_schedule
 from tests.pg_world import give_group_price, make_group, make_student, needs_pg, pg_session, world  # noqa: F401  (fixtures)
@@ -35,6 +36,7 @@ MODES = {
 }
 
 
+@same_file
 def book(rows):
     wb = Workbook()
     wb.remove(wb.active)

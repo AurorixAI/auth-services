@@ -7,6 +7,7 @@ from openpyxl import Workbook
 
 from src.models.auth import Group, GroupAudit, Student, StudentGroup
 
+from tests.import_book_cache import same_file
 from tests.ops_helpers import (  # noqa: F401  (fixtures)
     build_d0, clock, client, code_of, diff, exams, fixture, needs_pg, new_group, new_slot, new_student, pg_session, run_parallel,
 )
@@ -29,6 +30,7 @@ def w(pg_session, clock):
     return world
 
 
+@same_file
 def book(groups, students):
     wb = Workbook()
     wb.remove(wb.active)

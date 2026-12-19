@@ -14,6 +14,7 @@ from sqlalchemy import event
 from src.auth import import_ops
 from src.models.auth import Group, GroupAttendance, MembershipOpeningBalance, Student, StudentGroup
 
+from tests.import_book_cache import same_file
 from tests.import_q_helpers import answer_with, both_q
 
 from tests.ops_helpers import (  # noqa: F401  (fixtures)
@@ -37,6 +38,7 @@ def w(pg_session, clock):
     return world
 
 
+@same_file
 def book(groups, students):
     wb = Workbook()
     wb.remove(wb.active)
