@@ -4,9 +4,13 @@ LEDGER-FREEZE А1: the COMPOSITION of a period - the weekly slots of a group tha
 The decision (08.12, Р2): what the centre and the family agreed on is the schedule that was WRITTEN DOWN when they agreed.  The moment ``T`` of the agreement of a period is the later of two: the start of the period
 (00:00 of the business day) and the moment the student was written down (``Stay.joined_at``); the core (``billing_ledger``) works it out and asks this module for the composition at ``T``.
 
+* ALGO-94 (FIRST_MONTH_THEORY section 13): the agreement SEES the schedule as it was written - a participation closed by a LEAVING at the moment it closed, an open one (and one closed by a TRANSFER: the cash was not paid out, the rest is
+  recounted in the new group) as it stands now.  A weekday that never gave a lesson and never will (every line of its stop leaves it no lesson) is not seen when the stop is known to the agreement at its moment ``T`` or was written not later than the
+  calendar day after the day itself was written; a weekday written after the closing is not seen.  The seen days are chosen FIRST, the original ones are worked out over them (``schedule_rules.original_slots``); a day corrected before its first
+  lesson is read as it was at that lesson;
 * a slot is in the composition when it was written down not later than ``T`` (``recorded_at``: the line ``GroupAudit(lesson_added)`` of the slot, else 00:00 of its ``validFrom``); the slots of the ORIGINAL schedule of the group
-  (``schedule_rules.original_slots``, ALGO-94: written with the first schedule, each from its first lesson that could still be held) are in it always - the first schedule describes the work the group already does; the one exception: every stay of the student in the period closed before the earliest slot of
-  the group was written down - the composition is EMPTY (the period goes by days, as a group with no schedule);
+  (``schedule_rules.original_slots``: written with the first schedule, each from its first lesson that could still be held) are in it always - the first schedule describes the work the group already does; the one exception: every stay of the student in the period closed before the earliest seen slot
+  was written down - the composition is EMPTY (the period goes by days, as a group with no schedule);
 * the DENOMINATOR (``pattern``) of the composition is the weekly template of its slots inside the period: a slot that is not original from its ``validFrom``; up to the stop AS IT WAS WRITTEN at ``T`` (the last line
   ``GroupScheduleAudit(recurring_end)`` of the slot written not after ``T`` - a stop written or moved later does not move it); the day and the time of the slot are those it had at ``T`` (the revisions written not after ``T``,
   laid over by their dates); a move of a day (a revision of the same slot) is the same slot;
@@ -18,7 +22,7 @@ a series (part В) such a lesson behaves like an additional lesson that waits fo
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -41,8 +45,10 @@ class Slot:
     lesson_id: str
     valid_from: str          # its own ``validFrom`` (ISO): the day it gives lessons from
     recorded_at: datetime    # when it was written down (naive UTC)
-    original: bool           # of the original schedule of the group: in every composition
+    original: bool           # of the original schedule of the group AS IT STANDS NOW (``composition_of`` works it out again over the days an agreement sees): in every composition
     base: Dict[str, Any]     # the payload of the slot (``AuthService._slot_payload``)
+    journaled: bool = True   # the slot has a line ``lesson_added`` of the journal (``recorded_at`` is the moment of that line, not the 00:00 of its ``validFrom``)
+    emptied_at: Optional[datetime] = None      # ALGO-94: when the slot became a day that never gave a lesson and never will (the first line of its stop that leaves it no lesson, ``datetime.min`` = a stop with no line), else ``None``
 
 
 @dataclass(frozen=True)
@@ -77,13 +83,17 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
             stops[o.lesson_id] = [(datetime.min, o.effective_date)]      # a stop with no line of the journal (written before the journal / by hand): known always
     ids = [AuthService._lesson_id_for_slot(group, s) for s in raw]
     owns = [schedule_rules.slot_valid_from(group, s) for s in raw]
-    original = schedule_rules.original_slots(      # ALGO-94: the original schedule is ``schedule_rules.original_slots`` (journal lines only; a stop with no line is ``datetime.min``)
-        [schedule_rules.SlotFact(i, int(s.get("dayOfWeek") or 0), own, added.get(i)) for s, i, own in zip(raw, ids, owns)], [moment for lines_of in stops.values() for moment, _ in lines_of])
+    payloads = [AuthService._slot_payload(s) for s in raw]
+    original = schedule_rules.original_slots(      # the original schedule of the group as it stands now (journal lines only; a stop with no line is ``datetime.min``); an agreement works it out over the days it sees
+        [schedule_rules.SlotFact(i, int(p.get("dayOfWeek") or 0), own, added.get(i)) for p, i, own in zip(payloads, ids, owns)], [moment for lines_of in stops.values() for moment, _ in lines_of])
+    stops_sorted = {k: tuple(sorted(v)) for k, v in stops.items()}
+    revisions_sorted = {k: tuple(sorted(v, key=lambda o: (o.effective_date, o.created_at or datetime.min))) for k, v in revisions.items()}
     slots: List[Slot] = []
-    for s, lesson_id, own in zip(raw, ids, owns):
-        slots.append(Slot(lesson_id, own, added.get(lesson_id) or (datetime.min if own <= "0001-01-01" else day_start(date.fromisoformat(own))), lesson_id in original, AuthService._slot_payload(s)))      # no line: 00:00 of its validFrom (a slot of before the journal: always known)
+    for lesson_id, own, payload in zip(ids, owns, payloads):
+        slots.append(Slot(lesson_id, own, added.get(lesson_id) or (datetime.min if own <= "0001-01-01" else day_start(date.fromisoformat(own))), lesson_id in original, payload,      # no line: 00:00 of its validFrom (a slot of before the journal: always known)
+                          lesson_id in added, _emptied_at(own, payload, stops_sorted.get(lesson_id, ()), revisions_sorted.get(lesson_id, ()))))
     return GroupFacts(
-        tuple(slots), {k: tuple(sorted(v)) for k, v in stops.items()}, {k: tuple(sorted(v, key=lambda o: (o.effective_date, o.created_at or datetime.min))) for k, v in revisions.items()},
+        tuple(slots), stops_sorted, revisions_sorted,
         min((s.recorded_at for s in slots), default=None),
         {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)))
 
@@ -113,15 +123,63 @@ def known_revisions(facts: GroupFacts, lesson_id: str, moment: datetime) -> List
     return out
 
 
+MISTAKE_WINDOW_DAYS = 1                  # ALGO-94: a day taken off within the calendar day after it was written is a mistake of the writing, not a change of the work of the group
+FIRST_LESSON_SPAN_DAYS = 60              # how far from its ``validFrom`` the first lesson of a weekly slot is looked for
+_FLOOR = datetime(2000, 1, 1)            # a moment that stands for «always» (``datetime.min`` of a line with no journal) where a calendar day is asked
+
+
+def _has_lesson(valid_from: str, base: Dict[str, Any], revisions: Sequence[Any], end: str) -> bool:
+    """Does a weekly slot give a lesson from ``valid_from`` up to ``end`` (exclusive) by its revisions?  The days of a slot are the days of its weekday as the revisions lay it over (no archive, no stop)."""
+    day = date.fromisoformat(valid_from)
+    last = date.fromisoformat(end)
+    while day < last:
+        payload = schedule_rules.revised_payload(base, revisions, day.isoformat())
+        if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload):
+            return True
+        day += timedelta(days=1)
+    return False
+
+
+def _emptied_at(valid_from: str, base: Dict[str, Any], stops: Sequence[Tuple[datetime, str]], revisions: Sequence[Any]) -> Optional[datetime]:
+    """ALGO-94: the moment a slot became a day that gave no lesson and never will - the first line of its stop (in time) after which no lesson is left between ``valid_from`` and the date the stop acts from; ``None`` = it has lessons."""
+    for written, effective in stops:
+        if not _has_lesson(valid_from, base, revisions, effective):
+            return written
+    return None
+
+
+def _first_lesson_view(slot: Slot, known: Sequence[Any]) -> Dict[str, Any]:
+    """ALGO-94: the payload of a slot as it was at its FIRST lesson (the revisions known to the agreement laid over it): a day corrected before it was held is the corrected day from the beginning.  No revision known: the payload itself."""
+    if not known:
+        return slot.base
+    day = date.fromisoformat(slot.valid_from)
+    for _ in range(FIRST_LESSON_SPAN_DAYS):
+        payload = schedule_rules.revised_payload(slot.base, known, day.isoformat())
+        if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload):
+            return payload
+        day += timedelta(days=1)
+    return slot.base
+
+
 def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[datetime], lessons: Callable[[date, date, bool, bool], Sequence[Dict[str, Any]]],
                    start_of: Callable[[Dict[str, Any]], Optional[datetime]], occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]],
-                   shared: Optional[Dict[Any, Any]] = None, group_key: Any = None) -> bl.Composition:
-    """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it).  ``lessons(a, b, regular, pattern)`` = the lessons of the
+                   shared: Optional[Dict[Any, Any]] = None, group_key: Any = None, by_transfer: bool = False) -> bl.Composition:
+    """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it; ``by_transfer``: it was closed by a TRANSFER - the agreement then sees the
+    schedule as it stands now, as an open one: no cash was paid out, the rest is recounted in the new group).  ``lessons(a, b, regular, pattern)`` = the lessons of the
     group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload.
     ``shared`` + ``group_key``: the memory of ONE loader (never of a module, never between requests) - the pattern of a window is worked out once for the same group, window, kept slots and their stops / known revisions (the answer is a tuple)."""
-    empty = closed_at is not None and facts.first_recorded is not None and closed_at < facts.first_recorded      # А1.3: every stay closed before the first slot was written down - the group had no schedule for him
-    ids = facts.ids
-    kept = {s.lesson_id for s in facts.slots if not empty and (s.original or s.recorded_at <= moment)}
+    horizon = datetime.max if closed_at is None or by_transfer else closed_at       # ALGO-94: the agreement sees what was written not later than this
+    state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
+
+    def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
+        if lesson_id not in state:
+            state[lesson_id] = (_stop_at(facts.stops.get(lesson_id, ()), moment), known_revisions(facts, lesson_id, moment))
+        return state[lesson_id]
+
+    seen, view = _seen_slots(facts, moment, horizon, lambda lesson_id: known_of(lesson_id)[1], shared, group_key)
+    empty = closed_at is not None and closed_at < min((s.recorded_at for s in seen), default=datetime.max)      # А1.3: every stay closed before the first seen slot was written down - the group had no schedule for him
+    ids = facts.ids          # ALL the days of the group: a lesson of a day this agreement does not see is «outside», never «a one-off»
+    kept = {s.lesson_id for s in seen if not empty and (s.original or s.recorded_at <= moment)}
 
     def holds(lesson_id: str) -> bool:
         return lesson_id not in ids or lesson_id in kept        # a one-off lesson is no slot: the old rules decide it
@@ -138,21 +196,14 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
             memo["template", a, b, regular] = _template(a, b, regular)
         return memo["template", a, b, regular]
 
-    state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
-
-    def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
-        if lesson_id not in state:
-            state[lesson_id] = (_stop_at(facts.stops.get(lesson_id, ()), moment), known_revisions(facts, lesson_id, moment))
-        return state[lesson_id]
-
     def _template(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
         key = None
         if shared is not None:          # the same group, window and kept slots with the same stops and the same known revisions give the same lessons (the revisions known only grow with the moment: their number says which)
-            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
+            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, s.original, (None if view[s.lesson_id] is s.base else tuple(sorted((k, str(v)) for k, v in view[s.lesson_id].items()))), known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept))
             if key in shared:
                 return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
-        for slot in facts.slots:
+        for slot in seen:
             if slot.lesson_id not in kept:
                 continue
             begin = None if slot.original else date.fromisoformat(slot.valid_from)
@@ -160,7 +211,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
             day = a if begin is None else max(a, begin)
             while day <= b:
                 if stop is None or day.isoformat() < stop:
-                    payload = schedule_rules.revised_payload(dict(slot.base), known, day.isoformat())
+                    payload = schedule_rules.revised_payload(dict(view[slot.lesson_id]), known, day.isoformat())
                     if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload):
                         found.append((day, occurrence_start(day, payload)))
                 day += timedelta(days=1)
@@ -182,11 +233,11 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         lessons (a cell before ``REGULAR_SCHEDULE_FROM``) are the same facts as in ``starts``.  Always inside ``pattern``: the same slots, the same revisions, a stop that is not later."""
         key = None
         if shared is not None:
-            key = ("agreed", group_key, a, b, regular, tuple((s.lesson_id, tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in facts.slots if s.lesson_id in kept))
+            key = ("agreed", group_key, a, b, regular, tuple((s.lesson_id, tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept))
             if key in shared:
                 return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
-        for slot in facts.slots:
+        for slot in seen:
             if slot.lesson_id not in kept:
                 continue
             known_stop, known = known_of(slot.lesson_id)
@@ -200,6 +251,37 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         return answer
 
     return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed)
+
+
+def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,
+                group_key: Any = None) -> Tuple[List[Slot], Dict[str, Dict[str, Any]]]:
+    """ALGO-94 (theory section 13): the days an agreement of the moment ``moment`` that sees what was written up to ``horizon`` has - FIRST the seen days are chosen, THEN the original ones are worked out over them.  Not seen: a day written after
+    ``horizon``; a day that never gave a lesson and never will (``Slot.emptied_at``) when that stop was written not later than ``moment`` or (within ``horizon``) not later than the calendar day after the day itself was written.  Returns the
+    seen slots with ``original`` worked out and the payload of each as it stood at its first lesson (``known`` = the revisions known to the agreement).  ``shared`` + ``group_key``: the memory of one loader - the answer is the same for the
+    same group, the same seen days, the same stops written within the ``horizon`` and the same known revisions."""
+    window = timedelta(days=MISTAKE_WINDOW_DAYS)
+    rest: List[Slot] = []
+    for slot in facts.slots:
+        if slot.recorded_at > horizon:
+            continue
+        gone = slot.emptied_at
+        if gone is not None and (gone <= moment or (gone <= horizon and bc.utc_to_business_date(max(gone, _FLOOR)) <= bc.utc_to_business_date(max(slot.recorded_at, _FLOOR)) + window)):
+            continue
+        rest.append(slot)
+    revised = {s.lesson_id: known(s.lesson_id) for s in rest if s.lesson_id in facts.revisions}
+    stops = [written for s in rest for written, _ in facts.stops.get(s.lesson_id, ()) if written <= horizon]
+    key = None
+    if shared is not None:
+        key = ("seen", group_key, tuple(s.lesson_id for s in rest), tuple(stops), tuple((i, tuple((r.effective_date, r.written) for r in known_of)) for i, known_of in revised.items()))
+        if key in shared:
+            return shared[key]
+    view = {s.lesson_id: _first_lesson_view(s, revised.get(s.lesson_id, ())) for s in rest}
+    original = schedule_rules.original_slots(
+        [schedule_rules.SlotFact(s.lesson_id, int(view[s.lesson_id].get("dayOfWeek") or 0), s.valid_from, s.recorded_at if s.journaled else None) for s in rest], stops)
+    answer = ([replace(s, original=s.lesson_id in original) for s in rest], view)
+    if key is not None:
+        shared[key] = answer
+    return answer
 
 
 def _slot_days(slot: Slot, a: date, b: date, stop: Optional[str], known: Sequence[Any], intervals: Sequence[Tuple[datetime, Optional[datetime]]],

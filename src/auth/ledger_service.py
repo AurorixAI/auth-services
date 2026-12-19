@@ -1182,11 +1182,19 @@ class LedgerLoader:
     def composition(self, group: Group, moment: datetime, closed_at: Optional[datetime]) -> bl.Composition:
         """LEDGER-FREEZE А1.8: THE composition of the lessons of ``group`` for a period whose agreement was made at ``moment`` (``bl.agreement``): the one function the numerator, the denominator, the price of a lesson of a deduction
         and the cancellations of regular lessons are read from.  Memoised by the agreement."""
-        key = ("composition", group.id, moment, closed_at)
+        transfer = self._closed_by_transfer(group, closed_at)
+        key = ("composition", group.id, moment, closed_at, transfer)
         if key not in self._lesson_days_cache:
             self._lesson_days_cache[key] = sc.composition_of(
-                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start, self._template_memo, group.id)
+                self._facts_of(group), moment, closed_at, lambda a, b, regular, pattern, _g=group: self._lesson_items(_g, a, b, pattern=pattern, regular=regular), _start_of, occurrence_start, self._template_memo, group.id, by_transfer=transfer)
         return self._lesson_days_cache[key]
+
+    def _closed_by_transfer(self, group: Group, closed_at: Optional[datetime]) -> bool:
+        """ALGO-94: was the stay of ``group`` that closed at ``closed_at`` (naive UTC) closed by a TRANSFER out of it?  The link of the transfer carries the very instant of the closing (``MembershipTransfer.at``); such a participation is read by
+        the schedule as it stands now (``sc.composition_of``: no cash was paid out, the rest is recounted in the new group)."""
+        if closed_at is None:
+            return False
+        return any(t.at == closed_at and t.from_membership_id in self.members and self.members[t.from_membership_id][2].id == group.id for t in self.transfers.values())
 
     def composition_on(self, group: Group, stays: Sequence[bl.Stay], day: date) -> bl.Composition:
         """The composition of the period that holds ``day`` of a student with these ``stays`` (the readers of the loader that ask «has the group lessons around this day»: ``by_moments``, ``_holds_day``): the period of a fixed billing
