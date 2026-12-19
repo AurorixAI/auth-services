@@ -45,6 +45,8 @@ def chains(world):
     groups = groups_of(w, 3)
     ids = {k: g.id for k, g in groups.items()}
     people = []
+    namesake = make_student(w.db, w.org, groups["A"], _name(0)[1], _name(0)[0], "R4S-NS")          # REL-5 п.5: the namesake of the first student - the same name, ANOTHER phone, no steps
+    namesake.student_phone = "+998909999999"
     for i in range(STUDENTS):
         last, first = _name(i)
         s = make_student(w.db, w.org, groups["A"], first, last, f"R4S-{i:03d}")
@@ -90,7 +92,7 @@ def chains(world):
                 p["steps"].append(f"{slot[0]:02d}.{slot[1]} {op}")
     at(*TODAY)
     w.db.expire_all()
-    yield people, ids, rnd
+    yield people, ids, rnd, namesake
     bc.set_clock(None)
 
 
@@ -108,7 +110,7 @@ def _file(people, rnd):
 
 
 def test_the_check_is_the_write_and_nothing_stays_required_after_the_answers(world, chains):
-    people, ids, rnd = chains
+    people, ids, rnd, _namesake = chains
     w = world
     rows, who = _file(people, rnd)
     data = book(rows)
@@ -134,3 +136,35 @@ def test_the_check_is_the_write_and_nothing_stays_required_after_the_answers(wor
     assert not broken, broken
     assert kinds["LEAVE_UNDO_SINGLE_ONLY"] >= 3 and kinds["enrol"] >= 10, kinds          # the world holds the rows of the two mistakes: the money over a leaving of today, and plain returns
     assert held_rows and all(not any(e["row"] == n and e["required"] for e in pv["review"]) for n in held_rows)          # a row skipped for the money is never asked about
+
+
+def _walk(who: str, second: str):
+    """The rule of a person: «who is this» - the first student of that name, the namesake (the last offered) or a new one; the second group - ``second``."""
+    def rule(e):
+        if e["view"] == "compare" and e["chosen"] is None:
+            students = [o["key"] for o in e["options"] if o["key"].startswith("student:")]
+            assert len(students) == 2, [o["key"] for o in e["options"]]          # both people of that name are offered
+            return {"who": {"first": students[0], "namesake": students[1], "new": "new"}[who]}
+        if e["second"] is not None and e["second"]["chosen"] is None:
+            return {"second_group": next(o["key"] for o in e["second"]["options"] if o["key"].split(":")[0] == second)}
+        return None
+    return rule
+
+
+def test_a_namesake_with_another_phone_every_answer_to_who_is_this_leaves_nothing_asked(world, chains):
+    """REL-5 п.5, law (б) with a namesake: the first student and a namesake (the same name, another phone) live in the centre; the file names the first one WITHOUT a phone in the three groups, so «кто это?» is asked for every row.
+    By hand: whatever the person answers (the first student, the namesake, a new one) and whatever he says about the second group (add, skip), after the answers nothing is required and nothing is pending; law (а): the write
+    of each walk says the same as its check (every walk is written in its own turn, the preview of the next one sees the world as the write left it, and nothing may be asked there either)."""
+    people, _ids, _rnd, _namesake = chains
+    w = world
+    first = people[0]
+    data = book([[first["last"], first["first"], 9, None, NAMES[k]] for k in "ABC"])
+    for who in ("first", "namesake", "new"):
+        for second in ("add", "skip"):
+            w.db.expire_all()
+            decisions, pv = answer_all(w, data, rule=_walk(who, second))
+            assert [e for e in pv["review"] if e["view"] == "compare"], "the namesake is not asked about"
+            nothing_asked(pv)
+            r = send(w, "commit", data, decisions, "owner")
+            assert r.status_code == 200 and r.json()["ok"], (who, second, r.text[:300])
+            same_per_row(pv, r.json())
