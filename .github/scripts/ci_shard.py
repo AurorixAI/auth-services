@@ -3,7 +3,9 @@
 
     ci_shard.py SHARD TOTAL            print the test files of shard SHARD (1-based)
     ci_shard.py --check TOTAL          assert every test file lands in exactly one shard
-    ci_shard.py --rebuild JUNIT_XML... write .github/ci_test_durations.json from junit reports
+    ci_shard.py --rebuild JUNIT_XML... merge the files of these junit reports into .github/ci_test_durations.json
+                                       (the seconds of a file are summed over the reports given; the files not in them keep
+                                       the old seconds, a file that no longer exists is dropped)
 
 Whole files are assigned (never single tests), so the order of tests inside a
 file and file-level fixtures behave exactly as in a single full run. Files are
@@ -57,8 +59,11 @@ def rebuild(reports):
                 if (ROOT / path).is_file():
                     seconds[path] = seconds.get(path, 0.0) + float(case.get("time", 0))
                     break
-    DURATIONS.write_text(json.dumps({k: round(v, 1) for k, v in sorted(seconds.items())}, indent=1) + "\n")
-    print(f"{len(seconds)} files, {sum(seconds.values()):.0f}s total")
+    old = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
+    merged = {k: v for k, v in old.items() if (ROOT / k).is_file()}      # CI-1: the files that these reports do not hold keep their seconds
+    merged.update({k: round(v, 1) for k, v in seconds.items()})
+    DURATIONS.write_text(json.dumps(dict(sorted(merged.items())), indent=1) + "\n")
+    print(f"{len(seconds)} files measured now, {len(merged)} in the file, {sum(merged.values()):.0f}s total")
 
 
 if __name__ == "__main__":

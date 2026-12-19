@@ -64,9 +64,20 @@ def test_the_worlds_hold_enough_cells_of_a_pause_taken_off_so_the_counter_is_not
     assert sum(c.pause == "voided" and c.a_money == "refunded" for c in cells) >= 3
 
 
+def key_id(key):
+    return f"{key[0]}-d{key[1]}-{'two' if key[2] else 'one'}"
+
+
+PAIRS_IN_THE_SECOND_FILE = ("cm-d13-one", "cm-d16-one", "pk-d12-one", "pk-d13-two", "pk-d16-one", "pk2cm-d16-one", "pp-d12-one", "pp-d13-two", "pp-d16-one", "pp-d16-two")      # CI-1: 259 s of 511 s of the measured time (19.12)
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("key", sorted(WORLDS), ids=lambda k: f"{k[0]}-d{k[1]}-{'two' if k[2] else 'one'}")
+@pytest.mark.parametrize("key", sorted(k for k in WORLDS if key_id(k) not in PAIRS_IN_THE_SECOND_FILE), ids=key_id)
 def test_pairs_every_single_read_equals_the_row_of_the_centre(world, fixed_today, monkeypatch, key):
+    run_pairs(world, fixed_today, monkeypatch, key)
+
+
+def run_pairs(world, fixed_today, monkeypatch, key):
     regime, today, _a2 = key
     cells = WORLDS[key]
     built, x = play(world, fixed_today, monkeypatch, cells, regime, today)
