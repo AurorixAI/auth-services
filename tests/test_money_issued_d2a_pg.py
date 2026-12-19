@@ -15,6 +15,7 @@ import pytest
 from src.auth import issued_check
 from src.auth import recalc_issued as ri
 from src.models.auth import MembershipPause, StudentPayment, StudentRefund
+from tests.no_sum import without_ids
 from tests.money1b_helpers import account
 from tests.money_issued_helpers import standing_days_of
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
@@ -417,7 +418,7 @@ def test_leave_undo_02_the_payment_cancelled_after_the_leaving_the_cancel_of_the
     for dry in (True, False):
         r = add_back(world, g, s, dry=dry, who=admin)
         assert r.status_code == 409 and code(r) == "ISSUED_NEEDS_MONEY_RIGHT", r.text
-        assert "144" not in json.dumps(r.json(), ensure_ascii=False) and "issued" not in r.json()["detail"], r.text
+        assert "144" not in without_ids(r.json()) and "issued" not in r.json()["detail"], r.text
     probe = add_back(world, g, s, dry=True)
     assert probe.status_code == 200 and probe.json()["issued"]["total"] == 144_000, probe.text
     refused = add_back(world, g, s)

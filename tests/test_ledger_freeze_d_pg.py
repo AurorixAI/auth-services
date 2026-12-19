@@ -5,6 +5,7 @@ on 11.11; the Wednesday written down 14.11 «with 18.11» (18 and 25.11) is the 
 import pytest
 
 from src.auth.series_decisions import HEADLINE
+from tests.no_sum import without_ids
 from tests.test_ledger_freeze_a_pg import D, led  # noqa: F401
 from tests.test_ledger_freeze_g2_pg import alia_only, decided_paid  # noqa: F401
 from tests.test_ledger_freeze_v_pg import add_series, hold, series_piece  # noqa: F401
@@ -463,7 +464,7 @@ def test_d5_the_headline_of_the_block_follows_the_way_of_the_centre_and_the_same
     assert probe["calcText"] == f"2{NB}урока × 100{NB}000 = 200{NB}000{NB}сум с ученика" and probe["calcTextDay"] == f"ср: {probe['calcText']}" and probe["paidLabel"] == f"Платно{NB}— 100{NB}000{NB}за{NB}урок"
     taught = add_series(world, fixed_today, g, D(2026, 11, 14), "2026-11-18", dry=True, who=mk(world, user=world.teacher))["newLessons"]
     assert taught["headline"] == probe["headline"] and taught["dayLine"] == probe["dayLine"] and taught["unitPrice"] is None
-    assert not {"calcText", "calcTextDay", "paidLabel"} & set(taught) and "100" not in str(taught).replace("2026", "")          # no sum and no field for a role without the money
+    assert not {"calcText", "calcTextDay", "paidLabel"} & set(taught) and "100" not in without_ids(taught).replace("2026", "")          # no sum and no field for a role without the money
 
 
 @pytest.mark.parametrize("count", [1, 4, 6])

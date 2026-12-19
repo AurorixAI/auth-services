@@ -5,6 +5,7 @@ import pytest
 
 from src.models.auth import AttendanceExcuse
 
+from tests.no_sum import without_ids
 from tests.money1_helpers import hold_lesson, now_4_nov  # noqa: F401  (fixtures)
 from tests.ops_helpers import grant_money_right
 from tests.pg_world import make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
@@ -359,7 +360,7 @@ def test_g16_without_the_right_the_cancellation_is_by_the_centre_and_the_preview
     from src.auth.money_effects import WAITING_CONSEQUENCE
 
     assert dry.json()["consequence"] == WAITING_CONSEQUENCE          # LESSON-RULES: the lesson has begun and the administrator has no money right: the cancellation WAITS for the owner
-    assert "deductions" not in dry.json() and "46" not in str(dry.json()["moneyEffects"])      # the students' sums of the whole group stay with the money right
+    assert "deductions" not in dry.json() and "46" not in without_ids(dry.json()["moneyEffects"])      # the students' sums of the whole group stay with the money right
     assert _no_confirmation(w)        # the centre does not want the confirmation: the old sentence is back
     assert cancel_post(w, "admin", url, WED, dry=True).json()["consequence"] == "Ученикам будет перерасчёт за этот урок"          # DAYOFF-2А Р2-7: an administrator without the right reads no sum (before: the sum of the whole group)
     assert cancel_post(w, "admin", url, WED).status_code == 200
@@ -965,9 +966,9 @@ def test_g3m_c7_a_teacher_gets_the_sentence_without_a_sum_on_every_road_of_his_o
     dry = cancel_post(w, "A", url, WED, dry=True)
     assert dry.status_code == 200, dry.text
     assert dry.json()["consequence"] == word and "deductions" not in dry.json()
-    assert not re.search(r"\d{2}", str(dry.json()["moneyEffects"]["text"]) + dry.json()["consequence"]) and "46" not in str(dry.json())      # no sum of a student anywhere in the answer
+    assert not re.search(r"\d{2}", str(dry.json()["moneyEffects"]["text"]) + dry.json()["consequence"]) and "46" not in without_ids(dry.json())      # no sum of a student anywhere in the answer
     real = cancel_post(w, "A", url, WED)
-    assert real.status_code == 200 and "46" not in str(real.json()) and "зачтётся" not in str(real.json())
+    assert real.status_code == 200 and "46" not in without_ids(real.json()) and "зачтётся" not in str(real.json())
     # the owner and an administrator without the right keep the old sentences
     w2, g2, _, _, url2 = cancel_world(pg_session, clock)
     sentence = f"Ученикам зачтётся по 46{NBSP}000{NBSP}сум"

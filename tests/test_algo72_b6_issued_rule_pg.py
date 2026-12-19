@@ -27,6 +27,7 @@ import pytest
 from src.auth import money_reconcile as mr
 from src.auth import recalc_issued as ri
 from src.models.auth import MembershipPause, OrgMoneyAudit, StudentPayment
+from tests.no_sum import without_ids
 from tests.money1b_helpers import account, clock_at
 from tests.money_issued_helpers import standing_days_of
 from tests.pg_world import make_client, pg_session, world  # noqa: F401  (fixtures)
@@ -472,7 +473,7 @@ def test_lesson_return_role_without_the_right_is_refused_without_a_sum(world, fi
     for dry in (True, False):
         r = restore_lesson(world, g, "2026-11-23", dry=dry, who=admin)
         assert r.status_code == 409 and code(r) == "RECALC_ISSUED_NEEDS_MONEY_RIGHT", r.text
-        assert "89" not in json.dumps(r.json(), ensure_ascii=False) and "issued" not in r.json()["detail"], r.text
+        assert "89" not in without_ids(r.json()) and "issued" not in r.json()["detail"], r.text
     assert account(world, m.id, D(2026, 11, 14)).recalculated == 89_000
 
 
@@ -653,7 +654,7 @@ def test_a_role_without_the_right_gets_the_refusal_without_a_sum_on_the_later_ro
     for dry in (True, False):
         r = admin.patch(f"{API}/org/pauses/{pause_id}", params={"dry_run": "true"} if dry else {}, json={"first_day": "2026-11-12", "last_day": "2026-11-15", "reason": "Болезнь"})
         assert r.status_code == 403, r.text
-        assert "177" not in json.dumps(r.json(), ensure_ascii=False), r.text
+        assert "177" not in without_ids(r.json()), r.text
     assert paused(world, m) == [("2026-11-12", "2026-11-20")]
 
 

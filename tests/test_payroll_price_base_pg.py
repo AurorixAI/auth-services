@@ -5,6 +5,7 @@ a student with an individual price 360 000 gives 360 000 x 50 % / 12 = 15 000 at
 comment before the call and never adjusted.  The rule is chosen the way the owner does it: through the route, in the month BEFORE the one that is read (a change acts from the 1st day of the next month)."""
 import pytest
 
+from tests.no_sum import without_ids
 from tests.payroll_b1_helpers import FRI, MON, WED, build, calc, choose, hold, line_of, save_sheet, clock, pg_session, needs_pg, client, ORG  # noqa: F401
 from tests.payf_helpers import D, pay
 
@@ -709,7 +710,7 @@ def test_the_hint_of_the_unit_of_the_teacher_is_the_servers_by_the_base_of_the_m
         assert r.status_code == 200, r.text
         body = r.json()
         out[base] = (base, body["groups"][0]["unit"].get("hint"), body["groups"][0]["unit"]["label"], body["rule_text"])
-        assert "360" not in r.text and "Ученик" not in r.text          # no price and no name of a student reaches the teacher
+        assert "360" not in without_ids(r.text) and "Ученик" not in r.text          # no price and no name of a student reaches the teacher
     assert out["student"][:3] == ("student", "Цена ученика за месяц ÷ 12\u00a0уроков × ваш процент", "За ученика на уроке")
     assert out["group"][:3] == ("group", "Цена группы за месяц ÷ 12\u00a0уроков × ваш процент", "За ученика на уроке")
     assert out["group"][3] == out["student"][3]
