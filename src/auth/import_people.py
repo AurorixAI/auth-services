@@ -405,6 +405,17 @@ class Resolver:
         if st.item["opening"] is not None:
             res["count"].append("openings")
 
+    def _opening_differs(self, student: Student, st: "Row") -> bool:
+        """The file carries a payment or a debt that the group's current opening balance of the student does not already say (the date of a debt the file left blank is the server's: equal)."""
+        opening = st.item["opening"]
+        if opening is None:
+            return False
+        stored = self.c.opening_of(student, st.group)
+        if stored is None:
+            return True
+        paid, debt, on = opening
+        return not (paid == stored[0] and debt == stored[1] and (on == stored[2] or st.item.get("opening_blank_on", False)))
+
     def _outcome(self, st: Row) -> Dict[str, Any]:
         """DECIDES what happens to the row: ``{"code": "wait" | "second_pending" | "enrol" | <the code of a skip>, ...}``; the decisions of the file (seats, repeats, the groups of a person) are made here, the counters and the
         lines of the plan are only NAMED (``count``, ``skip``, ``warns``, ``item``) and written by ``_record``."""
@@ -434,7 +445,7 @@ class Resolver:
             if student.status == "archived":
                 return self._skip(res, "STUDENT_ARCHIVED")
             if self.c.in_group(student, st.group):      # 34.8: «already in the group» comes before the obstacles of the group
-                self.money_unwritten += st.item["opening"] is not None
+                self.money_unwritten += self._opening_differs(student, st)      # REL-7 п.1: only the money of the file that is NOT already the standing opening of THIS participation
                 return self._skip(res, "ALREADY_IN_GROUP")
         gate = self._gate(st)
         if gate is not None:

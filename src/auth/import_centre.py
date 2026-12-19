@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tupl
 from sqlalchemy.orm import Session
 
 from . import leave_undo
-from src.models.auth import Group, MembershipTransfer, Student, StudentGroup
+from src.models.auth import Group, MembershipOpeningBalance, MembershipTransfer, Student, StudentGroup
 
 from .import_review_texts import gname
 from .name_keys import phone_key, readings, similarity
@@ -37,6 +37,7 @@ class Centre:
         self.moved_out: Dict[Any, str] = {}      # the participation that ended by a transfer today -> the NAME of the group the transfer went to (REL-5 п.1)
         self.archived_group: Dict[Any, str] = {}
         self._returns: Dict[Tuple[Any, Any], Tuple[Optional[str], bool]] = {}
+        self._openings: Optional[Dict[Tuple[Any, Any], Tuple[Any, Any, Any]]] = None
 
     def link(self, rows: List["Row"]) -> None:
         """The LINKS (34.1): the connected components of the rows of the file and the students of the centre joined by ``name_keys.similarity`` (any degree); every row learns its link, the other rows and the students of it, and
@@ -139,6 +140,17 @@ class Centre:
 
     def in_group(self, student: Student, group: Optional[Group]) -> bool:
         return group is not None and any(g.id == group.id for g in self.live.get(student.id, []))
+
+    def opening_of(self, student: Student, group: Optional[Group]) -> Optional[Tuple[Any, Any, Any]]:
+        """REL-7 п.1: ``(paid_until, debt_amount, debt_on)`` of the LIVE opening balance of the CURRENT participation of the student in THIS group, ``None`` when it has none.
+        Read ONCE for the file (one query for every student that has a live group), never per row."""
+        if self._openings is None:
+            ids = [sid for sid, groups in self.live.items() if groups]
+            rows = (self.db.query(StudentGroup.student_id, StudentGroup.group_id, MembershipOpeningBalance.paid_until, MembershipOpeningBalance.debt_amount, MembershipOpeningBalance.debt_on)
+                    .join(StudentGroup, StudentGroup.id == MembershipOpeningBalance.membership_id)
+                    .filter(StudentGroup.student_id.in_(ids), StudentGroup.is_active.is_(True), MembershipOpeningBalance.voided_at.is_(None)).all()) if ids else []
+            self._openings = {(sid, gid): (paid, debt, on) for sid, gid, paid, debt, on in rows}
+        return self._openings.get((student.id, group.id)) if group is not None else None
 
     def others_of(self, student: Student, group: Optional[Group]) -> List[Group]:
         return sorted((g for g in self.live.get(student.id, []) if group is None or g.id != group.id), key=lambda g: g.name.casefold())

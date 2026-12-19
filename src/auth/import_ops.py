@@ -354,7 +354,8 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
             continue
         rows.append({"row": r.row, "last": last, "first": first, "class_level": class_level, "phone": phone,
                      "comment": d.get(legacy.K_COMMENT, ""), "group_name": group_name, "key": gk, "data": r,
-                     "opening": (paid_until, debt_amount, debt_on) if (paid_until or debt_amount) else None})
+                     "opening": (paid_until, debt_amount, debt_on) if (paid_until or debt_amount) else None,
+                     "opening_blank_on": not d.get(legacy.K_DEBT_ON)})      # REL-7 п.1: the date of the debt is the server's when the file left it empty
     if plan.has_errors:
         return plan  # the enrolment is simulated only for a file that can be written
     if openings_ignored:      # 9.5 / 12.7: ONE line for the file, the reason is the one the caller can read in the screen of the openings
