@@ -695,24 +695,36 @@ def regime_at(regimes: Sequence[Regime], day: date) -> Regime:
 
 
 def apply_outflows(credits: Sequence[Credit], outflows: Sequence[Outflow]):
-    """Every outflow takes money off the NEWEST money credits dated on or before it (LIFO); write-offs and recalculations never come back."""
+    """ALGO-91 (MONEY_OUTFLOW_THEORY, rev. 2): WHICH records an outflow takes its money from, outflow by outflow in the order ``(date, moment)``; write-offs and recalculations never come back (``NOT_CASH``).
+    A REFUND (its sum is stored): (1) the money records that stand NOT LATER than it by ``(date, moment)`` - an earlier date, or the same date and ``entered_at`` not after the refund (a record without a moment always existed) -
+    the newest first; (2) the records of the SAME date entered LATER, the OLDEST first (a new record is always last in the queue: money that is not on the account yet is given last); (3) the records of a later date, the newest
+    first, and the flag.  A TRANSFER OUT (its sum is DERIVED again at every reading by the slice of the DAY, ``sliced_input``, so it cannot be taken more strictly than by the day): (1) the transfers IN of the same date that came
+    LATER than it, the nearest first (money that came home the same day never left); (2) as before: the records dated on or before its day, the newest first; (3) the later dates, the flag.  The flag stays exactly where it
+    was: the set of the money available to an outflow is the same, only the order inside it changes."""
     net = {c.id: c.amount for c in credits}
     refunded_from: Dict[str, int] = {c.id: 0 for c in credits}
     transferred_from: Dict[str, int] = {c.id: 0 for c in credits}
     money = sorted((c for c in credits if c.kind not in NOT_CASH), key=_credit_key)
     exceeds = False
     for out in sorted(outflows, key=_credit_key):
-        need = out.amount
         cut = refunded_from if out.kind == REFUND else transferred_from
-        for c in reversed([c for c in money if c.on <= out.on]):
+        moment = entered_at(out)
+        if out.kind == REFUND:
+            stood = [c for c in money if c.on < out.on or (c.on == out.on and entered_at(c) <= moment)]
+            reach = stood[::-1] + [c for c in money if c.on == out.on and entered_at(c) > moment]
+        else:
+            home = [c for c in money if c.kind == TRANSFER_IN and c.on == out.on and entered_at(c) > moment]
+            reach = home + [c for c in reversed(money) if c.on <= out.on and c not in home]
+        need = out.amount
+        for c in reach:
             take = min(need, net[c.id])
             net[c.id] -= take
             cut[c.id] += take
             need -= take
             if need == 0:
                 break
-        if need > 0:  # the service never allows it; the function does not fall over
-            for c in reversed(money):
+        if need > 0:  # the service never allows it; the function does not fall over: the records of a later date, the newest first
+            for c in (c for c in reversed(money) if c.on > out.on):
                 take = min(need, net[c.id])
                 net[c.id] -= take
                 cut[c.id] += take

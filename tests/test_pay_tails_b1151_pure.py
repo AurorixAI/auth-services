@@ -176,6 +176,8 @@ def _sum_off(monkeypatch, took, formula_old=False):
                     ahead[line.segment_id] = ahead.get(line.segment_id, 0) + line.amount
             pieces = tuple(replace(a, remaining_after=a.remaining_after + ahead.get(a.segment_id, 0), closes=a.remaining_after + ahead.get(a.segment_id, 0) == 0) if a.credit_id == "layout" else a for a in L.allocations)
             L = replace(L, allocations=pieces)
+        if took == "refund":
+            return replace(L, refunded_from={**L.refunded_from, "layout": 10_000})
         return replace(L, transferred_from={**L.transferred_from, "layout": 10_000}) if took else L
 
     def rows(L, credit_id, today):
@@ -190,8 +192,13 @@ def _sum_off(monkeypatch, took, formula_old=False):
 
 
 def test_the_known_class_sum_off_because_an_outflow_took_the_probe_is_counted_not_red(monkeypatch):
-    # By hand: the worlds A and B give 2 probes each (half the debt and the whole debt) = 4 probes; in every one the lines sum to +10 000 and a transfer took 10 000 of the probe -> the reference counter 4, the strict property False.
+    # By hand: the worlds A and B give 2 probes each (half the debt and the whole debt) = 4 probes; in every one the lines sum to +10 000 and a TRANSFER took 10 000 of the probe (the one class left, ALGO-93) -> the reference counter 4, the strict property False.
     assert _sum_off(monkeypatch, took=True) == (False, 4)
+
+
+def test_a_refund_that_took_the_probe_is_red_no_exemption(monkeypatch):
+    # ALGO-91: a refund stands before the probe (the probe is entered at the end of time), so it NEVER takes it: the sum off with a refund on the probe is a defect, strict, and nothing is counted as the known class.
+    assert _sum_off(monkeypatch, took="refund") == (True, 0)
 
 
 def test_the_same_sum_off_with_no_outflow_on_the_probe_stays_red_and_counts_nothing(monkeypatch):

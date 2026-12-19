@@ -89,8 +89,10 @@ def _scenarios():
                         outflows=[outflow("o1", DAY, 120_000, bl.TRANSFER_OUT, minutes=3), outflow("o2", D(2026, 11, 15), 10_000, bl.REFUND, minutes=1)])
 
 
-GOLDEN = {"back_and_forth": "03af7157e6d9", "refund_pay": "1b1e9195ae39", "two_pays": "1aa96212efc8", "writeoff": "b582a521d8b2",
+GOLDEN = {"back_and_forth": "03af7157e6d9", "refund_pay": "653c3d6f8016", "two_pays": "1aa96212efc8", "writeoff": "b582a521d8b2",
           "first_day": "218f36a81295", "chain": "7a687b9018ce"}     # taken from the code before the change
+# ALGO-91 (the refund takes from the records that STAND at its moment): ``refund_pay`` changes its hash - ONLY the owner of the refunded 50 000 (see ``test_refund_pay_only_the_owner_of_the_refund_changed``);
+# the other five are the same bytes.  was 1b1e9195ae39.
 
 
 def _digest(kw):
@@ -106,3 +108,21 @@ def test_every_field_but_the_statement_is_unchanged(name, kw):
     assert _digest(kw) == GOLDEN[name]
     ledger = _w(**kw)
     assert ledger.statement[-1].balance_after == ledger.advance - ledger.debt      # the order changes the lines, not the end
+
+
+def test_refund_pay_only_the_owner_of_the_refund_changed():
+    # ALGO-91.  By hand: early 400 000 (05.11), the refund 50 000 at minute 1 of 10.11, the payment 200 000 at minute 2 of 10.11 (entered AFTER the refund).  The refund stands before the payment: it takes from early: early 350 000, pay 200 000.
+    # was: «the newest by the date» - pay gave the 50 000 (pay 150 000, early 400 000), money that was not yet on the account at the minute of the refund.  The sums of the account are the same: 550 000 - 277 000 charge = advance 273 000, debt 0.
+    from tests.outflow_order_tools import old_apply_outflows
+
+    kw = dict(_scenarios())["refund_pay"]
+    new, real = _w(**kw), bl.apply_outflows
+    bl.apply_outflows = old_apply_outflows
+    try:
+        old = _w(**kw)
+    finally:
+        bl.apply_outflows = real
+    assert (new.refunded_from, new.net_money) == ({"early": 50_000, "pay": 0}, {"early": 350_000, "pay": 200_000})
+    assert (old.refunded_from, old.net_money) == ({"early": 0, "pay": 50_000}, {"early": 400_000, "pay": 150_000})
+    assert (new.debt, new.advance) == (old.debt, old.advance) == (0, 273_000)
+    assert (new.charged, new.paid, new.refunded, new.refundable) == (old.charged, old.paid, old.refunded, old.refundable)

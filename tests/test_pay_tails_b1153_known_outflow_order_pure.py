@@ -1,8 +1,8 @@
-"""PAY-TAILS step 8.14.19 B11.53 (pure ledger): a DESCRIPTION of the CURRENT behaviour, a KNOWN DEFECT.
+"""PAY-TAILS step 8.14.19 B11.53 (pure ledger): a DESCRIPTION of how a TRANSFER OUT takes its money (ALGO-91, MONEY_OUTFLOW_THEORY rev. 2).
 
-Known defect, LEDGER-FREEZE, spec B11.53: a transfer / a refund takes money from the END by the date (then by the moment), so a payment of the SAME DAY entered AFTER the outflow
-(evening) gives it money although it did not exist at the outflow's moment.  When the rule is changed (money only from the entries that existed at the outflow's moment) this test
-FAILS - then update the receipts, the income reports and the cut of the transfer sum together.
+The sum of a transfer is DERIVED again at every reading BY THE DAY (``sliced_input``): it includes a payment of the SAME day entered after the transfer.  So the transfer takes its money by the day too (the newest by the date, then by the moment):
+a payment of the same day entered AFTER the transfer (evening) gives it money - that is the rule, not a defect, as long as the sum is derived by the day (a refund is different: it takes from what stood at its moment, see
+``test_billing_ledger_outflow_order_pure.py``).  Changing the sum of a transfer to the slice of the MOMENT is the separate task ALGO-93 (item 4): this test then changes together with the receipts, the income reports and the cut of the transfer sum.
 
 The world (the personal period, 420 000 = 14 000 a day; the stay 01.10 - 10.11; the clock 10.11): P0 = 700 000 on 29.10; the transfer 126 000 at 18:30 of the day D (minute 630);
 the payment P1 = 50 000 on the same day D in the evening (minute 960).
