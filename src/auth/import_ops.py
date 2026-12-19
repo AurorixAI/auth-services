@@ -616,7 +616,8 @@ ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_
 
 def _add_to_group(svc, org_id: Any, creator_id: Any, group_id: UUID, student_id: Any, mode: str, opening: Any) -> None:
     """The enrolment of a row.  The opening of the file (a payment or a debt) is written to the NEW participation, which holds no money handed out; the watch of the money (``IssuedWatch``) measures only the participations
-    that were there BEFORE the action, so for an import it never blocks - REL-4 п.5: no watch, as the reading of the probe of the checker shows (a refund 50 000, a debt of the opening 300 000 and no right on the money: written)."""
+    that were there BEFORE the action, so for an import it never blocks - REL-4 п.5: no watch.  The reason: the opening is written ONLY when ``item["existing"] is None`` (a new student has no participation and no money handed out
+    anywhere); an existing student gets no opening at all, so there is nothing for the watch to measure."""
     svc.add_student_to_group(str(org_id), str(group_id), str(student_id), mode=mode, actor_id=str(creator_id), opening_balance=opening, opening_source="import", money_right=False)
 
 

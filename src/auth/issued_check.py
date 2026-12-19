@@ -191,7 +191,8 @@ def _undone_line(db: Session, org_id: Any, actor_id: Any, *, what: str, line: ri
 
 def lock_families(db: Session, groups: Sequence[Any]) -> None:
     """THE order of the locks of a write that may leave a family with a debt: the groups in ascending id, then the memberships of each of them in ascending id (``recalc_issued.lock_memberships``): the order of the refund and
-    of ``IssuedWatch.start`` - two roads that take them never wait for each other in a circle."""
+    of ``IssuedWatch.start`` - two roads that take them THROUGH THIS FUNCTION never wait for each other in a circle.  The return of a student, a leaving and the adding take a participation EARLIER (before the groups), so a circle with a day off
+    is possible: it ends with a 409 «Повторите» or with a repeat of the day off, never with a lost or a doubled write (``tests/test_rel5_day_off_refund_circle_pg.py``)."""
     db.query(Group.id).filter(Group.id.in_(list(groups))).order_by(Group.id).with_for_update(key_share=True).all()
     for group_id in groups:
         ri.lock_memberships(db, group_id)
