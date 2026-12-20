@@ -205,7 +205,8 @@ def stay_of_period(period, marked: Callable[[date], bool] = lambda day: False, c
         return None
     if last is not None and first == last and period.joined_at is not None and ps.business_date(period.joined_at) == last and not _one_day_held(marked, period.joined_at, period.left_at or close_at, last):
         return None             # Money-2 С1 / У3: opened and closed on ONE business day (written down and taken out, there and back, on through a third group) WITHOUT a counted mark of a lesson of that day: a stay of no day - charged nothing, holds no day; with the mark the student got the lesson and the stay charges it, in every mode (the teacher is paid for it: ONE rule for the account, the statement and the payroll).  A stay with «Оплата с» earlier than the day he joined is a real, back-dated one and stays
-    return bl.Stay(first, last, period.joined_at, period.left_at or close_at)
+    present = membership_periods.present_from(period.joined_at, period.billing_from)
+    return bl.Stay(first, last, period.joined_at, period.left_at or close_at, present_from=present if present != membership_periods.naive_utc(period.joined_at) else None)
 
 
 def _one_day_held(marked: Callable[[date], bool], joined_at: datetime, left_at: Optional[datetime], day: date) -> bool:

@@ -176,7 +176,8 @@ def membership_covers_instant(
 ) -> bool:
     """Python twin of the SQL rule in ``AuthService._attendance_roster_at``.
 
-    ``joined_at <= instant`` (a missing ``joined_at`` counts) and
+    ``joined_at`` is the START of the stay for the roster (ALGO-100: ``membership_periods.present_from`` - the earlier of the adding and 00:00 of the «Оплата с»; the caller passes it
+    ready, the periods readers and ``bl.Stay.present_from`` carry it): ``joined_at <= instant`` (a missing one counts) and
     ``left_at is None or left_at > instant``, and the student was not in the
     archive at ``instant`` (``archived_at`` is None or later; the twin of
     ``student_not_archived_at``); all naive UTC.

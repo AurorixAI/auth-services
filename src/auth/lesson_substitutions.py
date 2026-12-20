@@ -58,7 +58,7 @@ from .models import (
 from .one_off_purpose import MOVED, OneOffPurpose, apply_marks, copy_fields, one_off_of
 from .sql_text import contains
 from .ops_rules import OpsError, assert_cancellation_kind_allowed, conflict, forbidden, hhmm_to_minutes, normalize_room, not_found, short_name, unprocessable
-from .membership_periods import periods_by_membership
+from .membership_periods import periods_by_membership, present_from
 from .student_archive import student_not_archived
 from .schemas import DEFAULT_CANCELLATION_KIND
 from .substitution_schemas import CLOSED_REASON_TEXT, REASON_LABELS
@@ -2481,7 +2481,7 @@ def annotate_student_attendance(svc, org_id: Any, student_id: Any, summary: Dict
         member_group = {m.id: m.group_id for m in db.query(StudentGroup).filter(StudentGroup.student_id == student_id, StudentGroup.group_id.in_(own_groups))}
         for mid, periods in periods_by_membership(db, member_group).items():
             stays.setdefault(member_group[mid], []).extend(
-                (bc.utc_to_business_wall(p.joined_at).date(), bc.utc_to_business_wall(p.left_at).date() if p.left_at else None) for p in periods)
+                (bc.utc_to_business_wall(present_from(p.joined_at, p.billing_from)).date(), bc.utc_to_business_wall(p.left_at).date() if p.left_at else None) for p in periods)
         day_off_rows = (db.query(GroupAttendance).filter(GroupAttendance.group_id.in_(own_groups), GroupAttendance.status == "cancelled", GroupAttendance.day_off_id.isnot(None),
                                                          GroupAttendance.lesson_date >= d_from, GroupAttendance.lesson_date <= d_to)
                         .order_by(GroupAttendance.lesson_date, GroupAttendance.lesson_id).all())
