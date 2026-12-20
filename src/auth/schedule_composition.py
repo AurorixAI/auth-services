@@ -31,6 +31,7 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from . import schedule_rules
 
+AUDIT_START_CONFIRMED = "lessons_start_confirmed"      # ALGO-95: the line of the journal of the group «the group did not work before this first lesson» (``snapshot['date']`` = the first lesson that was asked about)
 AUDIT_LESSON_ADDED = "lesson_added"      # the line of the journal of the group that ``schedule_rules`` writes when a slot is added (``GroupAudit.snapshot['lessonId']``)
 
 
@@ -63,13 +64,15 @@ class GroupFacts:
     # payload); what was known at a moment is read from here, a revision with no line (written before the journal, by hand) from the row itself
     lines: Dict[str, Dict[str, Tuple[Tuple[datetime, Any], ...]]] = field(default_factory=dict)
     intervals: Tuple[Tuple[datetime, Optional[datetime]], ...] = ()        # the intervals in which the group is archived: no lesson of the slots in them
+    # ALGO-103 R6 (theory 15.3): the first lesson the staff CONFIRMED («the group did not work before it»: the date of the last line ``lessons_start_confirmed``); ``None`` = no answer.  It holds only for that very first lesson
+    confirmed_start: Optional[date] = None
 
     @property
     def ids(self) -> Set[str]:
         return {s.lesson_id for s in self.slots}
 
 
-def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any], lines: Optional[Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = None) -> GroupFacts:
+def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any], lines: Optional[Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = None, confirmed_start: Optional[date] = None) -> GroupFacts:
     """The facts of ``group``: ``added`` = ``{lesson id: when the line lesson_added was written}``, ``stops`` = the lines ``recurring_end`` of its slots, ``overrides`` = its schedule overrides (the ``recurring`` ones are kept)."""
     from .service import AuthService  # lazy: service is heavy
 
@@ -92,7 +95,7 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
                           journaled=lesson_id in added, emptied_at=_emptied_at(own, payload, stops_sorted.get(lesson_id, ()), revisions_sorted.get(lesson_id, ()))))
     return GroupFacts(
         tuple(slots), stops_sorted, revisions_sorted,
-        {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)))
+        {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)), confirmed_start)
 
 
 @dataclass(frozen=True)
@@ -189,8 +192,8 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
     """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it; ``by_transfer``: it was closed by a TRANSFER - no cash was paid out, the rest is recounted in the new group: the agreement then sees the schedule as it stands now, as an open one).  ``moment`` is raised to 00:00 of the first lesson of the group (theory 14.2: before it the schedule is a draft).  ``lessons(a, b, regular, pattern)`` = the lessons of the
     group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload.
     ``shared`` + ``group_key``: the memory of ONE loader (never of a module, never between requests) - the pattern of a window is worked out once for the same group, window, kept slots and their stops / known revisions (the answer is a tuple)."""
-    moment = max(moment, group_start(facts, shared, group_key))
     horizon = datetime.max if closed_at is None or by_transfer else closed_at       # ALGO-94: the agreement sees what was written not later than this
+    moment = max(moment, min(group_start(facts, shared, group_key), horizon))      # ALGO-103 R6: a draft ends at the first lesson, but a closed agreement is never moved past its own closing by what was written after it
     state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
 
     def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
@@ -205,6 +208,14 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
 
     def holds(lesson_id: str) -> bool:
         return lesson_id not in ids or lesson_id in kept        # a one-off lesson is no slot: the old rules decide it
+
+    days_key: List[Any] = []
+
+    def same_days() -> Tuple[Any, ...]:
+        """What makes two compositions of one group say the same days: the kept slots with their view, the stop known and the revisions known (the key of the memory of the loader)."""
+        if not days_key:
+            days_key.append((frozenset(kept), tuple((s.lesson_id, s.original, (None if view[s.lesson_id] is s.base else tuple(sorted((k, str(v)) for k, v in view[s.lesson_id].items()))), known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept)))
+        return days_key[0]
 
     memo: Dict[Tuple[str, date, date, bool], Sequence[Tuple[date, Optional[datetime]]]] = {}       # the readers ask the same window again and again (a leaving, a cell, a window of a preview)
 
@@ -221,7 +232,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
     def _template(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
         key = None
         if shared is not None:          # the same group, window and kept slots with the same stops and the same known revisions give the same lessons (the revisions known only grow with the moment: their number says which)
-            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, s.original, (None if view[s.lesson_id] is s.base else tuple(sorted((k, str(v)) for k, v in view[s.lesson_id].items()))), known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept))
+            key = ("template", group_key, a, b, regular, same_days())
             if key in shared:
                 return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
@@ -273,8 +284,14 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         return answer
 
     # ALGO-103 (15.1): the first lesson of the group by the days of THIS composition (the seen days that are kept, their corrections and stop known at the moment, outside the archive); ``None`` = none
-    first = first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
-    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first)
+    first_key = ("first lesson of the days", group_key, same_days())
+    if shared is not None and first_key in shared:
+        first = shared[first_key]
+    else:
+        first = first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
+        if shared is not None:
+            shared[first_key] = first
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, FLOOR)) for s in seen if s.lesson_id in kept), default=None), confirmed_start=facts.confirmed_start)
 
 
 def seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,

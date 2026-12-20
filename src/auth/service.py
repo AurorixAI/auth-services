@@ -2961,7 +2961,7 @@ class AuthService:
 
         if billing is not None and not leave_undone:      # PAY-TAILS Б1.4: the charge that has NOT begun - the forecast of the first period (the date only for a caller without the right to money); never a part of any sum
             self.db.flush()
-            billing["upcoming"] = self._enrol_upcoming(org_id, membership, ps.business_date(now_dt), payments_detail)
+            billing["upcoming"] = self._enrol_upcoming(org_id, membership, ps.business_date(now_dt), payments_detail, billing)
 
         # N13 P2.1: a transfer carries the payments in force over to the new group.  The price is not carried
         # (#105): in the new group the student follows the price of that group.
@@ -3044,10 +3044,11 @@ class AuthService:
             self.db.commit()
         return result
 
-    def _enrol_upcoming(self, org_id: str, membership: StudentGroup, day: date, money: bool) -> Optional[dict]:
+    def _enrol_upcoming(self, org_id: str, membership: StudentGroup, day: date, money: bool, billing: Optional[dict] = None) -> Optional[dict]:
         """PAY-TAILS Б1.4 / Б5.3: ``upcoming`` of a student who has just been written down (or is being probed): the forecast of his first period when it begins later than ``day`` - read from his own account of
         this very transaction (``pay_upcoming.forecast``: the same account on a later day), or ``None``."""
         from . import billing_ledger as bl
+        from . import billing_start
         from . import ledger_service as ls
         from . import pay_upcoming
         from . import payments_views as pv
@@ -3057,6 +3058,9 @@ class AuthService:
         inp = loader.build_input(membership.id)
         if inp is None:
             return None
+        opened = bl.opening_of_newest_stay(inp) if billing is not None and billing.get("explicit") else None      # ALGO-103 R6: the day was chosen by hand and is earlier than the first lesson of the group: one phrase - the charge goes from the first lesson
+        if opened is not None:
+            billing["text"] = billing_start.text_of(opened, day, False, opened)
         price = loader.books.price(membership.id, membership.group_id, day)
         if price.amount in (None, 0):
             return None

@@ -326,8 +326,6 @@ def test_property_the_sum_of_a_participation_closed_by_a_leaving_does_not_move_w
                 stops = [(wr, max(x.stops[0][1], vf, biz(wr) + ONE))]
             later.append(V(x.i, x.wd, vf, written, stops=stops))
         then = [V(x.i, x.wd, x.vf, x.rec, stops=x.stops if x.stops and x.stops[0][0] <= lo else []) for x in later if x.rec <= lo]
-        if not then:
-            continue
         a, b = run(later, stay), run(then, stay)
         if (a and a[1]) or (b and b[1]):
             checked += 1

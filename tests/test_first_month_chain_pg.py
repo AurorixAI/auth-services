@@ -172,11 +172,11 @@ def test_14_3_a_mass_transfer_at_one_moment_every_student_has_his_own_sum(world,
 
 
 def test_14_3_a_to_b_to_a_the_sums(world, fixed_today):
-    """A -> B 11.01 20:00 and B -> A 12.01 09:00: the account of A is open again and its agreement is the moment he was written down (11.01 10:00): Wed / Fri written into A 13.01 are not in it: 1 of 4 = 200 000 (the month of A)."""
+    """A -> B 11.01 20:00 and B -> A 12.01 09:00: the account of A is open again and its agreement is the moment he was written down (11.01 10:00): Wed / Fri written into A 13.01 are not in it: 3 of 4 = 600 000 (Mon 11, 18, 25 of Mon 4, 11, 18, 25)."""
     a, b, s = two_groups(world, fixed_today)
     fixed_today(J(12))
     with clock_at("09:00"):
         add(world, s, group=a, mode="transfer", at="09:00", from_group_id=str(b.id))
     write_wed_fri(world, fixed_today, a, J(13))
     first = [x for x in led(world, s, a, J(13)).segments if x.kind == "period" and x.period_start == JAN]
-    assert first and (first[0].lessons_in_period, first[0].amount // 1000) == (4, first[0].amount // 1000)
+    assert [(x.amount, x.lessons_in_part, x.lessons_in_period) for x in first] == [(600_000, 3, 4)]      # R6: was a sum compared with itself; by hand: the agreement of 11.01 10:00 holds Monday only (Mon 11, 18, 25 of Mon 4, 11, 18, 25), he is in A from 11.01 on = 3 of 4 = 600 000
