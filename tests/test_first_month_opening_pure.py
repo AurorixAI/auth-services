@@ -299,3 +299,38 @@ def test_a_package_is_not_moved_by_the_opening():
     package = [bl.Regime(mode=bl.LESSONS, package_size=12)]
     assert bl._pieces_of(world(G15(), stay(F(1)), regimes=package))[4] == [(F(1), None)]
     assert bl._pieces_of(world(G15(), stay(F(1))))[4] == [(F(15), None)]
+
+
+# ---------------------------------------------------------------------------------------------------------------- ``Ledger.own_first`` and the one place of the shift (R6 items 4, 5)
+
+
+def own_first_of(inp):
+    return bl.run_ledger(inp).own_first
+
+
+def test_own_first_is_there_with_no_period_in_the_book_and_is_not_cut_by_the_month():
+    """Group of 15.02 (written 18.01), today 20.01, the student pays from 01.01: nothing of the group is in the book yet - and the field already says the first own day, 01.01 (January is not a cell of the book).  The student of 01.02, today 28.02:
+    ``came`` of the period is cut by the month (01.02), the field is the day itself.  The student of 15.02 and the one of a package: nothing was moved, ``None``."""
+    assert own_first_of(world(G15(), stay(J(1), joined=at(J(5), 9)), today=J(20))) == J(1)
+    inp = world(G15(), stay(J(1), joined=at(J(5), 9)), today=D(2027, 2, 28))
+    ledger, segs = periods(inp)
+    assert ledger.own_first == J(1) and [s.came for s in segs if s.amount > 0 and s.days[0] == F(15)] == [F(1)]
+    assert own_first_of(world(G15(), stay(F(15)))) is None
+    assert own_first_of(world(G15(), stay(F(1)), regimes=[bl.Regime(mode=bl.LESSONS, package_size=12)])) is None
+
+
+def test_own_first_is_the_earliest_own_day_and_does_not_depend_on_a_pause():
+    """A pause 15-16.02 on a student of 03.02: the charged day is 17.02, the own day is still 03.02.  Two stays of the same student - the first one is closed before the opening (no piece, nothing moved), the second begins exactly with F:
+    nothing is moved, ``None`` and no ``came`` (the day of the opening is not given to a stay that began on it)."""
+    inp = world(G15(), stay(F(3)), pauses=[pause(F(15), F(16), F(14))])
+    ledger, segs = periods(inp)
+    assert ledger.own_first == F(3) and [(s.days[0], s.came) for s in segs if s.amount > 0][0] == (F(17), F(3))
+    inp = world(G15(), [stay(F(1), F(3), left=at(F(3), 20)), bl.Stay(F(15), None, joined_at=at(F(15), 9))])
+    ledger, segs = periods(inp)
+    assert ledger.own_first is None and [s.came for s in segs if s.amount > 0] == [None]
+
+
+def test_the_shift_is_counted_in_one_place_pieces_of_gives_the_first_charged_day_and_the_own_one():
+    """``_pieces_of`` returns the dictionary «the first charged day of a piece -> its own first day»; the book reads it and counts nothing of its own (the student of 01.02 with the group of 15.02: ``{15.02: 01.02}``)."""
+    assert bl._pieces_of(world(G15(), stay(F(1))))[6] == {F(15): F(1)}
+    assert bl._pieces_of(world(G15(), stay(F(15))))[6] == {}
