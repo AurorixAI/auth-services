@@ -38,6 +38,8 @@ def cases(world, m0, m1):
         "payout_voided": (actions.PAYOUT_VOIDED, {"payout_id": str(uuid4()), "amount": 500_000, "text": "Выплата отменена"}, "nobody"),
         "series_of_another_group": (actions.SERIES_DECIDED, {"text": "Решение", "groupId": str(uuid4()), "lessonId": "lesson-x", "students": {"from": "free", "to": "paid"}, "payroll": {"from": None, "to": "include"}, "total": 0}, "nobody"),
         "series_of_this_group": (actions.SERIES_DECIDED, {"text": "Решение", "groupId": group, "lessonId": "lesson-x", "students": {"from": "free", "to": "paid"}, "payroll": {"from": None, "to": "include"}, "total": 0}, "group"),
+        "lessons_start_of_another_group": (actions.LESSONS_START_CHANGED, {"text": "Начало занятий", "groupId": str(uuid4()), "from": "2027-01-15", "to": "2027-01-11", "total": 0}, "nobody"),
+        "lessons_start_of_this_group": (actions.LESSONS_START_CHANGED, {"text": "Начало занятий", "groupId": group, "from": "2027-01-15", "to": "2027-01-11", "total": 0}, "group"),
         "policy_payroll_basis": (actions.POLICY_CHANGED, {"section": "payroll", "key": "payroll_basis", "before": None, "after": "held", "text": "Основа зарплаты"}, "nobody"),
         "openings_state": ("openings_state_changed", {"before": "pending", "after": "done", "text": "Запуск учёта завершён"}, "nobody"),
         "debt_of_this_membership": (actions.DEBT_CONFIRMED, debt(m0), "m0"),
@@ -52,7 +54,7 @@ def cases(world, m0, m1):
     }
 
 
-@pytest.mark.parametrize("name", ["payout_created", "payout_voided", "series_of_another_group", "series_of_this_group", "policy_payroll_basis", "openings_state", "debt_of_this_membership",
+@pytest.mark.parametrize("name", ["payout_created", "payout_voided", "series_of_another_group", "series_of_this_group", "lessons_start_of_another_group", "lessons_start_of_this_group", "policy_payroll_basis", "openings_state", "debt_of_this_membership",
                                                       "debt_after_mark_of_this_membership", "debt_undone_of_this_membership", "recalc_removed_of_this_membership", "debt_of_another_membership",
                                                       "billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed"])
 def test_i7_a_closed_calculation_that_moved_in_silence_is_explained_only_by_a_line_addressed_to_it(world, fixed_today, name):
@@ -68,7 +70,7 @@ def test_i7_a_closed_calculation_that_moved_in_silence_is_explained_only_by_a_li
     assert [i["key"] for i in found] == ([] if who in ("all", "m0", "group") else [f"membership:{m0}"]), (name, found)
 
 
-@pytest.mark.parametrize("name", ["payout_created", "series_of_another_group", "series_of_this_group", "policy_payroll_basis", "debt_of_this_membership", "debt_of_another_membership", "billing_regime_changed"])
+@pytest.mark.parametrize("name", ["payout_created", "series_of_another_group", "series_of_this_group", "lessons_start_of_another_group", "lessons_start_of_this_group", "policy_payroll_basis", "debt_of_this_membership", "debt_of_another_membership", "billing_regime_changed"])
 def test_i2_the_coverage_that_moved_in_silence_is_explained_only_by_a_line_addressed_to_it(world, fixed_today, name):
     """I-2: the student who is IN the group paid 450 000, the coverage moves in silence (the price edited in place).  The same lines, the same answers: addressed to him (membership, group, centre) - explained; the others - the finding I-2."""
     fixed_today(date(2026, 11, 20))
@@ -144,6 +146,6 @@ def test_every_line_the_code_writes_into_the_journal_of_money_is_in_the_table_of
     listed = [a for part in table for a in part]
     assert len(listed) == len(set(listed)), "an action is in two lists"
     assert {"billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed", "openings_state_changed", actions.PAYOUT_CREATED, actions.PAYOUT_VOIDED, actions.ACCEPTED, actions.REBASELINED,
-            actions.POLICY_CHANGED, actions.DEBT_CONFIRMED, actions.DEBT_AFTER_MARK, actions.DEBT_CONFIRMED_UNDONE, actions.SERIES_DECIDED} <= set(written), sorted(written)      # the scan sees every place
+            actions.POLICY_CHANGED, actions.DEBT_CONFIRMED, actions.DEBT_AFTER_MARK, actions.DEBT_CONFIRMED_UNDONE, actions.SERIES_DECIDED, actions.LESSONS_START_CHANGED} <= set(written), sorted(written)      # the scan sees every place
     assert set(written) - set(listed) == set(), {a: sorted(files) for a, files in written.items() if a not in listed}
     assert set(listed) - set(written) == {actions.RECALC_REMOVED}, set(listed) - set(written)          # Д-2а 2.3: ``recalc_removed_with_debt`` is NOT written any more; the old lines in the databases are still read and explained (the one row that is on purpose)

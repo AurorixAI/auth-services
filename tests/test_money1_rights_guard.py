@@ -26,7 +26,7 @@ WHOLE = {
     ("POST", f"{P}/org/attendance/excuses/{{excuse_id}}/review"), ("POST", f"{P}/org/attendance/excuses/{{excuse_id}}/reset"), ("POST", f"{P}/org/attendance/excuses/review-bulk"),
     # pauses, the type of lessons of a group (the pay of the teacher backwards), the kind of a cancellation (the deduction of the students)
     ("POST", f"{P}/org/memberships/{{membership_id}}/pauses"), ("PATCH", f"{P}/org/pauses/{{pause_id}}"), ("POST", f"{P}/org/pauses/{{pause_id}}/void"),
-    ("PUT", f"{P}/org/groups/{{group_id}}/lesson-type"), ("PUT", f"{P}/org/groups/{{group_id}}/attendance/cancellation-kind"),
+    ("PUT", f"{P}/org/groups/{{group_id}}/lesson-type"), ("PUT", f"{P}/org/groups/{{group_id}}/lessons-start"), ("PUT", f"{P}/org/groups/{{group_id}}/attendance/cancellation-kind"),
     # the return of a held lesson, the impact of its correction, the reopening of a closed month
     ("POST", f"{P}/org/groups/{{group_id}}/attendance/return"), ("POST", f"{P}/org/payroll-periods/{{month}}/reopen"),
     # payments (the ones of the earlier packs; the full list is the one below)
