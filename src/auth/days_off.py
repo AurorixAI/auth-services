@@ -417,11 +417,11 @@ class DaysOffService:
         """THE predicate «the row belongs to a LIVE day off» (the refusals to change its kind and to give the lesson back ask it; a row of a day off that was voided is an ordinary cancellation)."""
         return row is not None and row.day_off_id is not None and row.day_off_id in live_day_off_reasons(self.db, [row.day_off_id])
 
-    def _blocker(self, org_id: str, group: Group, occurrence: Dict[str, Any], row: Optional[GroupAttendance], *, ask_exams: bool = True) -> Optional[str]:
+    def _blocker(self, org_id: str, group: Group, occurrence: Dict[str, Any], row: Optional[GroupAttendance], *, ask_exams: bool = True, past: bool = False) -> Optional[str]:
         """Why the lesson cannot be cancelled by a day off (``None``: it can; ``EXAM_DOWN``: exam-service did not answer).  The same checks the usual cancellation makes,
         asked before anything is written.  ``ask_exams=False``: leave the exam-service to the cancellation itself (it asks it anyway; the apply must not ask twice)."""
         day = date.fromisoformat(occurrence["occurrenceDate"])
-        if day < bc.business_today():
+        if day < bc.business_today() and not past:          # ALGO-95: ``past`` - a lesson that APPEARED in the past (the start of the lessons of the group moved back): it was never held, the day off takes it like a future one
             return self.PAST          # DAYOFF-2А С8б: a day off does not touch a lesson of a past day (the rule): such a lesson is not listed among those that «не будут отменены» - it is not a refusal, it is not the day off's business
         if row is not None:
             return "Урок уже начат" if row.status == LessonAttendanceStatus.IN_PROGRESS.value else "Урок уже проведён"
@@ -431,7 +431,7 @@ class DaysOffService:
             started = bc.lesson_instant_utc(day, hhmm_to_minutes(occurrence["startTime"])) <= bc.utc_now()
         except (KeyError, ValueError, AttributeError):
             started = False
-        if started:                       # W1 S10 (Д23 / Д11): a lesson that is past or going on may have been held - the day off only warns, the lesson is closed in the journal
+        if started and not past:                       # W1 S10 (Д23 / Д11): a lesson that is past or going on may have been held - the day off only warns, the lesson is closed in the journal
             if day == bc.business_today():
                 return "Урок уже начался — отмените вручную, если не состоялся"
             return "Урок уже прошёл или идёт: закройте его в журнале (отметьте посещаемость или «Урока не было»)"
@@ -625,7 +625,7 @@ class DaysOffService:
         return DayOffApplied(dayOff=out, cancelled=cancelled, blocked=blocked, converted=converted, keptWaiting=step.kept_waiting, alreadyCancelled=step.already, complete=not down,
                              summary=applied_summary(len(cancelled), len(converted), len(blocked)) + way_out)
 
-    def _run(self, org_id: str, actor_id: str, day_off_id: UUID, reason: str, found, rows) -> "DayOffStep":
+    def _run(self, org_id: str, actor_id: str, day_off_id: UUID, reason: str, found, rows, past: bool = False) -> "DayOffStep":
         """THE step of a day off over ``found`` lessons: a cancellation that WAITS (``unconfirmed``) is turned into a holiday, a confirmed one «по вине центра» is left (and counted in ``kept``), a waiting one of a
         one-off lesson is left waiting (``kept_waiting``), a cancelled one is skipped, the others go through the usual cancellation.  The day off itself and ``apply_to_lesson`` (a lesson that appears after the day
         off) both walk through it: one road, no copy.  A row that was read as waiting and changed before the lock is read again (FIX1 СФ7): what it is NOW decides where it is counted."""
@@ -652,7 +652,7 @@ class DaysOffService:
             elif stand == self.ALREADY:
                 step.already += 1
             else:                                           # no cancellation (any more): the usual road
-                why = self._blocker(org_id, group, occurrence, existing, ask_exams=False)
+                why = self._blocker(org_id, group, occurrence, existing, ask_exams=False, past=past)
                 if why == self.PAST:
                     continue
                 if why is None and step.down:
@@ -708,7 +708,7 @@ class DaysOffService:
             return None
         return self.db.query(GroupAttendance).filter(GroupAttendance.id == row_id).populate_existing().first()
 
-    def apply_to_lesson(self, org_id: str, actor_id: str, group_id: Any, lesson_id: str, date_from: date, date_to: Optional[date] = None) -> List[str]:
+    def apply_to_lesson(self, org_id: str, actor_id: str, group_id: Any, lesson_id: str, date_from: date, date_to: Optional[date] = None, *, allow_past: bool = False) -> List[str]:
         """A WEEKLY lesson that appears after a day off was given (a new slot, or a revision that moves a series onto a new day / time): its occurrences from ``date_from`` that fall into a
         LIVE day off of the centre are cancelled by the same step as the day off's own lessons (``_run``: the usual cancellation, kind ``holiday``, ``day_off_id``, «Выходной (…)»);
         what is already cancelled stays.  Returns the warnings of the answer (``DAY_OFF_CANCELLED`` / ``DAY_OFF_NOT_CANCELLED``: «не удалось … отмените вручную»).  A one-off lesson
@@ -722,7 +722,7 @@ class DaysOffService:
                 continue
             found, rows = self._lessons(org_id, first, last, group_id)
             found = [(g, o) for g, o in found if o["id"] == lesson_id]
-            step = self._run(org_id, actor_id, day_off.id, day_off.reason, found, rows)
+            step = self._run(org_id, actor_id, day_off.id, day_off.reason, found, rows, past=allow_past)
             cancelled, blocked, converted = step.cancelled, step.blocked, step.converted
             warnings += [{"code": "DAY_OFF_CANCELLED", "message": cancelled_text(item.date, day_off.reason)} for item in cancelled]
             warnings += [{"code": "DAY_OFF_CONVERTED", "message": converted_text(item.date, day_off.reason)} for item in converted]

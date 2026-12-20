@@ -62,6 +62,7 @@ ALLOWED = {
     R("POST", "/org/memberships/{membership_id}/writeoffs"): _PAYMENT, R("POST", "/org/memberships/{membership_id}/refunds"): _PAYMENT,
     R("POST", "/org/payments/{payment_id}/receipt/print"): "a print of a paper changes no money and no lesson",
     R("POST", "/org/writeoffs/{writeoff_id}/void"): _PAYMENT, R("POST", "/org/refunds/{refund_id}/void"): _PAYMENT,
+    R("PUT", "/org/groups/{group_id}/lessons-start"): "ALGO-95: the move of the start refuses by ITSELF when a saved sheet of a closed month would move (409 LESSONS_START_SHEET, the SheetFreeze of the write; its own scenario is in ``tests/test_lessons_start_pg.py``, not the October world here: no held lesson of it is priced by a student who moves); a sheet that does not move is not touched",
     R("PUT", "/org/groups/{group_id}/price"): "a price of a group is the decision of the centre about the money of the students; the closed sheet is told «изменилось на ±N» (A3), not rewritten",
     R("PUT", "/org/memberships/{membership_id}/price-override"): "an individual price: the same as the price of the group",
     R("PUT", "/org/memberships/{membership_id}/opening-balance"): "an opening balance is the money of the student, like a payment",

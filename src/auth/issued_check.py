@@ -32,7 +32,7 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from . import money_effects as me
 from . import recalc_issued as ri
-from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE
+from .money_journal_actions import DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE
 from .ops_rules import OpsError
 from .payments_texts import NBSP, num, plural
 
@@ -237,7 +237,8 @@ class IssuedWatch:
     def __init__(self, db: Session, org_id: Any, *, actor_id: Any, money_right: bool, what: str, confirm: Optional[Sequence[ri.DebtConfirm]] = None, groups: Iterable[Any] = (),
                  memberships: Iterable[Any] = (), source: Optional[Dict[str, Any]] = None, record_only: bool = False, mark: Optional[Dict[str, Any]] = None, actor_role: Optional[str] = None,
                  guard: Optional[Callable[[Session], ContextManager[Any]]] = None, centre_first: bool = False, words: ri.DebtWords = WORDS,
-                 lock_groups: Iterable[Any] = (), applies: Optional[Callable[[Any], bool]] = None) -> None:
+                 lock_groups: Iterable[Any] = (), applies: Optional[Callable[[Any], bool]] = None, schedule_edit: bool = False) -> None:
+        self.schedule_edit = schedule_edit          # ALGO-102 p.2: a new weekly day / the stop of one (a FACT like a mark, no window): the line is ``DEBT_AFTER_SCHEDULE``, «Долг после правки расписания»
         self.applies = applies          # Д-2а 2.6: the answer of the action decides whether the check APPLIES (an adding that is not the cancel of a leaving of today is an ordinary return: a new service, no window)
         self._lock_groups = set(codes(lock_groups))          # groups to LOCK that are not part of the scope that is read (the groups an adding / a transfer closes)
         self.words = words          # the codes and sentences of the three refusals (a lesson given back / a change of the kind keep the ``RECALC_*`` family: the screen understands both)
@@ -374,13 +375,14 @@ class IssuedWatch:
         for member, rows in by_member.items():
             total = sum(int(r["debt"]) for r in rows)
             group_id = self.db.query(StudentGroup.group_id).filter(StudentGroup.id == UUID(member)).scalar()
-            details = {"text": f"{'Долг после отметки' if self.record_only else 'Долг после исправления'}: {self.what}, {num(total)}{NBSP}сум", "what": self.what, "kind": "mark" if self.record_only else "correction",
+            title = 'Долг после правки расписания' if self.schedule_edit else 'Долг после отметки' if self.record_only else 'Долг после исправления'
+            details = {"text": f"{title}: {self.what}, {num(total)}{NBSP}сум", "what": self.what, "kind": "schedule" if self.schedule_edit else "mark" if self.record_only else "correction",
                        "groupId": str(group_id), "studentId": rows[0]["studentId"], "membershipId": member, "total": total, "debts": [{"membershipId": member, "debt": total}], "source": self.source,
                        "actorRole": self.actor_role, **self._lesson_of(), **({"mark": {"lessonId": self.mark.get("lessonId"), "lessonDate": self.mark.get("lessonDate"), "before": (self.mark.get("before") or {}).get(rows[0]["studentId"]),
-                                                                  "after": (self.mark.get("after") or {}).get(rows[0]["studentId"])}} if self.record_only else {}),
+                                                                  "after": (self.mark.get("after") or {}).get(rows[0]["studentId"])}} if self.record_only and not self.schedule_edit else {}),
                        "students": [{"studentId": r["studentId"], "membershipId": member, "sourceMembershipId": r["sourceMembershipId"], "outflowId": r["outflowId"], "kind": r["kind"], "date": r["date"],
                                      "amount": r["amount"], "debt": part, **origin} for r in rows for part, origin in self._again(member, r)]}
-            self.db.add(OrgMoneyAudit(org_id=UUID(str(self.org_id)), actor_id=UUID(str(self.actor_id)) if self.actor_id else None, action=DEBT_AFTER_MARK if self.record_only else DEBT_CONFIRMED,
+            self.db.add(OrgMoneyAudit(org_id=UUID(str(self.org_id)), actor_id=UUID(str(self.actor_id)) if self.actor_id else None, action=DEBT_AFTER_SCHEDULE if self.schedule_edit else DEBT_AFTER_MARK if self.record_only else DEBT_CONFIRMED,
                                       occurred_at=bc.utc_now(), details=details))
 
     def _lesson_of(self) -> Dict[str, Any]:
