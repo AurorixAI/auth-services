@@ -1116,6 +1116,8 @@ def create_group(
     (LESSONS 99: поле, которое задаёт начисление, — деньги)."""
     if request.price is not None and not money_right:
         raise forbidden("MONEY_RIGHT_REQUIRED", "Цену группы задаёт владелец или администратор с доступом к деньгам")
+    if request.lesson_type != "group" and not money_right and is_org_manager(user):          # ALGO-96: the kind of lessons sets the rate of the teacher - the same refusal as the change of it (``update_group``); a teacher keeps his own refusal in the service
+        raise forbidden("MONEY_RIGHT_REQUIRED", "Тип занятий группы задаёт ставку преподавателя: его меняет владелец или администратор с доступом к деньгам")
     try:
         return _svc(db).create_group(
             user["org_id"],
