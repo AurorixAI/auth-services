@@ -334,3 +334,67 @@ def test_b6_a_move_in_another_group_still_explains_nothing_here(world, fixed_tod
     assert member_b not in mr._explaining_events(world.db, world.org.id, since)[1]
     assert put(world, a, "2027-01-11", "2027-01-15").status_code == 200
     assert member_b in mr._explaining_events(world.db, world.org.id, since)[1]
+
+
+# ================================================================================================ p.9 (В7): «Оплаты» - the number of queries does not grow with the groups
+class Counted:
+    """The statements the database gets inside the block."""
+
+    def __init__(self, world):
+        self.bind, self.n = world.db.get_bind(), 0
+
+    def __enter__(self):
+        from sqlalchemy import event
+
+        event.listen(self.bind, "before_cursor_execute", self.hit)
+        return self
+
+    def hit(self, *args):
+        self.n += 1
+
+    def __exit__(self, *exc):
+        from sqlalchemy import event
+
+        event.remove(self.bind, "before_cursor_execute", self.hit)
+
+
+def add_group(world, fixed_today, i, early=False):
+    """Group ``i`` with one student; only the first one pays earlier than its group begins (from 01.01 when it begins 15.01): one open question, the others are quiet (the student pays from the start)."""
+    g = late_group(world, fixed_today, name=f"Г{i}", weekdays=((i % 7) + 1,), hours=(8 + i,), start_day=D(2027, 1, 15))
+    student_from(world, fixed_today, g, f"Ученик {i}", pay_from="2027-01-01" if i == 0 or early else "2027-01-15")
+
+
+def queries_of_the_page(world, fixed_today):
+    from src.auth.payments_service import PaymentService
+
+    fixed_today(D(2027, 1, 14))
+    world.db.expire_all()
+    with clock_at("11:00"), Counted(world) as counted:
+        out = PaymentService(world.db).summary(str(world.org.id))
+    return counted.n, getattr(out, "lessonsStartOpen", None)
+
+
+def test_b7_two_groups_and_eight_groups_cost_the_same_number_of_queries(world, fixed_today):
+    """The page of the payments asks the start of a group only where somebody has a day moved to its opening, and the leavers of all such groups in one query: 2 groups and 8 groups (one of them with a question) = the
+    same number of statements (it grew by several for every group)."""
+    for i in range(2):
+        add_group(world, fixed_today, i)
+    n2, open2 = queries_of_the_page(world, fixed_today)
+    for i in range(2, 8):
+        add_group(world, fixed_today, i)
+    n8, open8 = queries_of_the_page(world, fixed_today)
+    print("QUERIES", n2, n8)
+    assert open2 == open8 and open2 is not None and n2 == n8, (n2, n8)
+
+
+def test_b7_the_same_when_every_group_has_a_question_the_leavers_are_one_query(world, fixed_today):
+    """Every group has a student who pays earlier (all 2 and all 8 ask): the rows of the leavers are ONE query for all of them, not one per group."""
+    for i in range(2):
+        add_group(world, fixed_today, i, early=True)
+    n2, open2 = queries_of_the_page(world, fixed_today)
+    for i in range(2, 8):
+        add_group(world, fixed_today, i, early=True)
+    n8, open8 = queries_of_the_page(world, fixed_today)
+    print("QUERIES-ALL", n2, n8)
+    assert open2 is not None and open8 is not None and open2.count == 2 and open8.count == 8
+    assert n8 == n2, (n2, n8)

@@ -251,16 +251,18 @@ def _first_charged_day(ledger: Any) -> Optional[date]:
     return min(firsts, default=None)
 
 
-def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any]) -> List[Tuple[str, Any, date]]:
+def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any], left: Optional[Dict[str, Any]] = None) -> List[Tuple[str, Any, date]]:
     """The students of the question «the group has already worked?»: the book has MOVED his first day to the opening of the group (``own_first``); who left before the schedule was written is out;
-    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
+    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation;
+    ``left``: ``{membership id: left_at}`` when the caller has read them for many groups in ONE query, else they are read here for this group)."""
     if state.start is None or not ledgers:
         return []
-    members = {str(i): left for i, left in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
+    if left is None:
+        left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
     out: List[Tuple[str, Any, date]] = []
     for mid, ledger in ledgers.items():
-        left = members.get(mid)
-        if left is not None and state.first_record is not None and left < state.first_record:
+        gone = left.get(mid)
+        if gone is not None and state.first_record is not None and gone < state.first_record:
             continue
         first = _own_first_day(ledger)
         if first is not None and first < state.start:
@@ -766,10 +768,11 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
     schedule, its start is not confirmed and a student pays earlier.  Archived groups never ask."""
     by_group: Dict[Any, List[Any]] = {}
     for e in entries:
-        if e.group.status == "active":
+        if e.group.status == "active" and _own_first_day(e.ledger) is not None:          # a group where nobody has a day moved to its opening has no question: nothing more is read for it
             by_group.setdefault(e.group.id, []).append(e)
     if not by_group:
         return []
+    left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.id.in_([e.membership.id for rows in by_group.values() for e in rows])).all()}          # ONE query for all the groups
     confirmed: Dict[Any, Set[str]] = {}
     for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).all():
         confirmed.setdefault(group_id, set()).add((snapshot or {}).get("date"))
@@ -778,7 +781,7 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
         state = read_state(db, org_id, rows[0].group, loader)
         if state.start is None or state.start.isoformat() in confirmed.get(group_id, set()):
             continue
-        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}):
+        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}, left):
             found.append(rows[0].group)
     return sorted(found, key=lambda g: (g.name or "", str(g.id)))
 
