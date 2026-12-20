@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -63,19 +63,25 @@ def _lessons_ahead(db: Session, group: Group, today: date) -> List[Tuple[date, O
     """The lessons of the group from ``today`` for ``LOOK_AHEAD_DAYS`` as ``(day, start by the schedule)`` in the order of the days (see ``first_lesson_from``).  The start is ``occurrence_start`` - the one reading of ``LedgerLoader._lesson_starts``.
     The ONE place where the list differs from the ledger's (``LedgerLoader._lesson_items``), on purpose: this is the lesson that WILL be held, so a lesson somebody cancelled is not in it and the copy of a moved lesson (where it is held) is; the
     ledger counts a cancelled lesson (the month costs the same) and leaves the copy out.  The loader is not used here: the adding of a student is read before any ledger of the new stay exists, and a bulk adding asks the schedule once per group (``cache``)."""
+    return [(day, start) for day, start, _lesson in group_lessons(db, group, today, today + timedelta(days=LOOK_AHEAD_DAYS))]
+
+
+def group_lessons(db: Session, group: Group, first: date, last: date) -> List[Tuple[date, Optional[datetime], str]]:
+    """ALGO-101: the lessons of the group from ``first`` to ``last`` (both included) as ``(day, start by the schedule, lesson id)`` in the order of the days - the one reading of ``_lessons_ahead`` (which asks it for
+    the days from today), so the lessons a window names for a stay are the lessons the search of the first lesson sees."""
     from .ledger_service import occurrence_start
     from .service import AuthService  # lazy: service is heavy
 
-    end = today + timedelta(days=LOOK_AHEAD_DAYS)
-    occurrences = AuthService(db)._resolved_occurrences_for_group(group, date_from=today, date_to=end)
+    end = last
+    occurrences = AuthService(db)._resolved_occurrences_for_group(group, date_from=first, date_to=end)
     cancelled = {
         (row.lesson_date, row.lesson_id or "")
         for row in db.query(GroupAttendance.lesson_date, GroupAttendance.lesson_id).filter(
             GroupAttendance.group_id == group.id, GroupAttendance.status == "cancelled",
-            GroupAttendance.lesson_date >= today.isoformat(), GroupAttendance.lesson_date <= end.isoformat())
+            GroupAttendance.lesson_date >= first.isoformat(), GroupAttendance.lesson_date <= end.isoformat())
     }
     return sorted(
-        ((date.fromisoformat(item["occurrenceDate"]), occurrence_start(date.fromisoformat(item["occurrenceDate"]), item)) for item in occurrences
+        ((date.fromisoformat(item["occurrenceDate"]), occurrence_start(date.fromisoformat(item["occurrenceDate"]), item), str(item["id"])) for item in occurrences
          if (not item.get("isOneOff") or item.get("purpose") == "moved") and (item["occurrenceDate"], str(item["id"])) not in cancelled),
         key=lambda x: (x[0], x[1] or datetime.min))
 
@@ -112,9 +118,10 @@ def check_pay_from(value: date, today: date, accounting_start: date) -> date:
     return value
 
 
-def check_pay_from_after_stay(db: Session, membership_id: Any, value: date) -> date:
+def check_pay_from_after_stay(db: Session, membership_id: Any, value: date, ignore: Collection[Any] = ()) -> date:
     """Money-1 Р3-1: a student who comes BACK to the group is charged from the day after his last stay ended at the earliest - an earlier «Оплата с» (and the individual price that goes with it) would
-    re-price the closed stay behind his back (422 ``PAY_FROM_RANGE``).  One place for both: the check runs before anything is written, in the dry run and in the real adding."""
+    re-price the closed stay behind his back (422 ``PAY_FROM_RANGE``).  One place for both: the check runs before anything is written, in the dry run and in the real adding.
+    ``ignore`` (ALGO-101, the correction of «Оплата с»): the periods of the stay that is corrected (the pieces of a stay whose leaving was cancelled) - they are not an EARLIER stay."""
     from . import ledger_service as ls  # lazy: the ledger pulls in the status maths
     from .membership_periods import periods_by_membership
 
@@ -127,7 +134,7 @@ def check_pay_from_after_stay(db: Session, membership_id: Any, value: date) -> d
     loader.load_facts([membership_id])      # TRANSFER-PRORATION А7: a stay of one day is judged by the lessons of the group between its moments (``marked_of(...).between``) - the loader must know the group and its schedule
     loader.load_marks([(membership, group)], {membership_id: periods})
     # Money-2 У5: a stay that charged NOTHING (opened and closed on one day, no mark) does not limit «Оплата с»: nothing was priced behind it (``ls.stay_of_period``)
-    left = max((p.left_at for p in periods if p.left_at is not None and ls.stay_of_period(p, loader.marked_of(membership_id)) is not None), default=None)
+    left = max((p.left_at for p in periods if p.id not in ignore and p.left_at is not None and ls.stay_of_period(p, loader.marked_of(membership_id)) is not None), default=None)
     if left is not None and value <= ps.business_date(left):
         first = ps.business_date(left) + timedelta(days=1)
         raise ops_rules.unprocessable("PAY_FROM_RANGE", f"«Оплата с» — не раньше {first.strftime('%d.%m.%Y')}: до этого дня ученик уже учился в группе")
