@@ -191,6 +191,19 @@ def test_r4_3_the_answer_no_over_old_sums_is_the_owners(world, fixed_today):
     assert put(world, g, "2027-01-11", "2027-01-11", answer="no").status_code == 200
 
 
+def test_r4_3_the_answer_no_that_moves_no_sum_is_not_held_by_the_seven_days(world, fixed_today):
+    """Written down on 05.01 after the days «с 11.01», pays from 01.01: the book counts him from 11.01 already (554 000), «Нет» changes nothing.  On 25.01 (fourteen days) the administrator with the money right still answers: 200, one line."""
+    from tests.test_lessons_start_pg import late_group, student_from
+
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 11), written=D(2027, 1, 5))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 5), pay_from="2027-01-01")
+    admin = administrator(world)
+    fixed_today(D(2027, 1, 25))
+    r = put(world, g, "2027-01-11", "2027-01-11", client=admin, answer="no")
+    assert r.status_code == 200, r.text
+    assert len(lines(world, g, "lessons_start_confirmed")) == 1
+
+
 # ================================================================================================ p.4 / p.5 (the words)
 def test_r4_5_a_student_who_pays_from_an_earlier_day_is_in_the_roster_of_the_new_lessons_no_phrase_about_the_late_ones(world, fixed_today):
     """The student was written down on 14.01 «с 11.01» (his stay begins 11.01 in the roster), the start 15.01 -> 11.01: the lessons that appear (11.01, 13.01) have him - no «Кого добавили позже этих уроков»; a student written down

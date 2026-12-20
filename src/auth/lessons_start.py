@@ -531,7 +531,7 @@ class LessonsStartService:
                              {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
         reach = max(bc.business_today(), state.start)
         was_at, now_at = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in ri.centre_worlds(self.db, org_id, group.id).items()}
-        self._refuse_old(actor_role, [state.start], was_at, now_at)
+        self._refuse_old(actor_role, [], was_at, now_at)          # «Нет» that moves no sum is a word about the group: any age, the administrator writes it
         self._refuse_forgiven(was_at, now_at)
         money = self._money(was_at, now_at, plan, asked)
         changed = any(block["rows"] for block in money)
@@ -742,7 +742,8 @@ class LessonsStartService:
         """The seven days of «Оплата с»: an administrator corrects nothing older - the earliest of the old start, the new start and the first paid day of everybody whose sums change (``sdc.refuse_backdate``)."""
         changed = {mid for pair in sdc.month_deltas(was, now, begun_only=True).values() for mid in pair}
         firsts = [day for mid in changed for day in (_first_charged_day(was[mid].ledger), _first_charged_day(now[mid].ledger)) if day is not None]
-        sdc.refuse_backdate(actor_role, min([*days, *firsts]), bc.business_today(), OWNER_ONLY_TEXT)
+        if days or firsts:
+            sdc.refuse_backdate(actor_role, min([*days, *firsts]), bc.business_today(), OWNER_ONLY_TEXT)
 
     def _refuse_forgiven(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld]) -> None:
         """A forgiveness of a student of the group must stay what it is (the check of «Оплата с», ``sdc.forgiveness_words``): the first by the name is told, the others are counted."""
