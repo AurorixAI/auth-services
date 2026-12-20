@@ -29,8 +29,10 @@ from . import recalc_issued as ri
 from . import schedule_composition as sc
 from . import schedule_rules
 from .money_journal_actions import LESSONS_START_CHANGED
-from .ops_rules import OpsError, conflict, hhmm_to_minutes, minutes_overlap, not_found, short_name, unprocessable, unavailable
+from . import start_day_common as sdc
+from .ops_rules import OpsError, hhmm_to_minutes, minutes_overlap, not_found, short_name, unprocessable, unavailable
 from .sheet_freeze import SheetFreeze
+from .start_day_common import dm as _dm, dmy as _dmy, refuse, wd as _wd          # the words of both windows («Начало занятий», «Оплата с»)
 
 ACTION_SET = "lessons_start_set"
 ACTION_CONFIRMED = "lessons_start_confirmed"
@@ -42,24 +44,7 @@ NO_SCHEDULE_TEXT = "У группы нет расписания: сначала 
 ARCHIVED_TEXT = "Группа в архиве: начало занятий не меняется"
 TOO_FAR_TEXT = "Начало занятий можно указать не позже чем через 365 дней"
 EXAM_DOWN_TEXT = "Сервис экзаменов временно недоступен: начало занятий не изменено"
-SHEET_LINK_TEXT = "Открыть ведомость"
-
-
-def _dm(day: date) -> str:
-    return tx.ddmm(day)
-
-
-def _dmy(day: date) -> str:
-    return f"{day.day:02d}.{day.month:02d}.{day.year}"
-
-
-def _wd(day: date) -> str:
-    return f"{tx.WEEKDAYS[day.weekday()]} {_dm(day)}"
-
-
-def refuse(code: str, message: str, link: Optional[Dict[str, str]] = None) -> OpsError:
-    """409 ``{code, message, link}``: the screen shows any 409 with a ``code`` and a ``message`` as a refusal (contract 3v.4)."""
-    return conflict(code, message, link=link)
+SHEET_LINK_TEXT = sdc.SHEET_LINK_TEXT
 
 
 # ================================================================================================ the facts of one group
@@ -575,8 +560,7 @@ class LessonsStartService:
         freeze.measure()
         closed = freeze.closed()
         if closed is not None:
-            raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
-                         {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
+            raise sdc.sheet_refusal("LESSONS_START_SHEET", closed)
         now = ri.centre_worlds(self.db, org_id, group.id)
         money = self._money(was, now, plan, asked_before)
         out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": self._dates_text(org_id, group, state, plan), "money": money, "issued": None,
@@ -694,24 +678,9 @@ class LessonsStartService:
     # ------------------------------------------------------------------------------------------------ the money
     def _money(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld], plan: Plan, asked_before: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """«было → станет» per month (one block per month): the sum the period of the month charges, by student; equal pairs are one row «у 11 учеников».  Who is not touched but pays later is a note."""
-        def months(world: Optional[ri.MoneyWorld]) -> Dict[date, int]:
-            out: Dict[date, int] = {}
-            if world is not None and world.ledger is not None:
-                for seg in world.ledger.segments:
-                    if seg.kind == "period":
-                        month = seg.period_start.replace(day=1)
-                        out[month] = out.get(month, 0) + int(seg.amount)
-            return out
-
-        deltas: Dict[date, Dict[str, Tuple[int, int]]] = {}
+        deltas = sdc.month_deltas(was, now)
         quiet: Dict[date, Dict[date, int]] = {}
         later = max(plan.old, plan.target)
-        for mid, before in was.items():
-            a, b = months(before), months(now.get(mid))
-            for month in sorted(set(a) | set(b)):
-                if a.get(month, 0) != b.get(month, 0):
-                    deltas.setdefault(month, {})[mid] = (a.get(month, 0), b.get(month, 0))
-        names = {str(s.id): " ".join(p for p in (s.last_name, s.first_name) if p) for s in self.db.query(Student).filter(Student.id.in_([UUID(w.student_id) for w in was.values()])).all()} if was else {}
         for mid, world in was.items():
             if mid not in now or not self._is_open(mid):
                 continue
@@ -722,21 +691,7 @@ class LessonsStartService:
             if month in deltas and mid in deltas[month]:
                 continue
             quiet.setdefault(month, {})[first] = quiet.get(month, {}).get(first, 0) + 1
-        blocks = []
-        for month in sorted(set(deltas) | set(quiet)):
-            groups: Dict[Tuple[int, int], List[str]] = {}
-            for mid, pair in deltas.get(month, {}).items():
-                groups.setdefault(pair, []).append(names.get(was[mid].student_id, "—"))
-            rows = []
-            for (a, b), who in groups.items():
-                label = who[0] if len(who) == 1 else f"у {len(who)} {tx.plural(len(who), 'ученика', 'учеников', 'учеников')}"
-                rows.append({"label": label, "was": a, "will": b, "_n": len(who)})
-            rows.sort(key=lambda r: (-r["_n"] if r["_n"] > 1 else 1, r["label"]))
-            for r in rows:
-                del r["_n"]
-            notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')}" + " сумма не изменится: они платят с " + _dm(day) for day, n in sorted(quiet.get(month, {}).items())]
-            blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
-        return blocks
+        return sdc.month_blocks(self.db, was, deltas, quiet)
 
     def _is_open(self, membership_id: str) -> bool:
         return bool(self.db.query(StudentGroup.is_active).filter(StudentGroup.id == UUID(membership_id)).scalar())

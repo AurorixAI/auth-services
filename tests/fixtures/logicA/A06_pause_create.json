@@ -128,6 +128,7 @@
       "debt_on": null
     },
     "price_ends_on_leave": false,
-    "debt_age_bucket": null
+    "debt_age_bucket": null,
+    "payFrom": null
   }
 }

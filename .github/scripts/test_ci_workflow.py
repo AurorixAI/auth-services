@@ -127,6 +127,8 @@ class HangGuard(unittest.TestCase):
         "tests/test_algo100_roster_start_pg.py", "tests/test_debt_after_schedule_pg.py", "tests/test_first_month_opening_pg.py",
         "tests/test_first_month_opening_pure.py", "tests/test_first_month_r6_pg.py", "tests/test_first_month_r6_pure.py",
         "tests/test_group_create_lesson_type_pg.py", "tests/test_lessons_start_migration_pg.py", "tests/test_lessons_start_pg.py",      # the first month (ALGO-94/95/100/103): measured by the first green run
+        "tests/test_algo100_late_mark_pg.py", "tests/test_algo95_r3_pg.py", "tests/test_lessons_start_property.py",
+        "tests/test_pay_from_edit_pg.py",
     )
 
     def test_every_test_file_has_a_measured_weight_or_is_named_in_the_short_list_of_the_unmeasured(self):

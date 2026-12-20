@@ -146,7 +146,8 @@
     "paused": null,
     "opening": null,
     "price_ends_on_leave": false,
-    "debt_age_bucket": "31_60"
+    "debt_age_bucket": "31_60",
+    "payFrom": null
   },
   "money_effects": null,
   "dry_run": false,

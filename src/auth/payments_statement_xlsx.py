@@ -25,7 +25,7 @@ from . import xlsx_style as xs
 SHEET_TITLE = "Выписка"
 HEADER = ["Дата", "Операция", "Стоимость", "Оплачено", "Остаток", "Подробности"]       # the columns every statement has (the optional ones go after «Оплачено»)
 OPTIONAL = (("forgiven", "Прощено"), ("recalc", "Перерасчёт"), ("refunded", "Возвращено"), ("transferred", "Деньги в другие группы"))
-REFERENCES_TITLE = "Справка: откуда долг"
+REFERENCES_TITLE = "Справка"
 FORECAST_TITLE = "Прогноз"
 CANCELLED_TITLE = "Отменённые записи"
 CANCELLED_EMPTY = "Отменённых записей нет"

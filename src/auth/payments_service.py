@@ -982,6 +982,9 @@ class PaymentService:
         files = load_files(self.db, [p.id for p in last.values() if p])
         forecast = entries[0].loader.forecasts(entries) if entries and entries[0].loader is not None else {}     # PAY-F: «хватит до» of the packages
         today = entries[0].inp.today if entries else ps.business_today()
+        from . import pay_from_edit  # lazy: the correction of «Оплата с» reads the ledger service
+
+        pay_from = pay_from_edit.lines(self.db, entries)          # ALGO-101: ``payFrom`` of every row, a fixed number of queries
         rows = []
         for e in entries:
             l, payment = e.ledger, last[e.membership.id]
@@ -1017,6 +1020,7 @@ class PaymentService:
                     paused=self._paused_range(e), opening=self._opening_brief(e),
                     price_ends_on_leave=bool(e.membership.is_active and e.price.source == pricing.SOURCE_OVERRIDE and e.price.amount is not None),
                     debt_age_bucket=pv.debt_age_basket(e.due.overdue_days) if e.due.debt_amount > 0 else None,
+                    payFrom=pay_from.get(e.membership.id),
                     **dict(zip(("tab_text", "tab_sub"), pv.tab_words(e, tab))),
                     **pv.unpaid_fields(e, today),
                 )
