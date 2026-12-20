@@ -97,7 +97,7 @@ def test_the_window_of_adding_says_the_group_works_from_the_opening(world, fixed
     s = fresh_student(world, "Окно")
     with clock_at("10:00"):
         probe = add(world, s, group=g, mode="add", dry_run=True, pay_from="2027-02-01")["billing"]["immediate"]
-    assert probe["lines"] == [tx.opening_line(D(2027, 2, 15)), "К оплате до 19.02: " + M(400_000) + " (за 6 уроков)"] and probe["opened_from"] == "2027-02-15"
+    assert probe["lines"] == [tx.opening_line(D(2027, 2, 15)), "К оплате до 19.02: " + M(400_000) + " (за 6 уроков)"] and "opened_from" not in probe      # R6: the key is gone, the screens read the line
 
 
 def test_a_student_of_the_opening_day_has_no_such_line(world, fixed_today):
@@ -142,3 +142,26 @@ def test_the_payroll_by_the_price_of_the_student_is_the_same_for_both(world, fix
     sheet = calc(world, SimpleNamespace(label="2027-02"), teacher_ids=[str(world.teacher.id)])["sheets"][0]
     got = {line["student_name"]: (line["counted"], line["unpaid"], line["amount"]) for line in sheet["lines"]}
     assert got == {"Ученик Ранний": (6, 0, 200_000), "Ученик Поздний": (6, 0, 200_000)}
+
+
+def test_a_return_after_the_opening_has_no_line_about_the_opening_and_the_phrase_names_the_first_lesson(world, fixed_today):
+    """R6 rule 10.  Left 19.02, back 24.02 into the group of 15.02: the new stay begins AFTER the opening - no «Группа занимается с 15.02» (the old stay was shifted, the new one is not).  «Оплата с 01.02» chosen by hand for a new student:
+    the answer of the dry run and of the adding say ONE phrase - «Оплата считается с 15.02.2027 — с первого занятия группы» - next to «Начисление с 15.02» (before: «с 01.02.2027: так выбрал сотрудник»); the day 15.02 chosen by hand keeps «так выбрал»."""
+    from tests.test_ledger_freeze_a_pg import leave
+    g = opened_group(world, fixed_today)
+    s = student_from(world, fixed_today, g, "Возврат", "2027-02-01")
+    leave(world, fixed_today, g, s, D(2027, 2, 19), hhmm="20:00")
+    fixed_today(D(2027, 2, 24))
+    with clock_at("10:00"):
+        probe = add(world, s, group=g, mode="add", dry_run=True, pay_from="2027-02-24")["billing"]
+    assert not any("Группа занимается" in x for x in (probe.get("immediate") or {}).get("lines", []))
+    fixed_today(D(2027, 1, 20))
+    n = fresh_student(world, "Новый")
+    with clock_at("10:00"):
+        dry = add(world, n, group=g, mode="add", dry_run=True, pay_from="2027-02-01")["billing"]
+        done = add(world, n, group=g, mode="add", pay_from="2027-02-01")["billing"]
+    assert dry["text"] == done["text"] == "Оплата считается с 15.02.2027 — с первого занятия группы" and done["pay_from"] == "2027-02-01"
+    own = fresh_student(world, "Свой день")
+    with clock_at("10:00"):
+        same = add(world, own, group=g, mode="add", pay_from="2027-02-16")["billing"]
+    assert same["text"] == "Оплата считается с 16.02.2027: так выбрал сотрудник"

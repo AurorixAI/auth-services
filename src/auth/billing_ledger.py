@@ -1485,16 +1485,33 @@ def _group_was_working(inp: LedgerInput, first: date, written: Optional[date]) -
     return any(s.first < running and (s.joined_at is None or s.joined_at < ps.day_start(running)) for s in inp.stays)
 
 
-def _pieces_of(inp: LedgerInput):
-    """``(opening, floor, runs, pause_days, spans, gaps, own)``: the stay from the floor on (``spans``, the pauses are still inside: a payment-date
-    chain is extended by them); the days that are charged are ``_subtract_pauses`` of a span.  ``pause_days`` also holds the gaps of a bridged return
-    (``_bridge_returns``) - the real pauses are ``_merge_pauses(inp.pauses)``.  ``own`` (ALGO-103, THE one place of the shift): the first charged day of a piece that the opening of the group moved -> the OWN first day of the
-    student in it (a piece that was not moved is not there, and a day that a moved piece and an unmoved one would both claim is the unmoved one's)."""
+def _floor_of(inp: LedgerInput) -> Tuple[Optional[Opening], date]:
+    """``(opening, floor)``: the opening balance that counts (or ``None``) and the first day the account charges from."""
     opening = inp.opening
     if opening is not None and not (opening.paid_until or (opening.debt_amount and opening.debt_on)):
         opening = None
     floor = max(inp.accounting_start, inp.first_billable_floor or date.min,
                 (opening.paid_until + timedelta(days=1)) if opening is not None and opening.paid_until else date.min)
+    return opening, floor
+
+
+def opening_of_newest_stay(inp: LedgerInput) -> Optional[date]:
+    """ALGO-103 R6, rule 10: the first lesson of the group ``F`` when the NEWEST stay of the student begins before it (its own first day is earlier: the window of adding says «the group works from F»); ``None`` when it does not
+    (a return after the opening, a student of the opening day, a package): the shift of an OLDER stay is not a word about the one that is being written."""
+    if not inp.stays:
+        return None
+    newest = max(inp.stays, key=lambda s: s.first)
+    lo = max(newest.first, _floor_of(inp)[1])
+    at_ = opened_from(inp, lo, newest.last)
+    return at_ if at_ > lo else None
+
+
+def _pieces_of(inp: LedgerInput):
+    """``(opening, floor, runs, pause_days, spans, gaps, own)``: the stay from the floor on (``spans``, the pauses are still inside: a payment-date
+    chain is extended by them); the days that are charged are ``_subtract_pauses`` of a span.  ``pause_days`` also holds the gaps of a bridged return
+    (``_bridge_returns``) - the real pauses are ``_merge_pauses(inp.pauses)``.  ``own`` (ALGO-103, THE one place of the shift): the first charged day of a piece that the opening of the group moved -> the OWN first day of the
+    student in it (a piece that was not moved is not there, and a day that a moved piece and an unmoved one would both claim is the unmoved one's)."""
+    opening, floor = _floor_of(inp)
     runs = [run for run in merge_stays(inp.stays) if not lessonless_day(inp.lesson_days, run)]
     pause_days = _merge_pauses(inp.pauses)
     runs, pause_days, gaps = _bridge_returns(runs, pause_days, floor, inp.regimes, lambda first, last: opened_from(inp, max(first, floor), last))
