@@ -271,3 +271,286 @@ def test_b4_a_held_one_off_lesson_refuses_with_the_way_out_the_nearest_start_tha
     assert schedule_of(world, g) == before
     r = put(world, g, "2027-01-13", "2027-01-15")
     assert r.status_code == 200 and r.json()["date"] == "2027-01-13", r.text
+
+
+# ================================================================================================ p.7 (В6): the night after a move of the start of the group the money came from
+def url_of(g):
+    return f"{API}/org/groups/{g.id}/lessons-start"
+
+
+def transfer_world(world, fixed_today):
+    """A (start 15.01, the student pays from 01.01, paid 800 000 on 14.01) -> B on Wed 20.01.  By hand, A's January up to the transfer: Fri 15, Mon 18, Wed 20 = 3 of 13 = 185 000 (184 615); what stays is 615 000, B charges
+    300 000 and the advance is 315 000.  The owner says «A worked from 11.01»: A = Mon 11, Wed 13 more = 5 of 13 = 308 000 (307 692); B's advance is 800 000 - 308 000 - 300 000 = 192 000."""
+    from tests.money1b_helpers import account, transfer
+
+    a = late_group(world, fixed_today, name="А")
+    s = student_from(world, fixed_today, a, "Ученик")
+    b = stand(world, fixed_today, name="Б", price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 14))
+    fixed_today(D(2027, 1, 14))
+    with clock_at("09:00"):
+        for hour, weekday in ((8, 2), (9, 4)):
+            assert owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(b.id), "dayOfWeek": weekday, "startTime": f"{hour:02d}:00", "endTime": f"{hour + 1:02d}:00", "validFrom": "2027-01-15", "format": "offline"}).status_code == 201
+    paid(world, fixed_today, s, a, 800_000, D(2027, 1, 14))
+    fixed_today(D(2027, 1, 20))
+    with clock_at("21:00"):
+        transfer(world, s, b)
+    fixed_today(D(2027, 1, 21))
+
+    def books():
+        return [(x.charged, x.debt, x.advance) for x in (account(world, membership(world, s, a).id, D(2027, 1, 21)), account(world, membership(world, s, b).id, D(2027, 1, 21)))]
+
+    return a, b, s, books
+
+
+def test_b6_the_night_explains_the_money_of_the_receiving_group_by_the_move_of_the_start_of_the_group_it_came_from(world, fixed_today):
+    from src.auth import money_reconcile as mr
+
+    a, b, s, books = transfer_world(world, fixed_today)
+    assert books() == [(185_000, 0, 0), (300_000, 0, 315_000)]
+    mr.run(world.db, apply=True, only=[world.org.id])
+    with clock_at("14:30"):          # after the night of the day (the clock of the world stands at noon)
+        assert owner(world).put(url_of(a), json={"date": "2027-01-11", "expected": "2027-01-15"}).status_code == 200
+    assert books() == [(308_000, 0, 0), (300_000, 0, 192_000)]
+    fixed_today(D(2027, 1, 22))
+    out = mr.run(world.db, apply=True, only=[world.org.id])
+    assert out["items"] == [], [(i["invariant"], i["key"], i.get("expected"), i.get("actual")) for i in out["items"]]
+
+
+def test_b6_a_move_in_another_group_still_explains_nothing_here(world, fixed_today):
+    """The same transfer, but the owner moves the start of ANOTHER group (С, nobody of the family there): the receiving membership B is not explained by it."""
+    from src.auth import money_reconcile as mr
+    from src.models.auth import StudentGroup
+
+    a, b, s, books = transfer_world(world, fixed_today)
+    c = late_group(world, fixed_today, name="В", weekdays=(6, 7), hours=(12, 13), start_day=D(2027, 1, 16), written=D(2027, 1, 14))
+    student_from(world, fixed_today, c, "Другой", today=D(2027, 1, 14))
+    fixed_today(D(2027, 1, 21))
+    member_b = membership(world, s, b).id
+    since = {member_b: D(2027, 1, 21)}
+    from datetime import datetime
+
+    since = {member_b: datetime(2027, 1, 21, 4, 0)}          # 09:00 of the business day, after the transfer, before any move
+    assert put(world, c, "2027-01-09", "2027-01-16").status_code == 200
+    assert member_b not in mr._explaining_events(world.db, world.org.id, since)[1]
+    assert put(world, a, "2027-01-11", "2027-01-15").status_code == 200
+    assert member_b in mr._explaining_events(world.db, world.org.id, since)[1]
+
+
+# ================================================================================================ p.9 (В7): «Оплаты» - the number of queries does not grow with the groups
+class Counted:
+    """The statements the database gets inside the block."""
+
+    def __init__(self, world):
+        self.bind, self.n = world.db.get_bind(), 0
+
+    def __enter__(self):
+        from sqlalchemy import event
+
+        event.listen(self.bind, "before_cursor_execute", self.hit)
+        return self
+
+    def hit(self, *args):
+        self.n += 1
+
+    def __exit__(self, *exc):
+        from sqlalchemy import event
+
+        event.remove(self.bind, "before_cursor_execute", self.hit)
+
+
+def add_group(world, fixed_today, i, early=False):
+    """Group ``i`` with one student; only the first one pays earlier than its group begins (from 01.01 when it begins 15.01): one open question, the others are quiet (the student pays from the start)."""
+    g = late_group(world, fixed_today, name=f"Г{i}", weekdays=((i % 7) + 1,), hours=(8 + i,), start_day=D(2027, 1, 15))
+    student_from(world, fixed_today, g, f"Ученик {i}", pay_from="2027-01-01" if i == 0 or early else "2027-01-15")
+
+
+def queries_of_the_page(world, fixed_today):
+    from src.auth.payments_service import PaymentService
+
+    fixed_today(D(2027, 1, 14))
+    world.db.expire_all()
+    with clock_at("11:00"), Counted(world) as counted:
+        out = PaymentService(world.db).summary(str(world.org.id))
+    return counted.n, getattr(out, "lessonsStartOpen", None)
+
+
+def test_b7_two_groups_and_eight_groups_cost_the_same_number_of_queries(world, fixed_today):
+    """The page of the payments asks the start of a group only where somebody has a day moved to its opening, and the leavers of all such groups in one query: 2 groups and 8 groups (one of them with a question) = the
+    same number of statements (it grew by several for every group)."""
+    for i in range(2):
+        add_group(world, fixed_today, i)
+    n2, open2 = queries_of_the_page(world, fixed_today)
+    for i in range(2, 8):
+        add_group(world, fixed_today, i)
+    n8, open8 = queries_of_the_page(world, fixed_today)
+    print("QUERIES", n2, n8)
+    assert open2 == open8 and open2 is not None and n2 == n8, (n2, n8)
+
+
+def test_b7_the_same_when_every_group_has_a_question_the_leavers_are_one_query(world, fixed_today):
+    """Every group has a student who pays earlier (all 2 and all 8 ask): the rows of the leavers are ONE query for all of them, not one per group."""
+    for i in range(2):
+        add_group(world, fixed_today, i, early=True)
+    n2, open2 = queries_of_the_page(world, fixed_today)
+    for i in range(2, 8):
+        add_group(world, fixed_today, i, early=True)
+    n8, open8 = queries_of_the_page(world, fixed_today)
+    print("QUERIES-ALL", n2, n8)
+    assert open2 is not None and open8 is not None and open2.count == 2 and open8.count == 8
+    assert n8 == n2, (n2, n8)
+
+
+# ================================================================================================ p.8 (В8): a «personal month» - the period moves, the sum does not
+def personal_world(world, fixed_today, people):
+    """The centre counts the month from the day of the payment («личный месяц»): Mon / Wed / Fri written «from 15.01», the students pay from 01.01 - the period of each is 15.01-14.02 (800 000).  The start 15.01 -> 11.01
+    moves the period to 11.01-10.02: the sum stays 800 000."""
+    from tests.test_ledger_freeze_a_pg import settings_block
+
+    g = stand(world, fixed_today, name="5А", price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 5))
+    settings_block(world, accounting_start_date="2027-01-01", billing_anchor="payment_date")
+    fixed_today(D(2027, 1, 14))
+    with clock_at("09:00"):
+        for hour, weekday in ((15, 1), (16, 3), (17, 5)):
+            assert owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": "2027-01-15", "format": "offline"}).status_code == 201
+    for i in range(people):
+        student_from(world, fixed_today, g, f"Ученик {i}")
+    fixed_today(D(2027, 1, 20))
+    return g
+
+
+def test_b8_the_period_that_moves_while_its_sum_does_not_is_said_with_the_names_up_to_three_then_with_the_number(world, fixed_today):
+    g = personal_world(world, fixed_today, 2)
+    probe = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["Период: 15.01–14.02 → 11.01–10.02 (Ученик Ученик 0, Ученик Ученик 1)"]}], probe["money"]
+
+
+def test_b8_more_than_three_students_are_one_number(world, fixed_today):
+    g = personal_world(world, fixed_today, 4)
+    probe = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["Период: 15.01–14.02 → 11.01–10.02 (у 4 учеников)"]}], probe["money"]
+
+
+def test_b8_the_answer_no_does_not_write_zero_lessons_of_zero(world, fixed_today):
+    """A period by days has no lessons to count: «У 3 учеников январь — 800 000», not «, 0 уроков из 0»."""
+    g = personal_world(world, fixed_today, 3)
+    probe = put(world, g, "2027-01-15", "2027-01-15", dry=True, answer="no").json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["У 3 учеников январь — 800\u00a0000"]}], probe["money"]
+
+
+# ================================================================================================ p.11: the answer «Нет» is a money action
+def early_intake(world, fixed_today):
+    """No schedule yet; three students are written down on 28.11, 10.12 and 03.01 (the accounting of the centre starts 01.12); on 05.01 the days Mon / Wed / Fri are written «from 11.01» (the first lesson Mon 11.01)."""
+    from tests.test_ledger_freeze_a_pg import student
+
+    g = stand(world, fixed_today, name="5А", price=800_000, slots=[], start="2026-12-01", day=D(2026, 11, 28))
+    people = [student(world, fixed_today, g, name, day) for name, day in (("Первый", D(2026, 11, 28)), ("Второй", D(2026, 12, 10)), ("Третий", D(2027, 1, 3)))]
+    fixed_today(D(2027, 1, 5))
+    with clock_at("09:00"):
+        for hour, weekday in ((15, 1), (16, 3), (17, 5)):
+            r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": "2027-01-11", "format": "offline"})
+            assert r.status_code == 201, r.text
+            SLOTS[weekday] = r.json()["id"]
+    fixed_today(D(2027, 1, 14))
+    return g, people
+
+
+def charged(world, people, g, day=D(2027, 1, 31)):
+    from tests.money1b_helpers import account
+
+    return [account(world, membership(world, s, g).id, day).charged for s in people]
+
+
+def test_b11_the_answer_no_is_one_road_with_the_move_the_probe_names_the_sums_and_the_write_does_the_same(world, fixed_today):
+    """By hand (price 800 000, the common month from the 1st; the accounting starts 01.12): before the answer the first one is charged December and January in full (800 000 + 800 000), the second January in full (the
+    first lesson of the group is 11.01, he came on 10.12), the third 9 of 13 lessons of January = 553 846 -> 554 000.  The answer «Нет» (the group did not work before 11.01): everybody pays January by the lessons - 554 000;
+    December of the first one is 0.  Probe = write, one line of the journal of the group and one of the money, a repeat writes nothing and names nothing."""
+    g, people = early_intake(world, fixed_today)
+    assert charged(world, people, g) == [1_600_000, 800_000, 554_000]
+    before = schedule_of(world, g)
+    probe = put(world, g, "2027-01-11", "2027-01-11", dry=True, answer="no").json()
+    assert probe["money"] == [{"title": "Сумма за декабрь:", "rows": [{"label": "Ученик Первый", "was": 800_000, "will": 0}], "notes": []},
+                              {"title": "Сумма за январь:", "rows": [{"label": "у 2 учеников", "was": 800_000, "will": 554_000}], "notes": []}], probe["money"]
+    assert charged(world, people, g) == [1_600_000, 800_000, 554_000] and lines(world, g, "lessons_start_confirmed") == [] and money_of_start(world) == []          # the probe writes nothing
+    r = put(world, g, "2027-01-11", "2027-01-11", answer="no")
+    assert r.status_code == 200 and {k: v for k, v in r.json().items() if k != "dryRun"} == {k: v for k, v in probe.items() if k != "dryRun"}, r.text
+    assert charged(world, people, g) == [554_000, 554_000, 554_000] and schedule_of(world, g) == before
+    assert len(lines(world, g, "lessons_start_confirmed")) == 1 and len(money_of_start(world)) == 1 and money_of_start(world)[0].details["answer"] == "no"
+    again = put(world, g, "2027-01-11", "2027-01-11", answer="no").json()
+    assert again["money"] == [{"title": "Сумма за декабрь:", "rows": [], "notes": ["У 2 учеников декабрь — 0"]},
+                              {"title": "Сумма за январь:", "rows": [], "notes": ["У 3 учеников январь — 554\u00a0000, 9 уроков из 13"]}], again["money"]          # nothing changes any more: the words, no rows
+    assert len(lines(world, g, "lessons_start_confirmed")) == 1 and len(money_of_start(world)) == 1
+    assert card(world, g)["question"] is None
+
+
+def money_of_start(world):
+    from src.models.auth import OrgMoneyAudit
+
+    world.db.expire_all()
+    return world.db.query(OrgMoneyAudit).filter(OrgMoneyAudit.org_id == world.org.id, OrgMoneyAudit.action == "lessons_start_changed").all()
+
+
+def test_b11_the_answer_yes_counts_december_and_january_by_the_schedule(world, fixed_today):
+    """«Да, с 01.12»: the days begin on Tue 01.12?  The first lesson on or after it is Wed 02.12.  By hand, December 2026: Mon 7 14 21 28 (4), Wed 2 9 16 23 30 (5), Fri 4 11 18 25 (4) = 13 lessons; January: 13.  The first
+    (came 28.11): 13/13 + 13/13 = 1 600 000; the second (came 10.12; Fri 11, Mon 14, Wed 16, Fri 18, Mon 21, Wed 23, Fri 25, Mon 28, Wed 30 = 9 of 13 = 553 846 -> 554 000) + January 800 000 = 1 354 000; the third (03.01: January
+    from Sun 03.01 - Mon 4 .. = 12 of 13 = 738 462 -> 738 000)."""
+    g, people = early_intake(world, fixed_today)
+    r = put(world, g, "2026-12-01", "2027-01-11", answer="yes")
+    assert r.status_code == 200 and r.json()["date"] == "2026-12-02", r.text
+    assert charged(world, people, g) == [1_600_000, 1_354_000, 738_000]
+
+
+def test_b11_the_money_handed_out_does_not_break_the_answer_and_the_advance_is_what_is_left(world, fixed_today):
+    """The first one paid 1 700 000 (1 600 000 charged, 100 000 over) and took the 100 000 back (the group holds money handed out: the answer goes through the check, no 500).  By hand: he is charged 554 000 after the answer;
+    he holds 1 700 000 - 100 000 = 1 600 000; the advance is 1 600 000 - 554 000 = 1 046 000."""
+    from tests.money1b_helpers import account
+
+    g, people = early_intake(world, fixed_today)
+    first = people[0]
+    fixed_today(D(2027, 1, 14))
+    with clock_at("10:00"):
+        paid(world, fixed_today, first, g, 1_700_000, D(2027, 1, 14))
+    with clock_at("11:00"):
+        r = owner(world).post(f"{API}/org/memberships/{membership(world, first, g).id}/refunds", json={"amount": 100_000, "refunded_on": "2027-01-14", "method": "cash", "reason": "Возврат"})
+    assert r.status_code == 201, r.text
+    r = put(world, g, "2027-01-11", "2027-01-11", answer="no")
+    assert r.status_code == 200 and r.json().get("issued") is None, r.text
+    ledger = account(world, membership(world, first, g).id, D(2027, 1, 31))
+    assert (ledger.charged, ledger.advance) == (554_000, 1_046_000)
+
+
+def test_b11_a_saved_sheet_that_the_answer_would_change_is_a_refusal_with_the_way_to_it(world, fixed_today):
+    """The first one paid 1 000 000 (December in full, 200 000 of January by the old charge: the held lessons of 27.01 and 29.01 stay uncovered); after the answer January costs him 554 000 and 1 000 000 covers it, so the saved
+    sheet of January would move: 409 LESSONS_START_SHEET, nothing written, the probe the same."""
+    from types import SimpleNamespace
+
+    from tests.ops_helpers import closed_sheet
+    from tests.test_payroll_pg import calc, lesson
+
+    g, people = early_intake(world, fixed_today)
+    first = people[0]
+    paid(world, fixed_today, first, g, 1_000_000, D(2027, 1, 14))
+    lesson(world, D(2027, 1, 27), {first: "present"}, group=g, lesson_id=SLOTS[3])
+    lesson(world, D(2027, 1, 29), {first: "present"}, group=g, lesson_id=SLOTS[5])
+    fixed_today(D(2027, 2, 5))
+    calc(world, SimpleNamespace(label="2027-01"), teacher_ids=[str(world.teacher.id)])
+    closed_sheet(world, world.teacher, D(2027, 1, 1))
+    for dry in (True, False):
+        r = put(world, g, "2027-01-11", "2027-01-11", dry=dry, answer="no")
+        d = r.json()["detail"]
+        assert r.status_code == 409 and d["code"] == "LESSONS_START_SHEET" and d["link"] == {"text": "Открыть ведомость", "href": "/owner/payroll?month=2027-01"}, r.text
+    assert lines(world, g, "lessons_start_confirmed") == [] and money_of_start(world) == []
+
+
+def test_b11_a_start_that_was_changed_after_the_answer_asks_again(world, fixed_today):
+    """The answer is for the start that was asked about.  After it the first day of the group moves by the schedule itself (Monday becomes Tuesday from 11.01: the first lesson is Tue 12.01): the answer of 11.01 does not stand,
+    the question is on the card again and the first one is charged as before the answer (1 600 000)."""
+    g, people = early_intake(world, fixed_today)
+    fixed_today(D(2027, 1, 6))
+    assert put(world, g, "2027-01-11", "2027-01-11", answer="no").status_code == 200
+    assert charged(world, people, g)[0] == 554_000 and card(world, g)["question"] is None
+    with clock_at("10:00"):
+        r = owner(world).put(f"{API}/org/schedule/lessons/{SLOTS[1]}/recurrence", json={"effectiveFrom": "2027-01-11", "dayOfWeek": 2, "startTime": "15:00", "endTime": "16:00", "reason": "Перенос дня", "groupId": str(g.id)})
+    assert r.status_code == 200, r.text
+    c = card(world, g)
+    assert c["date"] == "2027-01-12" and c["confirmed"] is False and c["question"] is not None
+    assert charged(world, people, g)[0] == 1_600_000

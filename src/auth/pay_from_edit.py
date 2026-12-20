@@ -363,7 +363,7 @@ class PayFromService:
         if closed is not None:
             raise sdc.sheet_refusal("PAY_FROM_SHEET", closed)
         deltas = sdc.month_deltas(was, now, ("period", "package"), begun_only=True)
-        money = sdc.month_blocks(self.db, was, deltas)
+        money = sdc.month_blocks(self.db, was, deltas, extra=sdc.period_shifts(self.db, was, now, deltas))
         notes = [n for n in (plan.price_note, opening_note) if n]
         if notes:
             money.append({"title": "", "rows": [], "notes": notes})

@@ -17,7 +17,7 @@ from uuid import UUID
 from sqlalchemy.orm.attributes import flag_modified
 
 from src.models.auth import (Group, GroupAttendance, GroupAudit, GroupScheduleOneOffLesson, GroupScheduleOverride, LessonSeriesDecision, LessonSubstitutionRequest, LessonTeacherAssignment, OrgMoneyAudit,
-                             OrgDayOff, Student, StudentGroup, User)
+                             OrgDayOff, StudentGroup, User)
 
 from . import billing_ledger as bl
 from . import billing_start
@@ -236,16 +236,18 @@ def _first_charged_day(ledger: Any) -> Optional[date]:
     return min(firsts, default=None)
 
 
-def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any]) -> List[Tuple[str, Any, date]]:
+def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any], left: Optional[Dict[str, Any]] = None) -> List[Tuple[str, Any, date]]:
     """The students of the question «the group has already worked?»: the book has MOVED his first day to the opening of the group (``own_first``); who left before the schedule was written is out;
-    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
+    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation;
+    ``left``: ``{membership id: left_at}`` when the caller has read them for many groups in ONE query, else they are read here for this group)."""
     if state.start is None or not ledgers:
         return []
-    members = {str(i): left for i, left in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
+    if left is None:
+        left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
     out: List[Tuple[str, Any, date]] = []
     for mid, ledger in ledgers.items():
-        left = members.get(mid)
-        if left is not None and state.first_record is not None and left < state.first_record:
+        gone = left.get(mid)
+        if gone is not None and state.first_record is not None and gone < state.first_record:
             continue
         first = _own_first_day(ledger)
         if first is not None and first < state.start:
@@ -496,15 +498,42 @@ class LessonsStartService:
 
     # ------------------------------------------------------------------------------------------------ the answer «no»
     def _confirm(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
-        """The date is the same as it is: with the answer «no» it is written down once (a repeat writes nothing), the days are not touched; the money rows say what the students pay."""
-        notes: List[Dict[str, Any]] = []
-        if answer == "no":
-            notes = self._answer_notes(org_id, state, asking(self.db, state, {mid: w.ledger for mid, w in ri.centre_worlds(self.db, org_id, group.id).items()}))
-        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": notes, "issued": None,
-               "savedText": f"Записано: до {_dm(state.start)} группа не занималась" if answer == "no" else f"Уроки считаются с {_dm(state.start)}"}
-        if answer == "no" and not dry and not is_confirmed(audit_lines(self.db, group.id), state.start):
+        """The date is the same as it is.  Without an answer nothing happens.  The answer «no» (the group did not work before this day) is a MONEY action: the books read it (``GroupFacts.confirmed_start``), so it goes the road
+        of the move - the probe and the write are one code (``_answer``), the worlds before and after, the debt over money handed out, the saved sheets."""
+        if answer != "no":
+            return {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": [], "issued": None, "savedText": f"Уроки считаются с {_dm(state.start)}"}
+        if dry:
+            with me.writes_rolled_back(self.db):
+                return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=True)
+        return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=False)
+
+    def _answer(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
+        """The answer «no» written once (a repeat writes nothing).  What the students pay changes only for those whose first day the opening of the group had NOT moved before (the rule «the group was working» no longer holds):
+        their sums are «было → станет» and the line of the journal of money; when nothing changes the notes say what each pays, month by month, and there is no line."""
+        was = ri.centre_worlds(self.db, org_id, group.id)
+        asked = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
+        already = is_confirmed(audit_lines(self.db, group.id), state.start)
+        text = f"До {_dm(state.start)} группа не занималась"
+        if not already:
+            freeze = SheetFreeze(self.db, org_id, min((first for _, _, first in asked), default=state.start)).start()
             self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
-                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": f"До {_dm(state.start)} группа не занималась"}))
+                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": text}))
+            self.db.flush()
+            freeze.measure()
+            closed = freeze.closed()
+            if closed is not None:
+                raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
+                             {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
+        money = self._money(was, ri.centre_worlds(self.db, org_id, group.id), plan, asked)
+        changed = any(block["rows"] for block in money)
+        if not changed:
+            money = self._answer_notes(org_id, state, asked)
+        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": money, "issued": None, "savedText": f"Записано: до {_dm(state.start)} группа не занималась"}
+        if not already and changed:
+            self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=LESSONS_START_CHANGED, occurred_at=bc.utc_now(),
+                                      details={"text": f"Начало занятий {_dm(state.start)}: до этого дня группа не занималась", "groupId": str(group.id), "from": state.start.isoformat(), "to": state.start.isoformat(), "answer": "no",
+                                               "actorRole": actor_role, "total": 0}))
+        if not already:
             self.db.commit()
         return out
 
@@ -539,7 +568,7 @@ class LessonsStartService:
             notes = []
             for (amount, part, whole), n in sorted(by_month[month].items(), key=lambda kv: (-kv[1], kv[0])):
                 who = f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} {tx.MONTHS_NOMINATIVE[month.month - 1]}"
-                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount else f"{who} — 0")
+                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount and whole else f"{who} — {tx.num(amount)}" if amount else f"{who} — 0")          # a period by days («личный месяц») has no lessons to count
             blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": [], "notes": notes})
         return blocks
 
@@ -691,7 +720,7 @@ class LessonsStartService:
             if month in deltas and mid in deltas[month]:
                 continue
             quiet.setdefault(month, {})[first] = quiet.get(month, {}).get(first, 0) + 1
-        return sdc.month_blocks(self.db, was, deltas, quiet)
+        return sdc.month_blocks(self.db, was, deltas, quiet, sdc.period_shifts(self.db, was, now, deltas))          # a «personal month»: the period moved and the sum did not
 
     def _is_open(self, membership_id: str) -> bool:
         return bool(self.db.query(StudentGroup.is_active).filter(StudentGroup.id == UUID(membership_id)).scalar())
@@ -721,10 +750,11 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
     schedule, its start is not confirmed and a student pays earlier.  Archived groups never ask."""
     by_group: Dict[Any, List[Any]] = {}
     for e in entries:
-        if e.group.status == "active":
+        if e.group.status == "active" and _own_first_day(e.ledger) is not None:          # a group where nobody has a day moved to its opening has no question: nothing more is read for it
             by_group.setdefault(e.group.id, []).append(e)
     if not by_group:
         return []
+    left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.id.in_([e.membership.id for rows in by_group.values() for e in rows])).all()}          # ONE query for all the groups
     confirmed: Dict[Any, Set[str]] = {}
     for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).all():
         confirmed.setdefault(group_id, set()).add((snapshot or {}).get("date"))
@@ -733,7 +763,7 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
         state = read_state(db, org_id, rows[0].group, loader)
         if state.start is None or state.start.isoformat() in confirmed.get(group_id, set()):
             continue
-        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}):
+        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}, left):
             found.append(rows[0].group)
     return sorted(found, key=lambda g: (g.name or "", str(g.id)))
 
