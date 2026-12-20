@@ -9,8 +9,8 @@ from src.models.auth import GroupAttendance, GroupAttendanceAudit
 from tests.money1b_helpers import add, clock_at, fresh_student
 from tests.pg_world import make_client, needs_pg, pg_session, world  # noqa: F401  (fixtures)
 from tests.test_algo100_roster_start_pg import J, jan_group
-from tests.test_ledger_freeze_a_pg import no_exams, stand  # noqa: F401  (fixtures)
-from tests.test_ledger_freeze_b_pg import package_world, save_marks
+from tests.test_ledger_freeze_a_pg import led, no_exams, part, stand  # noqa: F401  (fixtures)
+from tests.test_ledger_freeze_b_pg import package_world, save_marks, try_leave
 from tests.test_pay2_api_pg import API, D, fixed_today, membership, owner  # noqa: F401  (fixtures)
 
 pytestmark = [needs_pg, pytest.mark.time_limit(300)]
@@ -19,6 +19,7 @@ TAIL = "Если ученик был на уроке: «⋯ → Исправит
 WITH_PAY = "В группе с 14.01, оплата с 11.01. Урок отметили раньше. " + TAIL
 NO_PAY = "В группе с 14.01. Урок отметили раньше. " + TAIL
 PAUSED = "Урок отметили без этого ученика. " + TAIL
+NO_WAY = "В группе с 14.01. Урок отметили раньше."          # the same without the way out: for the one who cannot correct
 
 
 def journal(w, g, client=None):
@@ -104,9 +105,9 @@ def test_a_student_who_was_not_in_the_group_at_the_hour_is_refused_as_before_and
 def test_the_hint_has_no_words_about_the_payment_for_the_roles_without_the_money_right(world, fixed_today):
     g, ids, base, n = held_without_him(world, fixed_today)
     key = f"2027-01-11_{ids[1]}"
-    for user in (world.admin, world.teacher):
+    for user, hint in ((world.admin, NO_WAY), (world.teacher, NO_PAY)):          # the administrator without the right cannot correct; the teacher of the lesson can (inside his 7 days)
         out = journal(world, g, make_client(world, user=user))
-        assert out["rosterLateStudents"] == {key: [{"studentId": str(n.id), "hint": NO_PAY}]}, user.id
+        assert out["rosterLateStudents"] == {key: [{"studentId": str(n.id), "hint": hint}]}, user.id
         assert "оплат" not in str(out["rosterLateStudents"]).lower()
     assert journal(world, g)["rosterLateStudents"][key][0]["hint"] == WITH_PAY
 
@@ -227,3 +228,103 @@ def test_a_substitute_sees_the_late_student_only_for_his_lesson_and_with_his_nam
     out = journal(world, g, make_client(world, user=world.teacher2))
     assert out["rosterLateStudents"] == {f"2027-01-11_{ids[1]}": [{"studentId": str(n.id), "hint": NO_PAY}]}
     assert str(n.id) in {x["id"] for x in out["lessonRoster"]} and [x["instanceKey"] for x in out["lessons"]] == [f"2027-01-11_{ids[1]}"]
+
+
+# ------------------------------------------------------------------------------------------------ the review of Opus (ALGO-100 fixes)
+
+
+def test_a_pay_from_before_the_day_of_adding_is_a_day_chosen_on_purpose_like_the_day_itself(world, fixed_today):
+    """He left group А on 13.01 10:00 (before its lesson), on 20.01 he is written into Б (Mon / Wed / Fri 18:00, 13 lessons in the month) «с 13.01»; another student who was never in А is written into Б the same way.
+    Both pay Wed 13, Fri 15, 22, 29 + Mon 18, 25 + Wed 20, 27 = 8 of 13 = 492 000 (the lesson of Б on 13.01 18:00 is after he left А: it is his); before the fix the first one got 7 of 13 = 431 000."""
+    a, _ia, _ = jan_group(world, fixed_today, first_student=False)
+    b = stand(world, fixed_today, name="Б", price=800_000, slots=[], start="2027-01-01", day=J(5))
+    fixed_today(J(11))
+    with clock_at("09:00"):
+        for wd in (1, 3, 5):
+            r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(b.id), "dayOfWeek": wd, "startTime": "18:00", "endTime": "19:00", "validFrom": "2027-01-11", "format": "offline"})
+            assert r.status_code == 201, r.text
+    came, never = fresh_student(world, "Из А"), fresh_student(world, "Только Б")
+    with clock_at("09:40"):
+        add(world, came, group=a, mode="add", pay_from="2027-01-11")
+    fixed_today(J(13))
+    try_leave(world, a, came, J(13), "10:00")
+    fixed_today(J(20))
+    with clock_at("10:00"):
+        add(world, came, group=b, mode="add", pay_from="2027-01-13")
+        add(world, never, group=b, mode="add", pay_from="2027-01-13")
+    for s in (came, never):
+        assert part(led(world, s, b, J(31)), D(2027, 1, 1)) == (492_000, "lessons", 8, 13), s.first_name
+
+
+def test_a_student_who_left_after_the_lesson_is_offered_in_the_journal_and_taken_in_and_the_teacher_gets_his_lesson(world, fixed_today):
+    """Written down 14.01 «с 11.01» and out 20.01: the lesson of 11.01 was marked without him.  The journal has his row (he is among the former students of the page), the correction takes him in; the teacher (40 % of the price of a lesson
+    800 000 / 12 = 66 667 of a student who paid, basis «за оплаченные») gets 26 667 for the lesson."""
+    from src.models.auth import PayrollRate
+    from decimal import Decimal
+
+    world.db.add(PayrollRate(org_id=world.org.id, teacher_id=world.teacher.id, lesson_type="group", percent=Decimal("40"), valid_from=D(2020, 1, 1), created_by=world.owner.id))
+    world.db.commit()
+    g, ids, base, n = held_without_him(world, fixed_today)
+    fixed_today(J(20))
+    try_leave(world, g, n, J(20), "12:00")
+    out = journal(world, g)
+    key = f"2027-01-11_{ids[1]}"
+    assert [e["studentId"] for e in out["rosterLateStudents"][key]] == [str(n.id)]
+    assert str(n.id) in {h["id"] for h in out["historicalStudents"]}
+    from tests.test_ledger_freeze_a_pg import paid
+
+    paid(world, fixed_today, n, g, 246_000, J(20))
+    save_marks(world, g, J(11), ids[1], {base: "present", n: "present"}, who=owner(world), hhmm="18:30", reason="Пришёл")
+    assert [e["student_id"] for e in row_of(world, g, J(11), ids[1]).roster_snapshot] == [str(base.id), str(n.id)]
+    lines = {x["student_id"]: x["amount"] for x in owner(world).post(f"{API}/org/payroll/months/2027-01/calculate", json={"teacher_ids": [str(world.teacher.id)]}).json()["sheets"][0]["lines"]}
+    assert lines[str(n.id)] == 26_667
+
+
+@pytest.mark.payroll_basis_unset
+@pytest.mark.parametrize("basis, pays, before, after", [("paid", 800_000, 0, 26_667), ("paid", 0, 0, 0), ("held", 800_000, 26_667, 53_334), ("held", 0, 26_667, 53_334)])
+def test_both_bases_of_the_payroll_the_probe_is_the_write(world, fixed_today, basis, pays, before, after):
+    """40 % of the price of a lesson (800 000 / 12 = 66 667 -> 26 667), the lesson of 11.01 is marked without him and he is taken in.  «За оплаченные»: pays -> +26 667, does not pay -> 0.
+    «За все проведённые»: the lesson of the sheet counts for the teacher in any case - the saved sheet has 26 667 for the first student, the correction adds the second one: 53 334."""
+    from decimal import Decimal
+
+    from src.models.auth import PayrollRate
+    from tests.payroll_b1_helpers import basis_body
+    from tests.test_ledger_freeze_a_pg import paid
+
+    w = world
+    w.db.add(PayrollRate(org_id=w.org.id, teacher_id=w.teacher.id, lesson_type="group", percent=Decimal("40"), valid_from=D(2020, 1, 1), created_by=w.owner.id))
+    w.db.commit()
+    g, ids, base, n = held_without_him(w, fixed_today)
+    r = owner(w).put(f"{API}/org/payroll/basis", json=basis_body(owner(w), basis))
+    assert r.status_code == 200, r.text
+    if pays:
+        paid(w, fixed_today, n, g, pays, J(14))
+    fixed_today(J(14))
+    shown = owner(w).post(f"{API}/org/payroll/months/2027-01/calculate", json={"teacher_ids": [str(w.teacher.id)]}).json()["sheets"][0]
+    r = owner(w).post(f"{API}/org/payroll/sheets", json={"month": "2027-01", "teacher_id": str(w.teacher.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True})
+    assert r.status_code == 201, r.text
+    marks = {str(base.id): "present", str(n.id): "present"}
+    with clock_at("18:30"):
+        probe = owner(w).post(f"{API}/org/groups/{g.id}/attendance/impact", json={"lessonDate": "2027-01-11", "lessonId": ids[1], "records": marks}).json()["moneyEffects"]
+    done = save_marks(w, g, J(11), ids[1], {base: "present", n: "present"}, who=owner(w), hhmm="18:30", reason="Пришёл").json()["moneyEffects"]
+    pick = lambda e: [(p["freshAfter"] - p["freshBefore"]) for p in e["payroll"]]
+    expected_change = after - before if basis == "paid" else 26_667
+    assert pick(probe) == pick(done) == ([expected_change] if expected_change else [])
+
+
+def test_the_hint_of_a_closed_month_has_no_way_out(world, fixed_today):
+    """The sheet of January is saved after the month (02.02): the month is closed, nobody corrects - the hint says the fact only."""
+    from decimal import Decimal
+
+    from src.models.auth import PayrollRate
+
+    world.db.add(PayrollRate(org_id=world.org.id, teacher_id=world.teacher.id, lesson_type="group", percent=Decimal("40"), valid_from=D(2020, 1, 1), created_by=world.owner.id))
+    world.db.commit()
+    g, ids, base, n = held_without_him(world, fixed_today)
+    key = f"2027-01-11_{ids[1]}"
+    assert journal(world, g)["rosterLateStudents"][key][0]["hint"] == WITH_PAY
+    fixed_today(D(2027, 2, 2))
+    shown = owner(world).post(f"{API}/org/payroll/months/2027-01/calculate", json={"teacher_ids": [str(world.teacher.id)]}).json()["sheets"][0]
+    r = owner(world).post(f"{API}/org/payroll/sheets", json={"month": "2027-01", "teacher_id": str(world.teacher.id), "expected_fingerprint": shown["source_fingerprint"], "confirm_open_lessons": True})
+    assert r.status_code == 201, r.text
+    assert journal(world, g)["rosterLateStudents"][key][0]["hint"] == "В группе с 14.01, оплата с 11.01. Урок отметили раньше."

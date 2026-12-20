@@ -2398,6 +2398,14 @@ def annotate_journal(svc, user: Dict[str, Any], group: Group, resp) -> Any:
         teacher = info.get("teacherId") if isinstance(info, dict) else getattr(info, "teacherId", None)
         apply_window(lesson, window.of(teacher, lesson.get("date")))
         apply_window(lesson, waiting.of(group.id, lesson.get("id"), lesson.get("date")))          # C13.4 / C13.6
+    from . import roster_late
+
+    may_correct = (not manager) or one_off_purpose.viewer_money_right(user, manager=manager)          # ALGO-100: «Исправить отметки» is for the money right (a manager) or for the teacher of the lesson inside his window; the hint names the way out only to them
+    for key, entries in (getattr(resp, "rosterLateStudents", None) or {}).items():
+        lesson = keys.get(key) or {}
+        if not (may_correct and lesson.get("canActSelf") and not lesson.get("monthClosed")):
+            for entry in entries:
+                entry["hint"] = roster_late.without_tail(entry["hint"])
     dates = sorted({l["date"] for l in keys.values()})
     reqs = svc.db.query(Req).filter(Req.group_id == group.id, Req.lesson_date >= dates[0], Req.lesson_date <= dates[-1]).order_by(Req.created_at, Req.id).all()
     marks: Dict[str, Dict[str, Any]] = {}
