@@ -88,3 +88,12 @@ def test_rule9_the_mode_is_read_on_the_opening_day_too_packages_on_the_first_day
     assert amount(world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [stay(J(20))], today=F(28), regimes=regimes), F(1)) == 400_000
     packages = [bl.Regime(mode=bl.LESSONS, package_size=12)]
     assert bl._pieces_of(world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [stay(J(20))], today=F(28), regimes=packages))[4] == [(J(20), None)]
+
+
+def test_the_opening_day_reads_the_corrections_of_the_days_not_only_their_valid_from():
+    """The Monday «from 15.02» was moved to Tuesday from 15.02 (written 19.01, before the student): the first lesson of the group is Tuesday 16.02, not Monday 15.02 that never took place.  Tue 2, 9, 16, 23 + Fri 5, 12, 19, 26 = 8 lessons;
+    the student of 01.02 is charged from 16.02 (own day 01.02): 16, 19, 23, 26 = 4 of 8 = 400 000."""
+    slots = [V("mon", 1, F(15), at(J(18), 10), revs=[(F(15), 2, at(J(19), 10))]), V("fri", 5, F(15), at(J(18), 10))]
+    inp = world(slots, [stay(F(1))], today=F(28))
+    assert bl._pieces_of(inp)[4] == [(F(16), None)] and bl._pieces_of(inp)[6] == {F(16): F(1)}
+    assert amount(inp, F(1)) == 400_000
