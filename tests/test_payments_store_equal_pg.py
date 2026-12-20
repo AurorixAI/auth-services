@@ -80,6 +80,7 @@ def test_the_size_of_a_result_is_not_below_what_it_weighs_and_the_compact_form_i
         count = len(entries)
         pydantic_rows, as_objects = _retained(lambda: svc._rows(entries))        # what the first stage kept: the pydantic rows
         del pydantic_rows
+        PaymentService(s)._centre_result(org)        # the modules the calculation imports on its first use are not the weight of the result (GitHub 20.12: 100 KB of ``lessons_start`` and its neighbours when no earlier test had imported them)
         result, compact = _retained(lambda: PaymentService(s)._centre_result(org))
     assert len(result.rows) == count >= 60
     per_row, per_object = compact / count, as_objects / count

@@ -124,11 +124,6 @@ class HangGuard(unittest.TestCase):
     UNMEASURED = (      # CI-1: the files of tests with no measured seconds (the median stands for them in the packing).  The list only shrinks: a file that gets a measure leaves it, a new file is NAMED here or measured.
         "tests/test_algo72_b6_first_price_window_load.py", "tests/test_import_load300_pg.py", "tests/test_import_load_paid_pg.py", "tests/test_import_names_load_pg.py",      # `load`: not in the general run (rule 206)
         "tests/test_ledger_freeze_b_timing_pg.py", "tests/test_money_issued_d2b_timing_pg.py", "tests/test_money_issued_d3_timing_pg.py",
-        "tests/test_algo100_roster_start_pg.py", "tests/test_debt_after_schedule_pg.py", "tests/test_first_month_opening_pg.py",
-        "tests/test_first_month_opening_pure.py", "tests/test_first_month_r6_pg.py", "tests/test_first_month_r6_pure.py",
-        "tests/test_group_create_lesson_type_pg.py", "tests/test_lessons_start_migration_pg.py", "tests/test_lessons_start_pg.py",      # the first month (ALGO-94/95/100/103): measured by the first green run
-        "tests/test_algo100_late_mark_pg.py", "tests/test_algo95_r3_pg.py", "tests/test_lessons_start_property.py",
-        "tests/test_pay_from_edit_pg.py",
     )
 
     def test_every_test_file_has_a_measured_weight_or_is_named_in_the_short_list_of_the_unmeasured(self):

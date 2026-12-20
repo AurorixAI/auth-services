@@ -542,7 +542,7 @@ def test_a_refund_that_comes_while_the_pause_change_holds_the_locks_waits_and_is
 
 # ----------------------------------------------------------------------------------------------------------------- no money handed out = no accounts
 RUNS_PINNED = 15          # measured: the runs of ``billing_ledger.run_ledger`` of one confirmed cancel of a payment over a record
-QUERIES_PINNED = 105          # the statements of ONE «поставить паузу» for a group of 6 students nobody refunded: measured: 106 on the head e113ba8 (before), 105 here (after); see the answer of the pack
+QUERIES_PINNED = 107          # (ALGO-101, was 105: the answer carries the row of the payments, its line «Оплата с» reads the stays and the corrections - two queries a page, whatever the number of rows)  the statements of ONE «поставить паузу» for a group of 6 students nobody refunded: measured: 106 on the head e113ba8 (before), 105 here (after); see the answer of the pack
 
 
 def test_a_student_without_money_handed_out_costs_the_check_no_account_and_the_statements_are_pinned(world, fixed_today, monkeypatch):

@@ -94,6 +94,8 @@ def test_theory_15_3_the_loader_reads_the_last_answer_of_the_group_with_the_line
 
     g = stand(world, fixed_today, price=800_000, slots=[], start="2027-01-01", day=J(5))
     other = stand(world, fixed_today, name="Другая", price=800_000, slots=[], start="2027-01-01", day=J(5))
+    for x, hour in ((g, 15), (other, 17)):          # a group with no weekly day has no first lesson: nothing to confirm, the loader does not even ask
+        slot(world, fixed_today, x, J(5), 1, "2027-01-11", hour)
     for day, at in (("2027-01-11", J(6)), ("2027-01-18", J(7))):
         world.db.add(GroupAudit(org_id=world.org.id, group_id=g.id, actor_id=world.owner.id, actor_role="owner", action="lessons_start_confirmed", snapshot={"date": day}, created_at=bc.business_wall_to_utc(datetime.combine(at, time(10)))))
     world.db.commit()
