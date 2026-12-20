@@ -107,6 +107,12 @@
     "from": "2026-11-12",
     "to": "2026-11-20"
    },
+   "payFrom": {
+    "canEdit": true,
+    "date": "2026-11-12",
+    "setText": null,
+    "sourceText": null
+   },
    "period_mode": "calendar",
    "price": {
     "amount": 800000,

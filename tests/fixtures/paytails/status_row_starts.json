@@ -44,6 +44,12 @@
    "paid_until": null,
    "partial_credit": 0,
    "paused": null,
+   "payFrom": {
+    "canEdit": true,
+    "date": "2026-11-24",
+    "setText": null,
+    "sourceText": null
+   },
    "period_mode": "calendar",
    "price": {
     "amount": 600000,

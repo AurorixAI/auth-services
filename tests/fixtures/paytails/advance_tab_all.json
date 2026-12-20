@@ -104,6 +104,12 @@
    "paid_until": null,
    "partial_credit": 0,
    "paused": null,
+   "payFrom": {
+    "canEdit": false,
+    "date": "2026-11-01",
+    "setText": null,
+    "sourceText": null
+   },
    "period_mode": "calendar",
    "price": {
     "amount": 420000,
@@ -233,6 +239,12 @@
    "paid_until": null,
    "partial_credit": 0,
    "paused": null,
+   "payFrom": {
+    "canEdit": false,
+    "date": "2026-11-01",
+    "setText": null,
+    "sourceText": null
+   },
    "period_mode": "calendar",
    "price": {
     "amount": 420000,
@@ -362,6 +374,12 @@
    "paid_until": "2026-12-31",
    "partial_credit": 0,
    "paused": null,
+   "payFrom": {
+    "canEdit": true,
+    "date": "2026-11-01",
+    "setText": null,
+    "sourceText": null
+   },
    "period_mode": "calendar",
    "price": {
     "amount": 420000,
