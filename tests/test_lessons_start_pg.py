@@ -90,7 +90,7 @@ def test_the_probe_names_the_money_and_writes_nothing_then_the_write_does_the_sa
     probe = r.json()
     assert probe["dryRun"] is True and probe["date"] == "2027-01-11" and probe["limitText"] is None and probe["issued"] is None
     assert probe["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "у 3 учеников", "was": 431_000, "will": 554_000}], "notes": []}]
-    assert probe["datesText"] == "В журнале появятся прошедшие уроки: пн 11.01, ср 13.01. Отметить их можно после сохранения. Кого добавили позже этих уроков, в них не входят." and probe["savedText"] == "Уроки считаются с 11.01"
+    assert probe["datesText"] == "В журнале появятся прошедшие уроки: пн 11.01, ср 13.01. Отметить их можно после сохранения." and probe["savedText"] == "Уроки считаются с 11.01"
     assert [january(world, s, g) for s in people] == [(431_000, "lessons", 7, 13)] * 3 and lines(world, g, "lessons_start_set") == [] and money_lines(world) == []
     r = put(world, g, "2027-01-11", "2027-01-15")
     assert r.status_code == 200, r.text

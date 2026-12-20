@@ -23,6 +23,7 @@ from . import billing_ledger as bl
 from . import billing_start
 from . import business_clock as bc
 from . import ledger_service as ls
+from . import membership_periods as mp
 from . import money_effects as me
 from . import payments_texts as tx
 from . import recalc_issued as ri
@@ -697,8 +698,9 @@ class LessonsStartService:
             if future:
                 parts.append(f"В расписании появятся уроки: {tx.series_dates_text(future)}.")
             first = min(d for _, d in plan.appeared)
-            late = self.db.query(StudentGroup).filter(StudentGroup.group_id == group.id).all()
-            if any(m.joined_at is not None and bc.utc_to_business_date(m.joined_at) > first for m in late):
+            members = [m.id for m in self.db.query(StudentGroup.id).filter(StudentGroup.group_id == group.id).all()]
+            starts = [mp.present_from(p.joined_at, p.billing_from) for pieces in mp.periods_by_membership(self.db, members).values() for p in pieces[:1]]          # when the stay BEGINS in the roster of a lesson (not the day he was written down: «Оплата с» may be earlier)
+            if any(at is not None and bc.utc_to_business_date(at) > first for at in starts):
                 parts.append("Кого добавили позже этих уроков, в них не входят.")
             holidays = self._holiday_dates(org_id, [d for _, d in plan.appeared])
             if holidays:

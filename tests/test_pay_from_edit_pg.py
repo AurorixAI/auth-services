@@ -103,7 +103,7 @@ def money_lines(w):
 
 # ---------------------------------------------------------------------------------------------------------------- the numbers by hand
 def test_t01_the_probe_names_the_months_and_writes_nothing_then_the_write_does_the_same_thing(world, fixed_today):
-    """18.01 -> 13.01: the month 369 000 -> 492 000 (6 -> 8 lessons of 13); the probe writes nothing, the write answers the same; 800 000 are paid, the lessons 13 and 15 are covered: «Преподавателю за них платят»."""
+    """18.01 -> 13.01: the month 369 000 -> 492 000 (6 -> 8 lessons of 13); the probe writes nothing, the write answers the same; 800 000 are paid, the lessons 13 and 15 are covered (no lesson is held yet: nothing is told about the teacher, R4 p.5)."""
     g = jan_group(world, fixed_today)
     s = enrol(world, fixed_today, g, "Лола", pay=800_000)
     assert january(world, s, g) == (369_000, "lessons", 6, 13) and sums(world, s, g) == (369_000, 0, 431_000)
@@ -113,7 +113,7 @@ def test_t01_the_probe_names_the_months_and_writes_nothing_then_the_write_does_t
     probe = r.json()
     assert probe["dryRun"] is True and probe["date"] == "2027-01-13" and probe["issued"] is None and probe["savedText"] == "Оплата с 13.01. Сумма за январь — 492\u00a0000"
     assert probe["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "Ученик Лола", "was": 369_000, "will": 492_000}], "notes": []}]
-    assert probe["datesText"] == "В сумму войдут уроки: ср 13.01, пт 15.01. Их можно будет отметить. Преподавателю за них платят."
+    assert probe["datesText"] == "В сумму войдут уроки: ср 13.01, пт 15.01. Их можно будет отметить."          # ALGO-95 R4 p.5: no lesson of them is held yet, so nothing is told about the teacher (before: «Преподавателю за них платят»)
     assert january(world, s, g) == (369_000, "lessons", 6, 13) and money_lines(world) == []
     r = put(world, s, g, "2027-01-13", "2027-01-18")
     assert r.status_code == 200, r.text
@@ -202,8 +202,9 @@ def test_t06_the_personal_price_goes_with_the_day_and_the_note_says_so(world, fi
     assert january(world, s, g) == (346_000, "lessons", 9, 13) and rows_of(world, s)[0][1] == [(D(2027, 1, 11), 500_000, "Договорённость")]
 
 
-def test_t07_another_personal_price_between_the_places_is_a_refusal(world, fixed_today):
-    """500 000 from 11.01 and 600 000 from 15.01 (set later): forward to 18.01 would price the stay by the second one behind his back - 409 PAY_FROM_PRICE, nothing written."""
+def test_t07_another_personal_price_later_than_the_place_is_no_reason_when_the_price_does_not_move(world, fixed_today):
+    """CHANGED (ALGO-95 R4 p.4; it was «a refusal»): 500 000 from 11.01 and 600 000 from 15.01 (set later), added 11.01; forward 11.01 -> 18.01.  The place of the personal price is min(the day, the day of the adding) = 11.01 before and
+    after: the price DOES NOT MOVE, so the other row is no obstacle and the days from 15.01 are priced by it as they always were: Mon 18 25, Wed 20 27, Fri 22 29 = 6 of 13 of 600 000 = 276 923 -> 277 000.  Nothing of the prices is written."""
     g = jan_group(world, fixed_today)
     s = enrol(world, fixed_today, g, "Лола", pay_from="2027-01-11", added=D(2027, 1, 11), price_override={"amount": 500_000, "reason": "Договорённость"})
     fixed_today(D(2027, 1, 12))
@@ -211,9 +212,24 @@ def test_t07_another_personal_price_between_the_places_is_a_refusal(world, fixed
         r = owner(world).put(f"{API}/org/memberships/{membership(world, s, g).id}/price-override", json={"amount": 600_000, "valid_from": "2027-01-15", "reason": "Новая цена"})
     assert r.status_code == 200, r.text
     before = rows_of(world, s)
+    r = put(world, s, g, "2027-01-18", "2027-01-11")
+    assert r.status_code == 200, r.text
+    assert january(world, s, g) == (277_000, "lessons", 6, 13) and rows_of(world, s)[0][1] == before[0][1]          # the rows of the prices are the same (the day of the adding moved, as it should)
+
+
+def test_t07b_another_personal_price_between_the_places_is_a_refusal_when_the_price_would_have_to_move(world, fixed_today):
+    """Added 14.01 «с 18.01» for 500 000 (the price stands on 14.01), another price 600 000 from 12.01 is set; corrected to 11.01 the personal price would have to travel 14.01 -> 11.01 over the row of 12.01 - 409
+    PAY_FROM_PRICE, nothing written."""
+    g = jan_group(world, fixed_today)
+    s = enrol(world, fixed_today, g, "Лола", pay_from="2027-01-18", price_override={"amount": 500_000, "reason": "Договорённость"})
+    fixed_today(D(2027, 1, 14))
+    with clock_at("11:00"):
+        r = owner(world).put(f"{API}/org/memberships/{membership(world, s, g).id}/price-override", json={"amount": 600_000, "valid_from": "2027-01-12", "reason": "Новая цена"})
+    assert r.status_code == 200, r.text
+    before = rows_of(world, s)
     for dry in (True, False):
-        r = put(world, s, g, "2027-01-18", "2027-01-11", dry=dry)
-        assert r.status_code == 409 and code_of(r) == "PAY_FROM_PRICE" and "С 15.01 стоит другая цена: 600\u00a0000\u00a0сум" in r.json()["detail"]["message"], r.text
+        r = put(world, s, g, "2027-01-11", "2027-01-18", dry=dry)
+        assert r.status_code == 409 and code_of(r) == "PAY_FROM_PRICE" and "С 12.01 стоит другая цена: 600\u00a0000\u00a0сум" in r.json()["detail"]["message"], r.text
     assert rows_of(world, s) == before and money_lines(world) == []
 
 

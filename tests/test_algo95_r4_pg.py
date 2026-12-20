@@ -189,3 +189,53 @@ def test_r4_3_the_answer_no_over_old_sums_is_the_owners(world, fixed_today):
         assert r.status_code == 403 and r.json()["detail"]["message"] == OLD_TEXT, r.text
     assert lines(world, g, "lessons_start_confirmed") == []
     assert put(world, g, "2027-01-11", "2027-01-11", answer="no").status_code == 200
+
+
+# ================================================================================================ p.4 / p.5 (the words)
+def test_r4_5_a_student_who_pays_from_an_earlier_day_is_in_the_roster_of_the_new_lessons_no_phrase_about_the_late_ones(world, fixed_today):
+    """The student was written down on 14.01 «с 11.01» (his stay begins 11.01 in the roster), the start 15.01 -> 11.01: the lessons that appear (11.01, 13.01) have him - no «Кого добавили позже этих уроков»; a student written down
+    on 14.01 «с 15.01» is not in them: the phrase stands."""
+    from tests.test_lessons_start_pg import late_group, student_from
+
+    g = late_group(world, fixed_today, written=D(2027, 1, 5), start_day=D(2027, 1, 15))
+    student_from(world, fixed_today, g, "Ранний", today=D(2027, 1, 14), pay_from="2027-01-11")
+    fixed_today(D(2027, 1, 14))
+    text = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()["datesText"]
+    assert text == "В журнале появятся прошедшие уроки: пн 11.01, ср 13.01. Отметить их можно после сохранения.", text
+    student_from(world, fixed_today, g, "Поздний", today=D(2027, 1, 14), pay_from="2027-01-15")
+    fixed_today(D(2027, 1, 14))
+    text = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()["datesText"]
+    assert text.endswith("Кого добавили позже этих уроков, в них не входят."), text
+
+
+def test_r4_5_the_sums_of_a_move_do_not_show_the_money_laid_on_a_month_that_has_not_begun(world, fixed_today):
+    """The start 11.01 -> 18.01 (the whole month forgiven, so it is allowed): the sums say January only; before the reading on the day of the charge, «февраль 0 → 800 000» was told (the advance on February).  And a group that
+    begins 15.02 (today 20.01) still shows February: its period is the one that begins on the day the start is charged from."""
+    from tests.test_lessons_start_pg import late_group, student_from
+
+    g, (s,) = forgiven_world(world, fixed_today)
+    forgive(world, fixed_today, s, g, 554_000, D(2027, 1, 14))
+    fixed_today(D(2027, 1, 15))
+    r = put(world, g, "2027-01-18", "2027-01-11", dry=True)
+    assert r.status_code == 200 and [b["title"] for b in r.json()["money"]] == ["Сумма за январь:"], r.json()["money"]
+
+
+def test_r4_5_a_group_that_begins_in_february_still_shows_february(world, fixed_today):
+    from tests.test_lessons_start_pg import late_group, student_from
+
+    g = late_group(world, fixed_today, start_day=D(2027, 2, 15), written=D(2027, 1, 14))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 14), pay_from="2027-02-01")
+    fixed_today(D(2027, 1, 20))
+    r = put(world, g, "2027-02-08", "2027-02-15", dry=True)
+    assert r.status_code == 200 and [b["title"] for b in r.json()["money"]] == ["Сумма за февраль:"], r.text
+
+
+def test_r4_5_pay_from_says_nothing_about_the_teacher_when_nothing_was_marked(world, fixed_today):
+    """«Оплата с» 11.01 -> 18.01: the lessons 11, 13, 15.01 are free; with two marks «был» the teacher is paid for them (the old test t02); with NO mark the payroll has nothing to count - the sentence is not told."""
+    from tests.test_pay_from_edit_pg import enrol, jan_group, put as put_pay
+
+    g = jan_group(world, fixed_today)
+    s = enrol(world, fixed_today, g, "Лола", pay_from="2027-01-11", added=D(2027, 1, 10), pay=800_000)
+    fixed_today(D(2027, 1, 14))
+    text = put_pay(world, s, g, "2027-01-18", "2027-01-11", dry=True).json()["datesText"]
+    assert text == "Не оплачиваются уроки: пн 11.01, ср 13.01, пт 15.01.", text

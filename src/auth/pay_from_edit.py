@@ -290,13 +290,12 @@ class PayFromService:
         old_place, new_place = min(old, stay.added), min(typed, stay.added)
         rows = (self.db.query(MembershipPriceOverride).filter(MembershipPriceOverride.membership_id == stay.membership.id).order_by(MembershipPriceOverride.valid_from).all())
         mine = next((r for r in rows if r.valid_from == old_place and not self._marker(r)), None)
-        low, high = min(old_place, new_place, old, typed), max(old, typed)
-        for row in rows:
-            if row is mine or self._marker(row) or not (low <= row.valid_from <= high):
-                continue
-            amount = tx.money(int(row.amount)) if row.amount is not None else "цена группы"
-            raise refuse("PAY_FROM_PRICE", PRICE_TEXT.format(day=dm(row.valid_from), amount=amount))
-        if mine is not None and old_place != new_place:
+        if mine is not None and old_place != new_place:          # the personal price goes with the day: only then another row at the new place or between the two places is in the way (a row of a later day is not: the price of a day is read by its date)
+            low, high = min(old_place, new_place), max(old_place, new_place)
+            for row in rows:
+                if row is not mine and not self._marker(row) and low <= row.valid_from <= high:
+                    amount = tx.money(int(row.amount)) if row.amount is not None else "цена группы"
+                    raise refuse("PAY_FROM_PRICE", PRICE_TEXT.format(day=dm(row.valid_from), amount=amount))
             plan.price = (mine, new_place)
             plan.price_note = f"Личная цена {tx.money(int(mine.amount))} — тоже с {dm(new_place)}" if mine.amount is not None else None
         return plan
@@ -423,8 +422,8 @@ class PayFromService:
         first, last = (plan.new, plan.old - timedelta(days=1)) if not plan.forward else (plan.old, plan.new - timedelta(days=1))
         lessons = [(d, lesson) for d, _start, lesson in billing_start.group_lessons(self.db, group, first, last)]
         parts: List[str] = []
+        frozen = self._roster_of(group, lessons)          # the lessons that have been held (their roster is frozen)
         if not plan.forward:
-            frozen = self._roster_of(group, lessons)
             sid = str(stay.membership.student_id)
             without = [d for d, lesson in lessons if (d, lesson) in frozen and frozen[(d, lesson)] is not None and sid not in frozen[(d, lesson)]]
             added = [d for d, _ in lessons if d not in without]
@@ -438,7 +437,7 @@ class PayFromService:
             if marked:
                 n = len(marked)
                 parts.append(f"На {n} {tx.plural(n, 'уроке', 'уроках', 'уроках')} до {dm(plan.new)} стоит «был» — " + ("он бесплатный." if n % 10 == 1 and n % 100 != 11 else "они бесплатные."))
-        teacher = self._teacher_phrase(group, lessons, world, actor_role)
+        teacher = self._teacher_phrase(group, lessons, world, actor_role) if (marked if plan.forward else frozen) else None          # the payroll counts HELD lessons: no mark «был» (forward) / no held lesson (back) - nothing to say about the teacher
         if teacher and lessons:
             parts.append(teacher)
         return " ".join(parts) or None
