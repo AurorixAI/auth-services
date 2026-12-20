@@ -100,7 +100,7 @@ def test_the_world_of_the_mock_gives_the_numbers_of_the_mock(pg_session, clock):
 
 
 def test_the_same_world_by_paid_lessons_loses_the_lesson_nobody_paid_for(pg_session, clock):
-    """By hand: the first student of Math 7 paid 255 000 = 17 days of the shared month (15 000 a day): his lessons up to 17.11 are paid, the lesson of 18.11 is not (a calendar payment covers a PREFIX of
+    """By hand: the first student of Math 7 paid 210 000.  The group opened on Wed 04.11, so November is by lessons (ALGO-103): 12 of 13 = 415 000, a lesson 34 583, 210 000 = 6 lessons (04 06 09 11 13 16.11); the lesson of 18.11 is not paid.  Was 255 000 = 17 days of a whole month at 15 000 (a calendar payment covers a PREFIX of
     days: one unpaid lesson of a student is always the last of his lessons - the mock's «неоплаченный 06.11» cannot be made by the roads of the product).  The lesson of 18.11: 8 present, a confirmed
     excuse out, he is not paid: counted 7 = 8 - 1, 7 x 18 750 = 131 250 (before 150 000).  Math 975 000 - 18 750 = 956 250; the month 1 156 250."""
     w = build_world(pg_session, clock, "paid", unpaid_tail=True)

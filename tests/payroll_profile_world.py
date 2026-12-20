@@ -53,7 +53,7 @@ def day_lesson(w, group, people, day: str, lesson_id: str, *, who: str = "A", ma
 def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool = False, day_off: bool = False, archive: bool = False, replace: bool = True, decide_extra: bool = True) -> SimpleNamespace:
     """``w`` with ``w.math`` ``w.azizov`` ``w.physics`` (groups), ``w.people`` (the nine of Math: ``u`` = [8], ``p`` = [7], ``c1`` = [6], ``c2`` = [5]), ``w.aziz``, ``w.phys``, ``w.extra_id`` (the paid additional lesson).
     ``replace=False``: nobody is replaced (Li holds his Physics of 10.11, Kamol his Math of 16.11) - the same month without the two replacements.
-    ``unpaid_tail``: the FIRST of Math paid 255 000 on 01.11 = 17 days of the shared month at 15 000: his lessons up to 17.11 are paid, the lesson of 18.11 is the only one nobody paid for (a calendar
+    ``unpaid_tail``: the FIRST of Math paid 210 000 on 01.11 (ALGO-103, was 255 000 = 17 days of a whole month: the group opened on Wed 04.11, so November is counted by lessons - 12 of 13 = 415 000, a lesson 34 583): 6 lessons, 04 06 09 11 13 16.11, are paid, the lesson of 18.11 is the only one nobody paid for (a calendar
     payment covers a PREFIX of days, so one unpaid lesson of a student is always the last of his lessons - the mock's «неоплаченный 06.11» cannot be made by the roads of the product)."""
     w = build_org(db)
     w.clock = clock
@@ -78,7 +78,7 @@ def build_world(db, clock, basis: Optional[str] = "held", *, unpaid_tail: bool =
         for i, student in enumerate(people):
             member = db.query(StudentGroup).filter_by(group_id=group.id, student_id=student.id).one()
             if unpaid_tail and group is w.math and i == 0:
-                pay(w, member, 255_000, D(2026, 11, 1))
+                pay(w, member, 210_000, D(2026, 11, 1))
             else:
                 pay(w, member, price, D(2026, 11, 1))
     owner = client(w, "owner")
