@@ -368,13 +368,24 @@ class ScheduleRules:
         else:               # LEDGER-FREEZE Г1-г: EVERY slot added here has a record (the payroll reads the lack of it as «ждёт», the window of the decisions shows records only): a slot of a package centre is «бесплатно / включить» at once
             series.on_add_outside_month(group, new_id, actor_id)
         self.db.commit()
-        warnings += DaysOffService(self.svc).apply_to_lesson(org_id, actor_id, group.id, new_id, valid_from)      # the series does not stay on a day off of the centre that was given before it
-        return ScheduleLessonResponseB(
+        from . import money_effects as me
+        from .ops_schemas import OpsWarning
+
+        # the series does not stay on a day off of the centre that was given before it.  Inside the check of the money handed out the commit above only flushes and ``apply_to_lesson`` commits and rolls back by itself
+        # (the exam release): it is done AFTER the real commit (``me.after_commit``) and its sentences are added to the answer then
+        deferred = me.is_held(self.db) and not me.is_preview(self.db)
+        if not deferred:
+            warnings += DaysOffService(self.svc).apply_to_lesson(org_id, actor_id, group.id, new_id, valid_from)
+        answer = ScheduleLessonResponseB(
             id=new_id, groupId=str(group.id), groupName=group.name, classLevel=group.class_level or 5,
             subject=new_slot["subject"], dayOfWeek=new_slot["dayOfWeek"], startTime=new_slot["startTime"],
             endTime=new_slot["endTime"], room=room, format=fmt, color=new_slot["color"], topic=new_slot["topic"],
             validFrom=new_slot["validFrom"], warnings=warnings, newLessons=new_lessons,
         )
+        if deferred:
+            group_id = group.id
+            me.after_commit(self.db, lambda: answer.warnings.extend(OpsWarning(**w) for w in DaysOffService(self.svc).apply_to_lesson(org_id, actor_id, group_id, new_id, valid_from)))
+        return answer
 
     # ------------------------------------------------------------------------------------------ one-off
     def create_one_off(self, org_id: str, req, *, actor_id: Optional[str], is_org_admin: bool):
