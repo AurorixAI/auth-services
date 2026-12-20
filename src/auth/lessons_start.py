@@ -513,15 +513,42 @@ class LessonsStartService:
 
     # ------------------------------------------------------------------------------------------------ the answer «no»
     def _confirm(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
-        """The date is the same as it is: with the answer «no» it is written down once (a repeat writes nothing), the days are not touched; the money rows say what the students pay."""
-        notes: List[Dict[str, Any]] = []
-        if answer == "no":
-            notes = self._answer_notes(org_id, state, asking(self.db, state, {mid: w.ledger for mid, w in ri.centre_worlds(self.db, org_id, group.id).items()}))
-        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": notes, "issued": None,
-               "savedText": f"Записано: до {_dm(state.start)} группа не занималась" if answer == "no" else f"Уроки считаются с {_dm(state.start)}"}
-        if answer == "no" and not dry and not is_confirmed(audit_lines(self.db, group.id), state.start):
+        """The date is the same as it is.  Without an answer nothing happens.  The answer «no» (the group did not work before this day) is a MONEY action: the books read it (``GroupFacts.confirmed_start``), so it goes the road
+        of the move - the probe and the write are one code (``_answer``), the worlds before and after, the debt over money handed out, the saved sheets."""
+        if answer != "no":
+            return {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": [], "issued": None, "savedText": f"Уроки считаются с {_dm(state.start)}"}
+        if dry:
+            with me.writes_rolled_back(self.db):
+                return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=True)
+        return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=False)
+
+    def _answer(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
+        """The answer «no» written once (a repeat writes nothing).  What the students pay changes only for those whose first day the opening of the group had NOT moved before (the rule «the group was working» no longer holds):
+        their sums are «было → станет» and the line of the journal of money; when nothing changes the notes say what each pays, month by month, and there is no line."""
+        was = ri.centre_worlds(self.db, org_id, group.id)
+        asked = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
+        already = is_confirmed(audit_lines(self.db, group.id), state.start)
+        text = f"До {_dm(state.start)} группа не занималась"
+        if not already:
+            freeze = SheetFreeze(self.db, org_id, min((first for _, _, first in asked), default=state.start)).start()
             self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
-                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": f"До {_dm(state.start)} группа не занималась"}))
+                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": text}))
+            self.db.flush()
+            freeze.measure()
+            closed = freeze.closed()
+            if closed is not None:
+                raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
+                             {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
+        money = self._money(was, ri.centre_worlds(self.db, org_id, group.id), plan, asked)
+        changed = any(block["rows"] for block in money)
+        if not changed:
+            money = self._answer_notes(org_id, state, asked)
+        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": money, "issued": None, "savedText": f"Записано: до {_dm(state.start)} группа не занималась"}
+        if not already and changed:
+            self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=LESSONS_START_CHANGED, occurred_at=bc.utc_now(),
+                                      details={"text": f"Начало занятий {_dm(state.start)}: до этого дня группа не занималась", "groupId": str(group.id), "from": state.start.isoformat(), "to": state.start.isoformat(), "answer": "no",
+                                               "actorRole": actor_role, "total": 0}))
+        if not already:
             self.db.commit()
         return out
 
