@@ -39,7 +39,7 @@ def test_up_down_up_the_column_the_check_and_the_rule_values(engine):
         c.execute(text(f"INSERT INTO org_money_audit (id, org_id, action, occurred_at, details) VALUES (gen_random_uuid(), '{ORG}', 'policy_changed', now(), CAST('{{\"section\": \"payroll\", \"key\": \"payroll_basis\"}}' AS jsonb))"))
     with engine.connect() as c:
         before = {t: c.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in MONEY}
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert version(engine) == REVISION and "price_base" in {x["name"] for x in inspect(engine).get_columns("payroll_sheets")}
     nullable, default = column(engine)
     assert nullable == "NO" and "student" in (default or "") and check_exists(engine)
@@ -53,10 +53,10 @@ def test_up_down_up_the_column_the_check_and_the_rule_values(engine):
         settings = c.execute(text(f"SELECT settings FROM organizations WHERE id = '{ORG}'")).scalar()
     assert "payroll_price_base" not in settings["policy"] and "payroll_basis" in settings["policy"]
     assert journal_ids(engine) == ids_before                      # the journal of the choice is not erased by the rollback: the SAME two rows (by id, not by a count that a delete-and-write-again would also keep)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, REVISION)
     assert version(engine) == REVISION and check_exists(engine)
     assert journal_ids(engine) == ids_before                      # and the second roll-up neither duplicates nor rewrites them (a row written again would have a new id)
-    command.upgrade(cfg, "head")                                                       # repeating is harmless
+    command.upgrade(cfg, REVISION)                                                       # repeating is harmless
     command.stamp(cfg, BEFORE)
-    command.upgrade(cfg, "head")                                                       # the revision runs again over the column that is there
+    command.upgrade(cfg, REVISION)                                                       # the revision runs again over the column that is there
     assert version(engine) == REVISION and check_exists(engine)

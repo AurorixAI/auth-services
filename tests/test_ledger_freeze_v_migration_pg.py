@@ -41,7 +41,7 @@ def test_the_revision_sits_on_lf1_and_ALGO64_sits_on_it():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(config())
-    assert script.get_heads() == ["pp1a2b3c4d5e"] and script.get_revision("pp1a2b3c4d5e").down_revision == REVISION and script.get_revision(REVISION).down_revision == BEFORE        # ALGO-64 (price base of a sheet) sits on top
+    assert script.get_heads() == ["ls1a2b3c4d5e"] and script.get_revision("ls1a2b3c4d5e").down_revision == "pp1a2b3c4d5e" and script.get_revision("pp1a2b3c4d5e").down_revision == REVISION and script.get_revision(REVISION).down_revision == BEFORE        # ALGO-64 (price base of a sheet) sits on top
 
 
 def test_up_down_up_the_later_slot_gets_the_record_the_original_ones_do_not_and_no_money_table_is_written(engine):
