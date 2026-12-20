@@ -561,6 +561,8 @@ class Ledger:
     kept_from: Optional[date] = field(default=None, repr=False)
     kept_to: Optional[date] = field(default=None, repr=False)
     open_now: bool = field(default=False, repr=False)                     # PAY-DUE: the stay is open today (a closed participation owes at once: package, transfer)
+    # ALGO-103: the OWN first day of the earliest piece of the stay that the opening of the group moved (``None`` = nothing is moved); there with no period in the book yet, not cut by a month, no matter of a pause (ALGO-95 reads it)
+    own_first: Optional[date] = field(default=None, repr=False)
     _cache: Dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -1463,9 +1465,10 @@ def opened_from(inp: LedgerInput, first: date, last: Optional[date]) -> date:
 
 
 def _pieces_of(inp: LedgerInput):
-    """``(opening, floor, runs, pause_days, spans, gaps)``: the stay from the floor on (``spans``, the pauses are still inside: a payment-date
+    """``(opening, floor, runs, pause_days, spans, gaps, own)``: the stay from the floor on (``spans``, the pauses are still inside: a payment-date
     chain is extended by them); the days that are charged are ``_subtract_pauses`` of a span.  ``pause_days`` also holds the gaps of a bridged return
-    (``_bridge_returns``) - the real pauses are ``_merge_pauses(inp.pauses)``."""
+    (``_bridge_returns``) - the real pauses are ``_merge_pauses(inp.pauses)``.  ``own`` (ALGO-103, THE one place of the shift): the first charged day of a piece that the opening of the group moved -> the OWN first day of the
+    student in it (a piece that was not moved is not there, and a day that a moved piece and an unmoved one would both claim is the unmoved one's)."""
     opening = inp.opening
     if opening is not None and not (opening.paid_until or (opening.debt_amount and opening.debt_on)):
         opening = None
@@ -1475,16 +1478,22 @@ def _pieces_of(inp: LedgerInput):
     pause_days = _merge_pauses(inp.pauses)
     runs, pause_days, gaps = _bridge_returns(runs, pause_days, floor, inp.regimes)
     spans: List[Tuple[date, Optional[date]]] = []
+    own: Dict[date, Optional[date]] = {}
     for first, last in runs:
         lo = max(first, floor)
         if last is not None and lo > last:
             continue
-        lo = opened_from(inp, lo, last)      # ALGO-103: the month the group opened in is counted by lessons from its first one
+        mine, lo = lo, opened_from(inp, lo, last)      # ALGO-103: the month the group opened in is counted by lessons from its first one
         if last is not None and lo > last:
             continue
         if _subtract_pauses(lo, last, pause_days):      # a span that lies wholly in a pause has no charged day
             spans.append((lo, last))
-    return opening, floor, runs, pause_days, spans, gaps
+            day = _first_unpaused(pause_days, lo)
+            if lo > mine and own.get(day, mine) is not None:
+                own[day] = mine
+            elif lo <= mine:
+                own[day] = None
+    return opening, floor, runs, pause_days, spans, gaps, {day: mine for day, mine in own.items() if mine is not None}
 
 
 def _edges_of(stays: Sequence[Stay], runs: Sequence[Tuple[date, Optional[date]]], floor: date) -> Dict[date, Tuple[Optional[datetime], Optional[datetime]]]:
@@ -1515,7 +1524,7 @@ def regime_starts(inp: LedgerInput, regimes: Sequence[Regime]) -> RegimeStarts:
     """THE one place that tells the days a version of the regimes begins for each piece of the stay (spec §1.5: ``_window_starts``), by the SAME pieces, pauses and priced lessons the ledger itself reads.  The pieces are those of
     ``inp`` (its own regimes decide how a return is bridged); ``regimes`` are the versions whose starts are asked - the ones of ``inp`` or a history that does not exist yet (the preview of a change of the billing mode)."""
     windows = regime_windows(regimes)
-    _, _, _, pause_days, spans, _ = _pieces_of(inp)
+    _, _, _, pause_days, spans, _, _ = _pieces_of(inp)
     priced = _priced_lessons(inp)
     pieces = tuple((first, last, _window_starts(windows, first, priced, pause_days, _fresh_stay_check(inp.stays, first))) for first, last in spans)
     return RegimeStarts(pieces, tuple(pause_days), tuple(_merge_pauses(inp.pauses)))
@@ -1953,12 +1962,13 @@ class _Built:
     lesson_priced: List[bool]
     lesson_owner: List[Optional[str]]
     first_billable: Optional[date]
+    own_first: Optional[date] = None
 
 
 def _build_segments(inp: LedgerInput, total: int, flags: set, waiting: bool = False) -> _Built:
     """The segments of the account (no credit is laid yet); ``total`` = the sum of the credits that the future periods are generated for."""
     today = inp.today
-    opening, floor, runs, pause_days, spans_of_stay, gaps = _pieces_of(inp)
+    opening, floor, runs, pause_days, spans_of_stay, gaps, own = _pieces_of(inp)
     gen = _Gen(inp, total, flags, waiting)
     gen.edges = _edges_of(inp.stays, runs, floor)
     windows = regime_windows(inp.regimes)
@@ -2047,17 +2057,11 @@ def _build_segments(inp: LedgerInput, total: int, flags: set, waiting: bool = Fa
                 so_far = sum(s.amount for s in segments)
                 segments.extend(gen.payment_date_chain(_first_unpaused(pause_days, lo), hi, so_far, pause_days, piece=lo, leaving=leaving))
 
-    own = {}      # ALGO-103: the opening day a stay was moved to -> its own first day (the forgiveness and the question of the opening read it)
-    for first, last in merge_stays(inp.stays):
-        lo = max(first, floor)
-        at_ = opened_from(inp, lo, last)
-        if at_ > lo:
-            own[at_] = lo
-    if own:
+    if own:      # ALGO-103: the day a piece was moved to -> its own first day (the forgiveness and the question of the opening read it)
         segments = [replace(x, came=max(own[x.days[0]], x.period_start) if x.by_cell else own[x.days[0]]) if x.kind == "period" and x.days and x.days[0] in own else x for x in segments]
     segments.extend(gen.series_pieces(segments))        # LEDGER-FREEZE В2: «Новые уроки» of the periods, in the same book
     segments.sort(key=lambda s: (s.kind != "opening", (s.days[0] if s.days else s.period_start), s.period_start, s.id))
-    return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)
+    return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable, min(own.values(), default=None))
 
 
 def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> Ledger:
@@ -2323,7 +2327,7 @@ def _run_ledger(inp: LedgerInput, horizon_extra: int, waiting: bool = False) -> 
         counted=tuple(held_lessons), calendar_windows=tuple(cal_windows), lessons_windows=tuple(les_windows),
         lesson_owner=tuple(lesson_owner), package_costs={sid: tuple(c) for sid, c in seg_costs.items()},
         pauses=tuple(pause_days), opening=opening, recalcs=tuple(recalcs), recalculated=recalculated,
-        real_pauses=tuple(real_pauses), open_now=open_now, covered_by=covered_by, forgiven_in_last=forgiven_in_last, cover_partial=cover_partial, cover_ahead=cover_ahead)
+        real_pauses=tuple(real_pauses), open_now=open_now, covered_by=covered_by, forgiven_in_last=forgiven_in_last, cover_partial=cover_partial, cover_ahead=cover_ahead, own_first=built.own_first)
     return ledger
 
 
