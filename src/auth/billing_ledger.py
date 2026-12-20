@@ -85,6 +85,9 @@ class Stay:
     chain: Optional[Tuple[date, datetime]] = None
     # ALGO-94 (theory 14.2): the stay was OPENED by a transfer from another group of the centre: the month was already going on, the window of the transfer named the sum - its first day is no «first paid day» of an agreement
     opened_by_transfer: bool = False
+    # ALGO-100: the moment the stay BEGINS for the roster of a lesson (``membership_periods.present_from``: the earlier of ``joined_at`` and 00:00 of the «Оплата с») when it is EARLIER than ``joined_at``; ``None`` = ``joined_at``.
+    # ``first`` is no substitute: on the day he was written it is 00:00 of the day, the moment is not
+    present_from: Optional[datetime] = None
 
 
 @dataclass(frozen=True)

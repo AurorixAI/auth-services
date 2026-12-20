@@ -338,6 +338,10 @@ def _left_on_20_10(w, fixed_today, *, mode_package=False):
         settings_block(w, period_mode="lessons", lessons_per_payment=12)
     s = fresh_student(w, "Вернувшийся")
     add(w, s, pay_from="2026-09-01")
+    if mode_package:          # ALGO-100: he pays for the lessons from 01.09, so they are in his roster and wait for a mark; a package centre does not let him go before they are resolved (the old world never marked them: the way of a person is «Урока не было»)
+        from tests.waiting_lessons import resolve
+
+        resolve(w)
     leave(w, w.group, s)
     fixed_today(D(2026, 11, 14))
     m, _ = stay_of(w, s)

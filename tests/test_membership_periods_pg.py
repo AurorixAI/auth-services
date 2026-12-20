@@ -412,8 +412,8 @@ def _two_stays(w, student, group):
 
 
 PERIODS = [
-    {"joined_at": "2026-09-01T12:00:00", "left_at": "2026-09-30T12:00:00"},
-    {"joined_at": "2026-11-01T12:00:00", "left_at": None},
+    {"joined_at": "2026-09-01T12:00:00", "present_from": "2026-09-01T12:00:00", "left_at": "2026-09-30T12:00:00"},
+    {"joined_at": "2026-11-01T12:00:00", "present_from": "2026-11-01T12:00:00", "left_at": None},
 ]
 
 
@@ -433,7 +433,7 @@ def test_the_student_profile_lists_the_periods_of_every_membership(two, clock):
     by_group = {h["group_id"]: h for h in profile["group_history"]}
     assert by_group[str(two.group.id)]["periods"] == PERIODS
     assert by_group[str(two.second.id)]["periods"] == [
-        {"joined_at": "2026-09-01T12:00:00", "left_at": "2026-09-30T12:00:00"}
+        {"joined_at": "2026-09-01T12:00:00", "present_from": "2026-09-01T12:00:00", "left_at": "2026-09-30T12:00:00"}
     ]
     # the old fields are unchanged: the CURRENT stay
     assert by_group[str(two.group.id)]["joined_at"] == "2026-11-01T12:00:00"

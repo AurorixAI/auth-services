@@ -290,7 +290,7 @@ class _Waiting:
         for day, _lesson_id, start in self.by_group.get(group_id, ()):
             if day < begin or day > c or (day == c and start >= at) or _paused(pauses, day) or bl.lesson_price(inp, day).amount is None:
                 continue
-            if any(s.first <= day and (s.last is None or day <= s.last) and membership_covers_instant(s.joined_at, s.left_at, start) for s in inp.stays):
+            if any(s.first <= day and (s.last is None or day <= s.last) and membership_covers_instant(s.present_from or s.joined_at, s.left_at, start) for s in inp.stays):
                 found.add(day)
         return tuple(sorted(found))
 

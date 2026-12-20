@@ -738,7 +738,7 @@ class StudentGroupPeriod(Base):
     joined_at = Column(DateTime, nullable=False)
     left_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, default=bc.utc_now, server_default=func.now())
-    # Money-1 B1 «Оплата с»: the first day this stay is CHARGED from (business date); NULL = the day he joined.  The roster / attendance still follow ``joined_at``.
+    # Money-1 B1 «Оплата с»: the first day this stay is CHARGED from (business date); NULL = the day he joined.  The roster of a lesson starts at the EARLIER of ``joined_at`` and 00:00 of this day (ALGO-100: ``membership_periods.present_from``); the line «в группе с» and the order of lists follow ``joined_at``.
     billing_from = Column(Date, nullable=True)
 
     membership = relationship("StudentGroup", back_populates="periods")

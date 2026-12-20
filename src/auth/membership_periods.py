@@ -27,15 +27,19 @@ this: whoever writes one must write the period too.
 
 Readers: "was he a member at instant X" asks the PERIODS (``member_at`` / ``group_period_spans``); "is he a
 member now" keeps asking ``is_active``.
+
+ALGO-100: "member at X" starts at ``present_from`` - the EARLIER of the moment he was written down and 00:00 (business time) of the
+«Оплата с» of the stay (``billing_from``): a student who pays for a lesson is in the roster of that lesson.  The end is not touched.
+``present_from`` (Python) and ``present_from_sql`` (SQL) are the ONE place of the rule; ``joined_at`` stays the date of the line «в группе с».
 """
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import UUID
 
-from sqlalchemy import and_, case, exists, or_
+from sqlalchemy import DateTime, and_, case, cast, exists, func, or_
 from sqlalchemy.orm import Session
 
 from src.models.auth import Student, StudentGroup, StudentGroupPeriod
@@ -59,6 +63,24 @@ def naive_utc(moment: Optional[datetime]) -> Optional[datetime]:
 
 def utcnow_naive() -> datetime:
     return bc.utc_now()   # DM-005: the one clock
+
+
+def _billing_midnight(billing_from: date) -> datetime:
+    """00:00 of a business day as naive UTC (a lesson of that day that begins after midnight is inside it)."""
+    return bc.business_wall_to_utc(datetime.combine(billing_from, time.min))
+
+
+def present_from(joined_at: Optional[datetime], billing_from: Optional[date]) -> Optional[datetime]:
+    """ALGO-100: the moment a stay BEGINS for the roster of a lesson: the earlier of ``joined_at`` and 00:00 of ``billing_from``; an empty one is skipped, both empty = ``None``.
+    The SQL twin is ``present_from_sql`` - keep the two in step."""
+    moments = [m for m in (naive_utc(joined_at), _billing_midnight(billing_from) if billing_from is not None else None) if m is not None]
+    return min(moments) if moments else None
+
+
+def present_from_sql():
+    """SQL twin of ``present_from`` for a query on ``StudentGroupPeriod`` (PostgreSQL: ``AT TIME ZONE`` twice turns the business wall time of 00:00 into naive UTC)."""
+    midnight = func.timezone("UTC", func.timezone(str(bc.BUSINESS_TIMEZONE), cast(StudentGroupPeriod.billing_from, DateTime)))
+    return case((StudentGroupPeriod.billing_from.is_(None), StudentGroupPeriod.joined_at), else_=func.least(StudentGroupPeriod.joined_at, midnight))
 
 
 # ------------------------------------------------------------------------------------------ write points
@@ -137,13 +159,13 @@ def close_period(membership: StudentGroup, at: Optional[datetime] = None) -> Opt
 def member_at(instant: datetime):
     """SQL condition for a query on ``StudentGroup``: ANY period of the membership covers ``instant``.
 
-    ``joined_at <= instant`` and (``left_at`` is open or ``left_at > instant``) - the rule of
-    ``membership_covers_instant``, asked of every stay and not of the last one alone.
+    ``present_from <= instant`` and (``left_at`` is open or ``left_at > instant``) - the rule of
+    ``membership_covers_instant``, asked of every stay and not of the last one alone (ALGO-100: the start of a stay is ``present_from``).
     """
     return exists().where(
         and_(
             StudentGroupPeriod.membership_id == StudentGroup.id,
-            StudentGroupPeriod.joined_at <= instant,
+            present_from_sql() <= instant,
             or_(StudentGroupPeriod.left_at.is_(None), StudentGroupPeriod.left_at > instant),
         )
     )
@@ -152,7 +174,7 @@ def member_at(instant: datetime):
 def group_period_spans(
     db: Session, group_ids: Sequence[UUID], *, not_before: datetime
 ) -> Dict[UUID, List[Tuple[datetime, Optional[datetime], Optional[datetime]]]]:
-    """``{group_id: [(joined_at, left_at, archived_at), ...]}`` of every period of the groups that is open or ended after
+    """``{group_id: [(present_from, left_at, archived_at), ...]}`` (the first moment is ``present_from``, ALGO-100) of every period of the groups that is open or ended after
     ``not_before`` - ONE query for all the groups (the missed-lesson discovery pass).  ``archived_at``: when the student went into the
     archive (``None``: he is not in it, or the moment is unknown) - the same question ``student_archive.student_not_archived_at`` asks in SQL."""
     spans: Dict[UUID, List[Tuple[datetime, Optional[datetime], Optional[datetime]]]] = {}
@@ -160,7 +182,7 @@ def group_period_spans(
         return spans
     archived_at = case((Student.status == "archived", Student.archived_at), else_=None)    # "archived" = student_archive.ARCHIVED (that module imports this one)
     rows = (
-        db.query(StudentGroup.group_id, StudentGroupPeriod.joined_at, StudentGroupPeriod.left_at, archived_at)
+        db.query(StudentGroup.group_id, present_from_sql(), StudentGroupPeriod.left_at, archived_at)
         .join(StudentGroupPeriod, StudentGroupPeriod.membership_id == StudentGroup.id)
         .join(Student, Student.id == StudentGroup.student_id)
         .filter(
@@ -205,6 +227,7 @@ def periods_payload(periods: Iterable[StudentGroupPeriod]) -> List[Dict[str, Opt
     return [
         {
             "joined_at": period.joined_at.isoformat() if period.joined_at else None,
+            "present_from": (moment.isoformat() if (moment := present_from(period.joined_at, period.billing_from)) else None),      # ALGO-100: the screen draws «ещё не состоял» before it; «в группе с» stays by joined_at
             "left_at": period.left_at.isoformat() if period.left_at else None,
         }
         for period in periods

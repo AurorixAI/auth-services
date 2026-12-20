@@ -76,9 +76,10 @@ def unmarked_of(db: Session, org_id: Any, memberships: Sequence[StudentGroup], *
             continue
         if pay._entry_of(str(org_id), m.id, today).ledger.mode != bl.LESSONS:          # a calendar month or a shared month is paid for the period, a lesson that waits for its mark moves nothing
             continue
-        first = max(bc.utc_to_business_date(stay.joined_at), open_lessons_since(db, org_id, today))          # the list «Уроки без отметки» starts at the accounting start of the centre: a lesson before it is no one's to mark
+        present = membership_periods.present_from(stay.joined_at, stay.billing_from)          # ALGO-100: the stay begins for the roster at the earlier of the adding and 00:00 of the «Оплата с»
+        first = max(bc.utc_to_business_date(present), open_lessons_since(db, org_id, today))          # the list «Уроки без отметки» starts at the accounting start of the centre: a lesson before it is no one's to mark
         waiting = [a for a in svc.get_open_attendance_actions(str(org_id), actor_id=None, is_org_admin=True, now=now, only_group_id=str(m.group_id), since=first, until=today)
-                   if a.actionType == "missed" and _starts(date.fromisoformat(a.lessonDate), a.startTime, stay.joined_at)]
+                   if a.actionType == "missed" and _starts(date.fromisoformat(a.lessonDate), a.startTime, present)]
         if not waiting:
             continue
         waiting.sort(key=lambda a: (a.lessonDate, a.startTime))
