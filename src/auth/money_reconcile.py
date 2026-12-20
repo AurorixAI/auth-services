@@ -53,7 +53,7 @@ from src.models.platform import PlatformStaff
 
 from . import business_clock as bc
 from . import money_reconcile_probes as mprobes
-from .money_journal_actions import (ACCEPTED, DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, RECALC_REMOVED, REBASELINED,
+from .money_journal_actions import (ACCEPTED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, RECALC_REMOVED, REBASELINED,
                                     LESSONS_START_CHANGED, SERIES_DECIDED)
 from . import money_reconcile_rows as mrows
 from . import payroll_engine as engine
@@ -327,7 +327,7 @@ def _latest(into: Dict[Any, datetime], key: Any, moment: Optional[datetime]) -> 
 # LEDGER-FREEZE review П2: WHOM a line of the journal of money (``org_money_audit.action``) explains when a saved calculation of a student moved without a record of its own (I-2, I-7).  ONE table; a line the code writes
 # that is in none of the four lists is a red test (``test_money_reconcile_journal_table``): a new action must say whom it explains.
 EXPLAINS_CENTRE = ("billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed")      # the way the centre counts the money of the students (the mode, the day of the shared month, the size of a package, the due, the recalculation of the lessons it cancelled, the start of the accounting): every student
-EXPLAINS_NAMED_MEMBERSHIPS = (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_CONFIRMED_UNDONE, RECALC_REMOVED)                             # a debt confirmed over money handed out and its taking back: the memberships NAMED in the line (``membershipId``, ``debts``, ``students``)
+EXPLAINS_NAMED_MEMBERSHIPS = (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED_UNDONE, RECALC_REMOVED)                             # a debt confirmed over money handed out and its taking back: the memberships NAMED in the line (``membershipId``, ``debts``, ``students``)
 EXPLAINS_GROUP = (SERIES_DECIDED, LESSONS_START_CHANGED)                                                                                              # the decision about a series: the memberships of the group of the line (``groupId``)
 EXPLAINS_NOBODY = (PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, ACCEPTED, REBASELINED, "openings_state_changed")               # the pay of the teachers, the rules of the payroll / of the lessons, the lines of the check itself, a flag of the launch of the accounting: nothing of the account of a student (the opening balances of a membership are its own rows: ``money``)
 

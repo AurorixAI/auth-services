@@ -29,7 +29,7 @@ from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, StudentGro
 
 from . import billing_ledger as bl
 from . import business_clock as bc
-from .money_journal_actions import DEBT_AFTER_MARK, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, DEBT_LINES, RECALC_REMOVED
+from .money_journal_actions import DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, DEBT_LINES, RECALC_REMOVED
 from .ops_rules import conflict
 from .payments_texts import NBSP, num
 
@@ -292,7 +292,7 @@ class ConfirmedLine:
         return date.fromisoformat(self.since) if self.since else bc.utc_to_business_date(self.occurred_at)
 
 
-LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки"}
+LEADS = {RECALC_REMOVED: "Перерасчёт снят", DEBT_CONFIRMED: "Долг после исправления", DEBT_AFTER_MARK: "Долг после отметки", DEBT_AFTER_SCHEDULE: "Долг после правки расписания"}
 
 
 def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None, memberships: Optional[Sequence[Any]] = None) -> Dict[str, List[ConfirmedLine]]:

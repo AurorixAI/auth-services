@@ -1578,12 +1578,9 @@ def create_lesson(
             with me.writes_rolled_back(db):
                 out = _svc(db).create_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
             return out.model_copy(update={"dryRun": True})
-        return _svc(db).create_lesson(
-            user["org_id"],
-            request,
-            actor_id=user["user_id"],
-            is_org_admin=is_org_manager(user),
-        )
+        create = lambda: _svc(db).create_lesson(user["org_id"], request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
+        watch = _schedule_watch(db, user, [request.groupId], "новый день расписания")
+        return watch.around(create)() if watch is not None else create()
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except ValueError as e:
@@ -1737,13 +1734,9 @@ def end_recurring_lesson(
 ):
     """Stop future recurrences after an exam-safe, explicit confirmation."""
     try:
-        return _svc(db).end_recurring_lesson(
-            user["org_id"],
-            lesson_id,
-            request,
-            actor_id=user["user_id"],
-            is_org_admin=is_org_manager(user),
-        )
+        stop = lambda: _svc(db).end_recurring_lesson(user["org_id"], lesson_id, request, actor_id=user["user_id"], is_org_admin=is_org_manager(user))
+        watch = _schedule_watch(db, user, _groups_of_slot(db, user["org_id"], lesson_id), f"остановка дня расписания с {request.effectiveFrom.strftime('%d.%m')}")
+        return watch.around(stop)() if watch is not None else stop()
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except ValueError as e:
@@ -1876,6 +1869,23 @@ def save_group_attendance(
         raise HTTPException(400, str(e))
     except RuntimeError as e:
         raise HTTPException(503, str(e))
+
+
+def _groups_of_slot(db: Session, org_id: str, lesson_id: str) -> list:
+    """The group that holds the weekly day ``lesson_id`` (the id of a day is its own: ``lesson-<hex>``)."""
+    return [g for (g,) in db.query(Group.id).filter(Group.org_id == org_id, Group.schedule.contains([{"id": lesson_id}])).all()]
+
+
+def _schedule_watch(db: Session, user: dict, group_ids, what: str) -> Optional["issued_check.IssuedWatch"]:
+    """ALGO-102 p.2: a new weekly day / the stop of one can leave a debt over money already handed out.  It is a FACT (nobody is asked, no window): the check runs only when somebody of the group HOLDS money handed out
+    (a refund / a transfer out) - then the line ``DEBT_AFTER_SCHEDULE`` is written; for the rest the road is the old one, untouched."""
+    from . import issued_check
+
+    if not group_ids or not issued_check.codes(group_ids):
+        return None
+    watch = issued_check.IssuedWatch(db, user["org_id"], actor_id=user["user_id"], money_right=has_payments_access(user, db), groups=group_ids, actor_role=user.get("org_role"), record_only=True, schedule_edit=True,
+                                     what=what, source={"kind": "schedule", "groupId": str(list(group_ids)[0])})
+    return watch if watch.holds_money() else None
 
 
 def _mark_watch(db: Session, user: dict, money_right: bool, group_id: str, request) -> Optional["issued_check.IssuedWatch"]:
