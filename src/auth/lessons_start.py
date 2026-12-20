@@ -237,34 +237,25 @@ def set_text(db: Any, lines: Sequence[GroupAudit]) -> Optional[str]:
 
 # ================================================================================================ the question
 def _own_first_day(ledger: Any) -> Optional[date]:
-    """The student's OWN first paid day by the book (``Segment.came``, ALGO-103 - not the one moved to the opening)."""
-    if ledger is None:
-        return None
-    firsts = [s.came or s.days[0] for s in ledger.segments if s.kind == "period" and (s.came or s.days)]
-    return min(firsts, default=None)
+    """The student's OWN first day of the earliest piece the opening of the group moved (``Ledger.own_first``, ALGO-103 R6): it is there with no period in the book yet, is not cut by a month and does not depend on a
+    pause; ``None`` = nothing was moved (nobody pays earlier than the group began, or no lesson of the template lies between): there is nothing to ask."""
+    return getattr(ledger, "own_first", None) if ledger is not None else None
 
 
 def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any]) -> List[Tuple[str, Any, date]]:
-    """The students of the question «the group has already worked?»: the own first paid day is EARLIER than the start and a lesson of the template lies between; who left before the schedule was written is
-    out; ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
+    """The students of the question «the group has already worked?»: the book has MOVED his first day to the opening of the group (``own_first``); who left before the schedule was written is out;
+    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
     if state.start is None or not ledgers:
         return []
-    weekdays = state.weekdays()
-    members = {str(i): (left, active) for i, left, active in db.query(StudentGroup.id, StudentGroup.left_at, StudentGroup.is_active).filter(StudentGroup.group_id == state.group.id).all()}
+    members = {str(i): left for i, left in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
     out: List[Tuple[str, Any, date]] = []
     for mid, ledger in ledgers.items():
-        left, _active = members.get(mid, (None, True))
+        left = members.get(mid)
         if left is not None and state.first_record is not None and left < state.first_record:
             continue
         first = _own_first_day(ledger)
-        if first is None or first >= state.start:
-            continue
-        day = first
-        while day < state.start:
-            if day.isoweekday() in weekdays:
-                out.append((mid, ledger, first))
-                break
-            day += timedelta(days=1)
+        if first is not None and first < state.start:
+            out.append((mid, ledger, first))
     return out
 
 

@@ -17,9 +17,9 @@ JAN = D(2027, 1, 1)
 SLOTS = {}
 
 
-def late_group(w, fixed_today, name="5А", start_day=D(2027, 1, 15), written=D(2027, 1, 14), weekdays=(1, 3, 5), hours=(15, 16, 17), before=None):
+def late_group(w, fixed_today, name="5А", start_day=D(2027, 1, 15), written=D(2027, 1, 14), weekdays=(1, 3, 5), hours=(15, 16, 17), before=None, accounting="2027-01-01"):
     """Mon / Wed / Fri written on ``written`` «from ``start_day``»; ``before(g)``: what happens to the group before the schedule is written."""
-    g = stand(w, fixed_today, name=name, price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 5))
+    g = stand(w, fixed_today, name=name, price=800_000, slots=[], start=accounting, day=D(2027, 1, 5))
     if before is not None:
         before(g)
     fixed_today(written)
@@ -566,3 +566,36 @@ def test_a_student_who_left_before_the_schedule_was_written_does_not_ask_and_one
     fixed_today(D(2027, 1, 19))
     with clock_at("19:00"):
         assert owner(world).get(url(g)).json()["question"]["cardText"].startswith("По расписанию группа начинает 15.01, а 1 ученик платит раньше")
+
+
+def card(w, g, at="11:00"):
+    with clock_at(at):
+        return owner(w).get(url(g)).json()
+
+
+def test_r6_the_group_opens_in_a_month_with_no_period_yet_the_question_is_asked_then(world, fixed_today):
+    """The group starts Mon 15.02, today is 20.01, the student pays from 01.01: the book has no period of his yet (January has no lesson) and the sums are zero - the question stands exactly now (``own_first`` is there with no period)."""
+    g = late_group(world, fixed_today, start_day=D(2027, 2, 15), written=D(2027, 1, 18))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 20))
+    fixed_today(D(2027, 1, 20))
+    q = card(world, g)["question"]
+    assert q["cardText"] == "По расписанию группа начинает 15.02, а 1 ученик платит раньше. Занималась ли она до 15.02?" and q["suggested"] == "2027-01-01"
+    assert summary(world)["lessonsStartOpen"]["count"] == 1
+
+
+def test_r6_a_student_of_the_autumn_gives_the_autumn_not_the_first_of_the_month_of_the_opening(world, fixed_today):
+    """The accounting starts 01.10.2026, the group opens Mon 15.02.2027, the student pays from 01.10 (Thu): the suggestion is the first lesson of the template from HIS day (Fri 02.10), not 01.02 (his February cell is cut by the month)."""
+    g = late_group(world, fixed_today, start_day=D(2027, 2, 15), written=D(2027, 2, 14), accounting="2026-10-01")
+    student_from(world, fixed_today, g, "Осенний", pay_from="2026-10-01", today=D(2027, 2, 14))
+    fixed_today(D(2027, 2, 14))
+    assert card(world, g)["question"]["suggested"] == "2026-10-02"
+
+
+def test_r6_a_pause_from_the_first_lesson_does_not_take_the_student_out_of_the_question(world, fixed_today):
+    g = late_group(world, fixed_today)
+    s = student_from(world, fixed_today, g, "На паузе")
+    fixed_today(D(2027, 1, 14))
+    with clock_at("11:00"):
+        r = owner(world).post(f"{API}/org/memberships/{membership(world, s, g).id}/pauses", json={"first_day": "2027-01-15", "last_day": "2027-01-31"})
+    assert r.status_code in (200, 201), r.text
+    assert card(world, g)["question"]["cardText"].startswith("По расписанию группа начинает 15.01, а 1 ученик платит раньше")
