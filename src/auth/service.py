@@ -2939,7 +2939,8 @@ class AuthService:
             self.db.flush()
             if actor_id is None:             # Money-2 T19: an opening balance always has an author (the line of the journal names him)
                 raise ValueError("Остаток при зачислении требует автора действия")
-            opening_warning = apply_add_opening(self.db, org_id, membership, actor_id, opening_balance, transfer=bool(closing), source=opening_source)
+            opening_warning = apply_add_opening(self.db, org_id, membership, actor_id, opening_balance, transfer=bool(closing), source=opening_source,
+                                                 facts_memory=None if getattr(self, "_billing_cache", None) is None else self._billing_cache.setdefault("group_facts", {}))
 
         # Money-1 B1 «Оплата с»: a new stay is charged from the first lesson of the group (or the day the owner chose); a transfer has its own day (the one after it)
         billing = None
@@ -3055,6 +3056,9 @@ class AuthService:
         from . import payments_views as pv
 
         loader = ls.LedgerLoader(self.db, str(org_id), day)
+        cache = getattr(self, "_billing_cache", None)
+        if cache is not None:      # a bulk write: the facts of the schedule of the group are read once for all the students
+            loader.share_group_facts(cache.setdefault("group_facts", {}))
         loader.load_facts([membership.id])
         inp = loader.build_input(membership.id)
         if inp is None:

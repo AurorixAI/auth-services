@@ -766,7 +766,7 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
     schedule, its start is not confirmed and a student pays earlier.  Archived groups never ask."""
     by_group: Dict[Any, List[Any]] = {}
     for e in entries:
-        if e.group.status == "active":
+        if e.group.status == "active" and _own_first_day(e.ledger) is not None:          # a group where nobody has a day moved to its opening has no question: nothing more is read for it
             by_group.setdefault(e.group.id, []).append(e)
     if not by_group:
         return []

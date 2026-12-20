@@ -17,7 +17,9 @@ from tests.test_my_payroll_profile_pg import QUERIES_WITH_A_MOVE, count_statemen
 
 pytestmark = [needs_pg, pytest.mark.time_limit(600)]
 REMARK_KEYS = {"id", "month", "group_id", "date", "lesson_id", "group_name", "start", "end", "text", "status", "sent_on", "reply", "resolved_on"}
-MONTH_LIST_QUERIES = 60                              # the list of the month of the owner: 52 before step 2 (measured on 7542c6e, a warm call) + 1 aggregate of the open remarks of the month
+MONTH_LIST_QUERIES = 61                              # the list of the month of the owner: 52 before step 2 (measured on 7542c6e, a warm call) + 1 aggregate of the open remarks of the month
+# R6 (ALGO-103): 60 -> 61 and the profile 75 -> 76: +1, ONE read of the requests that moved a lesson (``moved_one_off_keys``, the ledger loader: ``_moved_copies``).  Why: the world's group opened on 04.11, so November is the month of the opening - the cell is counted by LESSONS
+# (price x the lessons from the first one / the lessons of the month, rule 15.1) and the ledger reads the lessons of the group to count them (it counted nothing before: a whole month).  One read per loader and per page, not per student; the same for 0 and for 6 remarks
 # LEDGER-FREEZE Г1: 53 -> 60 (+7; the same with 0 and with 6 remarks, and the same for any size of the centre): the composition of a period (journal of the slots written, journal of the stops, the schedule one-offs and
 # overrides of the loader: 4 reads), the decisions of the new series (payroll + students: 2 reads), the requests that moved the lessons of the held world (the copy of a move stands for its lesson: 1 read).
 
@@ -144,7 +146,7 @@ def test_the_profile_costs_one_query_more_and_not_one_more_with_remarks(pg_sessi
         send(w, "A", body_of(k))
     ask()                                                                                                     # a write ends the transaction of the shared session: the first read after it re-reads one cached row of the sheets (not the remarks), so the measure is of the second
     six = count_statements(w, ask)[1]
-    assert len(none) == len(six) == QUERIES_WITH_A_MOVE == 75, (len(none), len(six))          # the world has a moved lesson (the numbers are named in ``test_my_payroll_profile_pg``): 74 + 1 (T5, 09.12: + the way of the centre for the words of the unit)
+    assert len(none) == len(six) == QUERIES_WITH_A_MOVE + 1 == 76, (len(none), len(six))          # the world has a moved lesson (the numbers are named in ``test_my_payroll_profile_pg``): 74 + 1 (T5, 09.12: + the way of the centre for the words of the unit)
 
 
 def test_the_month_of_the_owner_costs_one_aggregate_more_and_not_one_more_with_remarks(pg_session, clock):
