@@ -206,6 +206,14 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
     def holds(lesson_id: str) -> bool:
         return lesson_id not in ids or lesson_id in kept        # a one-off lesson is no slot: the old rules decide it
 
+    days_key: List[Any] = []
+
+    def same_days() -> Tuple[Any, ...]:
+        """What makes two compositions of one group say the same days: the kept slots with their view, the stop known and the revisions known (the key of the memory of the loader)."""
+        if not days_key:
+            days_key.append((frozenset(kept), tuple((s.lesson_id, s.original, (None if view[s.lesson_id] is s.base else tuple(sorted((k, str(v)) for k, v in view[s.lesson_id].items()))), known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept)))
+        return days_key[0]
+
     memo: Dict[Tuple[str, date, date, bool], Sequence[Tuple[date, Optional[datetime]]]] = {}       # the readers ask the same window again and again (a leaving, a cell, a window of a preview)
 
     def real(a: date, b: date, regular: bool = False) -> Sequence[Tuple[date, Optional[datetime]]]:
@@ -221,7 +229,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
     def _template(a: date, b: date, regular: bool) -> Tuple[Tuple[date, Optional[datetime]], ...]:
         key = None
         if shared is not None:          # the same group, window and kept slots with the same stops and the same known revisions give the same lessons (the revisions known only grow with the moment: their number says which)
-            key = ("template", group_key, a, b, regular, frozenset(kept), tuple((s.lesson_id, s.original, (None if view[s.lesson_id] is s.base else tuple(sorted((k, str(v)) for k, v in view[s.lesson_id].items()))), known_of(s.lesson_id)[0], tuple((r.effective_date, r.written) for r in known_of(s.lesson_id)[1])) for s in seen if s.lesson_id in kept))
+            key = ("template", group_key, a, b, regular, same_days())
             if key in shared:
                 return shared[key]
         found: List[Tuple[date, Optional[datetime]]] = []
@@ -273,7 +281,13 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         return answer
 
     # ALGO-103 (15.1): the first lesson of the group by the days of THIS composition (the seen days that are kept, their corrections and stop known at the moment, outside the archive); ``None`` = none
-    first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
+    first_key = ("first lesson of the days", group_key, same_days())
+    if shared is not None and first_key in shared:
+        first = shared[first_key]
+    else:
+        first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
+        if shared is not None:
+            shared[first_key] = first
     return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in seen if s.lesson_id in kept), default=None))
 
 
