@@ -393,7 +393,7 @@ class LeaveService:
                            recalc=leave_effects.recalc_of(before_close, done=True) if money else None, others=leave_effects.others_of(before_close, money))
 
 
-def apply_add_opening(db: Session, org_id: str, membership: StudentGroup, actor_id: str, opening, *, transfer: bool, source: str = "add") -> Optional[Dict[str, str]]:
+def apply_add_opening(db: Session, org_id: str, membership: StudentGroup, actor_id: str, opening, *, transfer: bool, source: str = "add", facts_memory: Optional[dict] = None) -> Optional[Dict[str, str]]:
     """The opening balance given with «Добавить в группу» (needs access to money - the router checks).  A transfer that closes other
     memberships carries money along: no opening balance then (422 ``OPENING_NOT_ALLOWED``)."""
     from .logica_service import OpeningService
@@ -403,6 +403,8 @@ def apply_add_opening(db: Session, org_id: str, membership: StudentGroup, actor_
     if opening.paid_until is None and opening.debt_amount is None and opening.debt_on is None:
         return None
     service = OpeningService(db)
+    if facts_memory is not None:      # a bulk adding: the facts of the schedule of the group are read once for all the students (ALGO-103: every account reads the first lesson of the group)
+        service.pay.share_group_facts(facts_memory)
     today = ps.business_today()
     cancelled: List[UUID] = []
     actor_role = service.pay.role_of(org_id, actor_id)          # Money-2 T19: the real role of the author in the line of the journal (never a hand-written one)

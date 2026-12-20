@@ -1049,9 +1049,17 @@ class LedgerLoader:
         self._lesson_days_cache[key] = found
         return found
 
+    def share_group_facts(self, memory: Dict[UUID, sc.GroupFacts]) -> None:
+        """The facts of the composition of a group are the same for every student of ONE bulk write (a file of 300 students into one group: nobody edits the schedule in between): the loaders of the write keep them in ONE dict
+        (``memory``, the ``_billing_cache`` of the request) and the group is read once, not once for every student."""
+        memory.update(self._group_facts)
+        self._group_facts = memory
+
     def _facts_of(self, group: Group) -> sc.GroupFacts:
         """LEDGER-FREEZE А1: the facts the composition of ``group`` is made from - when each slot was written down (the line ``lesson_added``), the stops of the slots as they were written (the lines ``recurring_end``) and the
         revisions; the journals of ALL the groups the loader has read are asked at once (two queries), the revisions are the ones ``_occurrences`` has already read."""
+        if group.id not in self._group_facts and not any(isinstance(x, dict) for x in (group.schedule or [])):
+            self._group_facts[group.id] = sc.facts_of(group, {}, {}, ())      # a group with no weekly day has nothing to journal: no line, no stop, no revision to read (a file of new groups: no query)
         if group.id not in self._group_facts:
             self._read_schedule(group)      # the overrides of the group are in ``self._schedule``
             wanted = [gid for gid in self._scheduled if gid not in self._audited]

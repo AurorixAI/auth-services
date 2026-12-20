@@ -406,7 +406,9 @@ def test_status_and_summary_use_a_bounded_number_of_queries(world, mode, way, re
     large = [count_queries(p) for p in paths]
     assert large == small, (small, large)   # no query per row
     # measured (11.4, the leader's ``select 1`` is gone): the old way 22 (status); the shared one 23 - the statement diff is one more read of the centre's settings (the leader reads them in HIS session: ``PaymentService(leader_db)``) and the ids of the groups read apart.  LEDGER-FREEZE А1: +2 (the journals of the groups), LOGIC-A: +2 (pauses, opening balances), G-8: +1, ...
-    assert max(large) <= (22 if way == "old" else 23), (way, large)
+    # R6 (ALGO-103): 22 -> 24 and 23 -> 25 (+2, the same for 3 and for 28 students, one group): the group of the world opens on a day LATER than the first day of its students, so the book moves their first day (``own_first``) and the page asks
+    # «the group has already worked?» (``lessonsStartOpen``): ONE read of who has left (all the asking groups at once) and ONE of the answers already given.  A group where nobody has a moved day reads nothing more
+    assert max(large) <= (24 if way == "old" else 25), (way, large)
 
 
 # ---- fee, settings, tenancy -------------------------------------------------------

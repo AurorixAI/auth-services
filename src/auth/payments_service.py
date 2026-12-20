@@ -500,6 +500,11 @@ class _Moved:
 class PaymentService:
     def __init__(self, db: Session) -> None:
         self.db = db
+        self._facts_memory: Optional[Dict[Any, Any]] = None
+
+    def share_group_facts(self, memory: Dict[Any, Any]) -> None:
+        """ONE write of many students (a batch of openings): the facts of the schedule of a group do not change in between, so every loader of the write keeps them in ``memory`` and a group is read once, not once for every student."""
+        self._facts_memory = memory
 
     # ------------------------------------------------------------ settings
 
@@ -860,7 +865,10 @@ class PaymentService:
     # -------------------------------------------------------------- loading
 
     def _loader(self, org_id: str, today: Optional[date] = None, *, recalc: bool = True, preview: bool = False, terms: bool = True) -> ls.LedgerLoader:
-        return ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc, preview=preview, terms=terms)
+        loader = ls.LedgerLoader(self.db, str(org_id), today or ps.business_today(), recalc=recalc, preview=preview, terms=terms)
+        if self._facts_memory is not None:
+            loader.share_group_facts(self._facts_memory)
+        return loader
 
     # ------------------------------------------------------------ serialising
 
