@@ -31,6 +31,7 @@ from . import billing_ledger as bl
 from . import business_clock as bc
 from . import schedule_rules
 
+AUDIT_START_CONFIRMED = "lessons_start_confirmed"      # ALGO-95: the line of the journal of the group «the group did not work before this first lesson» (``snapshot['date']`` = the first lesson that was asked about)
 AUDIT_LESSON_ADDED = "lesson_added"      # the line of the journal of the group that ``schedule_rules`` writes when a slot is added (``GroupAudit.snapshot['lessonId']``)
 
 
@@ -63,13 +64,15 @@ class GroupFacts:
     # payload); what was known at a moment is read from here, a revision with no line (written before the journal, by hand) from the row itself
     lines: Dict[str, Dict[str, Tuple[Tuple[datetime, Any], ...]]] = field(default_factory=dict)
     intervals: Tuple[Tuple[datetime, Optional[datetime]], ...] = ()        # the intervals in which the group is archived: no lesson of the slots in them
+    # ALGO-103 R6 (theory 15.3): the first lesson the staff CONFIRMED («the group did not work before it»: the date of the last line ``lessons_start_confirmed``); ``None`` = no answer.  It holds only for that very first lesson
+    confirmed_start: Optional[date] = None
 
     @property
     def ids(self) -> Set[str]:
         return {s.lesson_id for s in self.slots}
 
 
-def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any], lines: Optional[Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = None) -> GroupFacts:
+def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple[datetime, str]]], overrides: Iterable[Any], lines: Optional[Dict[str, Dict[str, List[Tuple[datetime, Any]]]]] = None, confirmed_start: Optional[date] = None) -> GroupFacts:
     """The facts of ``group``: ``added`` = ``{lesson id: when the line lesson_added was written}``, ``stops`` = the lines ``recurring_end`` of its slots, ``overrides`` = its schedule overrides (the ``recurring`` ones are kept)."""
     from .service import AuthService  # lazy: service is heavy
 
@@ -92,7 +95,7 @@ def facts_of(group: Any, added: Dict[str, datetime], stops: Dict[str, List[Tuple
                           journaled=lesson_id in added, emptied_at=_emptied_at(own, payload, stops_sorted.get(lesson_id, ()), revisions_sorted.get(lesson_id, ()))))
     return GroupFacts(
         tuple(slots), stops_sorted, revisions_sorted,
-        {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)))
+        {lesson: {day: tuple(sorted(rows, key=lambda x: x[0])) for day, rows in by_day.items()} for lesson, by_day in (lines or {}).items()}, tuple(schedule_rules.parse_intervals(group)), confirmed_start)
 
 
 @dataclass(frozen=True)
@@ -288,7 +291,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
         if shared is not None:
             shared[first_key] = first
-    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in seen if s.lesson_id in kept), default=None))
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in seen if s.lesson_id in kept), default=None), confirmed_start=facts.confirmed_start)
 
 
 def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,
