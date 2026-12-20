@@ -1456,12 +1456,12 @@ def lessonless_day(lesson_days: Callable[[date, date], Sequence[date]], run: Tup
 def opened_from(inp: LedgerInput, first: date, last: Optional[date]) -> date:
     """ALGO-103 (theory 15.1): the first PAID day of a stay of the calendar modes - not earlier than the first lesson ``F`` of the group by the composition of its agreement, when the schedule has at least one lesson between ``first`` and ``F``
     (a lesson-less gap is no loss: the month stays whole).  The month the group opened in is then the ordinary incomplete month (price x the lessons from ``F`` / the lessons of the month), a month wholly before ``F`` costs nothing,
-    the term counts from ``F``.  ``first`` itself: a package (it counts lessons), no composition (the days only), an empty composition (no lesson at all: by days), ``F`` not later than ``first``."""
-    if inp.composition is None or (last is not None and first > last) or regime_at(inp.regimes, first).mode != CALENDAR:
+    the term counts from ``F``.  ``first`` itself: packages on BOTH days - ``first`` and ``F`` (a package counts lessons; the mode is read on the opening day too), no composition (the days only), an empty composition (no lesson at all: by days), ``F`` not later than ``first``."""
+    if inp.composition is None or (last is not None and first > last) or (regime_at(inp.regimes, first).mode != CALENDAR and not any(r.effective_from > first for r in inp.regimes)):
         return first
     comp = inp.composition(*agreement(inp.stays, first, last or date.max))      # an open stay: the agreement to infinity
     opened = comp.first_lesson
-    if opened is None or opened <= first or not any(True for _ in comp.pattern(first, opened - timedelta(days=1), True)) or _group_was_working(inp, first, comp.first_written):
+    if opened is None or opened <= first or (regime_at(inp.regimes, first).mode != CALENDAR and regime_at(inp.regimes, opened).mode != CALENDAR) or not any(True for _ in comp.pattern(first, opened - timedelta(days=1), True)) or _group_was_working(inp, first, comp.first_written):
         return first
     return opened
 

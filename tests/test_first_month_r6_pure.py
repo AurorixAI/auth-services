@@ -70,3 +70,21 @@ def test_rule3_a_return_inside_the_paid_personal_period_is_judged_by_the_moved_s
     reverse = world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [bl.Stay(F(1), D(2027, 3, 10), joined_at=at(D(2027, 1, 20), 10), left_at=at(D(2027, 3, 10), 20)), bl.Stay(D(2027, 3, 20), None, joined_at=at(D(2027, 3, 20), 10))],
                     today=D(2027, 3, 22), anchor=ps.PAYMENT_DATE, credits=[credit("p1", F(15), 800_000)])
     assert [s.amount for s in bl.run_ledger(reverse).segments if s.kind == "period" and s.amount] == [733_000, 800_000]
+
+
+def test_rule8_a_forgiveness_survives_a_pause_that_begins_on_the_opening_day_in_both_modes():
+    """Group of 15.02 (written 10.02), the student of 01.02, the debt of February forgiven in full (800 000) on 05.02, a pause 15 - 18.02 (entered 12.02): the charged day is the first one after the pause (19.02), the own day 01.02 is before the
+    forgiveness - it is not burnt, the debt is 0 in the common month and in the personal one (before: the shift was looked for on 15.02, the day of the pause, and not found - the forgiveness burnt, 267 000 owed)."""
+    for anchor in (ps.FIXED_DAY, ps.PAYMENT_DATE):
+        inp = world(sched(MWF, F(15), at(F(10), 10)), [bl.Stay(F(1), None, joined_at=at(J(20), 10))], today=F(28), anchor=anchor, pauses=[pause(F(15), F(18), F(12))], credits=[credit("w1", F(5), 800_000, kind=bl.WRITEOFF)])
+        ledger = bl.run_ledger(inp)
+        assert ledger.debt == 0, (anchor, ledger.debt)
+
+
+def test_rule9_the_mode_is_read_on_the_opening_day_too_packages_on_the_first_day_calendar_on_the_opening():
+    """The student of 20.01 is in «Пакеты», the centre goes to «Общий месяц» from 01.02, the group opens on 15.02 (6 of the 12 lessons of February): 400 000 (before: his first day was a package, the opening was never looked at: 800 000).  Packages on both days:
+    nothing is moved."""
+    regimes = [bl.Regime(mode=bl.LESSONS, package_size=12), bl.Regime(effective_from=F(1), mode=bl.CALENDAR, anchor=ps.FIXED_DAY, billing_day=1)]
+    assert amount(world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [stay(J(20))], today=F(28), regimes=regimes), F(1)) == 400_000
+    packages = [bl.Regime(mode=bl.LESSONS, package_size=12)]
+    assert bl._pieces_of(world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [stay(J(20))], today=F(28), regimes=packages))[4] == [(J(20), None)]
