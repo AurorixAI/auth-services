@@ -76,7 +76,7 @@ def run(slots, stay, today=J(31), price=800_000, pauses=(), credits=(), cancels=
         kw["series"] = lambda a, b: [bl.SeriesLesson(x["id"], x["id"], D.fromisoformat(x["occurrenceDate"]), occurrence_start(D.fromisoformat(x["occurrenceDate"]), x), series[x["id"]]) for x in real(a, b) if x["id"] in series]
         kw["series_plan"] = lambda slot, m, a, b: sc.slot_lessons(f, slot, m, a, b, occurrence_start)
     ledger = bl.run_ledger(__import__("dataclasses").replace(inp, **kw))
-    return ledger if full else next((x.amount, x.lessons_in_part, x.lessons_in_period) for x in ledger.segments if x.kind == "period")
+    return ledger if full else next(((x.amount, x.lessons_in_part, x.lessons_in_period) for x in ledger.segments if x.kind == "period"), (0, None, None))      # ALGO-103: a month wholly before the first lesson of the group has no period (0)
 
 
 def mwf(vfs, recs, hh=15):

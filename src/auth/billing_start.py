@@ -249,8 +249,11 @@ def immediate_from_ledger(ledger: Any, lesson_days: Any, due: pay_due.DueResult,
     shown = {n: [p for p in parts if p["name"] == n] for n in (pay_due.DEBT, pay_due.DUE)}
     said = {n: sum(p["lessons"] for p in ps_) if ps_ and all(p["lessons"] > 0 for p in ps_) else 0 for n, ps_ in shown.items()}
     lines = tx.immediate_lines(debt, owed, until, debt_lessons=said[pay_due.DEBT], due_lessons=said[pay_due.DUE], term_was=term_was, today=ps.business_today())
+    opened = min((s.days[0] for s in said_segments if s.came is not None and s.days), default=None)       # ALGO-103: «Оплата с» is earlier than the first lesson of the group - the charge goes from it, and the window says so
+    if opened is not None:
+        lines = [tx.opening_line(opened), *lines]
     return {"amount": amount, "debt_amount": debt, "due_amount": owed, "due_until": until, "term_was": term_was, "lessons": lessons,
-            "text": tx.immediate_text(lines), "lines": lines, "parts": parts}
+            "text": tx.immediate_text(lines), "lines": lines, "parts": parts, **({"opened_from": opened.isoformat()} if opened is not None else {})}
 
 
 def _minus_before(amount: int, lessons: int, parts: list, before: Dict[str, Any]) -> tuple:

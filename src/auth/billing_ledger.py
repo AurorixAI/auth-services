@@ -238,6 +238,8 @@ class Composition:
     agreed: Optional[Callable[[date, date, bool], Sequence[Tuple[date, Optional[datetime]]]]] = None
     # the participation of the student in the period is CLOSED inside it (his last stay ended not later than the last day of the period): the numerator is then the smaller of the real and the agreed lessons
     shut: bool = False
+    # ALGO-103 (theory 15.1): the day of the first lesson of the group by the days of THIS composition (the archive and the corrections laid over them); ``None`` = the composition has no lesson
+    first_lesson: Optional[date] = None
 
     def counted(self, a: date, b: date, regular: bool, keep: Callable[[date, Optional[datetime]], bool] = lambda day, at: True) -> Sequence[Tuple[date, Optional[datetime]]]:
         """THE numerator of every share by lessons (Р1): the lessons of the student in ``a .. b`` that ``keep`` lets through (his days, the moments of coming and leaving).  A participation that is still open or was closed after the
@@ -344,6 +346,9 @@ class Segment:
     partial_credit: int = 0
     # PAY-DUE: the first LESSON of the group inside the billable days of a part-period of the common month (the term of payment counts from it); ``None`` = not a lessons part-period
     first_lesson: Optional[date] = field(default=None, repr=False)
+    # ALGO-103: the student's OWN first day of the stay when the group opened later (``opened_from`` moved the first charged day to the opening); ``None`` = the first charged day is his own.  A forgiveness entered
+    # from this day is not burnt by the shift (``_slots_of``); the question «the group has already worked» (ALGO-95) reads the same day
+    came: Optional[date] = field(default=None, repr=False)
     # PAY-TAILS А6.1: what the period would cost WITHOUT the cut of a leaving, a transfer, an archive of the student or a pause (``None`` = the same as ``amount``).  It is NOT
     # a line the credits are tied on (they are tied by the place of a period, ``_place_credits``): it only gives the length of the tape of the worlds (``_worlds``) and ``nominal_charged``.
     nominal_amount: Optional[int] = field(default=None, repr=False)
@@ -1444,6 +1449,19 @@ def lessonless_day(lesson_days: Callable[[date, date], Sequence[date]], run: Tup
     return last == first and not lesson_days(first, first)
 
 
+def opened_from(inp: LedgerInput, first: date, last: Optional[date]) -> date:
+    """ALGO-103 (theory 15.1): the first PAID day of a stay of the calendar modes - not earlier than the first lesson ``F`` of the group by the composition of its agreement, when the schedule has at least one lesson between ``first`` and ``F``
+    (a lesson-less gap is no loss: the month stays whole).  The month the group opened in is then the ordinary incomplete month (price x the lessons from ``F`` / the lessons of the month), a month wholly before ``F`` costs nothing,
+    the term counts from ``F``.  ``first`` itself: a package (it counts lessons), no composition (the days only), an empty composition (no lesson at all: by days), ``F`` not later than ``first``."""
+    if inp.composition is None or (last is not None and first > last) or regime_at(inp.regimes, first).mode != CALENDAR:
+        return first
+    comp = inp.composition(*agreement(inp.stays, first, last or first))
+    opened = comp.first_lesson
+    if opened is None or opened <= first or not any(True for _ in comp.pattern(first, opened - timedelta(days=1), True)):
+        return first
+    return opened
+
+
 def _pieces_of(inp: LedgerInput):
     """``(opening, floor, runs, pause_days, spans, gaps)``: the stay from the floor on (``spans``, the pauses are still inside: a payment-date
     chain is extended by them); the days that are charged are ``_subtract_pauses`` of a span.  ``pause_days`` also holds the gaps of a bridged return
@@ -1459,6 +1477,9 @@ def _pieces_of(inp: LedgerInput):
     spans: List[Tuple[date, Optional[date]]] = []
     for first, last in runs:
         lo = max(first, floor)
+        if last is not None and lo > last:
+            continue
+        lo = opened_from(inp, lo, last)      # ALGO-103: the month the group opened in is counted by lessons from its first one
         if last is not None and lo > last:
             continue
         if _subtract_pauses(lo, last, pause_days):      # a span that lies wholly in a pause has no charged day
@@ -1693,7 +1714,7 @@ def _slots_of(segments: Sequence[Segment], recalcs: Sequence[RecalcLine] = ()) -
     """``slot -> (the first charged day, the room, the moment the place began)``.  The moment is set for «Новые уроки» only (LEDGER-FREEZE В, п. 6): a piece of the book charged from the MOMENT of the decision «платно» (В2.2), its first
     lesson may come days later - a forgiveness entered after the decision lies on it, one entered before it does not."""
     room = _line_room(recalcs)
-    return {s.slot: (s.days[0] if s.days else s.period_start, room(s), s.decided_at if s.kind == "series" else None) for s in segments if s.slot is not None}
+    return {s.slot: (s.came or (s.days[0] if s.days else s.period_start), room(s), s.decided_at if s.kind == "series" else None) for s in segments if s.slot is not None}
 
 
 def _leave_moment(stay: Stay) -> Optional[datetime]:
@@ -2026,6 +2047,14 @@ def _build_segments(inp: LedgerInput, total: int, flags: set, waiting: bool = Fa
                 so_far = sum(s.amount for s in segments)
                 segments.extend(gen.payment_date_chain(_first_unpaused(pause_days, lo), hi, so_far, pause_days, piece=lo, leaving=leaving))
 
+    own = {}      # ALGO-103: the opening day a stay was moved to -> its own first day (the forgiveness and the question of the opening read it)
+    for first, last in merge_stays(inp.stays):
+        lo = max(first, floor)
+        at_ = opened_from(inp, lo, last)
+        if at_ > lo:
+            own[at_] = lo
+    if own:
+        segments = [replace(x, came=max(own[x.days[0]], x.period_start) if x.by_cell else own[x.days[0]]) if x.kind == "period" and x.days and x.days[0] in own else x for x in segments]
     segments.extend(gen.series_pieces(segments))        # LEDGER-FREEZE В2: «Новые уроки» of the periods, in the same book
     segments.sort(key=lambda s: (s.kind != "opening", (s.days[0] if s.days else s.period_start), s.period_start, s.id))
     return _Built(segments, gen, opening, runs, pause_days, gaps, windows, cur_index, cal_windows, les_windows, lesson_costs_all, package_regime, held_all, lesson_priced, lesson_owner, first_billable)

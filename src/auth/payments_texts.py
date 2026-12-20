@@ -208,7 +208,7 @@ def lessons_word(count: int) -> str:
 # Keys are the stored values (``payment_date`` / ``fixed_day`` are the calendar anchors, ``lessons`` the package); the front mirrors this table in ``src/lib/payments.ts``.
 MODE_NAMES = {
     "payment_date": ("Свой месяц у каждого ученика", "Месяц считается с даты «Оплата с» — по умолчанию это первое занятие ученика в группе: 05.10 → 04.11"),
-    "fixed_day": ("Общий месяц для всех", "У всех один период, например с 1-го по последнее число; первый неполный месяц — по урокам"),
+    "fixed_day": ("Общий месяц для всех", "У всех один период, например с 1-го по последнее число; первый неполный месяц и месяц, в котором группа открылась, — по урокам"),
     "lessons": ("Пакет уроков", "Оплата закрывает заданное число проведённых уроков; отменённые уроки не списываются"),
 }
 
@@ -278,6 +278,11 @@ def immediate_lines(debt: int, due: int, due_until: Optional[date], *, debt_less
     if due > 0:
         return [f"{'Всего к оплате' if total else 'К оплате'}{until}: {money(due)}{_lessons_tail(due_lessons)}"]
     return []
+
+
+def opening_line(day: date) -> str:
+    """ALGO-103: the sentence of the window of adding when the day «Оплата с» is earlier than the first lesson of the group: the student pays from the day the group began to work."""
+    return f"Группа занимается с {ddmm(day)} — начислится с этого дня"
 
 
 def immediate_text(lines: List[str]) -> str:

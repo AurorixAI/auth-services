@@ -150,17 +150,24 @@ def _group_start(facts: GroupFacts, shared: Optional[Dict[Any, Any]], group_key:
     key = ("first lesson", group_key)
     if shared is not None and key in shared:
         return shared[key]
-    first: List[date] = []
-    for slot in facts.slots:
-        if slot.emptied_at is None and slot.valid_from > _FLOOR.date().isoformat():
-            begin = date.fromisoformat(slot.valid_from)
-            days = _slot_days(slot, begin, begin + timedelta(days=FIRST_LESSON_SPAN_DAYS), None, facts.revisions.get(slot.lesson_id, ()), (), lambda day, payload: None)
-            if days:
-                first.append(days[0][0])
-    answer = day_start(min(first)) if first else datetime.min
+    first = _first_day([s for s in facts.slots if s.emptied_at is None], lambda lesson_id: facts.revisions.get(lesson_id, ()), lambda lesson_id: None, ())
+    answer = day_start(first) if first is not None else datetime.min
     if shared is not None:
         shared[key] = answer
     return answer
+
+
+def _first_day(slots: Sequence[Slot], revisions_of: Callable[[str], Sequence[Any]], stop_of: Callable[[str], Optional[str]], intervals: Sequence[Tuple[datetime, Optional[datetime]]]) -> Optional[date]:
+    """ALGO-94 / ALGO-103: THE first lesson of a set of weekly days - the earliest lesson any of them gave (with their corrections, their stop, outside the archive ``intervals``); a day that is not dated (``validFrom`` of the floor) has none.
+    ``None`` = no lesson.  The one function of «the group began» (``_group_start``: the moment before which the schedule is a draft) and of ``Composition.first_lesson`` (the day the month of the opening is counted from)."""
+    first: List[date] = []
+    for slot in slots:
+        if slot.valid_from > _FLOOR.date().isoformat():
+            begin = date.fromisoformat(slot.valid_from)
+            days = _slot_days(slot, begin, begin + timedelta(days=FIRST_LESSON_SPAN_DAYS), stop_of(slot.lesson_id), revisions_of(slot.lesson_id), intervals, lambda day, payload: None, True)
+            if days:
+                first.append(days[0][0])
+    return min(first, default=None)
 
 
 def _first_lesson_view(slot: Slot, known: Sequence[Any]) -> Dict[str, Any]:
@@ -265,7 +272,9 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
             shared[key] = answer
         return answer
 
-    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed)
+    # ALGO-103 (15.1): the first lesson of the group by the days of THIS composition (the seen days that are kept, their corrections and stop known at the moment, outside the archive); ``None`` = none
+    first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first)
 
 
 def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,
@@ -301,8 +310,8 @@ def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: C
 
 
 def _slot_days(slot: Slot, a: date, b: date, stop: Optional[str], known: Sequence[Any], intervals: Sequence[Tuple[datetime, Optional[datetime]]],
-               occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]]) -> List[Tuple[date, Optional[datetime]]]:
-    """The lessons of ONE weekly slot in ``a .. b`` by the schedule ``known`` (the revisions laid over by their dates), from its real ``validFrom`` up to ``stop`` (exclusive), outside the archive of the group."""
+               occurrence_start: Callable[[date, Dict[str, Any]], Optional[datetime]], first_only: bool = False) -> List[Tuple[date, Optional[datetime]]]:
+    """The lessons of ONE weekly slot in ``a .. b`` by the schedule ``known`` (the revisions laid over by their dates), from its real ``validFrom`` up to ``stop`` (exclusive), outside the archive of the group.  ``first_only``: stop at the first one."""
     found: List[Tuple[date, Optional[datetime]]] = []
     day = max(a, date.fromisoformat(slot.valid_from))
     while day <= b:
@@ -310,6 +319,8 @@ def _slot_days(slot: Slot, a: date, b: date, stop: Optional[str], known: Sequenc
             payload = schedule_rules.revised_payload(dict(slot.base), known, day.isoformat())
             if payload["dayOfWeek"] == day.isoweekday() and schedule_rules.slot_has_time(payload) and not schedule_rules.lesson_is_inactive(intervals, day.isoformat(), payload.get("startTime")):
                 found.append((day, occurrence_start(day, payload)))
+                if first_only:
+                    break
         day += timedelta(days=1)
     return found
 
