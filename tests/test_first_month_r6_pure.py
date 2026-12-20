@@ -97,3 +97,38 @@ def test_the_opening_day_reads_the_corrections_of_the_days_not_only_their_valid_
     inp = world(slots, [stay(F(1))], today=F(28))
     assert bl._pieces_of(inp)[4] == [(F(16), None)] and bl._pieces_of(inp)[6] == {F(16): F(1)}
     assert amount(inp, F(1)) == 400_000
+
+
+import random  # noqa: E402
+
+from tests.test_first_month_opening_pure import mdays  # noqa: E402
+from tests.test_first_month_visible_pure import first_on  # noqa: E402
+
+
+def test_property_one_sum_for_any_pay_from_before_the_opening_with_one_leaving_and_one_return_in_both_modes():
+    """3000 worlds: 1-3 weekdays, the group opens F0 (04 - 20.02), the student pays from ANY day p of February before the first lesson F, leaves on a day L of the group (after F, a lesson of the day counts: he leaves in the evening) and comes back on R
+    (the morning).  Common month: the sum of February = price x (lessons of the student: d >= F and (d <= L or d >= R)) / (lessons of the month by the weekdays).  Personal month (the chain from F, the return is inside the first period: a pause between):
+    the period F .. F + 1 month - 1 is extended by the days between the leaving and the return (a pause) and costs the whole price.  The oracle is written from the weekdays and the dates, the ledger is not asked (LESSONS 313)."""
+    rnd, bad = random.Random(20271), []
+    for k in range(3000):
+        wds = tuple(sorted(rnd.sample(range(1, 7), rnd.choice((1, 2, 2, 3)))))
+        f0 = F(rnd.randint(4, 20))
+        slots = [V(f"d{w}", w, first_on(w, f0), at(J(18), 10)) for w in wds]
+        opening = min(first_on(w, f0) for w in wds)
+        if opening <= F(1) + timedelta(days=1):
+            continue
+        p = F(rnd.randint(1, (opening - F(1)).days))
+        L = opening + timedelta(days=rnd.randint(0, 12))
+        R = L + timedelta(days=rnd.randint(1, 10))
+        stays = [bl.Stay(p, L, joined_at=at(J(20), 10), left_at=at(L, 20)), bl.Stay(R, None, joined_at=at(R, 10))]
+        common = world(slots, stays, today=F(28))
+        month = mdays(F(1), F(28), wds)
+        want = ps.prorated(800_000, sum(1 for d in month if d >= opening and (d <= L or d >= R)), len(month))
+        got = amount(common, F(1))
+        begin = opening if mdays(p, opening - timedelta(days=1), wds) else p      # a lesson of the weekdays between his day and the opening moves the start; none - it stays his own
+        end = D(2027, 3, begin.day) - timedelta(days=1) + timedelta(days=(R - L).days - 1)      # the return inside the paid period: the days between are a pause, the period is extended by them and costs the whole price
+        personal = [(s.period_end, s.amount) for s in bl.run_ledger(world(slots, stays, today=D(2027, 3, 5), anchor=ps.PAYMENT_DATE)).segments if s.kind == "period" and s.period_start == begin and s.amount]
+        want_personal = (end, 800_000)
+        if got != want or personal != [want_personal]:
+            bad.append((wds, str(p), str(opening), str(L), str(R), got, want, personal, want_personal))
+    assert not bad, (len(bad), bad[:3], sum(1 for b in bad if b[5] != b[6]), sum(1 for b in bad if b[7] != [b[8]]))
