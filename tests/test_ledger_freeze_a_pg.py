@@ -201,7 +201,9 @@ def test_a8_the_first_schedule_of_a_group_without_one_does_not_turn_a_closed_sta
     first = led(world, u1, g, D(2026, 11, 27))
     assert part(first, NOV)[:2] == (267_000, "days") and (first.charged, first.debt, first.advance) == (267_000, 0, 0)       # was: by lessons 0 -> a false advance of 267 000
     second = led(world, u2, g, D(2026, 11, 27))
-    assert part(second, NOV)[:2] == (800_000, "full") and (second.debt, second.advance) == (0, 0)
+    # R6 (rule 15.1 / 8): was: the whole month 800 000, no advance (U2 «Оплата с» 01.11) -> now: the month is still running when the first schedule is written (13.11), so it is counted by lessons from the opening: Tue 17, 24 + Thu 19, 26 = 4 of 8
+    # (Tue 3, 10, 17, 24 + Thu 5, 12, 19, 26) = 400 000, and the 400 000 left of the 800 000 paid is an advance -> why: the owner's decision «the month of the opening is counted by lessons»; the whole price comes back with the answer «Группа занималась».  U1 (closed) is unchanged
+    assert part(second, NOV)[:3] == (400_000, "lessons", 4) and (second.debt, second.advance) == (0, 400_000)
 
 
 def test_a9_the_original_schedule_written_in_the_month_of_the_connection_counts_in_full(world, fixed_today):

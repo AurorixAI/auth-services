@@ -47,7 +47,9 @@ def test_b1_a_chosen_day_is_the_money_right_and_is_written_as_chosen(world, fixe
     assert done["billing"] == {**done["billing"], "pay_from": "2026-10-25", "explicit": True, "default_pay_from": "2026-11-06"}
     m, period = stay_of(w, s)
     assert period.billing_from == D(2026, 10, 25)
-    assert account(w, m.id, D(2026, 10, 26)).charged == 300_000
+    # R6 (rule 15.1): was: 300 000 on 26.10 (the period 25.10 - 24.11 from his own day) -> now: 0 on 26.10 and 300 000 from the first lesson 06.11 (the period 06.11 - 05.12) -> why: «Оплата с» 25.10 is earlier than the
+    # first lesson of the group (06.11) with lessons of the schedule between: the first charged day is the opening; the day written as chosen (``billing_from``, ``pay_from``) is unchanged
+    assert (account(w, m.id, D(2026, 10, 26)).charged, account(w, m.id, D(2026, 11, 6)).charged) == (0, 300_000)
 
 
 def test_b1_the_chosen_day_is_in_the_range_of_the_accounting_and_two_months_ahead(world, fixed_today):
@@ -271,10 +273,12 @@ def test_g3m_c2_the_individual_price_of_an_adding_with_a_past_pay_from_prices_th
     s = _discount_world(w, fixed_today)
     body = {"pay_from": "2026-10-07", "price_override": {"amount": 300_000, "reason": "Скидка по договорённости"}}
     dry = add(w, s, dry_run=True, **body)
-    assert dry["billing"]["immediate"]["amount"] == 300_000                         # before: 500 000
+    # R6 (rule 15.1): was: at once 300 000 and the account of 21.10 charged 300 000 (the period from 07.10) -> now: nothing is owed at once (the group opens 06.11: the first charged day is the opening), the account of 21.10 charges 0 and the
+    # period of 06.11 costs 300 000, the price of the person, not the 500 000 of the group -> why: «Оплата с» before the first lesson of the group is moved to it; the price row of 07.10 stays and acts on that period
+    assert dry["billing"]["immediate"] is None
     add(w, s, **body)
     m, _ = stay_of(w, s)
-    assert account(w, m.id, D(2026, 10, 21)).charged == 300_000
+    assert (account(w, m.id, D(2026, 10, 21)).charged, account(w, m.id, D(2026, 11, 6)).charged) == (0, 300_000)
     assert _preview_suggested(w, m) == 300_000
     from src.models.auth import MembershipPriceOverride
     assert [(r.valid_from, r.amount) for r in w.db.query(MembershipPriceOverride).filter_by(membership_id=m.id).all()] == [(D(2026, 10, 7), 300_000)]
