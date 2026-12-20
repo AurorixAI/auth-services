@@ -99,7 +99,9 @@ def _mark_before(excuse: "AttendanceExcuse") -> Dict[str, Any]:
 def _changes(audit: GroupAttendanceAudit) -> list:
     """``[{"studentId", "from", "to"}]`` of the marks a correction changed (an absent mark is ``None``)."""
     before, after = dict(audit.before_records or {}), dict(audit.after_records or {})
-    return [{"studentId": sid, "from": before.get(sid), "to": after.get(sid)} for sid in sorted(set(before) | set(after)) if before.get(sid) != after.get(sid)]
+    added = set((audit.details or {}).get("roster_added") or [])          # ALGO-100: a student taken into the frozen roster by this correction
+    return [{"studentId": sid, "from": before.get(sid), "to": after.get(sid), **({"addedToRoster": True} if sid in added else {})}
+            for sid in sorted(set(before) | set(after)) if before.get(sid) != after.get(sid)]
 
 
 def _event(audit: GroupAttendanceAudit, users: Dict[UUID, User]) -> Dict[str, Any]:

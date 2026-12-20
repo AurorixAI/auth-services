@@ -269,6 +269,7 @@ class AttendanceRules:
                 for r in snapshot:
                     extra[r["student_id"]] = r
         ids = {i for lst in roster_ids.values() for i in lst}
+        ids |= {e["studentId"] for key in allowed for e in (resp.rosterLateStudents or {}).get(key, [])}          # ALGO-100: the names of the students who may be taken into a frozen roster of HIS lesson
         from .models import Student
 
         valid = []
@@ -294,6 +295,7 @@ class AttendanceRules:
         resp.cancellationKinds = only(resp.cancellationKinds)
         resp.cancellationDayOffs = only(resp.cancellationDayOffs)
         resp.rosterStudentIds = dict(roster_ids)
+        resp.rosterLateStudents = only(resp.rosterLateStudents)
         resp.excuses, resp.corrections = only(resp.excuses), only(resp.corrections)
         resp.versions, resp.lessonTeachers = only(resp.versions), only(resp.lessonTeachers)
         resp.historicalStudents = [{k: h.get(k) for k in ("id", "first_name", "last_name", "full_name", "display_id")}      # name + display id only: no periods, no transfers

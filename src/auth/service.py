@@ -122,7 +122,7 @@ from .ops_schemas import (  # noqa: E402
     TeacherDashboardSummaryResponseB as TeacherDashboardSummaryResponse,
 )
 from . import centre_policy, attendance_rules, business_clock, exam_bridge, exam_release, invites, lesson_substitutions, lesson_teachers, ops_rules, schedule_rules  # noqa: E402
-from . import lesson_return, leave_effects, leave_undo, password_rules, staff_lifecycle, student_views, transfer_rules  # noqa: E402
+from . import lesson_return, leave_effects, leave_undo, password_rules, roster_late, staff_lifecycle, student_views, transfer_rules  # noqa: E402
 from .roster_names import roster_payload, student_full_name  # noqa: E402
 from .sql_text import contains  # noqa: E402
 
@@ -4469,19 +4469,8 @@ class AuthService:
         The archive rule of ``_active_attendance_roster`` at that instant: a student archived LATER was in the class (the journal keeps him), one the archive
         already held then is not (``student_not_archived_at``).
         """
-        memberships = (
-            self.db.query(StudentGroup)
-            .filter(
-                StudentGroup.group_id == group_id,
-                # ANY stay of the student covers the instant, not only the last one.
-                member_at(occurred_at),
-                student_not_archived_at(occurred_at),
-                not_paused_at(occurred_at),  # LOGIC-A
-            )
-            .order_by(StudentGroup.joined_at, StudentGroup.id)
-            .all()
-        )
-        return self._roster_of(memberships)
+        # ALGO-100: THE rule of the roster (any stay, from ``present_from``; archive; pause) is ``roster_late.memberships_at`` - the same for the frozen roster and for a student taken in later
+        return self._roster_of(roster_late.memberships_at(self.db, group_id, occurred_at))
 
     def _roster_of(self, memberships: list[StudentGroup]) -> list[dict[str, Any]]:
         """The students of ``memberships`` (in their order) as the serialisable roster of a lesson: one shape for the current and the historical snapshot."""
@@ -5342,6 +5331,15 @@ class AuthService:
         versions, teachers_of_lessons = attendance_rules.AttendanceRules(self).journal_extras(
             group, att_records, sorted_lessons, period_start, period_end
         )
+        by_key = {lesson["instanceKey"]: lesson for lesson in sorted_lessons}
+        hours: Dict[str, datetime] = {}
+        for att_key in attendance_keys.values():
+            lesson = by_key.get(att_key) or {}
+            try:
+                hours[att_key] = business_clock.lesson_instant_utc(date.fromisoformat(lesson["date"]), self._validate_lesson_time_range(lesson.get("startTime"), lesson.get("endTime"))[0])
+            except (KeyError, TypeError, ValueError):
+                continue          # the day is no longer in the schedule: the hour is unknown, nobody is offered for it
+        roster_late_map = roster_late.journal_late(self.db, group, [(attendance_keys[att.id], att) for att in att_records if att.id in attendance_keys], hours, money_right=money_right)
         return GroupAttendanceResponse(
             groupId=str(group.id),
             month=month,
@@ -5360,6 +5358,7 @@ class AuthService:
             backdated=AttendanceExcuseService(self.db).backdated_payload(org_id, attendance_keys),
             versions=versions,
             lessonTeachers=teachers_of_lessons,
+            rosterLateStudents=roster_late_map,
         )
 
     def reconcile_missed_group_attendance(
@@ -5915,8 +5914,18 @@ class AuthService:
             att.roster_snapshot = self._active_attendance_roster(group.id)
             flag_modified(att, "roster_snapshot")
         roster_student_ids = set()
+        roster_before = set()          # ALGO-100: the frozen roster as it was BEFORE a student who pays for the lesson is taken in (``missing_student_ids`` is asked of it)
+        late_added: list[str] = []
         if att:
             roster_student_ids = self._roster_ids_from_snapshot(att.roster_snapshot)
+            if matching_slot and isinstance(att.roster_snapshot, list) and att.status in (LessonAttendanceStatus.IN_PROGRESS.value, LessonAttendanceStatus.COMPLETED.value):
+                # ALGO-100 part 2: a student who by the rule of the roster WAS in the group at the hour of the lesson is taken into the frozen roster (before the check of an empty roster: the lesson may have none)
+                try:
+                    hour = business_clock.lesson_instant_utc(lesson_date, self._validate_lesson_time_range(matching_slot.get("startTime"), matching_slot.get("endTime"))[0])
+                except ValueError:
+                    hour = None
+                late_added = roster_late.admit(self, att, hour, {str(student_id) for student_id in req.records} - roster_student_ids)
+                roster_before, roster_student_ids = set(roster_student_ids), roster_student_ids | set(late_added)
             if not roster_student_ids:
                 # A completed legacy lesson cannot be rebuilt from the current
                 # membership: the student may have been transferred since it
@@ -5949,7 +5958,7 @@ class AuthService:
         elif req.cancellationKind:
             raise ValueError("Вид отмены передаётся только для отменённого урока")
         if requested_status == LessonAttendanceStatus.COMPLETED.value:
-            missing_student_ids = roster_student_ids - set(records)
+            missing_student_ids = (roster_before or roster_student_ids) - set(records)
             if missing_student_ids:
                 raise ValueError("Перед завершением урока заполните отметки всех учеников из состава урока")
             if (att and att.status != LessonAttendanceStatus.COMPLETED.value and not manager and att.started_at is None and lesson_date < (business_clock.utc_to_business_date(att.created_at) if att.created_at else today)
@@ -6043,6 +6052,7 @@ class AuthService:
                 before_records=before_records,
                 after_records=records,
                 correction_reason=req.correctionReason if is_completed_correction else None,
+                details={"roster_added": late_added} if late_added else None,          # ALGO-100: the trace of a correction names the student who was taken into the roster
             )
         )
         self.db.flush()

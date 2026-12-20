@@ -135,6 +135,9 @@ def correction_impact(db, org_id: Any, group_id: Any, req: AttendanceImpactReque
         probe = me.lesson_probe(db, org_id, teachers, row.lesson_date, owner)
         row.records = dict(req.records)
         flag_modified(row, "records")
+        from . import roster_late
+
+        roster_late.admit_for_probe(db, group, row, req.records)          # ALGO-100: the saving takes a student who pays for the lesson into the roster; the probe says what THAT does (the same function)
         stale = [sid for sid, st in status_before.items() if st is not None and req.records.get(sid) != "excused"]
         if stale:                                                       # the marks that stop being «excused» lose their excuse (a confirmed one stops sparing the pay)
             db.query(AttendanceExcuse).filter(AttendanceExcuse.attendance_id == row.id, AttendanceExcuse.student_id.in_([UUID(x) for x in stale])).delete(synchronize_session=False)
