@@ -591,6 +591,8 @@ class GroupAttendanceResponse(BaseModel):
     corrections: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     # Money-1 A6: lessons formalised afterwards («оформлен задним числом»): { lessonKey: {by_name, at, taught_by_name} }.
     backdated: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    # ALGO-100 part 2: { lessonKey: [{studentId, hint}] } - who was in the group at the hour of a started / held lesson by the rule of its roster but is not in its frozen roster; the hint is worded by the rights of the viewer
+    rosterLateStudents: Dict[str, List[Dict[str, str]]] = Field(default_factory=dict)
 
 
 class OpenAttendanceActionResponse(BaseModel):

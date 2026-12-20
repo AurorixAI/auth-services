@@ -1340,6 +1340,19 @@
             "title": "Records",
             "type": "object"
           },
+          "rosterLateStudents": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Rosterlatestudents",
+            "type": "object"
+          },
           "rosterStudentIds": {
             "additionalProperties": {
               "items": {
