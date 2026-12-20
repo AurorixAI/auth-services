@@ -93,7 +93,7 @@ class SlotFact(NamedTuple):
 
 def original_slots(slots: Iterable[SlotFact], stops: Iterable[datetime]) -> Set[str]:
     """ALGO-94 (FIRST_MONTH_THEORY section 8, edition 2): the ids of the weekdays that are the ORIGINAL schedule of the group - the first schedule, written once, that describes the work the group already does.  An agreement
-    calls it over the days IT sees (``schedule_composition._seen_slots``, section 13), with the weekday each day had at its first lesson.  ``stops`` = the moments
+    calls it over the days IT sees (``schedule_composition.seen_slots``, section 13), with the weekday each day had at its first lesson.  ``stops`` = the moments
     the lines ``recurring_end`` of the group were written (a stop with no line is ``datetime.min``: written always).  A day is original when ONE of two holds:
 
     1. as before: its ``validFrom`` is not later than the earliest ``validFrom`` of the group plus ``ORIGINAL_SCHEDULE_DAYS``;

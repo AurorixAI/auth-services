@@ -31,7 +31,7 @@ from . import money_effects
 from . import recalc_issued
 from .closed_period import ClosedPeriods, lesson_teacher_ids, open_lessons_since
 from .centre_policy import CentrePolicy
-from .days_off import DaysOffService, HOLIDAY, UNCONFIRMED
+from .days_off import DaysOffService, HOLIDAY, UNCONFIRMED, lesson_reason_text
 from .lesson_teachers import TeacherBook, _uuid, effective_teacher
 from .models import AttendanceExcuse, Group, GroupAttendance, GroupAttendanceAudit, LessonSubstitutionRequest as Req, LessonTeacherAssignment, User
 from .one_off_purpose import MAKEUP_EXISTS_TEXT, OneOffPurpose
@@ -130,6 +130,12 @@ class LessonCancelMixin:
             self.db.flush()
             issued_check.retire(self.db, org_id, groups=[group.id], actor_id=actor, what=f"урок {day.strftime('%d.%m')} отменён", source={"kind": "lesson_cancel", "groupId": str(group.id), "lessonId": lesson_id, "lessonDate": iso})
         return {"version": row.version, "kind": kind, "dayOffId": day_off_id, "warnings": warnings, "request": record}
+
+    def day_off_row_of_new_lesson(self, group: Group, lesson_id: str, day: date, actor_id: Any, day_off: Any) -> GroupAttendance:
+        """The row ``holiday`` of a lesson that has JUST appeared in the schedule (the move of the start of the lessons) on a live day off of the centre - written in the transaction of the move, the way ``cancel_lesson``
+        writes the day off's own lessons.  The lesson did not exist a moment ago: it has no exam, no substitute, no request, so nothing is asked of anybody and nothing is released."""
+        ref, _occ = self._lesson_ref(group, lesson_id, day)
+        return self._cancelled_row(group, ref, _uuid(actor_id), lesson_reason_text(day_off.reason), {"cancellation_kind": HOLIDAY, "day_off_id": str(day_off.id)}, kind=HOLIDAY, day_off_id=day_off.id)
 
     def _refuse_cancel(self, group: Group, row: Optional[GroupAttendance], day: date, *, allow_started: bool, day_off_id: Any) -> None:
         """What the journal row of the lesson says against a cancellation (the one place of these refusals)."""

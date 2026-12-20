@@ -45,3 +45,229 @@ def test_k1_stopping_a_day_is_written_when_the_group_holds_a_refund(world, fixed
     with clock_at("09:00"):
         r = owner(world).post(f"{API}/org/schedule/lessons/{SLOTS[5]}/recurrence/end", json={"effectiveFrom": "2027-01-20", "reason": "Курс закончен", "groupId": str(g.id)})
     assert r.status_code == 200, r.text
+
+
+# ================================================================================================ p.6 (В5): a stopped day
+def stopped_world(world, fixed_today, stop_lesson=5, stop_from="2027-01-13", stop_day=D(2027, 1, 12)):
+    """Mon / Wed / Fri written on 28.12 «from 04.01» (the start is Mon 04.01); the student pays from 04.01; the day ``stop_lesson`` is stopped from ``stop_from``.  January by the template of the original days: Mon 4 11 18 25, Wed 6 13 20 27,
+    Fri 1 8 15 22 29 = 13 (a stop written later does not change it); the real lessons of the student: Mon 4, Wed 4, Fri 08.01 only = 9."""
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 4), written=D(2026, 12, 28))
+    s = student_from(world, fixed_today, g, "Ученик", today=D(2026, 12, 28), pay_from="2027-01-04")
+    stopped(world, fixed_today, g, stop_day, stop_from, lesson=SLOTS[stop_lesson])
+    fixed_today(D(2027, 1, 13))
+    return g, s
+
+
+def test_b5_forward_past_the_last_lesson_of_a_stopped_day_is_refused_and_the_last_date_that_keeps_it_is_named(world, fixed_today):
+    """Friday is stopped from 13.01 (one Friday lesson, 08.01).  Start 04.01 -> 18.01 would leave Friday with no lesson at all: refused for the probe and the write, nothing written; 08.01 keeps it (Mon 04.01 and Wed 06.01 go), and
+    11.01 does not.  By hand, January 800 000: 9 of 13 = 553 846 -> 554 000 before; from 08.01: Mon 11 18 25 + Wed 13 20 27 + Fri 8 = 7 of 13 = 430 769 -> 431 000; the way back is 554 000 and the days as they were."""
+    from tests.test_lessons_start_pg import january
+
+    g, s = stopped_world(world, fixed_today)
+    assert january(world, s, g) == (554_000, "lessons", 9, 13)
+    before = schedule_of(world, g)
+    for typed in ("2027-01-18", "2027-01-11", "2027-01-09"):
+        for dry in (True, False):
+            r = put(world, g, typed, "2027-01-04", dry=dry)
+            d = r.json()["detail"]
+            assert r.status_code == 409 and d["code"] == "LESSONS_START_STOPPED_DAY" and d["message"] == "Дальше 08.01 нельзя: пятницу убрали из расписания с 13.01", r.text
+    assert schedule_of(world, g) == before and lines(world, g, "lessons_start_set") == []
+    r = put(world, g, "2027-01-08", "2027-01-04")
+    assert r.status_code == 200 and r.json()["date"] == "2027-01-08", r.text
+    assert january(world, s, g) == (431_000, "lessons", 7, 13)
+    assert card(world, g)["date"] == "2027-01-08"
+    r = put(world, g, "2027-01-04", "2027-01-08")
+    assert r.status_code == 200 and r.json()["date"] == "2027-01-04", r.text
+    assert january(world, s, g) == (554_000, "lessons", 9, 13) and schedule_of(world, g) == before
+
+
+def test_b5_a_day_stopped_after_its_only_lesson_does_not_hold_a_phantom_lesson(world, fixed_today):
+    """Monday is stopped from 06.01 (its only lesson is 04.01, not marked).  Any start after 04.01 would leave Monday no lesson: refused without a date («Сдвинуть вперёд нельзя»); the old code moved the start to a Monday 18.01 that
+    the schedule does not have."""
+    g, s = stopped_world(world, fixed_today, stop_lesson=1, stop_from="2027-01-06", stop_day=D(2027, 1, 5))
+    before = schedule_of(world, g)
+    r = put(world, g, "2027-01-18", "2027-01-04")
+    d = r.json()["detail"]
+    assert r.status_code == 409 and d["code"] == "LESSONS_START_STOPPED_DAY" and d["message"] == "Сдвинуть вперёд нельзя: понедельник убрали из расписания с 06.01", r.text
+    assert schedule_of(world, g) == before and card(world, g)["date"] == "2027-01-04"
+
+
+# ================================================================================================ p.4 (В3): the day off is written WITH the move
+def test_b3_the_lessons_that_appear_on_a_day_off_cost_nothing_in_the_sums_the_move_names(world, fixed_today):
+    """Mon / Wed / Fri from 15.01 (the first lesson Fri 15.01), 08.01 (Fri) is a day off; the student pays from 01.01: 7 of 13 = 431 000.  Start 15.01 -> 06.01: Wed 06.01, Mon 11.01 and Wed 13.01 appear and Fri 08.01
+    appears AS A HOLIDAY (the family does not lose it): 11 of 13 = 677 000; the probe and the write name the same sum, and it is what the book says afterwards."""
+    from tests.test_lessons_start_pg import january
+
+    g = late_group(world, fixed_today)
+    s = student_from(world, fixed_today, g, "Ученик")
+    day_off(world, fixed_today, D(2027, 1, 8), on=D(2027, 1, 7))
+    fixed_today(D(2027, 1, 14))
+    probe = put(world, g, "2027-01-06", "2027-01-15", dry=True).json()
+    assert cancelled_rows(world, g) == []
+    r = put(world, g, "2027-01-06", "2027-01-15")
+    assert r.status_code == 200 and cancelled_rows(world, g) == [("2027-01-08", "holiday")]
+    assert january(world, s, g) == (677_000, "lessons", 11, 13)          # Wed 6, Fri 8 (a holiday: the family does not lose it), Mon 11, Wed 13, Fri 15, Mon 18, Wed 20, Fri 22, Mon 25, Wed 27, Fri 29 = 11 of 13
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "Ученик Ученик", "was": 431_000, "will": 677_000}], "notes": []}]
+    assert {k: v for k, v in r.json().items() if k != "dryRun"} == {k: v for k, v in probe.items() if k != "dryRun"}
+
+
+# ================================================================================================ p.2 (В1): a day written later is in the window of the comparison
+def two_evenings(world, fixed_today):
+    """Mon / Wed written on 11.01 in the morning «from 11.01» (the start is Mon 11.01); Tuesday written on 12.01 at 20:00 «from 13.01» (its first lesson is 19.01).  The start goes to 04.01: Tuesday takes the start too and
+    gets Tue 05.01 and Tue 12.01 (the day before its old first lesson) - the old window stopped at 11.01 and did not see the second one."""
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 11), written=D(2027, 1, 11), weekdays=(1, 3))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 11))
+    return g
+
+
+def tuesday(world, fixed_today, g):
+    fixed_today(D(2027, 1, 12))
+    with clock_at("20:00"):
+        r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": 2, "startTime": "17:00", "endTime": "18:00", "validFrom": "2027-01-13", "format": "offline"})
+    assert r.status_code == 201, r.text
+
+
+def test_b1_the_lesson_that_appears_a_week_after_the_old_start_is_named_and_a_day_off_on_it_is_taken_off(world, fixed_today):
+    """12.01 (Tue) is a day off given on 11.01: the move 11.01 -> 04.01 names Tue 05.01 and Tue 12.01 (12.01 on the day off: a holiday row, 05.01 an ordinary lesson)."""
+    g = two_evenings(world, fixed_today)
+    day_off(world, fixed_today, D(2027, 1, 12), on=D(2027, 1, 11))
+    tuesday(world, fixed_today, g)
+    fixed_today(D(2027, 1, 12))
+    probe = put(world, g, "2027-01-04", "2027-01-11", dry=True).json()
+    assert probe["datesText"] == ("В журнале появятся прошедшие уроки: пн 04.01, вт 05.01, ср 06.01. Отметить их можно после сохранения. В расписании появятся уроки: вт 12.01. "
+                                  "Кого добавили позже этих уроков, в них не входят. На выходной приходится: вт 12.01 — эти уроки снимутся сами.")
+    assert put(world, g, "2027-01-04", "2027-01-11").status_code == 200
+    assert cancelled_rows(world, g) == [("2027-01-12", "holiday")]
+
+
+def test_b1_an_extra_lesson_of_the_group_on_the_second_tuesday_stops_the_move(world, fixed_today):
+    """An extra lesson Tue 12.01 17:00-18:00 stands (a make-up or an extra one, the same time as the new Tuesday): the move 11.01 -> 04.01 is refused naming 12.01, nothing is written (the old window never looked at it)."""
+    g = two_evenings(world, fixed_today)
+    fixed_today(D(2027, 1, 11))
+    with clock_at("10:00"):
+        r = owner(world).post(f"{API}/org/schedule/occurrences", json={"groupId": str(g.id), "lessonDate": "2027-01-12", "startTime": "17:00", "endTime": "18:00", "purpose": "extra", "money": "none"})
+    assert r.status_code == 201, r.text
+    tuesday(world, fixed_today, g)
+    before = schedule_of(world, g)
+    for dry in (True, False):
+        r = put(world, g, "2027-01-04", "2027-01-11", dry=dry)
+        d = r.json()["detail"]
+        assert r.status_code == 409 and d["code"] == "LESSONS_START_OVERLAP" and d["message"] == "Урок вт 12.01 17:00 совпал бы по времени с разовым уроком группы (17:00–18:00). Отмените или перенесите разовый урок", r.text
+    assert schedule_of(world, g) == before and lines(world, g, "lessons_start_set") == []
+
+
+def test_b1_a_forward_move_that_makes_a_lesson_appear_is_checked_too(world, fixed_today):
+    """Only Mon from 11.01 (written 11.01 in the morning), Tuesday 17:00 written on 12.01 at 20:00 «from 13.01», an extra lesson Tue 12.01 17:00 stands.  The start goes FORWARD 11.01 -> 12.01 (Monday 11.01 was not held): the
+    first lesson is Tue 12.01 (Tuesday took the start with the original days) - the lesson that appears covers the extra one: refused (before: written, two lessons at one time)."""
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 11), written=D(2027, 1, 11), weekdays=(1,), hours=(15,))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 11))
+    fixed_today(D(2027, 1, 12))
+    with clock_at("10:00"):
+        assert owner(world).post(f"{API}/org/schedule/occurrences", json={"groupId": str(g.id), "lessonDate": "2027-01-12", "startTime": "17:00", "endTime": "18:00", "purpose": "extra", "money": "none"}).status_code == 201
+    tuesday(world, fixed_today, g)
+    before = schedule_of(world, g)
+    r = put(world, g, "2027-01-12", "2027-01-11")
+    d = r.json()["detail"]
+    assert r.status_code == 409 and d["code"] == "LESSONS_START_OVERLAP" and d["message"].startswith("Урок вт 12.01 17:00 совпал бы"), r.text
+    assert schedule_of(world, g) == before
+
+
+# ================================================================================================ p.3 (В2): a date before the accounting does not move the start away from the lessons
+def early_group(world, fixed_today):
+    """The schedule acts from 14.12.2026 (Mon / Wed / Fri), the accounting of the centre starts on 01.01.2027 (the launch of a real centre): the start is Mon 14.12."""
+    g = stand(world, fixed_today, name="5А", price=800_000, slots=[], start="2027-01-01", day=D(2026, 12, 10))
+    fixed_today(D(2026, 12, 12))
+    with clock_at("09:00"):
+        for hour, weekday in ((15, 1), (16, 3), (17, 5)):
+            r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": "2026-12-14", "format": "offline"})
+            assert r.status_code == 201, r.text
+    student_from(world, fixed_today, g, "Ученик", today=D(2026, 12, 12))
+    fixed_today(D(2026, 12, 21))
+    return g
+
+
+@pytest.mark.parametrize("typed", ["2026-12-14", "2026-12-07"])
+def test_b2_a_date_that_is_the_current_start_or_before_it_moves_nothing(world, fixed_today, typed):
+    """Start 14.12, accounting 01.01.  Typed 14.12 (the start itself) or 07.12 (before the lessons): the start stays 14.12 - it did go to Mon 04.01 (the first lesson from the accounting): lessons 14.12-31.12 were taken
+    out of the journal.  Probe and write say the same, nothing is written, the schedule is what it was."""
+    g = early_group(world, fixed_today)
+    before = schedule_of(world, g)
+    for dry in (True, False):
+        r = put(world, g, typed, "2026-12-14", dry=dry)
+        assert r.status_code == 200 and r.json()["date"] == "2026-12-14" and r.json()["money"] == [] and r.json()["datesText"] is None, r.text
+        assert r.json()["savedText"] == "Уроки считаются с 14.12", r.text
+    assert r.json()["limitText"] == (None if typed == "2026-12-14" else "Раньше 14.12 уроков нет: группа начала с этого дня")
+    assert schedule_of(world, g) == before and lines(world, g, "lessons_start_set") == [] and card(world, g)["date"] == "2026-12-14"
+
+
+def test_b2_the_answer_no_on_the_same_date_is_the_answer_not_a_move(world, fixed_today):
+    """The same start 14.12 typed with the answer «no»: written once as the answer (a line of the journal), nothing moves."""
+    g = early_group(world, fixed_today)
+    before = schedule_of(world, g)
+    for _ in range(2):
+        r = put(world, g, "2026-12-14", "2026-12-14", answer="no")
+        assert r.status_code == 200 and r.json()["date"] == "2026-12-14" and r.json()["savedText"] == "Записано: до 14.12 группа не занималась", r.text
+    assert len(lines(world, g, "lessons_start_confirmed")) == 1 and lines(world, g, "lessons_start_set") == [] and schedule_of(world, g) == before
+
+
+def test_b2_the_exams_are_asked_by_the_date_the_plan_reads(world, fixed_today, monkeypatch):
+    """A date before the accounting is read as the accounting (or the start when that is later): exam-service is asked by THAT date - a typed date that is not later than the start asked nothing before, while the plan moved the
+    start forward.  Now typed 07.12 asks nothing because nothing moves; typed 02.01 (a move forward to Mon 04.01) asks."""
+    from src.auth.lessons_start import LessonsStartService
+
+    g = early_group(world, fixed_today)
+    asked = []
+    monkeypatch.setattr("src.auth.service.AuthService._fetch_exam_recurring_end_impact", lambda self, **kw: asked.append(kw["lesson_id"]) or {"exams": []})
+    service = LessonsStartService(world.db)
+    assert service.exam_records(world.org.id, g.id, D(2026, 12, 7), D(2026, 12, 14)) == [] and asked == []
+    service.exam_records(world.org.id, g.id, D(2027, 1, 2), D(2026, 12, 14))
+    assert len(asked) == 3          # one question for each of the three days
+
+
+# ================================================================================================ p.5 (В4): a one-off lesson at the same time
+def one_off_world(world, fixed_today, how):
+    """Mon / Wed / Fri written on 05.01 «from 15.01» (the lessons begin on Fri 15.01); the owner gave an extra lesson Mon 11.01 15:30-16:30 on 05.01.  By 14.01 it is ``how``: stays ahead of its time / is cancelled / is held."""
+    from tests.ops_helpers import seen_version
+
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 15), written=D(2027, 1, 5))
+    s = student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 5))
+    fixed_today(D(2027, 1, 5))
+    with clock_at("10:00"):
+        r = owner(world).post(f"{API}/org/schedule/occurrences", json={"groupId": str(g.id), "lessonDate": "2027-01-11", "startTime": "15:30", "endTime": "16:30", "purpose": "extra", "money": "none"})
+    assert r.status_code == 201, r.text
+    oid = r.json()["id"]
+    fixed_today(D(2027, 1, 14))
+    if how != "waits":
+        with clock_at("20:00"):
+            assert owner(world).post(f"{API}/org/groups/{g.id}/attendance/reconcile", json={"lessonDate": "2027-01-11", "lessonId": oid}).status_code in (200, 201)
+            body = {"lessonDate": "2027-01-11", "lessonId": oid, **seen_version(world, g, "2027-01-11", oid)}
+            body.update({"status": "cancelled", "cancellationReason": "Не нужен", "cancellationKind": "holiday"} if how == "cancelled" else {"status": "completed", "records": {str(s.id): "present"}})
+            r = owner(world).post(f"{API}/org/groups/{g.id}/attendance", json=body)
+            assert r.status_code == 200, r.text
+    return g
+
+
+def test_b4_a_one_off_lesson_that_waits_stops_the_move_as_before(world, fixed_today):
+    g = one_off_world(world, fixed_today, "waits")
+    r = put(world, g, "2027-01-11", "2027-01-15")
+    assert r.status_code == 409 and r.json()["detail"]["message"] == "Урок пн 11.01 15:00 совпал бы по времени с разовым уроком группы (15:30–16:30). Отмените или перенесите разовый урок", r.text
+
+
+def test_b4_a_cancelled_one_off_lesson_does_not_stand_in_the_way(world, fixed_today):
+    """The refusal says «отмените разовый урок»: after the cancellation the way must be open (it was a dead end)."""
+    g = one_off_world(world, fixed_today, "cancelled")
+    r = put(world, g, "2027-01-11", "2027-01-15")
+    assert r.status_code == 200 and r.json()["date"] == "2027-01-11", r.text
+
+
+def test_b4_a_held_one_off_lesson_refuses_with_the_way_out_the_nearest_start_that_does_not_cover_it(world, fixed_today):
+    """The extra lesson of Mon 11.01 15:30-16:30 was HELD: it cannot be taken off.  Start 15.01 -> 11.01 would put Mon 11.01 15:00 over it: refused, and the answer says «Начните с 13.01» (Wed 13.01 appears and nothing covers it);
+    the start 13.01 is accepted."""
+    g = one_off_world(world, fixed_today, "held")
+    before = schedule_of(world, g)
+    for dry in (True, False):
+        r = put(world, g, "2027-01-11", "2027-01-15", dry=dry)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "LESSONS_START_OVERLAP" and r.json()["detail"]["message"] == "Урок пн 11.01 15:30 уже проведён разовым. Начните с 13.01", r.text
+    assert schedule_of(world, g) == before
+    r = put(world, g, "2027-01-13", "2027-01-15")
+    assert r.status_code == 200 and r.json()["date"] == "2027-01-13", r.text

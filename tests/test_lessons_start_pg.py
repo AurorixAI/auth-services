@@ -214,7 +214,7 @@ def test_the_roles(world, fixed_today):
         admin = make_client(world, user=world.admin).get(url(g)).json()
         teacher = make_client(world, user=world.teacher).get(url(g)).json()
     assert admin["canEdit"] is False and admin["question"]["askText"] is None and admin["question"]["suggested"] is None and admin["question"]["cardText"].endswith("укажет владелец") and admin["lineText"] == "Уроки считаются с 15.01.2027"
-    assert teacher["canEdit"] is False and teacher["question"] == {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "answerBy": None, "suggested": None} or teacher["question"]["askText"] is None
+    assert teacher["canEdit"] is False and teacher["question"] == {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "suggested": None}
     assert "платят" not in str(teacher["question"])
     from tests.ops_helpers import grant_money_right
 
@@ -428,6 +428,9 @@ def test_the_days_that_wait_for_a_decision_become_free_and_included_and_the_deci
         assert r.status_code == 200, r.text
     assert put(world, g, "2027-01-11", "2027-01-15").status_code == 200
     assert decisions(world, g) == {SLOTS[1]: ("paid", "none"), SLOTS[3]: ("free", "include"), SLOTS[5]: ("free", "include")}
+    (line,) = lines(world, g, "lessons_start_set")          # what the move decided for the owner is in his line of the journal (the days of the owner's own decision are not there)
+    assert sorted(line.snapshot["decided"], key=lambda x: (x["lessonId"], sorted(x))) == sorted(
+        [{"lessonId": SLOTS[w], "students": {"was": "wait", "now": "free"}} for w in (3, 5)] + [{"lessonId": SLOTS[w], "payroll": {"was": "wait", "now": "include"}} for w in (3, 5)], key=lambda x: (x["lessonId"], sorted(x)))
 
 
 def user_of(w):
@@ -630,16 +633,16 @@ def test_the_answer_no_names_every_month_the_early_payer_has_even_where_the_book
     assert [(b["title"], b["notes"]) for b in r.json()["money"]] == [("Сумма за январь:", ["У 1 ученика январь — 0"]), ("Сумма за февраль:", ["У 1 ученика февраль — 400\u00a0000, 6 уроков из 12"])]
 
 
-def test_a_failure_after_the_commit_leaves_the_start_moved_says_so_and_the_same_save_again_finishes_the_lessons_on_the_day_off(world, fixed_today, monkeypatch):
-    """The Friday 08.01 is a day off; the start goes back 15.01 -> 06.01; the taking off of the lesson on the day off fails (exam-service, a lock): the answer is 200, the start is moved, the sentence says «сохраните ещё раз»;
-    the same save again (the date as it is now) takes the lesson off, once; a third one does nothing."""
+def test_the_lesson_that_appears_on_a_day_off_is_written_with_the_move_whatever_exam_service_does_and_there_is_nothing_to_finish_by_a_second_save(world, fixed_today, monkeypatch):
+    """The Friday 08.01 is a day off; the start goes back 15.01 -> 06.01 while exam-service is down and the usual step of a day off is broken: the row of the holiday is in the SAME transaction (no exam or substitute can stand on a lesson
+    that did not exist a moment ago), the answer is the plain one - no «сохраните ещё раз» - and the same save again writes nothing more (the old road took the lesson off after the commit and left half of the work on a failure)."""
     from src.auth.days_off import DaysOffService
+    from src.auth.service import AuthService
 
     g = late_group(world, fixed_today)
     student_from(world, fixed_today, g, "Ученик")
     day_off(world, fixed_today, D(2027, 1, 8), on=D(2027, 1, 7))
     fixed_today(D(2027, 1, 14))
-    real = DaysOffService.apply_to_lesson
     calls = []
 
     def broken(self, *a, **kw):
@@ -647,14 +650,10 @@ def test_a_failure_after_the_commit_leaves_the_start_moved_says_so_and_the_same_
         raise RuntimeError("exam-service is down")
 
     monkeypatch.setattr(DaysOffService, "apply_to_lesson", broken)
+    monkeypatch.setattr(AuthService, "_sync_exam_lesson_cancellation", broken)
     r = put(world, g, "2027-01-06", "2027-01-15")
-    assert r.status_code == 200 and r.json()["savedText"] == "Уроки считаются с 06.01. Часть уроков на выходные дни снять не удалось: сохраните ещё раз, это доведёт дело до конца", r.text
-    assert schedule_of(world, g)[0]["validFrom"] == "2027-01-06" and cancelled_rows(world, g) == []
-    monkeypatch.setattr(DaysOffService, "apply_to_lesson", real)
-    r = put(world, g, "2027-01-06", "2027-01-06")
     assert r.status_code == 200 and r.json()["savedText"] == "Уроки считаются с 06.01", r.text
-    assert cancelled_rows(world, g) == [("2027-01-08", "holiday")]
-    monkeypatch.setattr(DaysOffService, "apply_to_lesson", broken)
-    n = len(calls)
-    assert put(world, g, "2027-01-06", "2027-01-06").status_code == 200 and len(calls) == n          # nothing left to finish: not asked again
-    assert lines(world, g, "lessons_start_set")[0].snapshot["dayOffsApplied"] is True
+    assert schedule_of(world, g)[0]["validFrom"] == "2027-01-06" and cancelled_rows(world, g) == [("2027-01-08", "holiday")] and calls == []
+    assert "dayOffsApplied" not in lines(world, g, "lessons_start_set")[0].snapshot
+    assert put(world, g, "2027-01-06", "2027-01-06").status_code == 200
+    assert cancelled_rows(world, g) == [("2027-01-08", "holiday")] and len(lines(world, g, "lessons_start_set")) == 1 and calls == []
