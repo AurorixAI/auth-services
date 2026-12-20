@@ -3,18 +3,23 @@
 Both windows answer ``{dryRun, date, datesText, money: [{title, rows, notes}], issued, savedText}``; the rows of ``money`` are built here and nowhere else (LESSONS 104, 143)."""
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace as dc_replace
+from datetime import date, timedelta
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
-from src.models.auth import Student
+from src.models.auth import Student, StudentWriteoff
 
+from . import billing_ledger as bl
+from . import payment_status as ps
 from . import payments_texts as tx
 from . import recalc_issued as ri
 from .closed_period import ClosedMonth
-from .ops_rules import OpsError, conflict
+from .ops_rules import OpsError, conflict, forbidden
 
 SHEET_LINK_TEXT = "Открыть ведомость"
+FORGIVEN_TEXT = "{day} простили {amount}. Сначала отмените прощение"
+FORGIVEN_MORE_TEXT = "Прощение, которое уже учтено, после исправления легло бы иначе. Сначала отмените прощение"
 
 
 def dm(day: date) -> str:
@@ -38,6 +43,12 @@ def sheet_refusal(code: str, closed: ClosedMonth) -> OpsError:
     """The saved sheet of a CLOSED month would change: the one refusal of both windows (the link opens the sheet of the month)."""
     return refuse(code, f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
                   {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
+
+
+def reached(world: ri.MoneyWorld, reach: date) -> ri.MoneyWorld:
+    """The world as the account says it on ``reach`` - the day the changed stay is charged from at the latest: a period that has not begun on the day of the reading is not a charge yet (a spare money laid on the next month is not
+    «February 0 -> 800 000»), and a day that has not come is judged as it will be when it has."""
+    return dc_replace(world, ledger=bl.run_ledger(dc_replace(world.inp, today=reach)))
 
 
 def month_sums(world: Optional[ri.MoneyWorld], kinds: Tuple[str, ...] = ("period",), begun_only: bool = False) -> Dict[date, int]:
@@ -112,3 +123,22 @@ def month_blocks(db: Any, was: Mapping[str, ri.MoneyWorld], deltas: Dict[date, D
         notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')}" + " сумма не изменится: они платят с " + dm(day) for day, n in sorted(quiet.get(month, {}).items())] + list(extra.get(month, ()))
         blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
     return blocks
+
+
+def forgiveness_words(db: Any, membership_id: Any, before: Optional[ri.MoneyWorld], after: Optional[ri.MoneyWorld]) -> Optional[str]:
+    """A forgiveness must not change what it is: the forgiven debt becomes money, or less is applied and the debt grows, or more is applied.  Zero debt before and after is no loss.  ``None`` = nothing is lost, else the words
+    of the refusal («14.01 простили 200 000 сум. Сначала отмените прощение»): the one check of both windows."""
+    if before is None or after is None or before.ledger is None or after.ledger is None:
+        return None
+    a, b = before.ledger, after.ledger
+    if not (bl.forgiveness_became_money(a, b) or (b.written_off < a.written_off and b.debt > a.debt) or b.written_off > a.written_off):
+        return None
+    row = (db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == membership_id, StudentWriteoff.voided_at.is_(None)).order_by(StudentWriteoff.effective_on.desc(), StudentWriteoff.created_at.desc()).first())
+    return FORGIVEN_MORE_TEXT if row is None else FORGIVEN_TEXT.format(day=dm(row.effective_on), amount=tx.money(int(row.amount)))
+
+
+def refuse_backdate(actor_role: str, earliest: date, today: date, text: str) -> None:
+    """The age of a correction (Money-2 T17): an administrator (any role but the owner) corrects what is dated no earlier than ``ps.ADMIN_BACKDATE_DAYS`` days before today; older is the owner's: 403 ``BACKDATE_OWNER_ONLY``.
+    ``text`` has «{days}».  The one function of both windows."""
+    if actor_role != "owner" and earliest < today - timedelta(days=ps.ADMIN_BACKDATE_DAYS):
+        raise forbidden("BACKDATE_OWNER_ONLY", text.format(days=ps.ADMIN_BACKDATE_DAYS))

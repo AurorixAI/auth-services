@@ -67,3 +67,125 @@ def test_r4_1_there_and_back_the_last_confirmation_is_not_the_start_any_more(wor
     revise(world, g, SLOTS[1], 1, "12:00")
     c = card(world, g)
     assert c["date"] == "2027-01-11" and c["confirmed"] is False and c["question"] is not None and summary(world)["lessonsStartOpen"]["count"] == 1
+
+
+# ================================================================================================ p.2: a forgiveness does not become money
+def forgive(world, fixed_today, s, g, amount, day):
+    fixed_today(day)
+    with clock_at("11:00"):
+        r = owner(world).post(f"{API}/org/memberships/{membership(world, s, g).id}/writeoffs", json={"amount": amount, "reason": "Договорённость с родителем", "effective_on": day.isoformat()})
+    assert r.status_code == 201, r.text
+
+
+def forgiven_world(world, fixed_today, names=("Лола",)):
+    """The days Mon / Wed / Fri written on 05.01 «from 11.01» (the first lesson 11.01); the students are written down on 12.01 and pay from 11.01: January 9 of 13 = 554 000."""
+    from tests.test_pay_from_edit_pg import enrol
+
+    g = stand(world, fixed_today, name="5А", price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 5))
+    with clock_at("09:00"):
+        for hour, weekday in ((15, 1), (16, 3), (17, 5)):
+            r = owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": "2027-01-11", "format": "offline"})
+            assert r.status_code == 201, r.text
+            SLOTS[weekday] = r.json()["id"]
+    return g, [enrol(world, fixed_today, g, name, pay_from="2027-01-11", added=D(2027, 1, 12)) for name in names]
+
+
+def test_r4_2_a_forward_move_that_turns_the_forgiven_debt_into_money_is_refused_with_the_name_and_the_day(world, fixed_today):
+    """Charged 554 000 (9 of 13 from 11.01), forgiven 200 000 (14.01), paid 354 000 (15.01): the debt is 0.  The start 11.01 -> 18.01: January = Mon 18 25, Wed 20 27, Fri 22 29 = 6 of 13 = 369 231 -> 369 000; 354 000 + 200 000
+    forgiven would be 554 000 > 369 000: the forgiveness would no longer be what it was - 409 LESSONS_START_FORGIVEN, nothing written (the probe the same)."""
+    g, (s,) = forgiven_world(world, fixed_today)
+    forgive(world, fixed_today, s, g, 200_000, D(2027, 1, 14))
+    paid(world, fixed_today, s, g, 354_000, D(2027, 1, 15))
+    before = schedule_of(world, g)
+    for dry in (True, False):
+        r = put(world, g, "2027-01-18", "2027-01-11", dry=dry)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "LESSONS_START_FORGIVEN", r.text
+        assert r.json()["detail"]["message"] == "Ученик Лола: 14.01 простили 200\u00a0000\u00a0сум. Сначала отмените прощение", r.json()
+    assert schedule_of(world, g) == before and lines(world, g, "lessons_start_set") == [] and money_of_start(world) == []
+
+
+def test_r4_2_the_answer_no_over_a_forgiveness_is_refused_the_same_way(world, fixed_today):
+    """Charged 1 600 000 (December + January), forgiven 600 000 and paid 1 000 000 on 14.01: the debt is 0.  «Нет» takes the charge to 554 000: 1 000 000 + 600 000 > 554 000 - the forgiveness would turn into money: 409."""
+    g, people = early_intake(world, fixed_today)
+    forgive(world, fixed_today, people[0], g, 600_000, D(2027, 1, 14))
+    paid(world, fixed_today, people[0], g, 1_000_000, D(2027, 1, 14))
+    fixed_today(D(2027, 1, 15))
+    for dry in (True, False):
+        r = put(world, g, "2027-01-11", "2027-01-11", dry=dry, answer="no")
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "LESSONS_START_FORGIVEN", r.text
+        assert r.json()["detail"]["message"] == "Ученик Первый: 14.01 простили 600\u00a0000\u00a0сум. Сначала отмените прощение", r.json()
+    assert lines(world, g, "lessons_start_confirmed") == [] and money_of_start(world) == []
+
+
+def test_r4_2_a_forgiveness_of_the_whole_debt_is_no_loss_and_several_students_are_counted(world, fixed_today):
+    """Forgiven 554 000 (the whole month): forward 11.01 -> 18.01 the month is 369 000, the forgiveness covers it, the debt is 0 before and after - allowed.  Two students with a 200 000 forgiveness and 354 000 paid: the first by the
+    name is told, «и ещё 1»."""
+    g, (s,) = forgiven_world(world, fixed_today)
+    forgive(world, fixed_today, s, g, 554_000, D(2027, 1, 14))
+    fixed_today(D(2027, 1, 15))
+    assert put(world, g, "2027-01-18", "2027-01-11").status_code == 200
+
+
+def test_r4_2_two_students_the_first_by_the_name_and_the_number_of_the_others(world, fixed_today):
+    g, (b, a) = forgiven_world(world, fixed_today, names=("Бетта", "Алла"))
+    for s in (b, a):
+        forgive(world, fixed_today, s, g, 200_000, D(2027, 1, 14))
+        paid(world, fixed_today, s, g, 354_000, D(2027, 1, 15))
+    fixed_today(D(2027, 1, 15))
+    r = put(world, g, "2027-01-18", "2027-01-11")
+    assert r.status_code == 409 and r.json()["detail"]["message"] == "Ученик Алла: 14.01 простили 200\u00a0000\u00a0сум. Сначала отмените прощение (и ещё 1)", r.text
+
+
+def test_r4_2_pay_from_forgiveness_before_the_payment_is_refused_too(world, fixed_today):
+    """«Оплата с»: forgiven 200 000 on 14.01, then paid 354 000 on 15.01 (the order of the review), 11.01 -> 14.01: the same refusal as the other order."""
+    from tests.test_pay_from_edit_pg import enrol, jan_group, put as put_pay
+
+    g = jan_group(world, fixed_today)
+    s = enrol(world, fixed_today, g, "Лола", pay_from="2027-01-11", added=D(2027, 1, 12))
+    forgive(world, fixed_today, s, g, 200_000, D(2027, 1, 14))
+    paid(world, fixed_today, s, g, 354_000, D(2027, 1, 15))
+    fixed_today(D(2027, 1, 15))
+    r = put_pay(world, s, g, "2027-01-14", "2027-01-11")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "PAY_FROM_FORGIVEN" and r.json()["detail"]["message"] == "14.01 простили 200\u00a0000\u00a0сум. Сначала отмените прощение", r.text
+
+
+# ================================================================================================ p.3: the seven days of an administrator
+def administrator(world):
+    from tests.ops_helpers import grant_money_right
+    from tests.pg_world import make_client
+
+    grant_money_right(world)
+    return make_client(world, user=world.admin, org_role="admin")
+
+
+OLD_TEXT = "Начало занятий с датой старше 7 дней указывает владелец"
+
+
+def test_r4_3_an_administrator_corrects_only_what_is_not_older_than_seven_days_the_owner_everything(world, fixed_today):
+    """The days from 15.01 (written 05.01), the student pays from 11.01 (Mon 11.01 lies before the start): 15.01 -> 11.01.  On 14.01 the earliest date is 11.01, three days: the administrator with the money right writes it.  On
+    20.01 it is nine days: 403 for the administrator (the probe too), the owner writes."""
+    from tests.test_lessons_start_pg import late_group, student_from
+
+    g = late_group(world, fixed_today, start_day=D(2027, 1, 15), written=D(2027, 1, 5))
+    student_from(world, fixed_today, g, "Ученик", today=D(2027, 1, 5), pay_from="2027-01-11")
+    admin = administrator(world)
+    fixed_today(D(2027, 1, 20))
+    for dry in (True, False):
+        r = put(world, g, "2027-01-11", "2027-01-15", dry=dry, client=admin)
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "BACKDATE_OWNER_ONLY" and r.json()["detail"]["message"] == OLD_TEXT, r.text
+    assert lines(world, g, "lessons_start_set") == []
+    fixed_today(D(2027, 1, 14))
+    assert put(world, g, "2027-01-11", "2027-01-15", client=admin).status_code == 200
+    fixed_today(D(2027, 1, 20))
+    assert put(world, g, "2027-01-13", "2027-01-11").status_code == 200          # the owner: any age
+
+
+def test_r4_3_the_answer_no_over_old_sums_is_the_owners(world, fixed_today):
+    """Students pay from 28.11 and 10.12: the first paid day of those whose sums change is 01.12 - far older than seven days: «Нет» by the administrator is 403, by the owner 200."""
+    g, people = early_intake(world, fixed_today)
+    admin = administrator(world)
+    for dry in (True, False):
+        r = put(world, g, "2027-01-11", "2027-01-11", dry=dry, client=admin, answer="no")
+        assert r.status_code == 403 and r.json()["detail"]["message"] == OLD_TEXT, r.text
+    assert lines(world, g, "lessons_start_confirmed") == []
+    assert put(world, g, "2027-01-11", "2027-01-11", answer="no").status_code == 200

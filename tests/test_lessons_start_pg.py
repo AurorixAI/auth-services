@@ -220,7 +220,8 @@ def test_the_roles(world, fixed_today):
 
     grant_money_right(world)
     r = put(world, g, "2027-01-11", "2027-01-15", client=make_client(world, user=world.admin, org_role="admin"))
-    assert r.status_code == 200, r.text
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "BACKDATE_OWNER_ONLY", r.text          # with the right, but the student pays from 01.01: older than seven days is the owner's (the writing of an administrator: test_algo95_r4_pg)
+    assert put(world, g, "2027-01-11", "2027-01-15").status_code == 200
 
 
 def future_world(w, fixed_today, n=2, start=D(2027, 1, 11), written=D(2027, 1, 5)):

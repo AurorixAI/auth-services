@@ -43,6 +43,7 @@ NOT_EARLIER_TEXT = "Уроки уже считаются с {date}. Укажит
 NO_SCHEDULE_TEXT = "У группы нет расписания: сначала добавьте дни занятий"
 ARCHIVED_TEXT = "Группа в архиве: начало занятий не меняется"
 TOO_FAR_TEXT = "Начало занятий можно указать не позже чем через 365 дней"
+OWNER_ONLY_TEXT = "Начало занятий с датой старше {days} дней указывает владелец"
 EXAM_DOWN_TEXT = "Сервис экзаменов временно недоступен: начало занятий не изменено"
 SHEET_LINK_TEXT = sdc.SHEET_LINK_TEXT
 
@@ -527,7 +528,11 @@ class LessonsStartService:
             if closed is not None:
                 raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
                              {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
-        money = self._money(was, ri.centre_worlds(self.db, org_id, group.id), plan, asked)
+        reach = max(bc.business_today(), state.start)
+        was_at, now_at = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in ri.centre_worlds(self.db, org_id, group.id).items()}
+        self._refuse_old(actor_role, [state.start], was_at, now_at)
+        self._refuse_forgiven(was_at, now_at)
+        money = self._money(was_at, now_at, plan, asked)
         changed = any(block["rows"] for block in money)
         if not changed:
             money = self._answer_notes(org_id, state, asked)
@@ -596,8 +601,11 @@ class LessonsStartService:
         closed = freeze.closed()
         if closed is not None:
             raise sdc.sheet_refusal("LESSONS_START_SHEET", closed)
-        now = ri.centre_worlds(self.db, org_id, group.id)
-        money = self._money(was, now, plan, asked_before)
+        reach = max(bc.business_today(), plan.old, plan.target)          # the accounts are read on the day the start is charged from at the latest (as «Оплата с»): a period that has not begun is no charge
+        was_at, now_at = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in ri.centre_worlds(self.db, org_id, group.id).items()}
+        self._refuse_old(actor_role, [plan.old, plan.target], was_at, now_at)
+        self._refuse_forgiven(was_at, now_at)
+        money = self._money(was_at, now_at, plan, asked_before)
         out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": self._dates_text(org_id, group, state, plan), "money": money, "issued": None,
                "savedText": f"Уроки считаются с {_dm(plan.target)}"}
         if dry:
@@ -713,7 +721,7 @@ class LessonsStartService:
     # ------------------------------------------------------------------------------------------------ the money
     def _money(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld], plan: Plan, asked_before: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """«было → станет» per month (one block per month): the sum the period of the month charges, by student; equal pairs are one row «у 11 учеников».  Who is not touched but pays later is a note."""
-        deltas = sdc.month_deltas(was, now)
+        deltas = sdc.month_deltas(was, now, begun_only=True)
         quiet: Dict[date, Dict[date, int]] = {}
         later = max(plan.old, plan.target)
         for mid, world in was.items():
@@ -727,6 +735,20 @@ class LessonsStartService:
                 continue
             quiet.setdefault(month, {})[first] = quiet.get(month, {}).get(first, 0) + 1
         return sdc.month_blocks(self.db, was, deltas, quiet, sdc.period_shifts(self.db, was, now, deltas))          # a «personal month»: the period moved and the sum did not
+
+    def _refuse_old(self, actor_role: str, days: Sequence[date], was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld]) -> None:
+        """The seven days of «Оплата с»: an administrator corrects nothing older - the earliest of the old start, the new start and the first paid day of everybody whose sums change (``sdc.refuse_backdate``)."""
+        changed = {mid for pair in sdc.month_deltas(was, now, begun_only=True).values() for mid in pair}
+        firsts = [day for mid in changed for day in (_first_charged_day(was[mid].ledger), _first_charged_day(now[mid].ledger)) if day is not None]
+        sdc.refuse_backdate(actor_role, min([*days, *firsts]), bc.business_today(), OWNER_ONLY_TEXT)
+
+    def _refuse_forgiven(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld]) -> None:
+        """A forgiveness of a student of the group must stay what it is (the check of «Оплата с», ``sdc.forgiveness_words``): the first by the name is told, the others are counted."""
+        names = sdc.names_of(self.db, was)
+        found = sorted((names.get(before.student_id, "—"), words) for mid, before in was.items() if (words := sdc.forgiveness_words(self.db, UUID(mid), before, now.get(mid))) is not None)
+        if found:
+            name, words = found[0]
+            raise refuse("LESSONS_START_FORGIVEN", f"{name}: {words}" + (f" (и ещё {len(found) - 1})" if len(found) > 1 else ""))
 
     def _is_open(self, membership_id: str) -> bool:
         return bool(self.db.query(StudentGroup.is_active).filter(StudentGroup.id == UUID(membership_id)).scalar())

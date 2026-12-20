@@ -10,13 +10,13 @@ What people entered between the adding and the correction is named in the answer
 Words and numbers are the server's (LESSONS 143)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from uuid import UUID
 
-from src.models.auth import (Group, GroupAttendance, GroupAudit, MembershipPriceOverride, MembershipTransfer, OrgMoneyAudit, Student, StudentGroup, StudentGroupPeriod, StudentWriteoff, User)
+from src.models.auth import (Group, GroupAttendance, GroupAudit, MembershipPriceOverride, MembershipTransfer, OrgMoneyAudit, Student, StudentGroup, StudentGroupPeriod, User)
 
 from . import billing_ledger as bl
 from . import billing_start
@@ -31,7 +31,7 @@ from . import pricing
 from . import recalc_issued as ri
 from . import start_day_common as sdc
 from .money_journal_actions import PAY_FROM_CHANGED
-from .ops_rules import OpsError, forbidden, not_found, short_name
+from .ops_rules import OpsError, not_found, short_name
 from .sheet_freeze import SheetFreeze
 from .start_day_common import dm, dmy, refuse
 
@@ -43,8 +43,6 @@ TRANSFER_TEXT = "«Оплата с» задана переводом из «{gro
 LEFT_TEXT = "Ученик ушёл из группы: «Оплата с» не меняется"
 STUDENT_ARCHIVED_TEXT = "Ученик в архиве: «Оплата с» не меняется"
 GROUP_ARCHIVED_TEXT = "Группа в архиве: «Оплата с» не меняется"
-FORGIVEN_TEXT = "{day} простили {amount}. Сначала отмените прощение"
-FORGIVEN_MORE_TEXT = "Прощение, которое уже учтено, после исправления легло бы иначе. Сначала отмените прощение"
 OPENING_TEXT = "Долг на начало учёта ({amount} на {day}) стоит не раньше этой даты: он посчитается дважды. Сначала исправьте остаток"
 PRICE_TEXT = "С {day} стоит другая цена: {amount}. Сначала исправьте её"
 NOOP_TEXT = "«Оплата с» уже {date}"
@@ -279,8 +277,7 @@ class PayFromService:
         since = ps.business_date(mp.present_from(stay.pieces[0].joined_at, stay.pieces[0].billing_from))
         marked = self.marks(group, stay.membership.student_id, min(since, stay.date, typed), typed)
         earliest = min([stay.date, typed] + marked[:1])
-        if actor_role != "owner" and earliest < today - timedelta(days=ps.ADMIN_BACKDATE_DAYS):
-            raise forbidden("BACKDATE_OWNER_ONLY", OWNER_ONLY_TEXT.format(days=ps.ADMIN_BACKDATE_DAYS))
+        sdc.refuse_backdate(actor_role, earliest, today, OWNER_ONLY_TEXT)
         return marked
 
     def _plan(self, stay: PayStay, typed: date) -> Plan:
@@ -357,7 +354,7 @@ class PayFromService:
         self.db.flush()
         freeze.measure()
         now = ri.worlds_of(self.db, org_id, [stay.membership.id])
-        was, now = {k: self._reached(w, reach) for k, w in was.items()}, {k: self._reached(w, reach) for k, w in now.items()}
+        was, now = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in now.items()}
         self._refuse_forgiveness(stay, was.get(mid), now.get(mid))
         closed = freeze.closed()
         if closed is not None:
@@ -387,11 +384,6 @@ class PayFromService:
         changed = [(month, pair[mid][1]) for month, pair in deltas.items() if mid in pair]
         return f". Сумма за {tx.MONTHS_NOMINATIVE[changed[0][0].month - 1]} — {tx.num(changed[0][1])}" if len(changed) == 1 else ""
 
-    @staticmethod
-    def _reached(world: ri.MoneyWorld, reach: date) -> ri.MoneyWorld:
-        """The world as the account says it on ``reach``."""
-        return dc_replace(world, ledger=bl.run_ledger(dc_replace(world.inp, today=reach)))
-
     def _write(self, stay: PayStay, plan: Plan, actor_id: Any) -> None:
         """The rows of the base: ``billing_from`` of the pieces (always: also on the day of the adding - the stay is then charged from the START of the day, the lesson of that day is in its roster; ALGO-100) and the price."""
         for piece, day in plan.pieces:
@@ -409,16 +401,10 @@ class PayFromService:
             pricing.write_override(self.db, stay.membership.id, actor, amount=amount, valid_from=place, reason=reason)
 
     def _refuse_forgiveness(self, stay: PayStay, before: Optional[ri.MoneyWorld], after: Optional[ri.MoneyWorld]) -> None:
-        """A forgiveness must not change what it is: the forgiven debt becomes money, or less is applied and the debt grows, or more is applied.  Zero debt before and after is no loss."""
-        if before is None or after is None or before.ledger is None or after.ledger is None:
-            return
-        a, b = before.ledger, after.ledger
-        if not (bl.forgiveness_became_money(a, b) or (b.written_off < a.written_off and b.debt > a.debt) or b.written_off > a.written_off):
-            return
-        row = (self.db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == stay.membership.id, StudentWriteoff.voided_at.is_(None)).order_by(StudentWriteoff.effective_on.desc(), StudentWriteoff.created_at.desc()).first())
-        if row is None:
-            raise refuse("PAY_FROM_FORGIVEN", FORGIVEN_MORE_TEXT)
-        raise refuse("PAY_FROM_FORGIVEN", FORGIVEN_TEXT.format(day=dm(row.effective_on), amount=tx.money(int(row.amount))))
+        """``sdc.forgiveness_words``: the check of both windows."""
+        words = sdc.forgiveness_words(self.db, stay.membership.id, before, after)
+        if words is not None:
+            raise refuse("PAY_FROM_FORGIVEN", words)
 
     # ---------------------------------------------------------------------------------------------- the words
     def _roster_of(self, group: Group, days: Sequence[Tuple[date, str]]) -> Dict[Tuple[date, str], Optional[Set[str]]]:
