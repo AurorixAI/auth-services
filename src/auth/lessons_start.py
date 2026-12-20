@@ -236,49 +236,50 @@ def set_text(db: Any, lines: Sequence[GroupAudit]) -> Optional[str]:
 
 
 # ================================================================================================ the question
-def _own_first_day(world: ri.MoneyWorld) -> Optional[date]:
+def _own_first_day(ledger: Any) -> Optional[date]:
     """The student's OWN first paid day by the book (``Segment.came``, ALGO-103 - not the one moved to the opening)."""
-    if world.ledger is None:
+    if ledger is None:
         return None
-    firsts = [s.came or s.days[0] for s in world.ledger.segments if s.kind == "period" and (s.came or s.days)]
+    firsts = [s.came or s.days[0] for s in ledger.segments if s.kind == "period" and (s.came or s.days)]
     return min(firsts, default=None)
 
 
-def asking(db: Any, org_id: Any, state: GroupStart, worlds: Dict[str, ri.MoneyWorld]) -> List[Tuple[ri.MoneyWorld, date]]:
+def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any]) -> List[Tuple[str, Any, date]]:
     """The students of the question «the group has already worked?»: the own first paid day is EARLIER than the start and a lesson of the template lies between; who left before the schedule was written is
-    out; ``[(world, own first day)]``."""
-    if state.start is None or not worlds:
+    out; ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
+    if state.start is None or not ledgers:
         return []
     weekdays = state.weekdays()
     members = {str(i): (left, active) for i, left, active in db.query(StudentGroup.id, StudentGroup.left_at, StudentGroup.is_active).filter(StudentGroup.group_id == state.group.id).all()}
-    out: List[Tuple[ri.MoneyWorld, date]] = []
-    for mid, world in worlds.items():
+    out: List[Tuple[str, Any, date]] = []
+    for mid, ledger in ledgers.items():
         left, _active = members.get(mid, (None, True))
         if left is not None and state.first_record is not None and left < state.first_record:
             continue
-        first = _own_first_day(world)
+        first = _own_first_day(ledger)
         if first is None or first >= state.start:
             continue
         day = first
         while day < state.start:
             if day.isoweekday() in weekdays:
-                out.append((world, first))
+                out.append((mid, ledger, first))
                 break
             day += timedelta(days=1)
     return out
 
 
-def question_texts(state: GroupStart, asked: Sequence[Tuple[ri.MoneyWorld, date]], accounting_start: date, money_right: bool, teacher: bool) -> Dict[str, Any]:
+def question_texts(state: GroupStart, asked: Sequence[Tuple[str, Any, date]], accounting_start: date, money_right: bool, teacher: bool) -> Dict[str, Any]:
     """The question of the card: ``cardText`` (all roles; a teacher: no dates of payment), ``askText`` and ``suggested`` (the money right only)."""
     start = state.start
     assert start is not None
     if teacher:
         return {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "answerBy": None, "suggested": None}
     n = len(asked)
-    body = f"По расписанию группа начинает {_dm(start)}, а {n} {tx.plural(n, 'ученик', 'ученика', 'учеников')} платят раньше. Занималась ли она до {_dm(start)}?"
+    verb = tx.plural(n, "платит", "платят", "платят")
+    body = f"По расписанию группа начинает {_dm(start)}, а {n} {tx.plural(n, 'ученик', 'ученика', 'учеников')} {verb} раньше. Занималась ли она до {_dm(start)}?"
     if not money_right:
         return {"cardText": body[:-1] + " — укажет владелец", "askText": None, "suggested": None}
-    earliest = max(min(first for _, first in asked), accounting_start)
+    earliest = max(min(first for _, _, first in asked), accounting_start)
     suggested = plan_move(state, earliest, accounting_start).target
     return {"cardText": body, "askText": f"Группа занималась до {_dm(start)}?", "suggested": suggested.isoformat()}
 
@@ -313,8 +314,7 @@ class LessonsStartService:
         active = group.status == "active"
         question = None
         if active and not confirmed:
-            worlds = ri.centre_worlds(self.db, org_id, group.id)
-            asked = asking(self.db, org_id, state, worlds)
+            asked = asking(self.db, state, {mid: w.ledger for mid, w in ri.centre_worlds(self.db, org_id, group.id).items()})
             if asked:
                 question = question_texts(state, asked, billing_start.accounting_start_of(self.db, org_id), money_right, teacher)
         return {"date": state.start.isoformat(), "lineText": f"Уроки считаются с {_dmy(state.start)}", "setText": set_text(self.db, lines), "confirmed": confirmed,
@@ -464,7 +464,7 @@ class LessonsStartService:
         """The date is the same as it is: with the answer «no» it is written down once (a repeat writes nothing), the days are not touched; the money rows say what the students pay."""
         notes: List[Dict[str, Any]] = []
         if answer == "no":
-            notes = self._answer_notes(state, asking(self.db, org_id, state, ri.centre_worlds(self.db, org_id, group.id)))
+            notes = self._answer_notes(state, asking(self.db, state, {mid: w.ledger for mid, w in ri.centre_worlds(self.db, org_id, group.id).items()}))
         out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": notes, "issued": None,
                "savedText": f"Записано: до {_dm(state.start)} группа не занималась" if answer == "no" else f"Уроки считаются с {_dm(state.start)}"}
         if answer == "no" and not dry and not is_confirmed(audit_lines(self.db, group.id), state.start):
@@ -474,11 +474,11 @@ class LessonsStartService:
         return out
 
     @staticmethod
-    def _answer_notes(state: GroupStart, asked: Sequence[Tuple[ri.MoneyWorld, date]]) -> List[Dict[str, Any]]:
+    def _answer_notes(state: GroupStart, asked: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """Who the answer «no» leaves with a part of the month: ``У 3 учеников январь — 431 000, 7 уроков из 13`` (the sums are the book's)."""
         by_month: Dict[date, Dict[Tuple[int, int, int], int]] = {}
-        for world, first in asked:
-            for seg in world.ledger.segments:
+        for _mid, ledger, first in asked:
+            for seg in ledger.segments:
                 if seg.kind == "period" and (seg.came or (seg.days[0] if seg.days else None)) == first:
                     key = (seg.amount, int(seg.lessons_in_part or 0), int(seg.lessons_in_period or 0))
                     month = seg.period_start.replace(day=1)
@@ -502,7 +502,7 @@ class LessonsStartService:
 
     def _move(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
         was = ri.centre_worlds(self.db, org_id, group.id)
-        asked_before = asking(self.db, org_id, state, was)
+        asked_before = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
         freeze = SheetFreeze(self.db, org_id, min(plan.old, plan.target)).start()
         holiday_rows = self._write_schedule(group, plan)
         self.db.flush()
@@ -603,7 +603,7 @@ class LessonsStartService:
         return f" ({who})" if who else ""
 
     # ------------------------------------------------------------------------------------------------ the money
-    def _money(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld], plan: Plan, asked_before: Sequence[Tuple[ri.MoneyWorld, date]]) -> List[Dict[str, Any]]:
+    def _money(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld], plan: Plan, asked_before: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """«было → станет» per month (one block per month): the sum the period of the month charges, by student; equal pairs are one row «у 11 учеников».  Who is not touched but pays later is a note."""
         def months(world: Optional[ri.MoneyWorld]) -> Dict[date, int]:
             out: Dict[date, int] = {}
@@ -626,7 +626,7 @@ class LessonsStartService:
         for mid, world in was.items():
             if mid not in now or not self._is_open(mid):
                 continue
-            first = _own_first_day(world)
+            first = _own_first_day(world.ledger)
             if first is None or first < later:
                 continue
             month = first.replace(day=1)
@@ -668,3 +668,30 @@ def _slot_id(group: Group, slot: Dict[str, Any]) -> str:
     from .service import AuthService
 
     return AuthService._lesson_id_for_slot(group, slot)
+
+
+# ================================================================================================ «Оплаты»
+def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerLoader) -> List[Group]:
+    """The groups with an open question «the group has already worked?» among the rows the page of the payments has ALREADY worked out (``entries``: ledgers of the book, no second calculation): the group is active, has a
+    schedule, its start is not confirmed and a student pays earlier.  Archived groups never ask."""
+    by_group: Dict[Any, List[Any]] = {}
+    for e in entries:
+        if e.group.status == "active":
+            by_group.setdefault(e.group.id, []).append(e)
+    if not by_group:
+        return []
+    confirmed: Dict[Any, Set[str]] = {}
+    for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).all():
+        confirmed.setdefault(group_id, set()).add((snapshot or {}).get("date"))
+    found: List[Group] = []
+    for group_id, rows in by_group.items():
+        state = read_state(db, org_id, rows[0].group, loader)
+        if state.start is None or state.start.isoformat() in confirmed.get(group_id, set()):
+            continue
+        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}):
+            found.append(rows[0].group)
+    return sorted(found, key=lambda g: (g.name or "", str(g.id)))
+
+
+def open_text(count: int) -> str:
+    return f"Не указано начало занятий: {count} {tx.plural(count, 'группа', 'группы', 'групп')}. Суммы могут измениться"

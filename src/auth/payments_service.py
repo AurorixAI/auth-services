@@ -92,6 +92,8 @@ from .payments_schemas import (
     AccountingStartImpact,
     CarriedFromOut,
     DebtAgeBasket,
+    LessonsStartOpen,
+    LessonsStartOpenGroup,
     CarriedOutOut,
     DueNearest,
     MembershipPaymentRow,
@@ -1127,6 +1129,9 @@ class PaymentService:
                 continue
             tracked_total += 1
             counts[l.status.status] += 1
+        from . import lessons_start as lstart
+
+        open_groups = lstart.open_groups(self.db, org_id, entries, loader)          # ALGO-95: from the ledgers the book has just worked out - no calculation of its own
         settings = self.get_settings(org_id)
         result = PaymentsSummary(
             as_of=loader.today.isoformat(),
@@ -1147,6 +1152,7 @@ class PaymentService:
             buckets=PaymentsBuckets(**{k: len(v) for k, v in bucket_students.items()}), bucket_rows=PaymentsBuckets(**buckets), price_missing=price_missing, students_paused=len(students_paused),
             pay_due_days=settings.pay_due_days, pay_due_lessons=settings.pay_due_lessons, pay_due_package_max_days=pay_due.PACKAGE_DUE_MAX_DAYS,
             debt_ages=[DebtAgeBasket(bucket=k, students=len(v["students"]), memberships=v["memberships"], debt_total=v["debt_total"]) for k, v in ages.items()],
+            lessonsStartOpen=LessonsStartOpen(count=len(open_groups), text=lstart.open_text(len(open_groups)), groups=[LessonsStartOpenGroup(id=str(g.id), name=g.name) for g in open_groups[:3]]) if open_groups else None,
         )
         return result
 

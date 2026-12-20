@@ -764,6 +764,50 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "LessonsStartOpen": {
+        "description": "ALGO-95: the groups whose start of the lessons nobody has said while a student pays earlier (their sums may change): ``count`` of all of them, ``groups`` the first three by name (never an archived one), ``text`` the words of the server.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/LessonsStartOpenGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "text"
+        ],
+        "title": "LessonsStartOpen",
+        "type": "object"
+      },
+      "LessonsStartOpenGroup": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LessonsStartOpenGroup",
+        "type": "object"
+      },
       "MembershipPaymentRow": {
         "properties": {
           "account": {
@@ -3395,6 +3439,16 @@
           "free": {
             "title": "Free",
             "type": "integer"
+          },
+          "lessonsStartOpen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonsStartOpen"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lessons_per_payment": {
             "title": "Lessons Per Payment",

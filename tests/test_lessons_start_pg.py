@@ -17,13 +17,15 @@ JAN = D(2027, 1, 1)
 SLOTS = {}
 
 
-def late_group(w, fixed_today, name="5А", start_day=D(2027, 1, 15), written=D(2027, 1, 14), weekdays=(1, 3, 5)):
-    """Mon / Wed / Fri written on ``written`` «from ``start_day``»."""
+def late_group(w, fixed_today, name="5А", start_day=D(2027, 1, 15), written=D(2027, 1, 14), weekdays=(1, 3, 5), hours=(15, 16, 17), before=None):
+    """Mon / Wed / Fri written on ``written`` «from ``start_day``»; ``before(g)``: what happens to the group before the schedule is written."""
     g = stand(w, fixed_today, name=name, price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 5))
+    if before is not None:
+        before(g)
     fixed_today(written)
     with clock_at("09:00"):
-        for hour, weekday in zip((15, 16, 17), weekdays):
-            r = owner(w).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": start_day.isoformat(), "format": "offline"})
+        for hour, weekday in zip(hours, weekdays):
+            r = owner(w).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour:02d}:00", "endTime": f"{hour + 1:02d}:00", "validFrom": start_day.isoformat(), "format": "offline"})
             assert r.status_code == 201, r.text
             SLOTS[weekday] = r.json()["id"]
     return g
@@ -495,3 +497,72 @@ def test_a_move_forward_and_the_start_of_the_lesson_it_takes_away_at_one_moment_
     start = schedule_of(world, g)[0]["validFrom"]
     (move, move_err), (mark, mark_err) = results
     assert (move_err is None and start == "2027-01-15" and rows == 0 and mark_err is not None) or (code_of(move_err) == "LESSONS_START_HAS_RECORDS" and start == "2027-01-11" and rows == 1 and mark_err is None), results
+
+
+def summary(w, client=None):
+    with clock_at("11:00"):
+        r = (client or owner(w)).get(f"{API}/org/payments/summary")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_page_of_the_payments_says_how_many_groups_have_not_told_when_they_began_and_the_answer_clears_it(world, fixed_today):
+    """No field at zero; one group with a student who pays earlier: «Не указано начало занятий: 1 группа. Суммы могут измениться» with the group; after the answer «Нет» (or the move) the field is gone.  Three groups: the first
+    three by name, the count of all; an archived group is never named."""
+    fixed_today(D(2027, 1, 14))
+    assert "lessonsStartOpen" not in summary(world)
+    a = late_group(world, fixed_today, name="Б-группа")
+    student_from(world, fixed_today, a, "Ученик А")
+    fixed_today(D(2027, 1, 14))
+    assert summary(world)["lessonsStartOpen"] == {"count": 1, "text": "Не указано начало занятий: 1 группа. Суммы могут измениться", "groups": [{"id": str(a.id), "name": "Б-группа"}]}
+    assert put(world, a, "2027-01-15", "2027-01-15", answer="no").status_code == 200
+    assert "lessonsStartOpen" not in summary(world)
+    groups = [late_group(world, fixed_today, name=n, hours=(8 + 3 * i, 9 + 3 * i, 10 + 3 * i)) for i, n in enumerate(("Г-группа", "В-группа", "А-группа", "Д-группа"))]
+    kids = [student_from(world, fixed_today, g, "Ученик " + g.name) for g in groups]
+    fixed_today(D(2027, 1, 14))
+    s = summary(world)["lessonsStartOpen"]
+    assert s["count"] == 4 and s["text"] == "Не указано начало занятий: 4 группы. Суммы могут измениться" and [x["name"] for x in s["groups"]] == ["А-группа", "В-группа", "Г-группа"]
+    with clock_at("11:00"):
+        assert owner(world).request("DELETE", f"{API}/org/groups/{groups[2].id}/students/{kids[2].id}").status_code in (200, 204)
+        r = owner(world).post(f"{API}/org/groups/{groups[2].id}/archive", json={})
+        assert r.status_code == 200, r.text          # А-группа goes to the archive
+    s = summary(world)["lessonsStartOpen"]
+    assert s["count"] == 3 and [x["name"] for x in s["groups"]] == ["В-группа", "Г-группа", "Д-группа"]
+    assert put(world, groups[1], "2027-01-11", "2027-01-15").status_code == 200          # the move itself is the answer
+    assert summary(world)["lessonsStartOpen"]["count"] == 2
+
+
+def test_the_question_is_by_dates_not_by_sums_a_student_without_a_lesson_before_the_start_does_not_ask(world, fixed_today):
+    """The start is Fri 15.01.  Pays from Thu 14.01 (no lesson of Mon / Wed / Fri between), from 15.01 and from Mon 18.01: no question.  One who pays from Mon 11.01 (a Monday lesson lies between): the question, suggested 11.01.
+    A student who left before the schedule was written does not ask (his stay is over before the first line of it)."""
+    g = late_group(world, fixed_today)
+    for i, day in enumerate(("2027-01-14", "2027-01-15", "2027-01-18")):
+        student_from(world, fixed_today, g, f"Ранний {i}", pay_from=day)
+    fixed_today(D(2027, 1, 14))
+    with clock_at("11:00"):
+        assert owner(world).get(url(g)).json()["question"] is None
+    asker = student_from(world, fixed_today, g, "Спрашивающий", pay_from="2027-01-11")
+    fixed_today(D(2027, 1, 14))
+    with clock_at("11:00"):
+        q = owner(world).get(url(g)).json()["question"]
+    assert q["cardText"] == "По расписанию группа начинает 15.01, а 1 ученик платит раньше. Занималась ли она до 15.01?" and q["suggested"] == "2027-01-11"
+
+
+def test_a_student_who_left_before_the_schedule_was_written_does_not_ask_and_one_who_left_after_it_does(world, fixed_today):
+    from tests.test_ledger_freeze_a_pg import leave
+
+    gone = {}
+
+    def early(g):
+        gone["s"] = student_from(world, fixed_today, g, "Ушёл рано", today=D(2027, 1, 6))
+        leave(world, fixed_today, g, gone["s"], D(2027, 1, 9))
+
+    g = late_group(world, fixed_today, before=early)
+    fixed_today(D(2027, 1, 14))
+    with clock_at("11:00"):
+        assert owner(world).get(url(g)).json()["question"] is None
+    late = student_from(world, fixed_today, g, "Ушёл после", today=D(2027, 1, 14))
+    leave(world, fixed_today, g, late, D(2027, 1, 18), hhmm="18:00")
+    fixed_today(D(2027, 1, 19))
+    with clock_at("19:00"):
+        assert owner(world).get(url(g)).json()["question"]["cardText"].startswith("По расписанию группа начинает 15.01, а 1 ученик платит раньше")

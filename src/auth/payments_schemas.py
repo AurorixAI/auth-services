@@ -473,6 +473,19 @@ class DueNearest(BaseModel):
     text: str
 
 
+class LessonsStartOpenGroup(BaseModel):
+    id: str
+    name: str
+
+
+class LessonsStartOpen(BaseModel):
+    """ALGO-95: the groups whose start of the lessons nobody has said while a student pays earlier (their sums may change): ``count`` of all of them, ``groups`` the first three by name (never an archived one), ``text`` the words of the server."""
+
+    count: int
+    text: str
+    groups: List[LessonsStartOpenGroup] = Field(default_factory=list)
+
+
 class PaymentsSummary(BaseModel):
     """PAY-DUE 10.2: ONE meaning of the unpaid sum.  ``debt_total`` / ``debtors`` are the parts whose term has passed (``debt_amount`` of the rows), ``due_total`` / ``due_students`` the parts still within
     their term; the tabs overlap (a student with both sums is counted in both), so the number of a tab = the number of such students and the sum of its rows = its card = the part of the centre.  ``debt_total +
@@ -503,10 +516,18 @@ class PaymentsSummary(BaseModel):
     bucket_rows: "PaymentsBuckets" = Field(default_factory=lambda: PaymentsBuckets())      # the same five tabs counted by memberships (the rows of the list)
     price_missing: int = 0              # the students outside the tabs (a warning line)
     debt_ages: List["DebtAgeBasket"] = Field(default_factory=list)       # Money-2 T18: always the four baskets, in order (by ``overdue_days``, the sum of ``debt_amount``)
+    lessonsStartOpen: Optional[LessonsStartOpen] = None          # ALGO-95: absent (not ``null``) at zero groups
     students_paused: int = 0  # DISTINCT students with a membership on pause today (== the students of the «На паузе» tab); ``buckets.paused`` counts memberships
     pay_due_days: int = 5           # PAY-DUE: the term of the centre, READ ONLY here (the roles with the right to the money read it; the settings of it are the owner's)
     pay_due_lessons: int = 2
     pay_due_package_max_days: int = 14        # read only: an unpaid lesson stops being «к оплате» this many days after its date whatever the setting is
+
+    @model_serializer(mode="wrap")
+    def _no_empty_lessons_start(self, handler):
+        out = handler(self)
+        if out.get("lessonsStartOpen") is None:
+            out.pop("lessonsStartOpen", None)
+        return out
 
 
 class TabCount(BaseModel):
