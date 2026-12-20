@@ -600,7 +600,7 @@ class LedgerLoader:
         self._lesson_days_cache: Dict[Tuple[Any, ...], Any] = {}
         self._template_memo: Dict[Any, Any] = {}      # READY1-FIX-B 4.4: the patterns of the windows of this loader (``sc.composition_of``); lives and dies with the loader
         self._audited: Set[UUID] = set()
-        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]], Dict[str, Dict[str, List[Tuple[datetime, Any]]]]]] = {}
+        self._audit_rows: Dict[UUID, Tuple[Dict[str, datetime], Dict[str, List[Tuple[datetime, str]]], Dict[str, Dict[str, List[Tuple[datetime, Any]]]], Optional[date]]] = {}
         self._group_facts: Dict[UUID, sc.GroupFacts] = {}      # LEDGER-FREEZE А1: the facts of the composition of a group (``_facts_of``)
         self.series_assume: Dict[Tuple[UUID, str], datetime] = dict(series_assume or {})      # LEDGER-FREEZE В: ``{(group id, slot id): moment}`` - the series is read as «платно» from that moment, whatever the table says (the probe of a new series, the pairs of a series that waits)
         self._series_rows: Dict[UUID, Dict[str, Tuple[str, Optional[datetime]]]] = {}      # LEDGER-FREEZE В: group id -> {slot id: (the decision of the students, the moment of the decision «платно»)} (``series_rows``)
@@ -1057,9 +1057,18 @@ class LedgerLoader:
             wanted = [gid for gid in self._scheduled if gid not in self._audited]
             added: Dict[UUID, Dict[str, datetime]] = {gid: {} for gid in wanted}
             stops: Dict[UUID, Dict[str, List[Tuple[datetime, str]]]] = {gid: {} for gid in wanted}
+            confirmed: Dict[UUID, Tuple[datetime, date]] = {}
             if wanted:
-                for group_id, snapshot, at in self.db.query(GroupAudit.group_id, GroupAudit.snapshot, GroupAudit.created_at).filter(
-                        GroupAudit.org_id == self.org_id, GroupAudit.action == sc.AUDIT_LESSON_ADDED, GroupAudit.group_id.in_(wanted)):
+                for group_id, action, snapshot, at in self.db.query(GroupAudit.group_id, GroupAudit.action, GroupAudit.snapshot, GroupAudit.created_at).filter(      # the SAME query reads the answers «the group did not work before the first lesson» (ALGO-103 R6)
+                        GroupAudit.org_id == self.org_id, GroupAudit.action.in_((sc.AUDIT_LESSON_ADDED, sc.AUDIT_START_CONFIRMED)), GroupAudit.group_id.in_(wanted)):
+                    if action == sc.AUDIT_START_CONFIRMED:
+                        try:
+                            day = date.fromisoformat(str((snapshot or {}).get("date")))
+                        except ValueError:
+                            continue
+                        if at is not None and (group_id not in confirmed or membership_periods.naive_utc(at) >= confirmed[group_id][0]):
+                            confirmed[group_id] = (membership_periods.naive_utc(at), day)
+                        continue
                     lesson_id = (snapshot or {}).get("lessonId")
                     if lesson_id and at is not None:
                         at = membership_periods.naive_utc(at)
@@ -1074,10 +1083,10 @@ class LedgerLoader:
                     else:           # Р1: the revisions of the day / the time of a slot as they were WRITTEN (the row of a date is rewritten in place; the journal keeps every version)
                         lines[group_id].setdefault(lesson_id, {}).setdefault(effective, []).append((written, after))
                 self._audited.update(wanted)
-                self._audit_rows.update({gid: (added[gid], stops[gid], lines[gid]) for gid in wanted})
-            added_of, stops_of, lines_of = self._audit_rows.get(group.id, ({}, {}, {}))
+                self._audit_rows.update({gid: (added[gid], stops[gid], lines[gid], confirmed[gid][1] if gid in confirmed else None) for gid in wanted})
+            added_of, stops_of, lines_of, confirmed_of = self._audit_rows.get(group.id, ({}, {}, {}, None))
             overrides = self._schedule.overrides.get(group.id, []) if self._schedule is not None else []
-            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides, lines_of)
+            self._group_facts[group.id] = sc.facts_of(group, added_of, stops_of, overrides, lines_of, confirmed_of)
         return self._group_facts[group.id]
 
     def series_rows(self, group: Group) -> Dict[str, Tuple[str, Optional[datetime]]]:

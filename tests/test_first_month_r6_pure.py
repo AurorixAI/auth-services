@@ -54,7 +54,7 @@ def test_rule2_the_first_schedule_does_not_wipe_the_periods_that_are_over():
                   [V("wed", 3, D(2026, 12, 2), at(F(10), 10)), V("fri", 5, D(2026, 12, 4), at(F(10), 10)), V("mon", 1, D(2026, 12, 7), at(F(10), 10))]):
         a = bl.run_ledger(old_group_world(slots, [bl.Stay(D(2026, 10, 1), None, joined_at=joined)], F(10)))
         b = bl.run_ledger(old_group_world(slots, [bl.Stay(D(2026, 10, 1), None, joined_at=joined)], F(10), credits=paid))
-        assert (a.debt, a.advance, b.debt, b.advance, a.own_first, b.own_first) == (4_000_000, 0, 800_000, 0, None, None)
+        assert (a.debt, a.advance, b.debt, b.advance, a.own_first, b.own_first) == (4_000_000, 0, 800_000, 0, D(2026, 10, 1), D(2026, 10, 1))      # the question «did the group work before the first lesson?» stands (theory 15.3): own_first of both
 
 
 def test_rule3_a_return_inside_the_paid_personal_period_is_judged_by_the_moved_start():
@@ -132,3 +132,62 @@ def test_property_one_sum_for_any_pay_from_before_the_opening_with_one_leaving_a
         if got != want or personal != [want_personal]:
             bad.append((wds, str(p), str(opening), str(L), str(R), got, want, personal, want_personal))
     assert not bad, (len(bad), bad[:3], sum(1 for b in bad if b[5] != b[6]), sum(1 for b in bad if b[7] != [b[8]]))
+
+
+# ---------------------------------------------------------------------------------------------------------------- theory 15.3: the draft counts all the days, a former stay is not a stay in the group, the answer «Нет»
+
+from tests.test_first_month_visible_pure import composition as visible_composition, stopped, vfacts, vreal  # noqa: E402
+
+
+def with_answer(inp, slots, confirmed):
+    """The same world whose group carries the answer «the group did not work before this first lesson» (the line ``lessons_start_confirmed``)."""
+    facts, real, shared = replace(vfacts(slots), confirmed_start=confirmed), vreal(slots), {}
+    return replace(inp, composition=lambda m, c: visible_composition(facts, real, m, c, shared))
+
+
+def test_theory_15_3_item1_the_first_record_of_the_group_counts_the_removed_days_too():
+    """10.01 Mon / Wed / Fri «from 15.02» are written; the student is added 12.01 with «Оплата с» 01.01; 02.02 all three are removed (from their own date) and Tue / Thu / Sat «from 15.02» are written.  The first record of the schedule is 10.01 (the removed days
+    count): December is over by then, but the student was added 12.01, after it - nobody was in the group while it ran.  The first lesson is Tue 16.02: January 0, February Tue 16, 23 + Thu 18, 25 + Sat 20, 27 = 6 of 12 = 400 000 (before: the draft of 02.02
+    was taken for the first record, 'January was over': 1 600 000); the personal month: 800 000."""
+    old = [V(f"o{w}", w, F(15), at(J(10), 10), stops=stopped((at(F(2), 9), F(15)))) for w in (1, 3, 5)]
+    new = [V(f"n{w}", w, F(15), at(F(2), 11)) for w in (2, 4, 6)]
+    stays = [bl.Stay(J(1), None, joined_at=at(J(12), 10))]
+    assert bl.run_ledger(world(old + new, stays, today=F(28))).debt == 400_000
+    assert bl.run_ledger(world(old + new, stays, today=F(28), anchor=ps.PAYMENT_DATE)).debt == 800_000
+
+
+def test_theory_15_3_item2_a_former_stay_of_the_student_is_not_a_stay_in_the_group_that_was_working():
+    """He studied in October and left; 10.02, after the schedule was written (Mon / Wed / Fri «from 15.02», 05.02), he is brought back with «Оплата с» 20.01.  The old stay is over before 20.01: it says nothing about the group 'working' for the new one -
+    February is 6 of 12 = 400 000, the same as for a newcomer (before: 800 000)."""
+    slots = sched(MWF, F(15), at(F(5), 10))
+    back = [bl.Stay(D(2026, 10, 5), D(2026, 10, 20), joined_at=at(D(2026, 10, 5), 10), left_at=at(D(2026, 10, 20), 20)), bl.Stay(J(20), None, joined_at=at(F(10), 10))]
+    new = [bl.Stay(J(20), None, joined_at=at(F(10), 10))]
+    assert amount(world(slots, back, today=F(28), start=D(2026, 10, 1)), F(1)) == amount(world(slots, new, today=F(28), start=D(2026, 10, 1)), F(1)) == 400_000
+
+
+def recruiting(first_lesson, confirmed=None, answer_first=None):
+    """No schedule yet; A pays from 01.12 (800 000 + 800 000), B the same but paid 800 000, C from 03.01; 05.01 Mon / Wed / Fri are written «from ``first_lesson``»."""
+    slots = sched(MWF, first_lesson, at(J(5), 10))
+    stays = {"A": bl.Stay(D(2026, 12, 1), None, joined_at=at(D(2026, 11, 28), 10)), "B": bl.Stay(D(2026, 12, 1), None, joined_at=at(D(2026, 12, 10), 10)), "C": bl.Stay(J(3), None, joined_at=at(J(3), 10))}
+    out = {}
+    for who, st in stays.items():
+        inp = world(slots, [st], today=J(31), start=D(2026, 10, 1), credits=[credit("p", D(2026, 12, 10), 800_000)] if who == "B" else ())
+        out[who] = bl.run_ledger(with_answer(inp, slots, confirmed) if confirmed is not None else inp)
+    return out
+
+
+def test_theory_15_3_item3_before_the_answer_the_old_sums_stand_and_the_question_is_asked():
+    """Added 28.11 (pays from 01.12), 10.12 (pays from 01.12, paid 800 000), 03.01 (pays from 03.01); 05.01 Mon / Wed / Fri «from 11.01».  No answer: A charged Dec 800 000 + Jan 800 000 = 1 600 000 and owes it all, B owes 800 000, C is
+    9 of 13 = 554 000 (January is running on 05.01: nothing is over for him); ``own_first`` of ALL THREE is their own first day: the question «did the group work before 11.01?» stands."""
+    got = recruiting(J(11))
+    assert [(x.charged, x.debt) for x in got.values()] == [(1_600_000, 1_600_000), (1_600_000, 800_000), (554_000, 554_000)]
+    assert [x.own_first for x in got.values()] == [D(2026, 12, 1), D(2026, 12, 1), J(3)]
+
+
+def test_theory_15_3_item3_the_answer_no_moves_the_start_for_all_and_holds_only_for_that_first_lesson():
+    """The answer «No» for 11.01: the group did not work, the start is shifted for everybody: 9 of 13 = 554 000 charged to each (A and B: December costs nothing).  The start moved to 18.01 afterwards: the answer was about 11.01 and does not hold -
+    the old sums (1 600 000; C: 6 of 13 = 369 000) and the question again."""
+    got = recruiting(J(11), confirmed=J(11))
+    assert [x.charged for x in got.values()] == [554_000, 554_000, 554_000] and [x.own_first for x in got.values()] == [D(2026, 12, 1), D(2026, 12, 1), J(3)]
+    moved = recruiting(J(18), confirmed=J(11))
+    assert [x.charged for x in moved.values()] == [1_600_000, 1_600_000, 369_000] and moved["A"].own_first == D(2026, 12, 1)
