@@ -309,7 +309,7 @@ def test_a_day_written_later_that_would_become_an_original_one_stops_the_move_an
     before = schedule_of(world, g)
     r = put(world, g, "2027-01-18", "2027-01-11")
     d = r.json()["detail"]
-    assert r.status_code == 409 and d["code"] == "LESSONS_START_LATER_DAY" and d["message"].endswith("Последняя допустимая дата — 13.01"), r.text
+    assert r.status_code == 409 and d["code"] == "LESSONS_START_LATER_DAY" and d["message"] == "Дальше 13.01 нельзя: пятницу добавили в расписание позже", r.text
     assert schedule_of(world, g) == before
     r = put(world, g, "2027-01-13", "2027-01-11")
     assert r.status_code == 200, r.text
@@ -599,3 +599,62 @@ def test_r6_a_pause_from_the_first_lesson_does_not_take_the_student_out_of_the_q
         r = owner(world).post(f"{API}/org/memberships/{membership(world, s, g).id}/pauses", json={"first_day": "2027-01-15", "last_day": "2027-01-31"})
     assert r.status_code in (200, 201), r.text
     assert card(world, g)["question"]["cardText"].startswith("По расписанию группа начинает 15.01, а 1 ученик платит раньше")
+
+
+def test_the_students_who_pay_later_are_told_their_sum_does_not_change_in_words(world, fixed_today):
+    """Start 15.01 -> 18.01 (forward, nothing held): the student from 01.01 pays 431 000 -> 369 000 (6 of 13: 18, 20, 22, 25, 27, 29); two students pay from 25.01 (3 of 13 = 185 000 both before and after): the sum does not change
+    and the block says it with the day they pay from."""
+    g = late_group(world, fixed_today)
+    early = student_from(world, fixed_today, g, "Ранний")
+    for i in range(2):
+        student_from(world, fixed_today, g, f"Поздний {i}", pay_from="2027-01-25")
+    fixed_today(D(2027, 1, 14))
+    r = put(world, g, "2027-01-18", "2027-01-15", dry=True)
+    assert r.status_code == 200, r.text
+    assert r.json()["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "Ученик Ранний", "was": 431_000, "will": 369_000}], "notes": ["У 2 учеников сумма не изменится: они платят с 25.01"]}]
+
+
+def test_the_answer_no_names_every_month_the_early_payer_has_even_where_the_book_has_no_period_yet(world, fixed_today):
+    """The student pays from 01.12, the group starts 15.01: «декабрь — 0» and «январь — 431 000, 7 уроков из 13» (own first day 01.12 is not cut by the month).  The group that starts Mon 15.02 and today 20.01 (no period
+    in the book yet): «январь — 0» and «февраль — 400 000, 6 уроков из 12»."""
+    g = late_group(world, fixed_today, accounting="2026-12-01")
+    student_from(world, fixed_today, g, "Ученик", pay_from="2026-12-01")
+    fixed_today(D(2027, 1, 14))
+    r = put(world, g, "2027-01-15", "2027-01-15", dry=True, answer="no")
+    assert r.json()["money"] == [{"title": "Сумма за декабрь:", "rows": [], "notes": ["У 1 ученика декабрь — 0"]},
+                                 {"title": "Сумма за январь:", "rows": [], "notes": ["У 1 ученика январь — 431\u00a0000, 7 уроков из 13"]}]
+    h = late_group(world, fixed_today, name="Февральская", start_day=D(2027, 2, 15), written=D(2027, 1, 18), hours=(8, 9, 10))
+    student_from(world, fixed_today, h, "Зимний", today=D(2027, 1, 20))
+    fixed_today(D(2027, 1, 20))
+    r = put(world, h, "2027-02-15", "2027-02-15", dry=True, answer="no")
+    assert [(b["title"], b["notes"]) for b in r.json()["money"]] == [("Сумма за январь:", ["У 1 ученика январь — 0"]), ("Сумма за февраль:", ["У 1 ученика февраль — 400\u00a0000, 6 уроков из 12"])]
+
+
+def test_a_failure_after_the_commit_leaves_the_start_moved_says_so_and_the_same_save_again_finishes_the_lessons_on_the_day_off(world, fixed_today, monkeypatch):
+    """The Friday 08.01 is a day off; the start goes back 15.01 -> 06.01; the taking off of the lesson on the day off fails (exam-service, a lock): the answer is 200, the start is moved, the sentence says «сохраните ещё раз»;
+    the same save again (the date as it is now) takes the lesson off, once; a third one does nothing."""
+    from src.auth.days_off import DaysOffService
+
+    g = late_group(world, fixed_today)
+    student_from(world, fixed_today, g, "Ученик")
+    day_off(world, fixed_today, D(2027, 1, 8), on=D(2027, 1, 7))
+    fixed_today(D(2027, 1, 14))
+    real = DaysOffService.apply_to_lesson
+    calls = []
+
+    def broken(self, *a, **kw):
+        calls.append(1)
+        raise RuntimeError("exam-service is down")
+
+    monkeypatch.setattr(DaysOffService, "apply_to_lesson", broken)
+    r = put(world, g, "2027-01-06", "2027-01-15")
+    assert r.status_code == 200 and r.json()["savedText"] == "Уроки считаются с 06.01. Часть уроков на выходные дни снять не удалось: сохраните ещё раз, это доведёт дело до конца", r.text
+    assert schedule_of(world, g)[0]["validFrom"] == "2027-01-06" and cancelled_rows(world, g) == []
+    monkeypatch.setattr(DaysOffService, "apply_to_lesson", real)
+    r = put(world, g, "2027-01-06", "2027-01-06")
+    assert r.status_code == 200 and r.json()["savedText"] == "Уроки считаются с 06.01", r.text
+    assert cancelled_rows(world, g) == [("2027-01-08", "holiday")]
+    monkeypatch.setattr(DaysOffService, "apply_to_lesson", broken)
+    n = len(calls)
+    assert put(world, g, "2027-01-06", "2027-01-06").status_code == 200 and len(calls) == n          # nothing left to finish: not asked again
+    assert lines(world, g, "lessons_start_set")[0].snapshot["dayOffsApplied"] is True
