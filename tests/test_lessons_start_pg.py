@@ -102,7 +102,7 @@ def test_the_probe_names_the_money_and_writes_nothing_then_the_write_does_the_sa
     fixed_today(D(2027, 1, 14))
     with clock_at("11:00"):
         card = owner(world).get(url(g)).json()
-    assert card["date"] == "2027-01-11" and card["confirmed"] is True and card["question"] is None and card["setText"].startswith("указал ")
+    assert card["date"] == "2027-01-11" and card["confirmed"] is False and card["question"] is not None and card["setText"].startswith("указал ")          # a move alone confirms nothing: they pay from 01.01 and Mon 04.01 lies between
 
 
 def hold(w, g, day, weekday, people):
@@ -531,7 +531,9 @@ def test_the_page_of_the_payments_says_how_many_groups_have_not_told_when_they_b
         assert r.status_code == 200, r.text          # А-группа goes to the archive
     s = summary(world)["lessonsStartOpen"]
     assert s["count"] == 3 and [x["name"] for x in s["groups"]] == ["В-группа", "Г-группа", "Д-группа"]
-    assert put(world, groups[1], "2027-01-11", "2027-01-15").status_code == 200          # the move itself is the answer
+    assert put(world, groups[1], "2027-01-11", "2027-01-15").status_code == 200          # the move alone is no answer: the student pays from 01.01 and a lesson (04.01) lies before the new start
+    assert summary(world)["lessonsStartOpen"]["count"] == 3
+    assert put(world, groups[1], "2027-01-08", "2027-01-11", answer="yes").status_code == 200          # «Да, с 08.01» is
     assert summary(world)["lessonsStartOpen"]["count"] == 2
 
 

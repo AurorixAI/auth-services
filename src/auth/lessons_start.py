@@ -200,11 +200,14 @@ def last_allowed(state: GroupStart, plan: Plan, accounting_start: date) -> date:
 
 # ================================================================================================ the journal of the group
 def audit_lines(db: Any, group_id: Any) -> List[GroupAudit]:
-    return (db.query(GroupAudit).filter(GroupAudit.group_id == group_id, GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).order_by(GroupAudit.created_at, GroupAudit.id).all())
+    return (db.query(GroupAudit).filter(GroupAudit.group_id == group_id, GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED)))
+            .order_by(GroupAudit.created_at, GroupAudit.action == ACTION_CONFIRMED, GroupAudit.id).all())
 
 
 def is_confirmed(lines: Sequence[GroupAudit], start: Optional[date]) -> bool:
-    return start is not None and any((line.snapshot or {}).get("date") == start.isoformat() for line in lines)
+    """THE rule of the confirmation, the screen's and the books' (``GroupFacts.confirmed_start``): the LAST line ``lessons_start_confirmed`` is the current start.  A move alone confirms nothing."""
+    confirmed = [line for line in lines if line.action == ACTION_CONFIRMED]
+    return start is not None and bool(confirmed) and (confirmed[-1].snapshot or {}).get("date") == start.isoformat()
 
 
 def set_text(db: Any, lines: Sequence[GroupAudit]) -> Optional[str]:
@@ -356,7 +359,7 @@ class LessonsStartService:
         if plan.forward:
             self._refuse_records(org_id, group, plan, exams)
         self._refuse_overlap(org_id, state, group, plan, accounting_start)
-        return self._execute(org_id, group, state, plan, actor_id, actor_role, dry)
+        return self._execute(org_id, group, state, plan, answer, actor_id, actor_role, dry)
 
     # ------------------------------------------------------------------------------------------------ refusals
     def _refuse_later_day(self, state: GroupStart, plan: Plan, accounting_start: date) -> None:
@@ -573,18 +576,21 @@ class LessonsStartService:
         return blocks
 
     # ------------------------------------------------------------------------------------------------ the move
-    def _execute(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
+    def _execute(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
         """The probe and the write are ONE code: the move is made (in a probe, inside a transaction that is rolled back), the accounts are read before and after, the saved sheets are measured by the write itself."""
         if dry:
             with me.writes_rolled_back(self.db):
-                return self._move(org_id, group, state, plan, actor_id, actor_role, dry=True)
-        return self._move(org_id, group, state, plan, actor_id, actor_role, dry=False)
+                return self._move(org_id, group, state, plan, answer, actor_id, actor_role, dry=True)
+        return self._move(org_id, group, state, plan, answer, actor_id, actor_role, dry=False)
 
-    def _move(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
+    def _move(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
         was = ri.centre_worlds(self.db, org_id, group.id)
         asked_before = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
         freeze = SheetFreeze(self.db, org_id, min(plan.old, plan.target)).start()
         holiday_rows, decided = self._write_schedule(org_id, group, plan, actor_id)
+        if answer == "yes":          # «Да, с Y»: the group worked from Y and not earlier - the confirmation of Y is written WITH the move, so the sums named below already read it
+            self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
+                                   assigned_teacher_id=group.teacher_id, snapshot={"date": plan.target.isoformat(), "text": f"Группа занималась с {_dm(plan.target)}"}))
         self.db.flush()
         freeze.measure()
         closed = freeze.closed()
@@ -755,13 +761,13 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
     if not by_group:
         return []
     left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.id.in_([e.membership.id for rows in by_group.values() for e in rows])).all()}          # ONE query for all the groups
-    confirmed: Dict[Any, Set[str]] = {}
-    for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).all():
-        confirmed.setdefault(group_id, set()).add((snapshot or {}).get("date"))
+    confirmed: Dict[Any, str] = {}          # the date of the LAST confirmation of each group (``is_confirmed``)
+    for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action == ACTION_CONFIRMED).order_by(GroupAudit.created_at, GroupAudit.id).all():
+        confirmed[group_id] = (snapshot or {}).get("date")
     found: List[Group] = []
     for group_id, rows in by_group.items():
         state = read_state(db, org_id, rows[0].group, loader)
-        if state.start is None or state.start.isoformat() in confirmed.get(group_id, set()):
+        if state.start is None or state.start.isoformat() == confirmed.get(group_id):
             continue
         if asking(db, state, {str(e.membership.id): e.ledger for e in rows}, left):
             found.append(rows[0].group)
