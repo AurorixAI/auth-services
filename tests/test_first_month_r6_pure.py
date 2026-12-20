@@ -1,0 +1,72 @@
+"""ALGO-94 / ALGO-103, round six (spec ALGO103_R6_SPEC.md): the worlds of the rules 1, 3, 6, 8, 9, run through the real ``facts_of`` -> ``composition_of`` -> ``run_ledger`` (no database, nothing patched).
+January / February 2027 (1.01 is a Friday, 1.02 a Monday), price 800 000, Mon / Wed / Fri; the sums are counted by hand in the docstrings."""
+from dataclasses import replace
+from datetime import date as D, timedelta
+
+import pytest
+
+from src.auth import billing_ledger as bl
+from src.auth import payment_status as ps
+from tests.pay2_ledger_helpers import credit, flat, make, pause
+from tests.test_first_month_visible_pure import V, at, run, J
+
+pytestmark = pytest.mark.time_limit(120)
+
+
+def F(day: int) -> D:
+    return D(2027, 2, day)
+
+
+def test_rule1_a_participation_closed_by_a_leaving_does_not_move_with_the_days_written_after_it():
+    """Written 11.01 09:00: Wed 13, Fri 15, Mon 18.  The student pays from 01.01, came 11.01 10:00, LEFT 12.01 10:00 (before the first lesson).  At 11:00 the days were removed (never held: stopped from their own date) and Tue 19 / Thu 14 written.
+    The group of the contract of the leaving has no lesson up to 12.01: charged 0 (before: the moment of the contract was raised to the NEW first lesson, 14.01, past the leaving - 310 000)."""
+    slots = [V("wed", 3, J(13), at(J(11), 9), stops=[(at(J(12), 11), J(13))]), V("fri", 5, J(15), at(J(11), 9), stops=[(at(J(12), 11), J(15))]), V("mon", 1, J(18), at(J(11), 9), stops=[(at(J(12), 11), J(18))]),
+             V("tue", 2, J(19), at(J(12), 11)), V("thu", 4, J(14), at(J(12), 11))]
+    stay = bl.Stay(J(1), J(12), joined_at=at(J(11), 10), left_at=at(J(12), 10))
+    ledger = run(slots, stay, today=J(31), full=True)
+    assert (ledger.charged, ledger.debt) == (0, 0)
+
+
+from tests.test_first_month_opening_pure import MWF, amount, periods, sched, stay, world  # noqa: E402
+
+
+def test_rule6_an_open_stay_is_an_agreement_to_infinity_not_for_one_day():
+    """No schedule from 01.02.  The student of 01.02 was taken out by mistake 10.02 12:00 and brought back 13:00 (one run, open).  12.02 Mon / Wed / Fri «from 15.02» was written: 15, 17, 19, 22, 24, 26 = 6 of 12 = 400 000, as for the classmate who was never
+    taken out (before: 800 000 - the agreement was read for the first day only, the stay closed at 12:00 of the 10th)."""
+    slots = sched(MWF, F(15), at(F(12), 10))
+    out_and_back = [bl.Stay(F(1), F(10), joined_at=at(J(25), 9), left_at=at(F(10), 12)), bl.Stay(F(10), None, joined_at=at(F(10), 13))]
+    mate = [bl.Stay(F(1), None, joined_at=at(J(25), 9))]
+    assert amount(world(slots, mate, today=F(28)), F(1)) == 400_000
+    assert amount(world(slots, out_and_back, today=F(28)), F(1)) == 400_000
+
+
+def old_group_world(slots, stays, today, credits=(), start=D(2026, 10, 1), **kw):
+    return world(slots, stays, today=today, credits=credits, start=start, **kw)
+
+
+def test_rule2_the_first_schedule_does_not_wipe_the_periods_that_are_over():
+    """No schedule since 01.10 (accounting from 01.10, 800 000 a month from the 1st); 10.02 Wed 10 / Fri 12 / Mon 15 written.  The student A (since 01.10, nothing paid) owes Oct + Nov + Dec + Jan + Feb = 5 x 800 000 = 4 000 000; B paid 4 x 800 000 =
+    3 200 000 and owes February: 800 000.  The group has been working for them since October (four periods are over): nothing is moved to the 10th.  A world with the schedule «from 01.12» written the same day: the same two sums.
+    Before: A owed 0 (Oct - Jan wiped), B had an advance of 2 666 666 (the month was counted by lessons from the 10th)."""
+    joined = at(D(2026, 10, 1), 9)
+    paid = [credit(f"p{k}", day, 800_000) for k, day in enumerate((D(2026, 10, 5), D(2026, 11, 5), D(2026, 12, 5), D(2027, 1, 5)))]
+    for slots in ([V("wed", 3, F(10), at(F(10), 10)), V("fri", 5, F(12), at(F(10), 10)), V("mon", 1, F(15), at(F(10), 10))],
+                  [V("wed", 3, D(2026, 12, 2), at(F(10), 10)), V("fri", 5, D(2026, 12, 4), at(F(10), 10)), V("mon", 1, D(2026, 12, 7), at(F(10), 10))]):
+        a = bl.run_ledger(old_group_world(slots, [bl.Stay(D(2026, 10, 1), None, joined_at=joined)], F(10)))
+        b = bl.run_ledger(old_group_world(slots, [bl.Stay(D(2026, 10, 1), None, joined_at=joined)], F(10), credits=paid))
+        assert (a.debt, a.advance, b.debt, b.advance, a.own_first, b.own_first) == (4_000_000, 0, 800_000, 0, None, None)
+
+
+def test_rule3_a_return_inside_the_paid_personal_period_is_judged_by_the_moved_start():
+    """Personal month, group of 15.02 (Mon / Wed / Fri), paid 800 000 for 15.02 - 14.03 (it is the same for «Оплата с» 15.02 and 01.02).  He left 26.02 evening and came back 03.03 - INSIDE the paid period: the days between are a pause, nothing new is
+    charged: debt 0 (before, for the student of 01.02: the period was judged by his own first day 01.02 and 03.03 fell in a «new» one: 400 000 owed).  The reverse: left 10.03, back 20.03 (after the end of the chain, 14.03): 11 of 12 lessons
+    (Feb 15, 17, 19, 22, 24, 26 + Mar 1, 3, 5, 8, 10 = 11 of the 12 up to the 12th) = 733 000, then a new period from 20.03 = 800 000."""
+    for paid_from in (F(15), F(1)):
+        inp = world(
+                    sched(MWF, F(15), at(D(2027, 1, 18), 10)), [bl.Stay(paid_from, F(26), joined_at=at(D(2027, 1, 20), 10), left_at=at(F(26), 20)), bl.Stay(D(2027, 3, 3), None, joined_at=at(D(2027, 3, 3), 10))],
+                    today=D(2027, 3, 5), anchor=ps.PAYMENT_DATE, credits=[credit("p1", F(15), 800_000)])
+        ledger = bl.run_ledger(inp)
+        assert (ledger.debt, ledger.charged) == (0, 800_000), paid_from
+    reverse = world(sched(MWF, F(15), at(D(2027, 1, 18), 10)), [bl.Stay(F(1), D(2027, 3, 10), joined_at=at(D(2027, 1, 20), 10), left_at=at(D(2027, 3, 10), 20)), bl.Stay(D(2027, 3, 20), None, joined_at=at(D(2027, 3, 20), 10))],
+                    today=D(2027, 3, 22), anchor=ps.PAYMENT_DATE, credits=[credit("p1", F(15), 800_000)])
+    assert [s.amount for s in bl.run_ledger(reverse).segments if s.kind == "period" and s.amount] == [733_000, 800_000]

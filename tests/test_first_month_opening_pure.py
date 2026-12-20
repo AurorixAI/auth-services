@@ -243,6 +243,18 @@ CELLS = [(J(1), J(31)), (F(1), F(28)), (D(2027, 3, 1), D(2027, 3, 31)), (D(2027,
 ORACLE_WORLDS = 1500
 
 
+def at_day(moment):
+    """The business day (Tashkent) of a naive UTC moment."""
+    from src.auth import business_clock
+    return business_clock.utc_to_business_date(moment)
+
+
+def bc_start(day):
+    """00:00 of a business day as the naive UTC moment."""
+    from src.auth import schedule_composition
+    return schedule_composition.day_start(day)
+
+
 def test_property_the_sum_is_the_price_by_the_lessons_from_the_opening_for_any_start_and_any_order_of_entering():
     """1500 worlds: the weekdays (1-3), the first day of the group (any of 75 days), «ahead» (every day from the first day) or each day from its own first lesson, an extra day written and removed before the start, the student's day
     (month starts and any day), entered before or after the schedule.  The sum of every month = price x (lessons from max(his day, F)) / (lessons of the month) - from the dates, the ledger is not asked."""
@@ -260,11 +272,19 @@ def test_property_the_sum_is_the_price_by_the_lessons_from_the_opening_for_any_s
         joined = rec + rnd.choice((-1, 1)) * timedelta(days=rnd.randrange(0, 8), minutes=33)
         ledger = bl.run_ledger(world(slots, stay(paid_from, joined=joined), today=D(2027, 4, 30)))
         opening = min(first_on(w, start) for w in wds)
+        written = at_day(rec)
+        # R6 rule 2 (from the dates, not from the ledger): a cell of the student over BEFORE the day the schedule was first written, and he was in the group by its end - the group has been working, nothing is moved to the opening: a cell he is in whole costs
+        # the whole price (a cell he comes into in the middle is not asked)
+        worked = any(b < written and b >= paid_from and joined < bc_start(b + timedelta(days=1)) for a, b in CELLS)
         for a, b in CELLS:
             if b < paid_from:
                 continue
             whole = mdays(a, b, wds)
             want = ps.prorated(800_000, sum(1 for d in whole if d >= max(paid_from, opening)), len(whole))
+            if worked:
+                if a < paid_from:
+                    continue
+                want = 800_000
             got = sum(s.amount for s in ledger.segments if s.kind == "period" and s.period_start == a)
             if got != want:
                 bad.append((wds, start, opening, paid_from, a, got, want))

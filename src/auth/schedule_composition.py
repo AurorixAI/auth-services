@@ -189,8 +189,8 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
     """The composition of a period of the agreement moment ``moment`` (``closed_at``: when the last stay of the student in the period closed, ``None`` = he is still in it; ``by_transfer``: it was closed by a TRANSFER - no cash was paid out, the rest is recounted in the new group: the agreement then sees the schedule as it stands now, as an open one).  ``moment`` is raised to 00:00 of the first lesson of the group (theory 14.2: before it the schedule is a draft).  ``lessons(a, b, regular, pattern)`` = the lessons of the
     group that count for a share (resolved occurrences: the numerator before the composition filters it; ``pattern``: the one-off lessons that stand in the old denominator), ``start_of(item)`` = the start of one of them, ``occurrence_start(day, payload)`` = the start of a lesson by a payload.
     ``shared`` + ``group_key``: the memory of ONE loader (never of a module, never between requests) - the pattern of a window is worked out once for the same group, window, kept slots and their stops / known revisions (the answer is a tuple)."""
-    moment = max(moment, _group_start(facts, shared, group_key))
     horizon = datetime.max if closed_at is None or by_transfer else closed_at       # ALGO-94: the agreement sees what was written not later than this
+    moment = max(moment, min(_group_start(facts, shared, group_key), horizon))      # ALGO-103 R6: a draft ends at the first lesson, but a closed agreement is never moved past its own closing by what was written after it
     state: Dict[str, Tuple[Optional[str], List[Any]]] = {}      # lesson id of a kept slot -> (its stop, the revisions known) as they were at ``moment`` (worked out once for the composition)
 
     def known_of(lesson_id: str) -> Tuple[Optional[str], List[Any]]:
@@ -274,7 +274,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
 
     # ALGO-103 (15.1): the first lesson of the group by the days of THIS composition (the seen days that are kept, their corrections and stop known at the moment, outside the archive); ``None`` = none
     first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
-    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first)
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in seen if s.lesson_id in kept), default=None))
 
 
 def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,

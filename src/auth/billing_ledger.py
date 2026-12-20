@@ -240,6 +240,8 @@ class Composition:
     shut: bool = False
     # ALGO-103 (theory 15.1): the day of the first lesson of the group by the days of THIS composition (the archive and the corrections laid over them); ``None`` = the composition has no lesson
     first_lesson: Optional[date] = None
+    # ALGO-103 R6: the day the FIRST of the days of this composition was written down (the business day of the journal line; a day with no line: its ``validFrom``); ``None`` = none
+    first_written: Optional[date] = None
 
     def counted(self, a: date, b: date, regular: bool, keep: Callable[[date, Optional[datetime]], bool] = lambda day, at: True) -> Sequence[Tuple[date, Optional[datetime]]]:
         """THE numerator of every share by lessons (Р1): the lessons of the student in ``a .. b`` that ``keep`` lets through (his days, the moments of coming and leaving).  A participation that is still open or was closed after the
@@ -1403,12 +1405,12 @@ def _window_bounds(starts: List[date]) -> List[Tuple[date, Optional[date]]]:
 
 
 def _bridge_returns(runs: List[Tuple[date, Optional[date]]], pauses: List[Tuple[date, date]], floor: date,
-                    regimes: Sequence[Regime]) -> Tuple[List[Tuple[date, Optional[date]]], List[Tuple[date, date]], List[Tuple[date, date]]]:
+                    regimes: Sequence[Regime], opened: Callable[[date, Optional[date]], date]) -> Tuple[List[Tuple[date, Optional[date]]], List[Tuple[date, date]], List[Tuple[date, date]]]:
     """Money-1 B5 (B2 of the analysis): a student who is taken out of the group and comes back INSIDE the period he has already been charged for goes on with
     that period - the days between are a pause (the chain is extended by them), as a pause of the owner would do - instead of starting a second full period
     (left 14.10, back 16.10: 300 000, not 97 000 + 300 000).  A return after the period has ended starts a new one, as before (K1).  Only the «свой месяц»
     chain (calendar, payment date) has periods that can be charged twice; the cells of a fixed billing day count the days of each stay, a package counts lessons.
-    Returns the runs with the bridged ones merged, the pauses with the gaps added (the caller keeps the REAL pauses apart) and the gaps themselves (the statement says «период продлён»)."""
+    ``opened(first, last)``: the first charged day of a run (ALGO-103: the period is judged from the day the group opened, not from his own first day).  Returns the runs with the bridged ones merged, the pauses with the gaps added (the caller keeps the REAL pauses apart) and the gaps themselves (the statement says «период продлён»)."""
     if len(runs) < 2:
         return runs, pauses, []
     out: List[List] = [list(runs[0])]
@@ -1416,7 +1418,7 @@ def _bridge_returns(runs: List[Tuple[date, Optional[date]]], pauses: List[Tuple[
     gaps: List[Tuple[date, date]] = []
     for first, last in runs[1:]:
         before_first, before_last = out[-1]
-        if before_last is not None and _is_payment_date(regimes, first) and _inside_charged_period(before_first, before_last, first, floor, current):
+        if before_last is not None and _is_payment_date(regimes, first) and _inside_charged_period(opened(before_first, before_last), before_last, first, floor, current):
             gap = (before_last + timedelta(days=1), first - timedelta(days=1))
             current = _merge_pauses([Pause(a, b) for a, b in current] + [Pause(*gap)])
             gaps.append(gap)
@@ -1457,11 +1459,30 @@ def opened_from(inp: LedgerInput, first: date, last: Optional[date]) -> date:
     the term counts from ``F``.  ``first`` itself: a package (it counts lessons), no composition (the days only), an empty composition (no lesson at all: by days), ``F`` not later than ``first``."""
     if inp.composition is None or (last is not None and first > last) or regime_at(inp.regimes, first).mode != CALENDAR:
         return first
-    comp = inp.composition(*agreement(inp.stays, first, last or first))
+    comp = inp.composition(*agreement(inp.stays, first, last or date.max))      # an open stay: the agreement to infinity
     opened = comp.first_lesson
-    if opened is None or opened <= first or not any(True for _ in comp.pattern(first, opened - timedelta(days=1), True)):
+    if opened is None or opened <= first or not any(True for _ in comp.pattern(first, opened - timedelta(days=1), True)) or _group_was_working(inp, first, comp.first_written):
         return first
     return opened
+
+
+def _group_was_working(inp: LedgerInput, first: date, written: Optional[date]) -> bool:
+    """ALGO-103 R6, rule 2: the first schedule of a group does not wipe the periods that are over.  When at least one period of the stay (the common month, the cell of the billing day, the personal chain from ``first``) ended BEFORE the day the
+    schedule was first written, and the student was in the group by the end of it (``joined_at`` before the start of the next period), the group HAS been working for him - nothing is moved to its first lesson and all is counted as before ALGO-103.
+    A period that was still running on that day is counted by the lessons from the opening (the decision of the owner: the month of the opening is counted by lessons)."""
+    if written is None or written <= first:
+        return False
+    regime = regime_at(inp.regimes, first)
+    if regime.anchor == ps.FIXED_DAY:
+        running = ps.billing_period_start(written, regime.billing_day)
+    else:
+        k = 0
+        while _month_start(first, first.day, k + 1) <= written:
+            k += 1
+        running = _month_start(first, first.day, k)      # the personal chain: the period that holds the day it was written
+    if running <= first:
+        return False
+    return any(s.first < running and (s.joined_at is None or s.joined_at < ps.day_start(running)) for s in inp.stays)
 
 
 def _pieces_of(inp: LedgerInput):
@@ -1476,7 +1497,7 @@ def _pieces_of(inp: LedgerInput):
                 (opening.paid_until + timedelta(days=1)) if opening is not None and opening.paid_until else date.min)
     runs = [run for run in merge_stays(inp.stays) if not lessonless_day(inp.lesson_days, run)]
     pause_days = _merge_pauses(inp.pauses)
-    runs, pause_days, gaps = _bridge_returns(runs, pause_days, floor, inp.regimes)
+    runs, pause_days, gaps = _bridge_returns(runs, pause_days, floor, inp.regimes, lambda first, last: opened_from(inp, max(first, floor), last))
     spans: List[Tuple[date, Optional[date]]] = []
     own: Dict[date, Optional[date]] = {}
     for first, last in runs:
