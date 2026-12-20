@@ -378,6 +378,16 @@ class UnpaidFields(BaseModel):
     upcoming: Optional[UpcomingOut] = None   # PAY-TAILS Б1.4: the forecast of a charge that has not begun (state ``starts``); never a part of a sum
 
 
+class PayFromOut(PayModel):
+    """ALGO-101: the day the student pays from in this group (the row of a participation, money roles only): ``canEdit`` - the stay is open and its day is not set by a transfer; ``sourceText`` -
+    «перевод из «Математика 6Б»» (who set the day when it is not a person's choice); ``setText`` - «исправил Валиев Р., 20.01» (the last correction).  The words are the server's."""
+
+    date: date_type
+    canEdit: bool
+    sourceText: Optional[str] = None
+    setText: Optional[str] = None
+
+
 class MembershipPaymentRow(UnpaidFields):
     # PAY-TAILS Б5.5: the words of the TAB «Аванс» only (``state_text`` / ``state_sub`` are the same on every tab): «Аванс 37 000 сум» and «ушёл 28.10» / «оплачено до 31.12»; null on the other tabs
     tab_text: Optional[str] = None
@@ -435,6 +445,7 @@ class MembershipPaymentRow(UnpaidFields):
     # ``status`` / ``days_overdue`` of a row that owes something are not the name of the sum: ``status`` is ``active`` there and ``days_overdue`` null (they stay for «Заканчивается оплата» at a zero balance).
     # The tabs are not exclusive: a row with both a debt and a sum within its term is on ``debtors`` and on ``to_pay``; ``expiring`` / ``active`` / ``paused`` are for a row that owes nothing.
     debt_age_bucket: Optional[Literal["to_30", "31_60", "61_90", "over_90"]] = None      # Money-2 T18: the basket of ``overdue_days`` (null without a debt)
+    payFrom: Optional[PayFromOut] = None      # ALGO-101: the day he pays from in this group (money roles only: the row is theirs); null - a participation with no stay on record
 
 
 class DebtAgeBasket(BaseModel):

@@ -17,20 +17,23 @@ from uuid import UUID
 from sqlalchemy.orm.attributes import flag_modified
 
 from src.models.auth import (Group, GroupAttendance, GroupAudit, GroupScheduleOneOffLesson, GroupScheduleOverride, LessonSeriesDecision, LessonSubstitutionRequest, LessonTeacherAssignment, OrgMoneyAudit,
-                             OrgDayOff, Student, StudentGroup, User)
+                             OrgDayOff, StudentGroup, User)
 
 from . import billing_ledger as bl
 from . import billing_start
 from . import business_clock as bc
 from . import ledger_service as ls
+from . import membership_periods as mp
 from . import money_effects as me
 from . import payments_texts as tx
 from . import recalc_issued as ri
 from . import schedule_composition as sc
 from . import schedule_rules
 from .money_journal_actions import LESSONS_START_CHANGED
-from .ops_rules import OpsError, conflict, hhmm_to_minutes, minutes_overlap, not_found, short_name, unprocessable, unavailable
+from . import start_day_common as sdc
+from .ops_rules import OpsError, hhmm_to_minutes, minutes_overlap, not_found, short_name, unprocessable, unavailable
 from .sheet_freeze import SheetFreeze
+from .start_day_common import dm as _dm, dmy as _dmy, refuse, wd as _wd          # the words of both windows («Начало занятий», «Оплата с»)
 
 ACTION_SET = "lessons_start_set"
 ACTION_CONFIRMED = "lessons_start_confirmed"
@@ -41,25 +44,9 @@ NOT_EARLIER_TEXT = "Уроки уже считаются с {date}. Укажит
 NO_SCHEDULE_TEXT = "У группы нет расписания: сначала добавьте дни занятий"
 ARCHIVED_TEXT = "Группа в архиве: начало занятий не меняется"
 TOO_FAR_TEXT = "Начало занятий можно указать не позже чем через 365 дней"
+OWNER_ONLY_TEXT = "Начало занятий с датой старше {days} дней указывает владелец"
 EXAM_DOWN_TEXT = "Сервис экзаменов временно недоступен: начало занятий не изменено"
-SHEET_LINK_TEXT = "Открыть ведомость"
-
-
-def _dm(day: date) -> str:
-    return tx.ddmm(day)
-
-
-def _dmy(day: date) -> str:
-    return f"{day.day:02d}.{day.month:02d}.{day.year}"
-
-
-def _wd(day: date) -> str:
-    return f"{tx.WEEKDAYS[day.weekday()]} {_dm(day)}"
-
-
-def refuse(code: str, message: str, link: Optional[Dict[str, str]] = None) -> OpsError:
-    """409 ``{code, message, link}``: the screen shows any 409 with a ``code`` and a ``message`` as a refusal (contract 3v.4)."""
-    return conflict(code, message, link=link)
+SHEET_LINK_TEXT = sdc.SHEET_LINK_TEXT
 
 
 # ================================================================================================ the facts of one group
@@ -215,11 +202,14 @@ def last_allowed(state: GroupStart, plan: Plan, accounting_start: date) -> date:
 
 # ================================================================================================ the journal of the group
 def audit_lines(db: Any, group_id: Any) -> List[GroupAudit]:
-    return (db.query(GroupAudit).filter(GroupAudit.group_id == group_id, GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).order_by(GroupAudit.created_at, GroupAudit.id).all())
+    return (db.query(GroupAudit).filter(GroupAudit.group_id == group_id, GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED)))
+            .order_by(GroupAudit.created_at, GroupAudit.action == ACTION_CONFIRMED, GroupAudit.id).all())
 
 
 def is_confirmed(lines: Sequence[GroupAudit], start: Optional[date]) -> bool:
-    return start is not None and any((line.snapshot or {}).get("date") == start.isoformat() for line in lines)
+    """THE rule of the confirmation, the screen's and the books' (``GroupFacts.confirmed_start``): the LAST line ``lessons_start_confirmed`` is the current start.  A move alone confirms nothing."""
+    confirmed = [line for line in lines if line.action == ACTION_CONFIRMED]
+    return start is not None and bool(confirmed) and (confirmed[-1].snapshot or {}).get("date") == start.isoformat()
 
 
 def set_text(db: Any, lines: Sequence[GroupAudit]) -> Optional[str]:
@@ -251,16 +241,18 @@ def _first_charged_day(ledger: Any) -> Optional[date]:
     return min(firsts, default=None)
 
 
-def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any]) -> List[Tuple[str, Any, date]]:
+def asking(db: Any, state: GroupStart, ledgers: Dict[str, Any], left: Optional[Dict[str, Any]] = None) -> List[Tuple[str, Any, date]]:
     """The students of the question «the group has already worked?»: the book has MOVED his first day to the opening of the group (``own_first``); who left before the schedule was written is out;
-    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation)."""
+    ``[(membership id, its ledger, own first day)]`` (``ledgers``: ``{membership id: Ledger}`` - the one of a world or of a row of the book the page has already read: no second calculation;
+    ``left``: ``{membership id: left_at}`` when the caller has read them for many groups in ONE query, else they are read here for this group)."""
     if state.start is None or not ledgers:
         return []
-    members = {str(i): left for i, left in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
+    if left is None:
+        left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.group_id == state.group.id).all()}
     out: List[Tuple[str, Any, date]] = []
     for mid, ledger in ledgers.items():
-        left = members.get(mid)
-        if left is not None and state.first_record is not None and left < state.first_record:
+        gone = left.get(mid)
+        if gone is not None and state.first_record is not None and gone < state.first_record:
             continue
         first = _own_first_day(ledger)
         if first is not None and first < state.start:
@@ -369,7 +361,7 @@ class LessonsStartService:
         if plan.forward:
             self._refuse_records(org_id, group, plan, exams)
         self._refuse_overlap(org_id, state, group, plan, accounting_start)
-        return self._execute(org_id, group, state, plan, actor_id, actor_role, dry)
+        return self._execute(org_id, group, state, plan, answer, actor_id, actor_role, dry)
 
     # ------------------------------------------------------------------------------------------------ refusals
     def _refuse_later_day(self, state: GroupStart, plan: Plan, accounting_start: date) -> None:
@@ -511,15 +503,46 @@ class LessonsStartService:
 
     # ------------------------------------------------------------------------------------------------ the answer «no»
     def _confirm(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
-        """The date is the same as it is: with the answer «no» it is written down once (a repeat writes nothing), the days are not touched; the money rows say what the students pay."""
-        notes: List[Dict[str, Any]] = []
-        if answer == "no":
-            notes = self._answer_notes(org_id, state, asking(self.db, state, {mid: w.ledger for mid, w in ri.centre_worlds(self.db, org_id, group.id).items()}))
-        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": notes, "issued": None,
-               "savedText": f"Записано: до {_dm(state.start)} группа не занималась" if answer == "no" else f"Уроки считаются с {_dm(state.start)}"}
-        if answer == "no" and not dry and not is_confirmed(audit_lines(self.db, group.id), state.start):
+        """The date is the same as it is.  Without an answer nothing happens.  The answer «no» (the group did not work before this day) is a MONEY action: the books read it (``GroupFacts.confirmed_start``), so it goes the road
+        of the move - the probe and the write are one code (``_answer``), the worlds before and after, the debt over money handed out, the saved sheets."""
+        if answer != "no":
+            return {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": [], "issued": None, "savedText": f"Уроки считаются с {_dm(state.start)}"}
+        if dry:
+            with me.writes_rolled_back(self.db):
+                return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=True)
+        return self._answer(org_id, group, state, plan, actor_id, actor_role, dry=False)
+
+    def _answer(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
+        """The answer «no» written once (a repeat writes nothing).  What the students pay changes only for those whose first day the opening of the group had NOT moved before (the rule «the group was working» no longer holds):
+        their sums are «было → станет» and the line of the journal of money; when nothing changes the notes say what each pays, month by month, and there is no line."""
+        was = ri.centre_worlds(self.db, org_id, group.id)
+        asked = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
+        already = is_confirmed(audit_lines(self.db, group.id), state.start)
+        text = f"До {_dm(state.start)} группа не занималась"
+        if not already:
+            freeze = SheetFreeze(self.db, org_id, min((first for _, _, first in asked), default=state.start)).start()
             self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
-                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": f"До {_dm(state.start)} группа не занималась"}))
+                                   assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": text}))
+            self.db.flush()
+            freeze.measure()
+            closed = freeze.closed()
+            if closed is not None:
+                raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
+                             {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
+        reach = max(bc.business_today(), state.start)
+        was_at, now_at = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in ri.centre_worlds(self.db, org_id, group.id).items()}
+        self._refuse_old(actor_role, [], was_at, now_at)          # «Нет» that moves no sum is a word about the group: any age, the administrator writes it
+        self._refuse_forgiven(was_at, now_at)
+        money = self._money(was_at, now_at, plan, asked)
+        changed = any(block["rows"] for block in money)
+        if not changed:
+            money = self._answer_notes(org_id, state, asked)
+        out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": None, "money": money, "issued": None, "savedText": f"Записано: до {_dm(state.start)} группа не занималась"}
+        if not already and changed:
+            self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=LESSONS_START_CHANGED, occurred_at=bc.utc_now(),
+                                      details={"text": f"Начало занятий {_dm(state.start)}: до этого дня группа не занималась", "groupId": str(group.id), "from": state.start.isoformat(), "to": state.start.isoformat(), "answer": "no",
+                                               "actorRole": actor_role, "total": 0}))
+        if not already:
             self.db.commit()
         return out
 
@@ -554,31 +577,36 @@ class LessonsStartService:
             notes = []
             for (amount, part, whole), n in sorted(by_month[month].items(), key=lambda kv: (-kv[1], kv[0])):
                 who = f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} {tx.MONTHS_NOMINATIVE[month.month - 1]}"
-                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount else f"{who} — 0")
+                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount and whole else f"{who} — {tx.num(amount)}" if amount else f"{who} — 0")          # a period by days («личный месяц») has no lessons to count
             blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": [], "notes": notes})
         return blocks
 
     # ------------------------------------------------------------------------------------------------ the move
-    def _execute(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
+    def _execute(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
         """The probe and the write are ONE code: the move is made (in a probe, inside a transaction that is rolled back), the accounts are read before and after, the saved sheets are measured by the write itself."""
         if dry:
             with me.writes_rolled_back(self.db):
-                return self._move(org_id, group, state, plan, actor_id, actor_role, dry=True)
-        return self._move(org_id, group, state, plan, actor_id, actor_role, dry=False)
+                return self._move(org_id, group, state, plan, answer, actor_id, actor_role, dry=True)
+        return self._move(org_id, group, state, plan, answer, actor_id, actor_role, dry=False)
 
-    def _move(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
+    def _move(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, *, dry: bool) -> Dict[str, Any]:
         was = ri.centre_worlds(self.db, org_id, group.id)
         asked_before = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
         freeze = SheetFreeze(self.db, org_id, min(plan.old, plan.target)).start()
         holiday_rows, decided = self._write_schedule(org_id, group, plan, actor_id)
+        if answer == "yes":          # «Да, с Y»: the group worked from Y and not earlier - the confirmation of Y is written WITH the move, so the sums named below already read it
+            self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
+                                   assigned_teacher_id=group.teacher_id, snapshot={"date": plan.target.isoformat(), "text": f"Группа занималась с {_dm(plan.target)}"}))
         self.db.flush()
         freeze.measure()
         closed = freeze.closed()
         if closed is not None:
-            raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
-                         {"text": SHEET_LINK_TEXT, "href": f"/owner/payroll?month={closed.label}"})
-        now = ri.centre_worlds(self.db, org_id, group.id)
-        money = self._money(was, now, plan, asked_before)
+            raise sdc.sheet_refusal("LESSONS_START_SHEET", closed)
+        reach = max(bc.business_today(), plan.old, plan.target)          # the accounts are read on the day the start is charged from at the latest (as «Оплата с»): a period that has not begun is no charge
+        was_at, now_at = {k: sdc.reached(w, reach) for k, w in was.items()}, {k: sdc.reached(w, reach) for k, w in ri.centre_worlds(self.db, org_id, group.id).items()}
+        self._refuse_old(actor_role, [plan.old, plan.target], was_at, now_at)
+        self._refuse_forgiven(was_at, now_at)
+        money = self._money(was_at, now_at, plan, asked_before)
         out = {"dryRun": dry, "date": plan.target.isoformat(), "limitText": plan.limit_text, "datesText": self._dates_text(org_id, group, state, plan), "money": money, "issued": None,
                "savedText": f"Уроки считаются с {_dm(plan.target)}"}
         if dry:
@@ -670,8 +698,9 @@ class LessonsStartService:
             if future:
                 parts.append(f"В расписании появятся уроки: {tx.series_dates_text(future)}.")
             first = min(d for _, d in plan.appeared)
-            late = self.db.query(StudentGroup).filter(StudentGroup.group_id == group.id).all()
-            if any(m.joined_at is not None and bc.utc_to_business_date(m.joined_at) > first for m in late):
+            members = [m.id for m in self.db.query(StudentGroup.id).filter(StudentGroup.group_id == group.id).all()]
+            starts = [mp.present_from(p.joined_at, p.billing_from) for pieces in mp.periods_by_membership(self.db, members).values() for p in pieces[:1]]          # when the stay BEGINS in the roster of a lesson (not the day he was written down: «Оплата с» may be earlier)
+            if any(at is not None and bc.utc_to_business_date(at) > first for at in starts):
                 parts.append("Кого добавили позже этих уроков, в них не входят.")
             holidays = self._holiday_dates(org_id, [d for _, d in plan.appeared])
             if holidays:
@@ -694,24 +723,9 @@ class LessonsStartService:
     # ------------------------------------------------------------------------------------------------ the money
     def _money(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld], plan: Plan, asked_before: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """«было → станет» per month (one block per month): the sum the period of the month charges, by student; equal pairs are one row «у 11 учеников».  Who is not touched but pays later is a note."""
-        def months(world: Optional[ri.MoneyWorld]) -> Dict[date, int]:
-            out: Dict[date, int] = {}
-            if world is not None and world.ledger is not None:
-                for seg in world.ledger.segments:
-                    if seg.kind == "period":
-                        month = seg.period_start.replace(day=1)
-                        out[month] = out.get(month, 0) + int(seg.amount)
-            return out
-
-        deltas: Dict[date, Dict[str, Tuple[int, int]]] = {}
+        deltas = sdc.month_deltas(was, now, begun_only=True)
         quiet: Dict[date, Dict[date, int]] = {}
         later = max(plan.old, plan.target)
-        for mid, before in was.items():
-            a, b = months(before), months(now.get(mid))
-            for month in sorted(set(a) | set(b)):
-                if a.get(month, 0) != b.get(month, 0):
-                    deltas.setdefault(month, {})[mid] = (a.get(month, 0), b.get(month, 0))
-        names = {str(s.id): " ".join(p for p in (s.last_name, s.first_name) if p) for s in self.db.query(Student).filter(Student.id.in_([UUID(w.student_id) for w in was.values()])).all()} if was else {}
         for mid, world in was.items():
             if mid not in now or not self._is_open(mid):
                 continue
@@ -722,21 +736,22 @@ class LessonsStartService:
             if month in deltas and mid in deltas[month]:
                 continue
             quiet.setdefault(month, {})[first] = quiet.get(month, {}).get(first, 0) + 1
-        blocks = []
-        for month in sorted(set(deltas) | set(quiet)):
-            groups: Dict[Tuple[int, int], List[str]] = {}
-            for mid, pair in deltas.get(month, {}).items():
-                groups.setdefault(pair, []).append(names.get(was[mid].student_id, "—"))
-            rows = []
-            for (a, b), who in groups.items():
-                label = who[0] if len(who) == 1 else f"у {len(who)} {tx.plural(len(who), 'ученика', 'учеников', 'учеников')}"
-                rows.append({"label": label, "was": a, "will": b, "_n": len(who)})
-            rows.sort(key=lambda r: (-r["_n"] if r["_n"] > 1 else 1, r["label"]))
-            for r in rows:
-                del r["_n"]
-            notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')}" + " сумма не изменится: они платят с " + _dm(day) for day, n in sorted(quiet.get(month, {}).items())]
-            blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
-        return blocks
+        return sdc.month_blocks(self.db, was, deltas, quiet, sdc.period_shifts(self.db, was, now, deltas))          # a «personal month»: the period moved and the sum did not
+
+    def _refuse_old(self, actor_role: str, days: Sequence[date], was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld]) -> None:
+        """The seven days of «Оплата с»: an administrator corrects nothing older - the earliest of the old start, the new start and the first paid day of everybody whose sums change (``sdc.refuse_backdate``)."""
+        changed = {mid for pair in sdc.month_deltas(was, now, begun_only=True).values() for mid in pair}
+        firsts = [day for mid in changed for day in (_first_charged_day(was[mid].ledger), _first_charged_day(now[mid].ledger)) if day is not None]
+        if days or firsts:
+            sdc.refuse_backdate(actor_role, min([*days, *firsts]), bc.business_today(), OWNER_ONLY_TEXT)
+
+    def _refuse_forgiven(self, was: Dict[str, ri.MoneyWorld], now: Dict[str, ri.MoneyWorld]) -> None:
+        """A forgiveness of a student of the group must stay what it is (the check of «Оплата с», ``sdc.forgiveness_words``): the first by the name is told, the others are counted."""
+        names = sdc.names_of(self.db, was)
+        found = sorted((names.get(before.student_id, "—"), words) for mid, before in was.items() if (words := sdc.forgiveness_words(self.db, UUID(mid), before, now.get(mid))) is not None)
+        if found:
+            name, words = found[0]
+            raise refuse("LESSONS_START_FORGIVEN", f"{name}: {words}" + (f" (и ещё {len(found) - 1})" if len(found) > 1 else ""))
 
     def _is_open(self, membership_id: str) -> bool:
         return bool(self.db.query(StudentGroup.is_active).filter(StudentGroup.id == UUID(membership_id)).scalar())
@@ -770,15 +785,16 @@ def open_groups(db: Any, org_id: Any, entries: Sequence[Any], loader: ls.LedgerL
             by_group.setdefault(e.group.id, []).append(e)
     if not by_group:
         return []
-    confirmed: Dict[Any, Set[str]] = {}
-    for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action.in_((ACTION_SET, ACTION_CONFIRMED))).all():
-        confirmed.setdefault(group_id, set()).add((snapshot or {}).get("date"))
+    left = {str(i): at for i, at in db.query(StudentGroup.id, StudentGroup.left_at).filter(StudentGroup.id.in_([e.membership.id for rows in by_group.values() for e in rows])).all()}          # ONE query for all the groups
+    confirmed: Dict[Any, str] = {}          # the date of the LAST confirmation of each group (``is_confirmed``)
+    for group_id, snapshot in db.query(GroupAudit.group_id, GroupAudit.snapshot).filter(GroupAudit.group_id.in_(list(by_group)), GroupAudit.action == ACTION_CONFIRMED).order_by(GroupAudit.created_at, GroupAudit.id).all():
+        confirmed[group_id] = (snapshot or {}).get("date")
     found: List[Group] = []
     for group_id, rows in by_group.items():
         state = read_state(db, org_id, rows[0].group, loader)
-        if state.start is None or state.start.isoformat() in confirmed.get(group_id, set()):
+        if state.start is None or state.start.isoformat() == confirmed.get(group_id):
             continue
-        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}):
+        if asking(db, state, {str(e.membership.id): e.ledger for e in rows}, left):
             found.append(rows[0].group)
     return sorted(found, key=lambda g: (g.name or "", str(g.id)))
 

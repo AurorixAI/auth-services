@@ -3308,6 +3308,16 @@
               }
             ]
           },
+          "payFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayFromOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "period_mode": {
             "anyOf": [
               {
@@ -5281,6 +5291,50 @@
           "payment_id"
         ],
         "title": "PayErrorDetail",
+        "type": "object"
+      },
+      "PayFromOut": {
+        "description": "ALGO-101: the day the student pays from in this group (the row of a participation, money roles only): ``canEdit`` - the stay is open and its day is not set by a transfer; ``sourceText`` -\n«перевод из «Математика 6Б»» (who set the day when it is not a person's choice); ``setText`` - «исправил Валиев Р., 20.01» (the last correction).  The words are the server's.",
+        "properties": {
+          "canEdit": {
+            "title": "Canedit",
+            "type": "boolean"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "setText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settext"
+          },
+          "sourceText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcetext"
+          }
+        },
+        "required": [
+          "date",
+          "canEdit",
+          "sourceText",
+          "setText"
+        ],
+        "title": "PayFromOut",
         "type": "object"
       },
       "PaymentAllocationOut": {

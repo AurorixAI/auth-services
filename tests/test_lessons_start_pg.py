@@ -90,7 +90,7 @@ def test_the_probe_names_the_money_and_writes_nothing_then_the_write_does_the_sa
     probe = r.json()
     assert probe["dryRun"] is True and probe["date"] == "2027-01-11" and probe["limitText"] is None and probe["issued"] is None
     assert probe["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "у 3 учеников", "was": 431_000, "will": 554_000}], "notes": []}]
-    assert probe["datesText"] == "В журнале появятся прошедшие уроки: пн 11.01, ср 13.01. Отметить их можно после сохранения. Кого добавили позже этих уроков, в них не входят." and probe["savedText"] == "Уроки считаются с 11.01"
+    assert probe["datesText"] == "В журнале появятся прошедшие уроки: пн 11.01, ср 13.01. Отметить их можно после сохранения." and probe["savedText"] == "Уроки считаются с 11.01"
     assert [january(world, s, g) for s in people] == [(431_000, "lessons", 7, 13)] * 3 and lines(world, g, "lessons_start_set") == [] and money_lines(world) == []
     r = put(world, g, "2027-01-11", "2027-01-15")
     assert r.status_code == 200, r.text
@@ -102,7 +102,7 @@ def test_the_probe_names_the_money_and_writes_nothing_then_the_write_does_the_sa
     fixed_today(D(2027, 1, 14))
     with clock_at("11:00"):
         card = owner(world).get(url(g)).json()
-    assert card["date"] == "2027-01-11" and card["confirmed"] is True and card["question"] is None and card["setText"].startswith("указал ")
+    assert card["date"] == "2027-01-11" and card["confirmed"] is False and card["question"] is not None and card["setText"].startswith("указал ")          # a move alone confirms nothing: they pay from 01.01 and Mon 04.01 lies between
 
 
 def hold(w, g, day, weekday, people):
@@ -220,7 +220,8 @@ def test_the_roles(world, fixed_today):
 
     grant_money_right(world)
     r = put(world, g, "2027-01-11", "2027-01-15", client=make_client(world, user=world.admin, org_role="admin"))
-    assert r.status_code == 200, r.text
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "BACKDATE_OWNER_ONLY", r.text          # with the right, but the student pays from 01.01: older than seven days is the owner's (the writing of an administrator: test_algo95_r4_pg)
+    assert put(world, g, "2027-01-11", "2027-01-15").status_code == 200
 
 
 def future_world(w, fixed_today, n=2, start=D(2027, 1, 11), written=D(2027, 1, 5)):
@@ -531,7 +532,9 @@ def test_the_page_of_the_payments_says_how_many_groups_have_not_told_when_they_b
         assert r.status_code == 200, r.text          # А-группа goes to the archive
     s = summary(world)["lessonsStartOpen"]
     assert s["count"] == 3 and [x["name"] for x in s["groups"]] == ["В-группа", "Г-группа", "Д-группа"]
-    assert put(world, groups[1], "2027-01-11", "2027-01-15").status_code == 200          # the move itself is the answer
+    assert put(world, groups[1], "2027-01-11", "2027-01-15").status_code == 200          # the move alone is no answer: the student pays from 01.01 and a lesson (04.01) lies before the new start
+    assert summary(world)["lessonsStartOpen"]["count"] == 3
+    assert put(world, groups[1], "2027-01-08", "2027-01-11", answer="yes").status_code == 200          # «Да, с 08.01» is
     assert summary(world)["lessonsStartOpen"]["count"] == 2
 
 

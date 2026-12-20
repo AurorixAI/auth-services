@@ -54,7 +54,7 @@ from src.models.platform import PlatformStaff
 from . import business_clock as bc
 from . import money_reconcile_probes as mprobes
 from .money_journal_actions import (ACCEPTED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, RECALC_REMOVED, REBASELINED,
-                                    LESSONS_START_CHANGED, SERIES_DECIDED)
+                                    LESSONS_START_CHANGED, PAY_FROM_CHANGED, SERIES_DECIDED)
 from . import money_reconcile_rows as mrows
 from . import payroll_engine as engine
 from . import recalc_issued as ri
@@ -327,7 +327,7 @@ def _latest(into: Dict[Any, datetime], key: Any, moment: Optional[datetime]) -> 
 # LEDGER-FREEZE review П2: WHOM a line of the journal of money (``org_money_audit.action``) explains when a saved calculation of a student moved without a record of its own (I-2, I-7).  ONE table; a line the code writes
 # that is in none of the four lists is a red test (``test_money_reconcile_journal_table``): a new action must say whom it explains.
 EXPLAINS_CENTRE = ("billing_regime_changed", "pay_due_changed", "centre_cancel_recalc_changed", "accounting_start_changed")      # the way the centre counts the money of the students (the mode, the day of the shared month, the size of a package, the due, the recalculation of the lessons it cancelled, the start of the accounting): every student
-EXPLAINS_NAMED_MEMBERSHIPS = (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED_UNDONE, RECALC_REMOVED)                             # a debt confirmed over money handed out and its taking back: the memberships NAMED in the line (``membershipId``, ``debts``, ``students``)
+EXPLAINS_NAMED_MEMBERSHIPS = (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED_UNDONE, RECALC_REMOVED, PAY_FROM_CHANGED)                             # a debt confirmed over money handed out and its taking back: the memberships NAMED in the line (``membershipId``, ``debts``, ``students``)
 EXPLAINS_GROUP = (SERIES_DECIDED, LESSONS_START_CHANGED)                                                                                              # the decision about a series: the memberships of the group of the line (``groupId``)
 EXPLAINS_NOBODY = (PAYOUT_CREATED, PAYOUT_VOIDED, POLICY_CHANGED, ACCEPTED, REBASELINED, "openings_state_changed")               # the pay of the teachers, the rules of the payroll / of the lessons, the lines of the check itself, a flag of the launch of the accounting: nothing of the account of a student (the opening balances of a membership are its own rows: ``money``)
 
@@ -475,6 +475,19 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
                                                    .filter(model.org_id == org_id, model.membership_id.in_(list(every_source)), or_(model.created_at > oldest, model.voided_at > oldest)).all()):
                 _latest(moments, membership_id, created)
                 _latest(moments, membership_id, voided)
+        # ALGO-95: the owner moved the start of the lessons of the group the money CAME from (the line of the journal names that group): the paid days and the lessons of the source moved with it - the same explanation as its own record
+        # (a move in any other group is not one: it stays a finding)
+        source_group = dict(db.query(StudentGroup.id, StudentGroup.group_id).filter(StudentGroup.id.in_(list(every_source))).all())
+        started: Dict[UUID, datetime] = {}
+        for moment, details in db.query(OrgMoneyAudit.occurred_at, OrgMoneyAudit.details).filter(
+                OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == LESSONS_START_CHANGED, OrgMoneyAudit.occurred_at > oldest).all():
+            try:
+                _latest(started, UUID(str((details or {}).get("groupId"))), moment)
+            except ValueError:
+                continue
+        for source, group_id in source_group.items():
+            if group_id in started:
+                _latest(moments, source, started[group_id])
         for target, sources in sources_of.items():
             if target in since_by_membership:
                 for source in sources:

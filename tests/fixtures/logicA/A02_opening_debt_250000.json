@@ -99,7 +99,8 @@
       "debt_on": "2026-09-30"
     },
     "price_ends_on_leave": false,
-    "debt_age_bucket": "to_30"
+    "debt_age_bucket": "to_30",
+    "payFrom": null
   },
   "warnings": []
 }

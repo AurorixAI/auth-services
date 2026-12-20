@@ -23,6 +23,7 @@ from . import business_clock as bc
 from . import ledger_service as ls
 from . import payment_status as ps
 from . import payments_statement_texts as st_tx
+from . import pay_from_edit
 from . import payments_texts as tx
 from .export_safety import csv_safe_row
 from . import recalc_issued as ri
@@ -215,8 +216,6 @@ class PaymentsReports:
         names the group of the lesson."""
         membership_id = entry.membership.id
         lines = ri.confirmed_lines(self.db, org_id, membership_id=membership_id).get(str(membership_id), [])
-        if not lines:
-            return []
         per_entry: Dict[str, List[Any]] = {}
         for line, part in ri.standing(self.db, lines, entry.inp, int(ledger.debt), ledger):
             if part > 0:
@@ -231,7 +230,7 @@ class PaymentsReports:
                 name = self.db.query(Group.name).filter(Group.id == first.where).scalar()
                 where = f" (группа «{name}»)" if name else ""
             out.append(StatementReference(date=day, amount=debt, text=f"{first.lead} {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
-        return out
+        return out + pay_from_edit.statement_lines(self.db, org_id, membership_id)
 
     @staticmethod
     def _summary_words(entry, today: date, info) -> dict:
