@@ -680,15 +680,12 @@ class Counter:
 
 def test_the_query_budget_does_not_depend_on_the_number_of_rows(world, fixed_today):
     centre(world)
-    small = [membership(world, s) for s in world.students]
-    small += students(world, 17, prefix="Мал")
-    teacher2 = world.teacher2
-    big_group = make_group(world.db, world.org, teacher2, "Большая")
+    # two groups made in ONE way, 20 and 400 students: the only difference is the number of rows (a group with no weekly day reads no journal of the schedule: it is not comparable with one that has days - ALGO-103)
+    groups = [make_group(world.db, world.org, t, name) for t, name in ((world.teacher, "Малая"), (world.teacher2, "Большая"))]
     world.db.commit()
-    give_group_price(world.db, big_group, 600_000, valid_from=D(2026, 1, 1))
-    big = students(world, 400, group=big_group, prefix="Бол")
-    for m in small:
-        stay(world, m, D(2026, 9, 1))
+    for g in groups:
+        give_group_price(world.db, g, 600_000, valid_from=D(2026, 1, 1))
+    small, big = students(world, 20, group=groups[0], prefix="Мал"), students(world, 400, group=groups[1], prefix="Бол")
     counts = {}
     for name, ms in (("small", small), ("big", big)):
         items = [{"membership_id": str(m.id), "version": "-", "paid_until": "2026-11-30"} for m in ms]
