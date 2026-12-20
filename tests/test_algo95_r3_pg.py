@@ -271,3 +271,66 @@ def test_b4_a_held_one_off_lesson_refuses_with_the_way_out_the_nearest_start_tha
     assert schedule_of(world, g) == before
     r = put(world, g, "2027-01-13", "2027-01-15")
     assert r.status_code == 200 and r.json()["date"] == "2027-01-13", r.text
+
+
+# ================================================================================================ p.7 (В6): the night after a move of the start of the group the money came from
+def url_of(g):
+    return f"{API}/org/groups/{g.id}/lessons-start"
+
+
+def transfer_world(world, fixed_today):
+    """A (start 15.01, the student pays from 01.01, paid 800 000 on 14.01) -> B on Wed 20.01.  By hand, A's January up to the transfer: Fri 15, Mon 18, Wed 20 = 3 of 13 = 185 000 (184 615); what stays is 615 000, B charges
+    300 000 and the advance is 315 000.  The owner says «A worked from 11.01»: A = Mon 11, Wed 13 more = 5 of 13 = 308 000 (307 692); B's advance is 800 000 - 308 000 - 300 000 = 192 000."""
+    from tests.money1b_helpers import account, transfer
+
+    a = late_group(world, fixed_today, name="А")
+    s = student_from(world, fixed_today, a, "Ученик")
+    b = stand(world, fixed_today, name="Б", price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 14))
+    fixed_today(D(2027, 1, 14))
+    with clock_at("09:00"):
+        for hour, weekday in ((8, 2), (9, 4)):
+            assert owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(b.id), "dayOfWeek": weekday, "startTime": f"{hour:02d}:00", "endTime": f"{hour + 1:02d}:00", "validFrom": "2027-01-15", "format": "offline"}).status_code == 201
+    paid(world, fixed_today, s, a, 800_000, D(2027, 1, 14))
+    fixed_today(D(2027, 1, 20))
+    with clock_at("21:00"):
+        transfer(world, s, b)
+    fixed_today(D(2027, 1, 21))
+
+    def books():
+        return [(x.charged, x.debt, x.advance) for x in (account(world, membership(world, s, a).id, D(2027, 1, 21)), account(world, membership(world, s, b).id, D(2027, 1, 21)))]
+
+    return a, b, s, books
+
+
+def test_b6_the_night_explains_the_money_of_the_receiving_group_by_the_move_of_the_start_of_the_group_it_came_from(world, fixed_today):
+    from src.auth import money_reconcile as mr
+
+    a, b, s, books = transfer_world(world, fixed_today)
+    assert books() == [(185_000, 0, 0), (300_000, 0, 315_000)]
+    mr.run(world.db, apply=True, only=[world.org.id])
+    with clock_at("14:30"):          # after the night of the day (the clock of the world stands at noon)
+        assert owner(world).put(url_of(a), json={"date": "2027-01-11", "expected": "2027-01-15"}).status_code == 200
+    assert books() == [(308_000, 0, 0), (300_000, 0, 192_000)]
+    fixed_today(D(2027, 1, 22))
+    out = mr.run(world.db, apply=True, only=[world.org.id])
+    assert out["items"] == [], [(i["invariant"], i["key"], i.get("expected"), i.get("actual")) for i in out["items"]]
+
+
+def test_b6_a_move_in_another_group_still_explains_nothing_here(world, fixed_today):
+    """The same transfer, but the owner moves the start of ANOTHER group (С, nobody of the family there): the receiving membership B is not explained by it."""
+    from src.auth import money_reconcile as mr
+    from src.models.auth import StudentGroup
+
+    a, b, s, books = transfer_world(world, fixed_today)
+    c = late_group(world, fixed_today, name="В", weekdays=(6, 7), hours=(12, 13), start_day=D(2027, 1, 16), written=D(2027, 1, 14))
+    student_from(world, fixed_today, c, "Другой", today=D(2027, 1, 14))
+    fixed_today(D(2027, 1, 21))
+    member_b = membership(world, s, b).id
+    since = {member_b: D(2027, 1, 21)}
+    from datetime import datetime
+
+    since = {member_b: datetime(2027, 1, 21, 4, 0)}          # 09:00 of the business day, after the transfer, before any move
+    assert put(world, c, "2027-01-09", "2027-01-16").status_code == 200
+    assert member_b not in mr._explaining_events(world.db, world.org.id, since)[1]
+    assert put(world, a, "2027-01-11", "2027-01-15").status_code == 200
+    assert member_b in mr._explaining_events(world.db, world.org.id, since)[1]

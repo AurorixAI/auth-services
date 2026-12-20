@@ -475,6 +475,19 @@ def _explaining_events(db, org_id: Any, since_by_membership: Dict[UUID, datetime
                                                    .filter(model.org_id == org_id, model.membership_id.in_(list(every_source)), or_(model.created_at > oldest, model.voided_at > oldest)).all()):
                 _latest(moments, membership_id, created)
                 _latest(moments, membership_id, voided)
+        # ALGO-95: the owner moved the start of the lessons of the group the money CAME from (the line of the journal names that group): the paid days and the lessons of the source moved with it - the same explanation as its own record
+        # (a move in any other group is not one: it stays a finding)
+        source_group = dict(db.query(StudentGroup.id, StudentGroup.group_id).filter(StudentGroup.id.in_(list(every_source))).all())
+        started: Dict[UUID, datetime] = {}
+        for moment, details in db.query(OrgMoneyAudit.occurred_at, OrgMoneyAudit.details).filter(
+                OrgMoneyAudit.org_id == org_id, OrgMoneyAudit.action == LESSONS_START_CHANGED, OrgMoneyAudit.occurred_at > oldest).all():
+            try:
+                _latest(started, UUID(str((details or {}).get("groupId"))), moment)
+            except ValueError:
+                continue
+        for source, group_id in source_group.items():
+            if group_id in started:
+                _latest(moments, source, started[group_id])
         for target, sources in sources_of.items():
             if target in since_by_membership:
                 for source in sources:
