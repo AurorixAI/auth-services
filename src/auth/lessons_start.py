@@ -556,7 +556,7 @@ class LessonsStartService:
             notes = []
             for (amount, part, whole), n in sorted(by_month[month].items(), key=lambda kv: (-kv[1], kv[0])):
                 who = f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} {tx.MONTHS_NOMINATIVE[month.month - 1]}"
-                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount else f"{who} — 0")
+                notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount and whole else f"{who} — {tx.num(amount)}" if amount else f"{who} — 0")          # a period by days («личный месяц») has no lessons to count
             blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": [], "notes": notes})
         return blocks
 
@@ -705,6 +705,16 @@ class LessonsStartService:
                         out[month] = out.get(month, 0) + int(seg.amount)
             return out
 
+        def spans(world: Optional[ri.MoneyWorld]) -> Dict[date, Tuple[date, date]]:
+            out: Dict[date, Tuple[date, date]] = {}
+            if world is not None and world.ledger is not None:
+                for seg in world.ledger.segments:
+                    if seg.kind == "period":
+                        month = seg.period_start.replace(day=1)
+                        first, last = out.get(month, (seg.period_start, seg.period_end))
+                        out[month] = (min(first, seg.period_start), max(last, seg.period_end))
+            return out
+
         deltas: Dict[date, Dict[str, Tuple[int, int]]] = {}
         quiet: Dict[date, Dict[date, int]] = {}
         later = max(plan.old, plan.target)
@@ -714,6 +724,12 @@ class LessonsStartService:
                 if a.get(month, 0) != b.get(month, 0):
                     deltas.setdefault(month, {})[mid] = (a.get(month, 0), b.get(month, 0))
         names = {str(s.id): " ".join(p for p in (s.last_name, s.first_name) if p) for s in self.db.query(Student).filter(Student.id.in_([UUID(w.student_id) for w in was.values()])).all()} if was else {}
+        shifts: Dict[date, Dict[Tuple[str, str], List[str]]] = {}          # the period of a student moved (a «personal month» begins on his own first day) while its sum did not: said in words, there is no row of money for it
+        for mid, before in was.items():
+            a, b = spans(before), spans(now.get(mid))
+            for month in sorted(set(a) & set(b)):
+                if a[month] != b[month] and not (month in deltas and mid in deltas[month]):
+                    shifts.setdefault(month, {}).setdefault((f"{_dm(a[month][0])}–{_dm(a[month][1])}", f"{_dm(b[month][0])}–{_dm(b[month][1])}"), []).append(names.get(before.student_id, "—"))
         for mid, world in was.items():
             if mid not in now or not self._is_open(mid):
                 continue
@@ -725,7 +741,7 @@ class LessonsStartService:
                 continue
             quiet.setdefault(month, {})[first] = quiet.get(month, {}).get(first, 0) + 1
         blocks = []
-        for month in sorted(set(deltas) | set(quiet)):
+        for month in sorted(set(deltas) | set(quiet) | set(shifts)):
             groups: Dict[Tuple[int, int], List[str]] = {}
             for mid, pair in deltas.get(month, {}).items():
                 groups.setdefault(pair, []).append(names.get(was[mid].student_id, "—"))
@@ -737,6 +753,9 @@ class LessonsStartService:
             for r in rows:
                 del r["_n"]
             notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')}" + " сумма не изменится: они платят с " + _dm(day) for day, n in sorted(quiet.get(month, {}).items())]
+            for (was_span, now_span), who in sorted(shifts.get(month, {}).items()):
+                people = ", ".join(sorted(who)) if len(who) <= 3 else f"у {len(who)} {tx.plural(len(who), 'ученика', 'учеников', 'учеников')}"
+                notes.append(f"Период: {was_span} → {now_span} ({people})")
             blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
         return blocks
 

@@ -398,3 +398,40 @@ def test_b7_the_same_when_every_group_has_a_question_the_leavers_are_one_query(w
     print("QUERIES-ALL", n2, n8)
     assert open2 is not None and open8 is not None and open2.count == 2 and open8.count == 8
     assert n8 == n2, (n2, n8)
+
+
+# ================================================================================================ p.8 (В8): a «personal month» - the period moves, the sum does not
+def personal_world(world, fixed_today, people):
+    """The centre counts the month from the day of the payment («личный месяц»): Mon / Wed / Fri written «from 15.01», the students pay from 01.01 - the period of each is 15.01-14.02 (800 000).  The start 15.01 -> 11.01
+    moves the period to 11.01-10.02: the sum stays 800 000."""
+    from tests.test_ledger_freeze_a_pg import settings_block
+
+    g = stand(world, fixed_today, name="5А", price=800_000, slots=[], start="2027-01-01", day=D(2027, 1, 5))
+    settings_block(world, accounting_start_date="2027-01-01", billing_anchor="payment_date")
+    fixed_today(D(2027, 1, 14))
+    with clock_at("09:00"):
+        for hour, weekday in ((15, 1), (16, 3), (17, 5)):
+            assert owner(world).post(f"{API}/org/schedule/lessons", json={"groupId": str(g.id), "dayOfWeek": weekday, "startTime": f"{hour}:00", "endTime": f"{hour + 1}:00", "validFrom": "2027-01-15", "format": "offline"}).status_code == 201
+    for i in range(people):
+        student_from(world, fixed_today, g, f"Ученик {i}")
+    fixed_today(D(2027, 1, 20))
+    return g
+
+
+def test_b8_the_period_that_moves_while_its_sum_does_not_is_said_with_the_names_up_to_three_then_with_the_number(world, fixed_today):
+    g = personal_world(world, fixed_today, 2)
+    probe = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["Период: 15.01–14.02 → 11.01–10.02 (Ученик Ученик 0, Ученик Ученик 1)"]}], probe["money"]
+
+
+def test_b8_more_than_three_students_are_one_number(world, fixed_today):
+    g = personal_world(world, fixed_today, 4)
+    probe = put(world, g, "2027-01-11", "2027-01-15", dry=True).json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["Период: 15.01–14.02 → 11.01–10.02 (у 4 учеников)"]}], probe["money"]
+
+
+def test_b8_the_answer_no_does_not_write_zero_lessons_of_zero(world, fixed_today):
+    """A period by days has no lessons to count: «У 3 учеников январь — 800 000», not «, 0 уроков из 0»."""
+    g = personal_world(world, fixed_today, 3)
+    probe = put(world, g, "2027-01-15", "2027-01-15", dry=True, answer="no").json()
+    assert probe["money"] == [{"title": "Сумма за январь:", "rows": [], "notes": ["У 3 учеников январь — 800\u00a0000"]}], probe["money"]
