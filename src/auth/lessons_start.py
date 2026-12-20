@@ -1,6 +1,6 @@
 """ALGO-95 «Начало занятий группы» (FIRST_MONTH_THEORY sections 10, 13, 14, 15.1; ALGO95_SPEC_R2): the day the group began to work.
 
-The START of the lessons of a group is the earliest lesson of its ORIGINAL days by the TEMPLATE (no cancellations, no moves): ``schedule_composition._seen_slots`` says which days are original, ``_first_day`` gives the day.
+The START of the lessons of a group is the earliest lesson of its ORIGINAL days by the TEMPLATE (no cancellations, no moves): ``schedule_composition.seen_slots`` says which days are original, ``first_day`` gives the day.
 The one operation ``LessonsStartService.change`` moves ``validFrom`` of every original day (and the corrections of a day made before its first lesson) to a new date, in both directions; the rest of the
 schedule (days written later, a day that never gave a lesson) is not touched and must stay what it was (``original_slots`` before = after, else 409 ``LESSONS_START_LATER_DAY``).  The same date typed as the answer
 «no, it did not work earlier» writes a confirmation and moves nothing.
@@ -9,7 +9,6 @@ Words and numbers are the server's.  The route (``lessons_start_router``) is the
 from __future__ import annotations
 
 import calendar
-import logging
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -29,24 +28,19 @@ from . import payments_texts as tx
 from . import recalc_issued as ri
 from . import schedule_composition as sc
 from . import schedule_rules
-from .closed_period import ClosedPeriods
 from .money_journal_actions import LESSONS_START_CHANGED
-from .ops_rules import OpsError, conflict, not_found, short_name, unprocessable, unavailable
+from .ops_rules import OpsError, conflict, hhmm_to_minutes, minutes_overlap, not_found, short_name, unprocessable, unavailable
 from .sheet_freeze import SheetFreeze
 
-logger = logging.getLogger(__name__)
-RETRY_TEXT = "Часть уроков на выходные дни снять не удалось: сохраните ещё раз, это доведёт дело до конца"
 ACTION_SET = "lessons_start_set"
 ACTION_CONFIRMED = "lessons_start_confirmed"
 MAX_AHEAD_DAYS = 365
-OPEN_QUESTION_ABOUT = "ALGO-95"
 
 CHANGED_TEXT = "Начало занятий уже изменили: теперь уроки считаются с {date}. Проверьте и повторите"
 NOT_EARLIER_TEXT = "Уроки уже считаются с {date}. Укажите день раньше или ответьте «Нет»"
 NO_SCHEDULE_TEXT = "У группы нет расписания: сначала добавьте дни занятий"
 ARCHIVED_TEXT = "Группа в архиве: начало занятий не меняется"
 TOO_FAR_TEXT = "Начало занятий можно указать не позже чем через 365 дней"
-MONEY_RIGHT_TEXT = "Начало занятий группы указывает владелец или администратор с доступом к деньгам"
 EXAM_DOWN_TEXT = "Сервис экзаменов временно недоступен: начало занятий не изменено"
 SHEET_LINK_TEXT = "Открыть ведомость"
 
@@ -81,15 +75,16 @@ class GroupStart:
     start: Optional[date]
     first_record: Optional[datetime]          # the moment the first day of the schedule was written down
     stops: List[datetime] = field(default_factory=list)
+    stop_of: Dict[str, Optional[str]] = field(default_factory=dict)          # lesson id -> the date its stop acts from AS IT STANDS NOW (``None``: no stop): no lesson of the day on or after it
 
     def original_slots(self) -> List[sc.Slot]:
         return [s for s in self.seen if s.original]
 
     def weekdays(self) -> Set[int]:
-        """The ISO weekdays of the original days AS THEY ARE at their first lesson (``_first_lesson_view``)."""
+        """The ISO weekdays of the original days AS THEY ARE at their first lesson (``first_lesson_view``)."""
         out: Set[int] = set()
         for slot in self.original_slots():
-            payload = sc._first_lesson_view(slot, self.revisions.get(slot.lesson_id, ()))
+            payload = sc.first_lesson_view(slot, self.revisions.get(slot.lesson_id, ()))
             if payload.get("dayOfWeek") and schedule_rules.slot_has_time(payload):
                 out.add(int(payload["dayOfWeek"]))
         return out
@@ -100,23 +95,20 @@ def read_state(db: Any, org_id: Any, group: Group, loader: Optional[ls.LedgerLoa
     loader = loader or ls.LedgerLoader(db, str(org_id), bc.business_today())
     facts = loader._facts_of(group)
     revisions = {s.lesson_id: sc.known_revisions(facts, s.lesson_id, datetime.max) for s in facts.slots}
-    seen, _view = sc._seen_slots(facts, bc.utc_now(), datetime.max, lambda lesson_id: revisions.get(lesson_id, []))
+    seen, _view = sc.seen_slots(facts, bc.utc_now(), datetime.max, lambda lesson_id: revisions.get(lesson_id, []))
     originals = {s.lesson_id for s in seen if s.original}
-    first = sc._first_day([s for s in seen if s.original], lambda lesson_id: revisions.get(lesson_id, ()), lambda lesson_id: None, ())
-    recorded = [s.recorded_at for s in facts.slots if s.recorded_at > sc._FLOOR]
+    stop_of = {s.lesson_id: sc.stop_at(facts.stops.get(s.lesson_id, ()), datetime.max) for s in facts.slots}
+    first = sc.first_day([s for s in seen if s.original], lambda lesson_id: revisions.get(lesson_id, ()), lambda lesson_id: stop_of.get(lesson_id), ())
+    recorded = [s.recorded_at for s in facts.slots if s.recorded_at > sc.FLOOR]
     stops = [written for s in seen for written, _ in facts.stops.get(s.lesson_id, ())]
-    return GroupStart(group, facts, list(seen), originals, revisions, first, min(recorded, default=None), stops)
+    return GroupStart(group, facts, list(seen), originals, revisions, first, min(recorded, default=None), stops, stop_of)
 
 
-def _first_from(slot: sc.Slot, revisions: Sequence[Any], begin: date) -> Optional[date]:
-    """The first lesson of a weekly day not earlier than ``begin`` by the corrections ``revisions`` laid over it (``None``: none within a year)."""
-    day = begin
-    for _ in range(366):
-        payload = schedule_rules.revised_payload(dict(slot.base), revisions, day.isoformat())
-        if payload.get("dayOfWeek") == day.isoweekday() and schedule_rules.slot_has_time(payload):
-            return day
-        day += timedelta(days=1)
-    return None
+def _first_from(slot: sc.Slot, revisions: Sequence[Any], begin: date, stop: Optional[str]) -> Optional[date]:
+    """The first lesson of a weekly day not earlier than ``begin`` by the corrections ``revisions`` laid over it, before its ``stop`` (``None``: none within a year or before the stop).  The lessons of a day are
+    ``schedule_composition.slot_days`` - the one function the agreements read them with."""
+    days = sc.slot_days(replace(slot, valid_from=begin.isoformat()), begin, begin + timedelta(days=365), stop, revisions, (), lambda day, payload: None, True)
+    return days[0][0] if days else None
 
 
 def _moved_revisions(revisions: Sequence[sc.Revision], first_old: date, target: date) -> List[sc.Revision]:
@@ -132,16 +124,11 @@ def _moved_revisions(revisions: Sequence[sc.Revision], first_old: date, target: 
 
 
 def _lessons(state: GroupStart, slots: Sequence[sc.Slot], valid_from: Dict[str, date], revisions: Dict[str, Sequence[Any]], a: date, b: date) -> Set[Tuple[str, date]]:
-    """The template lessons ``(slot id, day)`` of the days ``slots`` in ``a .. b``: from their ``valid_from``, by their corrections, outside the archive of the group; no stop (the template)."""
+    """The template lessons ``(slot id, day)`` of the days ``slots`` in ``a .. b``: from their ``valid_from``, by their corrections, up to their stop, outside the archive of the group (``schedule_composition.slot_days``)."""
     found: Set[Tuple[str, date]] = set()
     for slot in slots:
-        day = max(a, valid_from[slot.lesson_id])
-        while day <= b:
-            payload = schedule_rules.revised_payload(dict(slot.base), revisions.get(slot.lesson_id, ()), day.isoformat())
-            if (payload.get("dayOfWeek") == day.isoweekday() and schedule_rules.slot_has_time(payload)
-                    and not schedule_rules.lesson_is_inactive(state.facts.intervals, day.isoformat(), payload.get("startTime"))):
-                found.add((slot.lesson_id, day))
-            day += timedelta(days=1)
+        for day, _ in sc.slot_days(replace(slot, valid_from=valid_from[slot.lesson_id].isoformat()), a, b, state.stop_of.get(slot.lesson_id), revisions.get(slot.lesson_id, ()), state.facts.intervals, lambda d, p: None):
+            found.add((slot.lesson_id, day))
     return found
 
 
@@ -159,6 +146,7 @@ class Plan:
     revisions_new: Dict[str, List[sc.Revision]]
     removed: List[Tuple[str, date]] = field(default_factory=list)
     appeared: List[Tuple[str, date]] = field(default_factory=list)
+    vanishing: List[sc.Slot] = field(default_factory=list)          # forward: the days with a stop that would be left with no lesson at all (``validFrom`` past their last lesson)
 
     @property
     def forward(self) -> bool:
@@ -166,16 +154,19 @@ class Plan:
 
 
 def plan_move(state: GroupStart, typed: date, accounting_start: date) -> Plan:
-    """The new start for the typed date: not earlier than the start of the accounting of the centre, then the nearest lesson of the original days on or after it."""
+    """The new start for the typed date: not earlier than the start of the accounting of the centre (nor earlier than the lessons already are, when they began before the accounting: a date that is the current start moves
+    nothing), then the nearest lesson of the original days on or after it."""
     assert state.start is not None
     wanted, limit_text = typed, None
-    if wanted < accounting_start:
-        wanted, limit_text = accounting_start, f"Раньше {_dm(accounting_start)} не нужно: с этого дня центр ведёт учёт оплат"
+    floor = min(accounting_start, state.start)
+    if wanted < floor:
+        wanted = floor
+        limit_text = f"Раньше {_dm(accounting_start)} не нужно: с этого дня центр ведёт учёт оплат" if floor == accounting_start else f"Раньше {_dm(state.start)} уроков нет: группа начала с этого дня"
     slots = state.original_slots()
     valid_old = {s.lesson_id: date.fromisoformat(s.valid_from) for s in slots}
     first_old: Dict[str, date] = {}
     for slot in slots:
-        found = _first_from(slot, state.revisions.get(slot.lesson_id, ()), valid_old[slot.lesson_id])
+        found = _first_from(slot, state.revisions.get(slot.lesson_id, ()), valid_old[slot.lesson_id], state.stop_of.get(slot.lesson_id))
         if found is not None:
             first_old[slot.lesson_id] = found
     firsts: List[date] = []
@@ -183,7 +174,7 @@ def plan_move(state: GroupStart, typed: date, accounting_start: date) -> Plan:
         if slot.lesson_id not in first_old:
             continue
         moved = _moved_revisions(state.revisions.get(slot.lesson_id, []), first_old[slot.lesson_id], wanted)
-        found = _first_from(slot, moved, wanted)
+        found = _first_from(slot, moved, wanted, state.stop_of.get(slot.lesson_id))
         if found is not None:
             firsts.append(found)
     target = min(firsts, default=state.start)
@@ -191,11 +182,13 @@ def plan_move(state: GroupStart, typed: date, accounting_start: date) -> Plan:
         limit_text = f"{_dm(typed)} урока нет, ближайший — {_dm(target)}"
     revisions_new = {s.lesson_id: _moved_revisions(state.revisions.get(s.lesson_id, []), first_old[s.lesson_id], target) for s in slots if s.lesson_id in first_old}
     plan = Plan(state.start, target, typed, limit_text, [s for s in slots if s.lesson_id in first_old], valid_old, first_old, revisions_new)
-    low, high = min(plan.old, target), max(plan.old, target)
+    low, high = min(plan.old, target), max([plan.old, target, *first_old.values()])          # a day whose first lesson is later than both starts gets lessons too when its ``validFrom`` is pulled to the new start
     old_set = _lessons(state, plan.slots, valid_old, {s.lesson_id: state.revisions.get(s.lesson_id, ()) for s in plan.slots}, low, high)
     new_set = _lessons(state, plan.slots, {s.lesson_id: target for s in plan.slots}, revisions_new, low, high)
     plan.removed = sorted(old_set - new_set, key=lambda x: (x[1], x[0]))
     plan.appeared = sorted(new_set - old_set, key=lambda x: (x[1], x[0]))
+    if plan.forward:
+        plan.vanishing = [s for s in plan.slots if state.stop_of.get(s.lesson_id) and _first_from(s, revisions_new[s.lesson_id], target, state.stop_of[s.lesson_id]) is None]
     return plan
 
 
@@ -204,7 +197,7 @@ def originals_after(state: GroupStart, target: date) -> Set[str]:
     facts = []
     for slot in state.seen:
         valid_from = target.isoformat() if slot.lesson_id in state.originals else slot.valid_from
-        payload = sc._first_lesson_view(slot, state.revisions.get(slot.lesson_id, ())) if slot.lesson_id in state.originals else slot.base
+        payload = sc.first_lesson_view(slot, state.revisions.get(slot.lesson_id, ())) if slot.lesson_id in state.originals else slot.base
         facts.append(schedule_rules.SlotFact(slot.lesson_id, int(payload.get("dayOfWeek") or 0), valid_from, slot.recorded_at if slot.journaled else None))
     return schedule_rules.original_slots(facts, state.stops)
 
@@ -214,7 +207,7 @@ def last_allowed(state: GroupStart, plan: Plan, accounting_start: date) -> date:
     day = plan.target - timedelta(days=1)
     while day > plan.old:
         candidate = plan_move(state, day, accounting_start)
-        if candidate.target > plan.old and originals_after(state, candidate.target) == state.originals:
+        if candidate.target > plan.old and not candidate.vanishing and originals_after(state, candidate.target) == state.originals:
             return candidate.target
         day -= timedelta(days=1)
     return plan.old
@@ -280,7 +273,7 @@ def question_texts(state: GroupStart, asked: Sequence[Tuple[str, Any, date]], ac
     start = state.start
     assert start is not None
     if teacher:
-        return {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "answerBy": None, "suggested": None}
+        return {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "suggested": None}
     n = len(asked)
     verb = tx.plural(n, "платит", "платят", "платят")
     body = f"По расписанию группа начинает {_dm(start)}, а {n} {tx.plural(n, 'ученик', 'ученика', 'учеников')} {verb} раньше. Занималась ли она до {_dm(start)}?"
@@ -297,7 +290,6 @@ class LessonsStartService:
 
     def __init__(self, db: Any) -> None:
         self.db = db
-        self.finish: Optional[GroupAudit] = None          # the move whose lessons on a day off are still to be taken off: ``after_write`` does it AFTER the commit (and a repeat of the request again)
 
     # ------------------------------------------------------------------------------------------------ the read
     def _group(self, org_id: Any, group_id: Any, lock: bool = False) -> Group:
@@ -330,6 +322,7 @@ class LessonsStartService:
     # ------------------------------------------------------------------------------------------------ before the locks
     def exam_records(self, org_id: Any, group_id: Any, typed: date, expected: date) -> List[Dict[str, Any]]:
         """Exam-service is asked BEFORE any lock (a slow answer must not hold the group): the exams of the lessons that a move FORWARD takes away (the lesson date earlier than the new start).  503 when it does not answer."""
+        typed = max(typed, min(billing_start.accounting_start_of(self.db, org_id), expected))          # the date as the plan reads it (``plan_move``): a date before the accounting is the start of the accounting, never earlier than the lessons are
         if typed <= expected:
             return []
         from .service import AuthService
@@ -372,10 +365,10 @@ class LessonsStartService:
         if plan.target == state.start:
             return self._confirm(org_id, group, state, plan, answer, actor_id, actor_role, dry)
         self._refuse_later_day(state, plan, accounting_start)
+        self._refuse_stopped_day(state, plan, accounting_start)
         if plan.forward:
             self._refuse_records(org_id, group, plan, exams)
-        else:
-            self._refuse_overlap(org_id, group, plan)
+        self._refuse_overlap(org_id, state, group, plan, accounting_start)
         return self._execute(org_id, group, state, plan, actor_id, actor_role, dry)
 
     # ------------------------------------------------------------------------------------------------ refusals
@@ -392,6 +385,17 @@ class LessonsStartService:
             days = _day_words([by_id[i] for i in sorted(state.originals - after) if i in by_id], state)
             tail = f"Сдвинуть назад нельзя: {days} записан{'ы' if ' и ' in days else ''} в расписание отдельно"
         raise refuse("LESSONS_START_LATER_DAY", tail)
+
+    def _refuse_stopped_day(self, state: GroupStart, plan: Plan, accounting_start: date) -> None:
+        """Forward: past the last lesson of a day that was stopped the day would be left with no lesson at all and could not come back (a stopped original day keeps its lessons up to the stop): the last date that keeps it is named."""
+        if not plan.vanishing:
+            return
+        allowed = last_allowed(state, plan, accounting_start)
+        by_stop: Dict[str, List[sc.Slot]] = {}
+        for slot in plan.vanishing:
+            by_stop.setdefault(state.stop_of[slot.lesson_id], []).append(slot)
+        said = "; ".join(f"{_day_words(slots, state)} убрали из расписания с {_dm(date.fromisoformat(stop))}" for stop, slots in sorted(by_stop.items()))
+        raise refuse("LESSONS_START_STOPPED_DAY", f"Дальше {_dm(allowed)} нельзя: {said}" if allowed > plan.old else f"Сдвинуть вперёд нельзя: {said}")
 
     def _refuse_records(self, org_id: Any, group: Group, plan: Plan, exams: Sequence[Dict[str, Any]]) -> None:
         """Forward: a lesson that the move takes away has a RECORD (begun, held, cancelled by the fault of the centre or waiting, a move, a substitute, a request, a make-up, an exam).  The rows of a holiday do not count."""
@@ -440,25 +444,44 @@ class LessonsStartService:
             key = min(why, key=lambda k: (wanted[k], k[0]))
             raise refuse("LESSONS_START_HAS_RECORDS", f"Начало нельзя сдвинуть на {_dm(plan.target)}: {_wd(wanted[key])} — {why[key]}. Сначала разберитесь с этим уроком")
 
-    def _refuse_overlap(self, org_id: Any, group: Group, plan: Plan) -> None:
-        """Backward: a lesson that appears must not cover a one-off lesson of THIS group at the same time (a future date: the usual ``TEACHER_BUSY`` of the teacher)."""
-        from .lesson_teachers import LessonTeachers
-        from .ops_rules import hhmm_to_minutes, minutes_overlap
-        from .service import AuthService
-
+    def _clashes(self, group: Group, plan: Plan) -> List[Tuple[date, Dict[str, Any], GroupScheduleOneOffLesson, bool]]:
+        """The lessons that appear and fall on the time of a one-off lesson of THIS group: ``(day, payload of the new lesson, the one-off, it was held)``, by day.  A one-off lesson that was cancelled is no lesson: it does not
+        stand in the way."""
         if not plan.appeared:
-            return
+            return []
         slots = {s.lesson_id: s for s in plan.slots}
         dates = {d.isoformat() for _, d in plan.appeared}
         one_offs: Dict[str, List[GroupScheduleOneOffLesson]] = {}
         for row in self.db.query(GroupScheduleOneOffLesson).filter(GroupScheduleOneOffLesson.group_id == group.id, GroupScheduleOneOffLesson.lesson_date.in_(dates)).all():
             one_offs.setdefault(row.lesson_date, []).append(row)
+        marks = {(r.lesson_id, r.lesson_date): r.status for r in self.db.query(GroupAttendance).filter(GroupAttendance.group_id == group.id, GroupAttendance.lesson_date.in_(dates),
+                                                                                                         GroupAttendance.lesson_id.in_([r.id for rows in one_offs.values() for r in rows])).all()}
+        found = []
         for lesson_id, day in plan.appeared:
             payload = schedule_rules.revised_payload(dict(slots[lesson_id].base), plan.revisions_new.get(lesson_id, ()), day.isoformat())
             for row in one_offs.get(day.isoformat(), []):
                 other = row.payload or {}
-                if other.get("startTime") and minutes_overlap(hhmm_to_minutes(payload["startTime"]), hhmm_to_minutes(payload["endTime"]), hhmm_to_minutes(other["startTime"]), hhmm_to_minutes(other["endTime"])):
-                    raise refuse("LESSONS_START_OVERLAP", f"Урок {_wd(day)} {payload['startTime']} совпал бы по времени с разовым уроком группы ({other['startTime']}–{other['endTime']}). Отмените или перенесите разовый урок")
+                status = marks.get((row.id, row.lesson_date))
+                if status != "cancelled" and other.get("startTime") and minutes_overlap(hhmm_to_minutes(payload["startTime"]), hhmm_to_minutes(payload["endTime"]), hhmm_to_minutes(other["startTime"]), hhmm_to_minutes(other["endTime"])):
+                    found.append((day, payload, row, status == "completed"))
+        return sorted(found, key=lambda x: (x[0], x[2].id))
+
+    def _refuse_overlap(self, org_id: Any, state: GroupStart, group: Group, plan: Plan, accounting_start: date) -> None:
+        """A lesson that appears must not cover a one-off lesson of THIS group at the same time (a future date: the usual ``TEACHER_BUSY`` of the teacher).  A one-off lesson that was HELD cannot be taken off: the answer names the
+        nearest start from which nothing covers it."""
+        from .lesson_teachers import LessonTeachers
+        from .service import AuthService
+
+        if not plan.appeared:
+            return
+        for day, payload, row, held in self._clashes(group, plan):
+            other = row.payload or {}
+            if held:
+                nearest = self._clear_start(state, group, plan, accounting_start)
+                tail = f"Начните с {_dm(nearest)}" if nearest is not None else "Подходящего дня для начала нет"
+                raise refuse("LESSONS_START_OVERLAP", f"Урок {_wd(day)} {other['startTime']} уже проведён разовым. {tail}")
+            raise refuse("LESSONS_START_OVERLAP", f"Урок {_wd(day)} {payload['startTime']} совпал бы по времени с разовым уроком группы ({other['startTime']}–{other['endTime']}). Отмените или перенесите разовый урок")
+        slots = {s.lesson_id: s for s in plan.slots}
         today = bc.business_today()
         teachers = LessonTeachers(AuthService(self.db))
         if not group.teacher_id:
@@ -469,6 +492,22 @@ class LessonsStartService:
             payload = schedule_rules.revised_payload(dict(slots[lesson_id].base), plan.revisions_new.get(lesson_id, ()), day.isoformat())
             items = schedule_rules.ScheduleRules(AuthService(self.db))._items(group, lesson_id, [day], payload["startTime"], payload["endTime"])
             teachers.raise_if_busy(teachers.teacher_conflicts(org_id, group.teacher_id, items, ignore={i.key for i in items}), None)
+
+    def _clear_start(self, state: GroupStart, group: Group, plan: Plan, accounting_start: date) -> Optional[date]:
+        """The nearest start after ``plan.target`` (towards the old one, which it may not pass) from which no appearing lesson covers a one-off lesson; ``None``: none."""
+        seen = {plan.target}
+        limit = plan.old if not plan.forward else plan.target + timedelta(days=60)
+        day = plan.target + timedelta(days=1)
+        while day < limit:
+            candidate = plan_move(state, day, accounting_start)
+            if candidate.target >= limit:
+                return None
+            if candidate.target not in seen:
+                seen.add(candidate.target)
+                if not self._clashes(group, candidate):
+                    return candidate.target
+            day = max(day, candidate.target) + timedelta(days=1)
+        return None
 
     # ------------------------------------------------------------------------------------------------ the answer «no»
     def _confirm(self, org_id: Any, group: Group, state: GroupStart, plan: Plan, answer: Optional[str], actor_id: Any, actor_role: str, dry: bool) -> Dict[str, Any]:
@@ -482,17 +521,7 @@ class LessonsStartService:
             self.db.add(GroupAudit(org_id=group.org_id, group_id=group.id, actor_id=UUID(str(actor_id)), actor_role=actor_role if actor_role in ("owner", "admin", "teacher") else "admin", action=ACTION_CONFIRMED,
                                    assigned_teacher_id=group.teacher_id, snapshot={"date": state.start.isoformat(), "text": f"До {_dm(state.start)} группа не занималась"}))
             self.db.commit()
-        if not dry:
-            self.finish = self._unfinished(group)          # a repeat of the request finishes what a failed one left (the lessons on a day off)
         return out
-
-    def _unfinished(self, group: Group) -> Optional[GroupAudit]:
-        """The last move of the start that has lessons on a day off not taken off yet (``dayOffsApplied`` false); a later move or none: nothing is left."""
-        moves = [line for line in audit_lines(self.db, group.id) if line.action == ACTION_SET]
-        if not moves:
-            return None
-        snap = moves[-1].snapshot or {}
-        return moves[-1] if snap.get("appeared") and snap.get("dayOffsApplied") is False else None
 
     def _answer_notes(self, org_id: Any, state: GroupStart, asked: Sequence[Tuple[str, Any, date]]) -> List[Dict[str, Any]]:
         """What the answer «no» leaves those who pay earlier, MONTH BY MONTH from the month of their own first day to the month of the start: ``У 3 учеников январь — 431 000, 7 уроков из 13`` and ``декабрь — 0`` where nothing is
@@ -541,9 +570,9 @@ class LessonsStartService:
         was = ri.centre_worlds(self.db, org_id, group.id)
         asked_before = asking(self.db, state, {mid: w.ledger for mid, w in was.items()})
         freeze = SheetFreeze(self.db, org_id, min(plan.old, plan.target)).start()
-        holiday_rows = self._write_schedule(group, plan)
+        holiday_rows, decided = self._write_schedule(org_id, group, plan, actor_id)
         self.db.flush()
-        changed = freeze.measure()
+        freeze.measure()
         closed = freeze.closed()
         if closed is not None:
             raise refuse("LESSONS_START_SHEET", f"Нельзя: ведомость зарплаты за {tx.MONTHS_NOMINATIVE[closed.month.month - 1]} уже закрыта и изменилась бы. Откройте месяц заново",
@@ -559,17 +588,16 @@ class LessonsStartService:
                                assigned_teacher_id=group.teacher_id, snapshot={"date": plan.target.isoformat(), "from": plan.old.isoformat(), "to": plan.target.isoformat(), "text": text,
                                                                                "days": [{"lessonId": s.lesson_id, "validFrom": {"was": plan.valid_from_old[s.lesson_id].isoformat(), "now": plan.target.isoformat()}} for s in plan.slots],
                                                                                "appeared": [{"lessonId": i, "date": d.isoformat()} for i, d in plan.appeared], "removedHolidays": holiday_rows,
-                                                                               "dayOffsApplied": not plan.appeared})
+                                                                               "decided": decided})
         self.db.add(line)
         self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action=LESSONS_START_CHANGED, occurred_at=bc.utc_now(),
                                   details={"text": text, "groupId": str(group.id), "from": plan.old.isoformat(), "to": plan.target.isoformat(), "actorRole": actor_role, "total": 0}))
-        self.finish = line if plan.appeared else None
         self.db.commit()
         return out
 
-    def _write_schedule(self, group: Group, plan: Plan) -> List[Dict[str, Any]]:
-        """The days move: ``validFrom`` of every original day = the new start; the corrections made before its first lesson move with it; the holiday rows of the lessons that are gone are taken off (with a trace);
-        the decisions about the new lessons of the days that were «waiting» become «free / include»."""
+    def _write_schedule(self, org_id: Any, group: Group, plan: Plan, actor_id: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """The days move: ``validFrom`` of every original day = the new start; the corrections made before its first lesson move with it; the holiday rows of the lessons that are gone are taken off (with a trace), the lessons that appear on a day off of the centre get their row of a holiday
+        in this same transaction; the decisions about the new lessons of the days that were «waiting» become «free / include» (the trace is in the line of the journal).  Returns ``(the holiday rows taken off, the decisions made)``."""
         moved = {s.lesson_id for s in plan.slots}
         target = plan.target.isoformat()
         group.schedule = [({**slot, "validFrom": target} if isinstance(slot, dict) and _slot_id(group, slot) in moved else slot) for slot in (group.schedule or [])]
@@ -600,13 +628,35 @@ class LessonsStartService:
                 if (row.lesson_id, row.lesson_date) in wanted:
                     removed_rows.append({"lessonId": row.lesson_id, "date": row.lesson_date, "reason": row.cancellation_reason})
                     self.db.delete(row)
-        for row in self.db.query(LessonSeriesDecision).filter(LessonSeriesDecision.group_id == group.id, LessonSeriesDecision.lesson_id.in_(moved)).all():
+        decided: List[Dict[str, Any]] = []
+        for row in self.db.query(LessonSeriesDecision).filter(LessonSeriesDecision.group_id == group.id, LessonSeriesDecision.lesson_id.in_(moved)).order_by(LessonSeriesDecision.lesson_id).all():
             now = bc.utc_now()
             if row.students == "wait":
                 row.students, row.students_at = "free", now
+                decided.append({"lessonId": row.lesson_id, "students": {"was": "wait", "now": "free"}})
             if row.payroll == "wait":
                 row.payroll, row.payroll_at = "include", now
-        return removed_rows
+                decided.append({"lessonId": row.lesson_id, "payroll": {"was": "wait", "now": "include"}})
+        self._day_off_rows(org_id, group, plan, actor_id)
+        return removed_rows, decided
+
+    def _day_off_rows(self, org_id: Any, group: Group, plan: Plan, actor_id: Any) -> None:
+        """The lessons that appear on a live day off of the centre are cancelled as the day off's own lessons (past dates included) - by their row of a holiday, written WITH the move: such a lesson has no exam, no substitute and no
+        mark, so nothing is asked of anybody, and the sums the move names already have it."""
+        if not plan.appeared:
+            return
+        from .days_off import DaysOffService
+        from .lesson_substitutions import Substitutions
+        from .service import AuthService
+
+        self.db.flush()
+        svc = AuthService(self.db)
+        days_off = DaysOffService(svc)
+        subs = Substitutions(svc)
+        for lesson_id, day in plan.appeared:
+            live = days_off.live_for_date(org_id, day)
+            if live is not None:
+                subs.day_off_row_of_new_lesson(group, lesson_id, day, actor_id, live)
 
     # ------------------------------------------------------------------------------------------------ the words
     def _dates_text(self, org_id: Any, group: Group, state: GroupStart, plan: Plan) -> Optional[str]:
@@ -691,32 +741,6 @@ class LessonsStartService:
     def _is_open(self, membership_id: str) -> bool:
         return bool(self.db.query(StudentGroup.is_active).filter(StudentGroup.id == UUID(membership_id)).scalar())
 
-    # ------------------------------------------------------------------------------------------------ after the commit
-    def after_write(self, org_id: Any, group_id: Any, actor_id: Any) -> Optional[str]:
-        """AFTER the commit (``apply_to_lesson`` commits by itself and rolls back on a failure): the lessons that appeared on a day off of the centre are taken off like the day off's own, past dates included.  The move
-        stands whatever happens here; a failure leaves ``dayOffsApplied`` false and answers a sentence - the SAME request again (the repeat of the save) finishes it (what is already cancelled stays).  Returns that sentence."""
-        line = self.finish
-        if line is None:
-            return None
-        from .days_off import DaysOffService
-        from .service import AuthService
-
-        by_lesson: Dict[str, List[date]] = {}
-        for item in (line.snapshot or {}).get("appeared") or []:
-            by_lesson.setdefault(item["lessonId"], []).append(date.fromisoformat(item["date"]))
-        line_id = line.id
-        try:
-            for lesson_id, days in by_lesson.items():
-                DaysOffService(AuthService(self.db)).apply_to_lesson(org_id, str(actor_id), group_id, lesson_id, min(days), max(days), allow_past=True)
-            done = self.db.query(GroupAudit).filter(GroupAudit.id == line_id).with_for_update().first()
-            done.snapshot = {**(done.snapshot or {}), "dayOffsApplied": True}
-            self.db.commit()
-        except Exception:          # noqa: BLE001 - the start is written and stays; the lessons on a day off are finished by the next save
-            self.db.rollback()
-            logger.exception("lessons start: the lessons that appeared on a day off were not taken off group=%s", group_id)
-            return RETRY_TEXT
-        return None
-
 
 WEEKDAYS_ACCUSATIVE = ("понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье")
 
@@ -725,7 +749,7 @@ def _day_words(slots: Sequence[sc.Slot], state: GroupStart) -> str:
     """The days in words a person understands (the accusative: «среду», «пятницу и субботу»)."""
     names = []
     for slot in slots:
-        payload = sc._first_lesson_view(slot, state.revisions.get(slot.lesson_id, ()))
+        payload = sc.first_lesson_view(slot, state.revisions.get(slot.lesson_id, ()))
         names.append(WEEKDAYS_ACCUSATIVE[int(payload.get("dayOfWeek") or slot.base.get("dayOfWeek") or 1) - 1])
     return " и ".join(dict.fromkeys(names)) or "день"
 

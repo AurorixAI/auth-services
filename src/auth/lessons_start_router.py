@@ -56,8 +56,4 @@ def apply_start(db: Session, user: dict, group_id: str, request: LessonsStartPut
     out, block = issued_check.run(db, watch, lambda dry: service.change(user["org_id"], group_id, typed=request.date, expected=request.expected, answer=request.answer, actor_id=user["user_id"],
                                                                         actor_role=user["org_role"], exams=exams, dry=dry), dry_run=dry_run)
     out["issued"] = block
-    if not dry_run:
-        note = service.after_write(user["org_id"], group_id, user["user_id"])
-        if note:
-            out["savedText"] = f"{out['savedText']}. {note}"
     return out
