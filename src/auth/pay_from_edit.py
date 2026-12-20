@@ -206,7 +206,7 @@ class Plan:
 
     old: date
     new: date
-    pieces: List[Tuple[StudentGroupPeriod, date]]
+    pieces: List[Tuple[StudentGroupPeriod, Optional[date]]]
     price: Optional[Tuple[MembershipPriceOverride, date]] = None          # (the row, the day it moves to)
     price_note: Optional[str] = None
 
@@ -284,11 +284,11 @@ class PayFromService:
         return marked
 
     def _plan(self, stay: PayStay, typed: date) -> Plan:
-        """The pieces and the price.  Forward: the day goes into the first piece AND into every later piece of the chain that began earlier than it; backward - the first piece only."""
+        """The pieces and the price.  The first piece gets the new day always; every later piece of the chain begins at the LATER of the new day and its own day of the adding (the new day when it is later, else its «Оплата с» is cleared:
+        empty = the day it was added), whatever stood there - a shift to X and back leaves the rows and the sums as they were."""
         old = stay.date
-        pieces: List[Tuple[StudentGroupPeriod, date]] = [(stay.pieces[0], typed)]
-        if typed > old:
-            pieces += [(p, typed) for p in stay.pieces[1:] if day_of(p) < typed]
+        pieces: List[Tuple[StudentGroupPeriod, Optional[date]]] = [(stay.pieces[0], typed)]
+        pieces += [(p, typed if typed > ps.business_date(p.joined_at) else None) for p in stay.pieces[1:]]
         plan = Plan(old, typed, pieces)
         old_place, new_place = min(old, stay.added), min(typed, stay.added)
         rows = (self.db.query(MembershipPriceOverride).filter(MembershipPriceOverride.membership_id == stay.membership.id).order_by(MembershipPriceOverride.valid_from).all())

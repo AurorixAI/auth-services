@@ -2374,6 +2374,50 @@
         "title": "LessonTypeSuggestion",
         "type": "object"
       },
+      "LessonsStartOpen": {
+        "description": "ALGO-95: the groups whose start of the lessons nobody has said while a student pays earlier (their sums may change): ``count`` of all of them, ``groups`` the first three by name (never an archived one), ``text`` the words of the server.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/LessonsStartOpenGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "text"
+        ],
+        "title": "LessonsStartOpen",
+        "type": "object"
+      },
+      "LessonsStartOpenGroup": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LessonsStartOpenGroup",
+        "type": "object"
+      },
       "LineOut": {
         "properties": {
           "amount": {
@@ -3258,6 +3302,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PausedRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payFrom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayFromOut"
               },
               {
                 "type": "null"
@@ -5239,6 +5293,50 @@
         "title": "PayErrorDetail",
         "type": "object"
       },
+      "PayFromOut": {
+        "description": "ALGO-101: the day the student pays from in this group (the row of a participation, money roles only): ``canEdit`` - the stay is open and its day is not set by a transfer; ``sourceText`` -\n«перевод из «Математика 6Б»» (who set the day when it is not a person's choice); ``setText`` - «исправил Валиев Р., 20.01» (the last correction).  The words are the server's.",
+        "properties": {
+          "canEdit": {
+            "title": "Canedit",
+            "type": "boolean"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "setText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settext"
+          },
+          "sourceText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcetext"
+          }
+        },
+        "required": [
+          "date",
+          "canEdit",
+          "sourceText",
+          "setText"
+        ],
+        "title": "PayFromOut",
+        "type": "object"
+      },
       "PaymentAllocationOut": {
         "description": "The CURRENT (factual) distribution of a payment, ``PaymentOut.allocation``.",
         "properties": {
@@ -6655,6 +6753,16 @@
           "free": {
             "title": "Free",
             "type": "integer"
+          },
+          "lessonsStartOpen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonsStartOpen"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lessons_per_payment": {
             "title": "Lessons Per Payment",

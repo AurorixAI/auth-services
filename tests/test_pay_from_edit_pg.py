@@ -357,8 +357,9 @@ def test_t14_a_cancelled_leaving_is_one_stay_forward_the_day_goes_into_every_pie
     assert r.json()["money"] == [{"title": "Сумма за январь:", "rows": [{"label": "Ученик Лола", "was": 554_000, "will": 185_000}], "notes": []}]
 
 
-def test_t14b_backward_only_the_first_piece_changes_and_the_pieces_are_not_an_earlier_stay(world, fixed_today):
-    """Backward from 11.01 to 06.01: the first piece only (the second one stays as it was), and the first piece that ended on 20.01 does not make 06.01 «before the earlier stay».  The month: lessons 6, 8, 11 ... 29 = 11 of 13 = 677 000."""
+def test_t14b_backward_the_later_pieces_begin_at_the_later_of_the_new_day_and_their_own_day(world, fixed_today):
+    """Backward from 11.01 to 06.01: the first piece gets 06.01, the second (added on 20.01) begins at the later of 06.01 and 20.01 = its own day, so its «Оплата с» is empty.  The first piece that ended on 20.01 does not make 06.01
+    «before the earlier stay».  The month: lessons 6, 8, 11 ... 29 = 11 of 13 = 677 000."""
     g = jan_group(world, fixed_today)
     s = cancelled_leaving_world(world, fixed_today, g)
     fixed_today(D(2027, 1, 20))
@@ -367,15 +368,18 @@ def test_t14b_backward_only_the_first_piece_changes_and_the_pieces_are_not_an_ea
     assert [p[0] for p in rows_of(world, s)[0][0]] == [D(2027, 1, 6), None] and january(world, s, g) == (677_000, "lessons", 11, 13)
 
 
-def test_t14c_recorded_world_forward_then_back_the_second_piece_keeps_the_forward_day(world, fixed_today):
-    """RECORDED WORLD (the rule of the spec «backward - the first piece only» gives a wrong sum here): the stay 11.01 with a cancelled leaving on 20.01, forward to 25.01 (both pieces 25.01, 185 000), then back to 13.01: the first piece
-    gets 13.01 and the second keeps 25.01 - the month is 4 lessons (13, 15, 18, 20) + 3 (25, 27, 29) = 7 of 13 = 431 000; Friday 22.01 is charged to nobody.  The right sum of «a stay from 13.01» is 8 of 13 = 492 000."""
+def test_t14c_forward_and_back_gives_the_rows_and_the_sums_as_they_were(world, fixed_today):
+    """The stay 11.01 with a cancelled leaving on 20.01: forward to 25.01 (both pieces 25.01, 185 000), back to 13.01: the first piece 13.01, the second its own day (empty) - 8 lessons = 492 000 (was 431 000 while the second piece kept
+    25.01).  Back to 11.01: the rows are those of the start, except that the first piece always carries its day."""
     g = jan_group(world, fixed_today)
     s = cancelled_leaving_world(world, fixed_today, g)
+    start = rows_of(world, s)
     fixed_today(D(2027, 1, 20))
     assert put(world, s, g, "2027-01-25", "2027-01-11").status_code == 200
     assert put(world, s, g, "2027-01-13", "2027-01-25").status_code == 200
-    assert [p[0] for p in rows_of(world, s)[0][0]] == [D(2027, 1, 13), D(2027, 1, 25)] and january(world, s, g) == (431_000, "lessons", 7, 13)
+    assert [p[0] for p in rows_of(world, s)[0][0]] == [D(2027, 1, 13), None] and january(world, s, g) == (492_000, "lessons", 8, 13)
+    assert put(world, s, g, "2027-01-11", "2027-01-13").status_code == 200
+    assert rows_of(world, s) == start and january(world, s, g) == (554_000, "lessons", 9, 13)
 
 
 def test_t15_a_returned_student_is_corrected_not_earlier_than_the_day_after_the_last_leaving(world, fixed_today):
@@ -717,6 +721,29 @@ def test_t32_packages_a_lesson_marked_before_the_new_day_is_free_and_forward_giv
     assert r.status_code == 200 and r.json()["datesText"].startswith("Не оплачиваются: ср 13.01, пт 15.01. На 1 уроке до 18.01 стоит «был» — он бесплатный."), r.json()["datesText"]
     assert put(world, s, g, "2027-01-18", "2027-01-13").status_code == 200
     assert used() == 0
+
+
+def test_t34_the_three_clauses_of_the_forgiveness_check_alone(world, monkeypatch):
+    """The decision on two accounts (stubs): the forgiven debt became money; less applied and the debt grew; more applied.  Zero debt before and after with less applied is allowed.  (The worlds that reach clauses 1 and 3 were not found
+    among 240 tried; the clauses stand as the spec says.)"""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from src.auth import billing_ledger as bl
+    from src.auth.ops_rules import OpsError
+    from src.auth.pay_from_edit import PayFromService
+
+    svc, stay = PayFromService(world.db), SimpleNamespace(membership=SimpleNamespace(id=uuid4()))
+    ledger = lambda written, debt: SimpleNamespace(ledger=SimpleNamespace(written_off=written, debt=debt))
+    became = {"v": False}
+    monkeypatch.setattr(bl, "forgiveness_became_money", lambda a, b: became["v"])
+    svc._refuse_forgiveness(stay, ledger(200, 0), ledger(200, 0))
+    svc._refuse_forgiveness(stay, ledger(200, 0), ledger(77, 0))
+    for before, after, flag in ((ledger(200, 0), ledger(0, 77), False), (ledger(200, 0), ledger(300, 0), False), (ledger(200, 0), ledger(200, 0), True)):
+        became["v"] = flag
+        with pytest.raises(OpsError) as e:
+            svc._refuse_forgiveness(stay, before, after)
+        assert e.value.code == "PAY_FROM_FORGIVEN"
 
 
 def test_t33_the_read_costs_a_fixed_number_of_queries_whatever_the_number_of_rows(world, fixed_today):
