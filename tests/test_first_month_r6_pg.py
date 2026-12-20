@@ -1,6 +1,6 @@
 """ALGO-94 / ALGO-103, round six, by the way of a person (PostgreSQL): the live worlds of the proof of Opus (``test_r5_probe``) with the sums counted by hand.  800 000, Mon / Wed / Fri, the common month from the 1st unless it is said otherwise.
 The nightly reconciliation (``money_reconcile``) is run in every world: it must find nothing that the change made (I-7 of a closed participation is the only honest signal, said in the docstring where it is expected)."""
-from datetime import date as D
+from datetime import date as D, datetime, time
 
 import pytest
 
@@ -83,3 +83,21 @@ def test_rule2_the_first_schedule_of_an_old_group_wipes_nothing_the_centre_debt_
     fixed_today(F(10))
     assert get(world, "/org/payments/summary")["debt_total"] == 4_800_000
     assert [(led(world, x, g, F(10)).debt, led(world, x, g, F(10)).advance) for x in (a, b)] == [(4_000_000, 0), (800_000, 0)]
+
+
+def test_theory_15_3_the_loader_reads_the_last_answer_of_the_group_with_the_lines_it_reads_already(world, fixed_today):
+    """The journal line ``lessons_start_confirmed`` (the answer is written by ALGO-95; here the row is put in the test database, there is no route in this tree): the loader reads the date of the LAST line of the group in the same query as
+    ``lesson_added`` - two lines (11.01 then 18.01) give 18.01, a group with none gives ``None``.  The counter of the queries of the group (``test_group_parts_once``) stays."""
+    from src.auth import business_clock as bc
+    from src.auth import ledger_service as ls
+    from src.models.auth import GroupAudit
+
+    g = stand(world, fixed_today, price=800_000, slots=[], start="2027-01-01", day=J(5))
+    other = stand(world, fixed_today, name="Другая", price=800_000, slots=[], start="2027-01-01", day=J(5))
+    for day, at in (("2027-01-11", J(6)), ("2027-01-18", J(7))):
+        world.db.add(GroupAudit(org_id=world.org.id, group_id=g.id, actor_id=world.owner.id, actor_role="owner", action="lessons_start_confirmed", snapshot={"date": day}, created_at=bc.business_wall_to_utc(datetime.combine(at, time(10)))))
+    world.db.commit()
+    loader = ls.LedgerLoader(world.db, str(world.org.id), J(8))
+    loader._read_schedule(g)
+    loader._read_schedule(other)
+    assert (loader._facts_of(g).confirmed_start, loader._facts_of(other).confirmed_start) == (J(18), None)

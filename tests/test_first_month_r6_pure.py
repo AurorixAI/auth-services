@@ -145,6 +145,26 @@ def with_answer(inp, slots, confirmed):
     return replace(inp, composition=lambda m, c: visible_composition(facts, real, m, c, shared))
 
 
+def test_theory_15_3_item1_the_first_record_of_the_group_counts_the_removed_days_too():
+    """10.01 Mon / Wed / Fri «from 15.02» are written; the student is added 12.01 with «Оплата с» 01.01; 02.02 all three are removed (from their own date) and Tue / Thu / Sat «from 15.02» are written.  The first record of the schedule is 10.01 (the removed days
+    count): December is over by then, but the student was added 12.01, after it - nobody was in the group while it ran.  The first lesson is Tue 16.02: January 0, February Tue 16, 23 + Thu 18, 25 + Sat 20, 27 = 6 of 12 = 400 000 (before: the draft of 02.02
+    was taken for the first record, 'January was over': 1 600 000); the personal month: 800 000."""
+    old = [V(f"o{w}", w, F(15), at(J(10), 10), stops=stopped((at(F(2), 9), F(15)))) for w in (1, 3, 5)]
+    new = [V(f"n{w}", w, F(15), at(F(2), 11)) for w in (2, 4, 6)]
+    stays = [bl.Stay(J(1), None, joined_at=at(J(12), 10))]
+    assert bl.run_ledger(world(old + new, stays, today=F(28))).debt == 400_000
+    assert bl.run_ledger(world(old + new, stays, today=F(28), anchor=ps.PAYMENT_DATE)).debt == 800_000
+
+
+def test_theory_15_3_item2_a_former_stay_of_the_student_is_not_a_stay_in_the_group_that_was_working():
+    """He studied in October and left; 10.02, after the schedule was written (Mon / Wed / Fri «from 15.02», 05.02), he is brought back with «Оплата с» 20.01.  The old stay is over before 20.01: it says nothing about the group 'working' for the new one -
+    February is 6 of 12 = 400 000, the same as for a newcomer (before: 800 000)."""
+    slots = sched(MWF, F(15), at(F(5), 10))
+    back = [bl.Stay(D(2026, 10, 5), D(2026, 10, 20), joined_at=at(D(2026, 10, 5), 10), left_at=at(D(2026, 10, 20), 20)), bl.Stay(J(20), None, joined_at=at(F(10), 10))]
+    new = [bl.Stay(J(20), None, joined_at=at(F(10), 10))]
+    assert amount(world(slots, back, today=F(28), start=D(2026, 10, 1)), F(1)) == amount(world(slots, new, today=F(28), start=D(2026, 10, 1)), F(1)) == 400_000
+
+
 def recruiting(first_lesson, confirmed=None, answer_first=None):
     """No schedule yet; A pays from 01.12 (800 000 + 800 000), B the same but paid 800 000, C from 03.01; 05.01 Mon / Wed / Fri are written «from ``first_lesson``»."""
     slots = sched(MWF, first_lesson, at(J(5), 10))

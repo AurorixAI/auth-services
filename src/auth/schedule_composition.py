@@ -291,7 +291,7 @@ def composition_of(facts: GroupFacts, moment: datetime, closed_at: Optional[date
         first = _first_day([s for s in seen if s.lesson_id in kept], lambda lesson_id: known_of(lesson_id)[1], lambda lesson_id: known_of(lesson_id)[0], facts.intervals)
         if shared is not None:
             shared[first_key] = first
-    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in seen if s.lesson_id in kept), default=None), confirmed_start=facts.confirmed_start)
+    return bl.Composition(holds=holds, starts=real, pattern=template, agreed=agreed, first_lesson=first, first_written=min((bc.utc_to_business_date(max(s.recorded_at, _FLOOR)) for s in facts.slots if s.recorded_at <= horizon), default=None), confirmed_start=facts.confirmed_start)
 
 
 def _seen_slots(facts: GroupFacts, moment: datetime, horizon: datetime, known: Callable[[str], Sequence[Any]], shared: Optional[Dict[Any, Any]] = None,

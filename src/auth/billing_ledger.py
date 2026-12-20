@@ -1492,7 +1492,7 @@ def _group_was_working(inp: LedgerInput, first: date, written: Optional[date]) -
         running = _month_start(first, first.day, k)      # the personal chain: the period that holds the day it was written
     if running <= first:
         return False
-    return any(s.first < running and (s.joined_at is None or s.joined_at < ps.day_start(running)) for s in inp.stays)
+    return any(s.first < running and (s.last is None or s.last >= first) and (s.joined_at is None or s.joined_at < ps.day_start(running)) for s in inp.stays)
 
 
 def _floor_of(inp: LedgerInput) -> Tuple[Optional[Opening], date]:
