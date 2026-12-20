@@ -5270,6 +5270,9 @@ class AuthService:
                     "completed_at": result.diagnosed_at.isoformat() if result.diagnosed_at else None,
                 })
 
+        # ALGO-100: the students who may be taken into a frozen roster are asked BEFORE the former students: one who left after the lesson has a row in the journal to be marked in
+        roster_late_map = roster_late.journal_late(self.db, group, [(attendance_keys[att.id], att) for att in att_records if att.id in attendance_keys], roster_late.hours_of(self, sorted_lessons), money_right=money_right)
+        historical_candidate_ids.update(e["studentId"] for entries in roster_late_map.values() for e in entries)
         former_student_ids = historical_candidate_ids - active_student_ids
         historical_students: list[dict[str, Any]] = []
         if former_student_ids:
@@ -5335,15 +5338,6 @@ class AuthService:
         versions, teachers_of_lessons = attendance_rules.AttendanceRules(self).journal_extras(
             group, att_records, sorted_lessons, period_start, period_end
         )
-        by_key = {lesson["instanceKey"]: lesson for lesson in sorted_lessons}
-        hours: Dict[str, datetime] = {}
-        for att_key in attendance_keys.values():
-            lesson = by_key.get(att_key) or {}
-            try:
-                hours[att_key] = business_clock.lesson_instant_utc(date.fromisoformat(lesson["date"]), self._validate_lesson_time_range(lesson.get("startTime"), lesson.get("endTime"))[0])
-            except (KeyError, TypeError, ValueError):
-                continue          # the day is no longer in the schedule: the hour is unknown, nobody is offered for it
-        roster_late_map = roster_late.journal_late(self.db, group, [(attendance_keys[att.id], att) for att in att_records if att.id in attendance_keys], hours, money_right=money_right)
         return GroupAttendanceResponse(
             groupId=str(group.id),
             month=month,
@@ -5918,18 +5912,13 @@ class AuthService:
             att.roster_snapshot = self._active_attendance_roster(group.id)
             flag_modified(att, "roster_snapshot")
         roster_student_ids = set()
-        roster_before = set()          # ALGO-100: the frozen roster as it was BEFORE a student who pays for the lesson is taken in (``missing_student_ids`` is asked of it)
         late_added: list[str] = []
         if att:
             roster_student_ids = self._roster_ids_from_snapshot(att.roster_snapshot)
             if matching_slot and isinstance(att.roster_snapshot, list) and att.status in (LessonAttendanceStatus.IN_PROGRESS.value, LessonAttendanceStatus.COMPLETED.value):
                 # ALGO-100 part 2: a student who by the rule of the roster WAS in the group at the hour of the lesson is taken into the frozen roster (before the check of an empty roster: the lesson may have none)
-                try:
-                    hour = business_clock.lesson_instant_utc(lesson_date, self._validate_lesson_time_range(matching_slot.get("startTime"), matching_slot.get("endTime"))[0])
-                except ValueError:
-                    hour = None
-                late_added = roster_late.admit(self, att, hour, {str(student_id) for student_id in req.records} - roster_student_ids)
-                roster_before, roster_student_ids = set(roster_student_ids), roster_student_ids | set(late_added)
+                late_added = roster_late.admit(self, att, roster_late.hour_of(self, matching_slot, lesson_date), {str(student_id) for student_id in req.records} - roster_student_ids)
+                roster_student_ids = roster_student_ids | set(late_added)
             if not roster_student_ids:
                 # A completed legacy lesson cannot be rebuilt from the current
                 # membership: the student may have been transferred since it
@@ -5962,7 +5951,7 @@ class AuthService:
         elif req.cancellationKind:
             raise ValueError("Вид отмены передаётся только для отменённого урока")
         if requested_status == LessonAttendanceStatus.COMPLETED.value:
-            missing_student_ids = (roster_before or roster_student_ids) - set(records)
+            missing_student_ids = roster_student_ids - set(records)
             if missing_student_ids:
                 raise ValueError("Перед завершением урока заполните отметки всех учеников из состава урока")
             if (att and att.status != LessonAttendanceStatus.COMPLETED.value and not manager and att.started_at is None and lesson_date < (business_clock.utc_to_business_date(att.created_at) if att.created_at else today)

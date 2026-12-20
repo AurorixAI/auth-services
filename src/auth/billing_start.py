@@ -8,8 +8,8 @@ from 21.10 and had 7 lessons in the month instead of 13.  Now the day is a fact 
   ``PAY_FROM_MAX_AHEAD_DAYS`` ahead (a backdated day charges the days of the past: the owner says so on purpose);
 * a transfer has its own rule (the day after the transfer, ``first_billable_floor``): no ``pay_from`` there.
 
-The ledger reads it as the first day of the stay (``ledger_service``): ``Stay.first = billing_from or the business day of joined_at``.  Nothing else about the membership moves (the roster, the
-attendance and the teacher's lessons still follow ``joined_at``)."""
+The ledger reads it as the first day of the stay (``ledger_service``): ``Stay.first = billing_from or the business day of joined_at``.  Nothing else about the membership moves (the teacher's lessons follow
+``joined_at``; the roster of a lesson follows ``membership_periods.present_from`` - the earlier of ``joined_at`` and 00:00 of this day, ALGO-100)."""
 from __future__ import annotations
 
 import logging

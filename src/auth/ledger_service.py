@@ -784,7 +784,7 @@ class LedgerLoader:
             return undone.get(membership_id, ())
 
         for mid in found:
-            self.chosen_days[mid] = {p.billing_from for p in periods.get(mid, []) if p.billing_from is not None and p.joined_at is not None and p.billing_from == ps.business_date(p.joined_at)}      # Х4: a day chosen on purpose = the day he joined
+            self.chosen_days[mid] = {p.billing_from for p in periods.get(mid, []) if p.billing_from is not None and p.joined_at is not None and p.billing_from <= ps.business_date(p.joined_at)}      # Х4: a day chosen on purpose = the day he joined or an earlier one (ALGO-100: a backdated «Оплата с» is chosen by hand too)
             self.stays[mid] = stays_of_membership(self.members[mid][0], periods.get(mid, []), self.marked_of(mid), self.today if mid in self.closing else None, undone_at, self.closing_at)
         touched: Set[Tuple[str, UUID]] = set()
         for t in self.db.query(MembershipTransfer).filter(

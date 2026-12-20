@@ -25,6 +25,11 @@ from .student_archive import student_not_archived_at
 TAIL = "Если ученик был на уроке: «⋯ → Исправить отметки»"
 
 
+def without_tail(hint: str) -> str:
+    """The hint for the one who cannot correct the marks (an administrator without the money right, a teacher outside his window, a closed month): the fact without the way out he has not got."""
+    return hint[: -len(TAIL)].rstrip() if hint.endswith(TAIL) else hint
+
+
 def memberships_at(db, group_id: Any, instant: datetime, student_ids: Optional[Iterable[Any]] = None) -> List[StudentGroup]:
     """THE rule of the roster of a lesson that begins at ``instant`` (naive UTC): the memberships of the group that cover it (ANY stay, from ``present_from``), whose student was not in the archive then and is not on a pause that day.
     ``student_ids``: only those students."""
@@ -38,15 +43,27 @@ def frozen_ids(roster_snapshot: Any) -> Set[str]:
     return {str(e.get("student_id")) for e in roster_snapshot if isinstance(e, dict) and e.get("student_id")} if isinstance(roster_snapshot, list) else set()
 
 
-def lesson_instant(svc, group, lesson_id: str, lesson_date: date) -> Optional[datetime]:
-    """The moment (naive UTC) the lesson begins by the schedule; ``None`` when the day is no longer in the schedule (the hour is unknown)."""
-    for occurrence in svc._resolved_occurrences_for_group(group, date_from=lesson_date, date_to=lesson_date):
-        if occurrence["id"] == lesson_id:
-            try:
-                return bc.lesson_instant_utc(lesson_date, svc._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))[0])
-            except ValueError:
-                return None
-    return None
+def hour_of(svc, occurrence: Optional[Dict[str, Any]], lesson_date: date) -> Optional[datetime]:
+    """THE hour (naive UTC) a lesson begins - of its occurrence in the schedule (``startTime`` / ``endTime``); ``None`` when the day is no longer in the schedule or the time cannot be read (the hour is unknown: nobody is taken in)."""
+    if not occurrence:
+        return None
+    try:
+        return bc.lesson_instant_utc(lesson_date, svc._validate_lesson_time_range(occurrence.get("startTime"), occurrence.get("endTime"))[0])
+    except (TypeError, ValueError):
+        return None
+
+
+def hours_of(svc, lessons: Sequence[Dict[str, Any]]) -> Dict[str, datetime]:
+    """``{lesson key: hour}`` of the lessons of the journal page that have one."""
+    out: Dict[str, datetime] = {}
+    for lesson in lessons:
+        try:
+            hour = hour_of(svc, lesson, date.fromisoformat(lesson["date"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if hour is not None:
+            out[lesson["instanceKey"]] = hour
+    return out
 
 
 def admit(svc, att, instant: Optional[datetime], student_ids: Iterable[Any]) -> List[str]:
@@ -78,7 +95,9 @@ def admit_for_probe(db, group, att, student_ids: Iterable[Any]) -> List[str]:
     from .service import AuthService
 
     svc = AuthService(db)
-    return admit(svc, att, lesson_instant(svc, group, att.lesson_id, date.fromisoformat(att.lesson_date)), student_ids)
+    day = date.fromisoformat(att.lesson_date)
+    occurrence = next((o for o in svc._resolved_occurrences_for_group(group, date_from=day, date_to=day) if o["id"] == att.lesson_id), None)
+    return admit(svc, att, hour_of(svc, occurrence, day), student_ids)
 
 
 def _short(day: date) -> str:
