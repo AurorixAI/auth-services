@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import src.api.internal_router  # noqa: E402,F401  (import order: avoids a pre-existing router cycle)
 from src.api import rate_limit as rl  # noqa: E402
 from src.auth import router as auth_router_module  # noqa: E402
-from src.auth.service import AuthService  # noqa: E402
+from src.auth.service import AuthService, DiagnosticNotFound  # noqa: E402
 from src.core.database import get_db  # noqa: E402
 
 API = "/api/v1/auth"
@@ -40,7 +40,7 @@ def client(monkeypatch):
     def confirm(self, code):
         if code in KNOWN:
             return {"status": "confirmed"}
-        raise ValueError("Диагностика не найдена или уже начата")
+        raise DiagnosticNotFound("Диагностика не найдена или уже начата")
 
     monkeypatch.setattr(AuthService, "get_diagnostic_by_code", info)
     monkeypatch.setattr(AuthService, "confirm_diagnostic", confirm)
@@ -95,7 +95,9 @@ def test_a_used_or_completed_code_is_not_a_guess_only_an_unknown_one_is(client, 
     """confirm answers «не найдена или уже начата» for BOTH; only a code that exists nowhere spends the budget."""
 
     def refuse(self, code):
-        raise ValueError("Диагностика не найдена или уже начата")
+        if code.startswith("STATE"):                      # the service raises ValueError for a started / completed one ...
+            raise ValueError("Диагностика не найдена или уже начата")
+        raise DiagnosticNotFound("Диагностика не найдена или уже начата")      # ... and the class of «no pending / confirmed invite» for the rest
 
     monkeypatch.setattr(AuthService, "confirm_diagnostic", refuse)
     for n in range(LIMIT_MINUTE + 20):

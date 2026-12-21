@@ -137,6 +137,10 @@ MEMBERSHIP_MODES = ("transfer", "add")
 
 class MembershipConflict(ValueError):
     """The membership change contradicts the current state (HTTP 409)."""
+
+
+class DiagnosticNotFound(ValueError):
+    """UZ-P0: no invite of this code is pending or confirmed (the router counts a guess only for this one, and only when no invite of the code exists in any state)."""
 BUSINESS_TIMEZONE = business_clock.BUSINESS_TIMEZONE   # SV-20: ONE zone object (business_clock owns it)
 
 
@@ -1700,7 +1704,7 @@ class AuthService:
         )
         if not invite:
             self._raise_if_invite_cancelled(code)
-            raise ValueError("Диагностика не найдена или уже начата")
+            raise DiagnosticNotFound("Диагностика не найдена или уже начата")
 
         if invite.expires_at:
             exp = business_clock.as_utc(invite.expires_at)

@@ -20,6 +20,7 @@ from uuid import UUID
 
 from .service import (
     AuthService,
+    DiagnosticNotFound,
     MembershipConflict,
     hash_token,
     verify_access_token,
@@ -431,7 +432,7 @@ def confirm_diagnostic(code: str, request: Request, db: Session = Depends(get_db
     except ValueError as e:
         # Only a code that exists nowhere is a guess. The service answers «не найдена или уже начата» for a code that is
         # started / completed / expired too (a cancelled one has a text of its own) - those are states a legitimate student can meet, and are not counted.
-        if bucket is not None and not _diagnostic_invite_exists(db, code):          # UZ-P0 С5: a guess is a code that exists nowhere (any ValueError of the confirmation of an existing code is a state a student can meet); the words of the refusal decide nothing
+        if bucket is not None and isinstance(e, DiagnosticNotFound) and not _diagnostic_invite_exists(db, code):          # UZ-P0 С5: a guess is a code that exists nowhere (any ValueError of the confirmation of an existing code is a state a student can meet); the words of the refusal decide nothing
             _count_diagnostic_code_miss(bucket)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
 

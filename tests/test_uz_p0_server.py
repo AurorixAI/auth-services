@@ -17,6 +17,7 @@ import src.api.internal_router  # noqa: E402,F401  (import order: avoids a pre-e
 from src.api import main_v2  # noqa: E402
 from src.auth import days_off, leave_recalc, lesson_substitutions as ls, payments_journal_xlsx as jx, payments_statement_texts as st, payroll_engine as engine, payroll_service as ps  # noqa: E402
 from src.auth import openings_excel as ox, router as auth_router  # noqa: E402
+from src.auth.service import DiagnosticNotFound  # noqa: E402
 from src.core import algo_message  # noqa: E402
 
 pytestmark = pytest.mark.time_limit(120)
@@ -185,19 +186,19 @@ def test_c4_the_name_of_the_day_off_of_an_old_event_is_read_in_one_place():
 # ---- С5: the code of the refusal -------------------------------------------------------------------------------------------------------------------------------------------------------
 
 class _Refuses:
-    def __init__(self, text):
-        self.text = text
+    def __init__(self, text, error=ValueError):
+        self.text, self.error = text, error
 
     def confirm_diagnostic(self, code):
-        raise ValueError(self.text)
+        raise self.error(self.text)
 
 
-def _confirm(monkeypatch, text, exists):
+def _confirm(monkeypatch, text, exists, error=DiagnosticNotFound):
     misses = []
     monkeypatch.setattr(auth_router, "_guard_diagnostic_code_lookup", lambda request: "bucket")
     monkeypatch.setattr(auth_router, "_count_diagnostic_code_miss", lambda bucket: misses.append(bucket))
     monkeypatch.setattr(auth_router, "_diagnostic_invite_exists", lambda db, code: exists)
-    monkeypatch.setattr(auth_router, "_svc", lambda db: _Refuses(text))
+    monkeypatch.setattr(auth_router, "_svc", lambda db: _Refuses(text, error))
     with pytest.raises(HTTPException) as caught:
         auth_router.confirm_diagnostic("CODE", request=None, db=None)
     assert caught.value.status_code == 400 and caught.value.detail == text
@@ -207,6 +208,16 @@ def _confirm(monkeypatch, text, exists):
 @pytest.mark.parametrize("text", ["Диагностика не найдена или уже начата", "Kod topilmadi", "any other words"])
 def test_c5_a_code_that_exists_nowhere_is_a_guess_whatever_the_refusal_says(monkeypatch, text):
     assert _confirm(monkeypatch, text, exists=False) == ["bucket"]
+
+
+def test_c5_a_refusal_that_is_not_the_not_found_class_is_never_a_guess_and_asks_nothing_more(monkeypatch):
+    """The driver's refusal of a code with a NUL byte is a plain ``ValueError``: no second question to the database inside the handler (it would fail again), no count."""
+    monkeypatch.setattr(auth_router, "_diagnostic_invite_exists", lambda db, code: (_ for _ in ()).throw(AssertionError("asked")))
+    monkeypatch.setattr(auth_router, "_guard_diagnostic_code_lookup", lambda request: "bucket")
+    monkeypatch.setattr(auth_router, "_svc", lambda db: _Refuses("A string literal cannot contain NUL (0x00) characters.", ValueError))
+    with pytest.raises(HTTPException) as caught:
+        auth_router.confirm_diagnostic("CODE", request=None, db=None)
+    assert caught.value.status_code == 400
 
 
 @pytest.mark.parametrize("text", ["Диагностика не найдена или уже начата", "Ссылка на диагностику истекла"])
