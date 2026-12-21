@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -51,7 +51,13 @@ CENTRE = "centre"
 UNCONFIRMED = "unconfirmed"          # LESSON-RULES: a PAST lesson cancelled by a role without the money right waits for the owner (neutral for the money until it is decided)
 DAY_OFF_KIND = "day_off"                 # ``trigger`` of the record of the journal «Замены» a day off made when it turned a waiting cancellation into a holiday ...
 DAY_OFF_VOID_KIND = "day_off_void"       # ... and when its cancellation gave the kind back
-EXAM_DOWN = "сервис экзаменов недоступен, повторите"
+
+
+class _ExamDown(str):
+    """UZ-P0 С6: the refusal «exam-service did not answer» - ONE object, compared by identity (``why is EXAM_DOWN``): the decision never reads the words, a ``ValueError`` that happens to say the same is not it."""
+
+
+EXAM_DOWN = _ExamDown("сервис экзаменов недоступен, повторите")
 KEPT_WAITING_AGAIN, KEPT_OTHER_DAY_OFF, KEPT_STARTED, KEPT_NOT_RESTORABLE, KEPT_PERIOD_CLOSED, KEPT_CENTRE_BACK, KEPT_HAND = "waiting_again", "other_day_off", "started", "not_restorable", "period_closed", "centre_back", "hand_cancelled"          # LESSON-TAILS S3: ``kept[].code``
 HAND_TEXT = "Отменён вручную в день выходного"
 EXAMS_NOTE = "Экзамены, снятые с уроков, при отмене выходного не вернутся — назначьте заново"
@@ -100,6 +106,7 @@ class DayOffLesson(BaseModel):
     startTime: Optional[str] = None
     endTime: Optional[str] = None
     reason: Optional[str] = None      # why it is not cancelled / not given back (blocked and kept lessons only)
+    _exam_down: bool = PrivateAttr(default=False)          # UZ-P0 С6: the lesson was refused because exam-service did not answer (not in the answer; the warning of the restore skips it)
     code: Optional[str] = None        # LESSON-TAILS S3: the reason of a KEPT lesson as a code (``KEPT_*``; ``ONE_OFF_WAITING`` of a blocked one), for the screen to group by - the text above is for a person
 
 
@@ -340,8 +347,10 @@ class DaysOffService:
 
     @staticmethod
     def _item(group: Group, occurrence: Dict[str, Any], reason: Optional[str] = None) -> DayOffLesson:
-        return DayOffLesson(groupId=str(group.id), groupName=group.name, lessonId=occurrence["id"], date=date.fromisoformat(occurrence["occurrenceDate"]),
+        item = DayOffLesson(groupId=str(group.id), groupName=group.name, lessonId=occurrence["id"], date=date.fromisoformat(occurrence["occurrenceDate"]),
                             startTime=occurrence.get("startTime"), endTime=occurrence.get("endTime"), reason=reason)
+        item._exam_down = reason is EXAM_DOWN
+        return item
 
     def _occurrence_of(self, group: Optional[Group], att: GroupAttendance, cache: Dict[Any, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """The occurrence of the schedule that the journal row stands for (``None`` when the lesson is gone); ``cache`` = ``{(group_id, date): {lesson_id: occurrence}}``, filled by
@@ -481,7 +490,7 @@ class DaysOffService:
             why = EXAM_DOWN if (down and row is None) else self._blocker(org_id, group, occurrence, row)
             if why == self.PAST:
                 continue
-            down = down or why == EXAM_DOWN
+            down = down or why is EXAM_DOWN
             (blocked if why else cancellable).append(self._item(group, occurrence, why))
         return DayOffPlan(dateFrom=req.dateFrom, dateTo=req.dateTo, cancellable=cancellable, blocked=blocked, convertible=convertible, keptCentre=kept, keptWaiting=waiting,
                           alreadyCancelled=already, groups=len({l.groupId for l in cancellable}), examServiceDown=down, title=plan_head(cancellable, convertible, kept + waiting, waiting_converted),
@@ -659,7 +668,7 @@ class DaysOffService:
                     why = EXAM_DOWN
                 if why is None:
                     why = self._cancel(org_id, actor_id, group, occurrence, reason, day_off_id)
-                    step.down = step.down or why == EXAM_DOWN
+                    step.down = step.down or why is EXAM_DOWN
                 (step.blocked if why else step.cancelled).append(self._item(group, occurrence, why))
         if step.cancelled or step.converted:
             self._retire(org_id, actor_id, day_off_id, reason, {group.id for group, _occurrence in found})
@@ -743,7 +752,7 @@ class DaysOffService:
             try:
                 found, rows = self._lessons(org_id, max(first_day, today), last_day, group_id)
                 step = self._run(org_id, actor_id, day_off_id, reason, found, rows)
-                warnings += [{"code": "DAY_OFF_NOT_CANCELLED", "message": not_cancelled_text(item.date, reason, item.reason)} for item in step.blocked if item.reason != EXAM_DOWN]
+                warnings += [{"code": "DAY_OFF_NOT_CANCELLED", "message": not_cancelled_text(item.date, reason, item.reason)} for item in step.blocked if not item._exam_down]
                 unfinished = step.down
             except Exception:
                 self.db.rollback()

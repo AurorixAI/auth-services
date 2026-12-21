@@ -49,6 +49,7 @@ from .student_archive import (
     archived_groups_payload,
     attach_archived_groups,
     guard_generic_status_update,
+    StudentNotFound,
     student_not_archived,
     student_not_archived_at,
 )
@@ -1128,7 +1129,7 @@ class AuthService:
             .first()
         )
         if not student:
-            raise ValueError("Ученик не найден")
+            raise StudentNotFound("Ученик не найден")
 
         selected_month = month or business_clock.business_now().strftime("%Y-%m")
         period_start, period_end = business_clock.month_bounds(selected_month)

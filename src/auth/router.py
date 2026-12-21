@@ -33,6 +33,7 @@ from .student_archive import (
     RestoreStudentRequest,
     RestoreStudentResponse,
     StudentArchiveService,
+    StudentNotFound,
     actor_role_for_audit,
 )
 from .membership_periods import naive_utc
@@ -430,7 +431,7 @@ def confirm_diagnostic(code: str, request: Request, db: Session = Depends(get_db
     except ValueError as e:
         # Only a code that exists nowhere is a guess. The service answers «не найдена или уже начата» for a code that is
         # started / completed / expired too (a cancelled one has a text of its own) - those are states a legitimate student can meet, and are not counted.
-        if bucket is not None and "не найдена" in str(e) and not _diagnostic_invite_exists(db, code):
+        if bucket is not None and not _diagnostic_invite_exists(db, code):          # UZ-P0 С5: a guess is a code that exists nowhere (any ValueError of the confirmation of an existing code is a state a student can meet); the words of the refusal decide nothing
             _count_diagnostic_code_miss(bucket)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
 
@@ -921,7 +922,7 @@ def get_student_attendance_summary(
 
         return annotate_student_attendance(svc, user["org_id"], student_id, svc.get_student_attendance_summary(user["org_id"], student_id, month=month))
     except ValueError as e:
-        raise HTTPException(404 if str(e) == "Ученик не найден" else 400, str(e))
+        raise HTTPException(404 if isinstance(e, StudentNotFound) else 400, str(e))          # UZ-P0 С5: the class of the refusal, not its words
 
 
 @router.put("/org/students/{student_id}", response_model=StudentResponseB)

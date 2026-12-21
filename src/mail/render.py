@@ -189,9 +189,9 @@ def _prepare(letter: str, ctx: dict) -> dict:
             ("Комментарий", _inert(r.get("comment"), 600), "plain"),
             ("Источник", _source_text(r.get("source")), "plain"),
             ("Согласие на обработку данных", "дано " + tashkent_text(r["consent_at"]) if r.get("consent_at") else "", "plain"),
-            ("Получена", tashkent_text(r.get("created_at")) + " (Ташкент)", "plain"),
+            ("Получена", tashkent_text(r.get("created_at")) + " (Ташкент)" if r.get("created_at") is not None else "", "plain"),          # UZ-P0 С8: no moment - no row (decided by the data, not by the finished words)
         ]
-        out["rows"] = [(label, value, kind) for label, value, kind in rows if value and value.strip() != "(Ташкент)"]
+        out["rows"] = [(label, value, kind) for label, value, kind in rows if value]
         out["centre_name"] = _inert(r.get("centre_name"), 200)  # these two go to the Subject too
         out["city"] = _inert(r.get("city"), 100)
         out["is_repeat"] = bool(r.get("is_repeat"))
