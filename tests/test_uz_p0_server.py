@@ -282,3 +282,68 @@ def test_c9_only_the_line_of_the_forgiveness_carries_the_kind_and_the_other_line
     assert forgiven["kind"] == "forgiven" and "kind" not in charge and "kind" not in ahead
     assert RecalcLineOut(**forgiven).model_dump(mode="json")["kind"] == "forgiven"
     assert "kind" not in RecalcLineOut(**charge).model_dump(mode="json") and set(RecalcLineOut(**charge).model_dump(mode="json")) == {"label", "before", "after", "basis_text", "text", "done"}
+
+
+# ---- the 422 of FastAPI: which row is ours; the 422 of the new routes carries the mark of ours ---------------------------------------------------------------------------------------
+
+def _validation_app():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from pydantic import BaseModel, field_validator
+
+    from src.auth import platform_errors
+    from src.auth.schemas import _password_without_nul
+
+    class Body(BaseModel):
+        n: int
+        ours_ru: str = "ok"
+        ours_en: str = "ok"
+        password: str = "Abcdefg1"
+
+        @field_validator("ours_ru")
+        @classmethod
+        def _ru(cls, v):
+            if v != "ok":
+                raise ValueError("Укажите число побольше")
+            return v
+
+        @field_validator("ours_en")
+        @classmethod
+        def _en(cls, v):
+            if v != "ok":
+                raise ValueError("Invalid email format")
+            return v
+
+        @field_validator("password")
+        @classmethod
+        def _pw(cls, v):
+            return _password_without_nul(v)
+
+    app = FastAPI()
+    platform_errors.register(app)
+    @app.post("/api/v1/auth/old")
+    def old(body: Body):
+        return {}
+
+    @app.post("/api/v1/platform/new")
+    def new(body: Body):
+        return {}
+
+    return TestClient(app)
+
+
+def test_the_standard_422_marks_the_rows_we_wrote_and_changes_nothing_else():
+    client = _validation_app()
+    r = client.post("/api/v1/auth/old", json={"ours_ru": "x", "ours_en": "x", "password": "short"})     # n is missing
+    assert r.status_code == 422 and "x-algo-message" not in {k.lower() for k in r.headers}                # the standard answer has no header: it may hold English texts
+    rows = {row["loc"][-1]: row for row in r.json()["detail"]}
+    assert rows["ours_ru"]["ours"] is True and rows["password"]["ours"] is True                            # our check, our Russian text (the password rule is a custom error of ours)
+    assert "ours" not in rows["ours_en"] and "ours" not in rows["n"]                                      # an English text of ours, and the framework's own «Field required»
+    assert {"type", "loc", "msg", "input"} <= set(rows["n"]) and rows["n"]["type"] == "missing"            # the form of a row is the one of FastAPI
+    assert set(r.json()) == {"detail"}
+
+
+def test_our_422_of_the_new_routes_has_the_header_and_the_form_it_had():
+    r = _validation_app().post("/api/v1/platform/new", json={"ours_ru": "x"})
+    assert r.status_code == 422 and r.headers["x-algo-message"] == "1"
+    assert r.json()["code"] == "validation_error" and r.json()["fields"] == {"n": "Обязательное поле", "ours_ru": "Некорректное значение"}

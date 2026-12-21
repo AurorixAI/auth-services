@@ -5,8 +5,9 @@ body-validation errors of the new routes (the other routes keep FastAPI's defaul
 """
 from __future__ import annotations
 
+import json
 import logging
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -89,19 +90,35 @@ _RU = {
 }
 
 
+_OURS_TYPES = frozenset({"value_error", "password_rule", "password_nul"})   # the checks WE wrote (a validator raising ValueError / the password rule); the framework's own types (missing, int_parsing, ...) are not ours
+
+
+def _mark_ours(body: Dict[str, Any]) -> Dict[str, Any]:
+    """The standard 422 of FastAPI, its form unchanged; a row whose text WE wrote for a person (our check, text with Cyrillic letters) gets ``ours: true`` - the screen shows such a row, not a phrase of the framework."""
+    for row in body.get("detail") or ():
+        if isinstance(row, dict) and row.get("type") in _OURS_TYPES and algo_message.is_ours(row.get("msg")):
+            row["ours"] = True
+    return body
+
+
+def _without_length(response) -> Dict[str, str]:
+    return {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-type")}
+
+
 async def validation_handler(request: Request, exc: RequestValidationError):
     """Russian 422 for the new routes; everything else is handled exactly as FastAPI does by default."""
     if not request.url.path.startswith(NEW_PREFIXES):
         from fastapi.exception_handlers import request_validation_exception_handler
 
-        return await request_validation_exception_handler(request, exc)
+        response = await request_validation_exception_handler(request, exc)
+        return JSONResponse(status_code=response.status_code, content=_mark_ours(json.loads(response.body)), headers=_without_length(response))
     fields: Dict[str, str] = {}
     for err in exc.errors():
         loc = [str(p) for p in err.get("loc", ()) if p not in ("body", "query", "path")]
         key = ".".join(loc) or "_"
         fields.setdefault(key, _RU.get(err.get("type", ""), "Некорректное значение"))
     err = PlatformError(422, VALIDATION_TEXT, "validation_error", fields=fields)
-    return JSONResponse(status_code=422, content=error_body(err), headers=_cors(request))
+    return JSONResponse(status_code=422, content=error_body(err), headers=algo_message.with_mark(_cors(request), VALIDATION_TEXT))
 
 
 async def payment_error_handler(request: Request, exc):
