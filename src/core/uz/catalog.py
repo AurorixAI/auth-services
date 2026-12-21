@@ -2,13 +2,14 @@
 
 Entry: ``{ru, uz, places: ["auth/file.py:function", ...], ctx?, same?, sample?, read_by?}``.  ``ru`` is a template with ``{0}``, ``{1}`` for a phrase
 with substitutions.  A phrase built in two or more functions acts only where the entry says so: ``ctx`` = the place (one entry per place) or ``same: true``
-(«the meaning is one», the lead's decision).  A template with two or more substitutions of one kind (sum and sum, date and date) acts only with ``sample``
-(an example with DIFFERENT numbers, ``args`` / ``ru`` / ``uz``) and ``read_by`` (what each of them is).
+(«the meaning is one», the lead's decision).  A template with two or more substitutions (any kind: two sums, a date and a sum, «was / became» can all be swapped) acts only with ``sample``
+(an example with DIFFERENT numbers, ``args`` / ``ru`` / ``uz``) and ``read_by`` (the signatures of the TWO readers of the sample: two or more different names).
 """
 from __future__ import annotations
 
 import json
 import os
+import string
 from typing import Dict, List, Optional, Tuple
 
 DICTIONARY_PATH = os.path.join(os.path.dirname(__file__), "uz.json")
@@ -30,6 +31,26 @@ def _valid(entry) -> Optional[str]:
     if entry.get("ctx") is not None and entry["ctx"] not in places:
         return "ctx is not in places"
     return None
+
+
+def field_count(template: str) -> int:
+    """The number of substitutions of a template (``{0}``, ``{}``, ``{name}``); a literal brace is not one."""
+    try:
+        return sum(1 for _lit, name, _spec, _conv in string.Formatter().parse(template) if name is not None)
+    except ValueError:
+        return 0
+
+
+def sample_ok(entry: dict) -> bool:
+    """A template with two or more substitutions is valid only with ``sample`` {args, ru, uz} (DIFFERENT args) and ``read_by`` (two or more different names)."""
+    if field_count(entry["ru"]) < 2:
+        return True
+    sample, read_by = entry.get("sample"), entry.get("read_by")
+    if not (isinstance(sample, dict) and isinstance(sample.get("ru"), str) and isinstance(sample.get("uz"), str) and sample["ru"] and sample["uz"]):
+        return False
+    args = sample.get("args")
+    return (isinstance(args, list) and len(args) >= 2 and len(set(map(str, args))) == len(args)
+            and isinstance(read_by, list) and len(read_by) >= 2 and len(set(map(str, read_by))) == len(read_by))
 
 
 def set_entries(entries: List[dict]) -> None:

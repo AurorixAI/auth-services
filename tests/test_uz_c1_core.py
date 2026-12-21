@@ -146,7 +146,7 @@ def test_2_exceptions_and_line_numbers_of_a_processed_module_are_the_ones_of_the
 
 
 def test_a_phrase_is_looked_up_by_its_place_and_the_russian_string_does_not_change(uz):
-    m = uz.load("auth/x.py", 'def debt(a, b):\n    return f"Долг {a} сум за {b}"\n', [entry("Долг {0} сум за {1}", "{1} uchun {0} soʻm qarz", ["auth/x.py:debt"])])
+    m = uz.load("auth/x.py", 'def debt(a, b):\n    return f"Долг {a} сум за {b}"\n', [entry("Долг {0} сум за {1}", "{1} uchun {0} soʻm qarz", ["auth/x.py:debt"], sample={"args": ["5", "a"], "ru": "Долг 5 сум за a", "uz": "a uchun 5 soʻm qarz"}, read_by=["sum", "month"])])
     assert m.debt("100", "сентябрь") == "Долг 100 сум за сентябрь"
     with uz.request() as reg:
         assert m.debt("100", "сентябрь") == "Долг 100 сум за сентябрь"
@@ -265,7 +265,7 @@ def test_format_by_a_literal_and_by_a_constant_of_the_code(uz):
     src = ('TPL = "Всего: {0} из {1}"\n'
            'def lit(a):\n    return "Остаток {n} дн.".format(n=a)\n'
            'def const(a, b):\n    return TPL.format(a, b)\n')
-    m = uz.load("auth/x.py", src, [entry("Остаток {n} дн.", "{n} kun qoldi", ["auth/x.py:lit"]), entry("Всего: {0} из {1}", "{1} dan {0}", ["auth/x.py:<module>"])])
+    m = uz.load("auth/x.py", src, [entry("Остаток {n} дн.", "{n} kun qoldi", ["auth/x.py:lit"]), entry("Всего: {0} из {1}", "{1} dan {0}", ["auth/x.py:<module>"], sample={"args": ["1", "2"], "ru": "Всего: 1 из 2", "uz": "2 dan 1"}, read_by=["part", "whole"])])
     with uz.request() as reg:
         assert m.lit(4) == "Остаток 4 дн." and m.const(1, 2) == "Всего: 1 из 2"
         assert reg == {"Остаток 4 дн.": "4 kun qoldi", "Всего: 1 из 2": "2 dan 1"}
@@ -453,3 +453,72 @@ def test_a_500_is_translated_by_its_own_handler():
         registry.rebind_all()
     assert out.status_code == 500 and json.loads(out.body) == {"detail": "Ichki server xatosi", "request_id": "r1"}
     assert out.headers["content-length"] == str(len(out.body)) and out.headers["x-request-id"] == "r1"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ fixes after the first read
+
+
+@pytest.mark.parametrize("text, months", [
+    ("Markaz egasi", []), ("Yangi oʻquvchi", []), ("Yana bir bor", []), ("3 marta", []), ("Mayda gap", ["m5"]), ("Марина Иванова", []), ("декларация", []),
+    ("15-dekabr", ["m12"]), ("15 декабря", ["m12"]), ("dekabrdan", ["m12"]), ("1-mart", ["m3"]), ("5 мая", ["m5"]), ("май", ["m5"]),
+    ("30 янв", ["m1"]), ("sentabr uchun", ["m9"]), ("за сентябрь", ["m9"]), ("15.12", []),
+])
+def test_a_month_is_a_name_of_a_month_not_the_beginning_of_a_word(text, months):
+    got = runtime.numbers_of(text)
+    assert sorted(x for x in got if x.startswith("m")) == sorted(months), (text, got)
+
+
+def test_a_phrase_with_a_word_that_only_looks_like_a_month_is_not_rejected(uz):
+    m = uz.load("auth/x.py", 'def f(a):\n    return f"Markaz {a}"\n'.replace("Markaz", "Центр марта"), [entry("Центр марта {0}", "Markaz {0}", ["auth/x.py:f"])])
+    with uz.request() as reg:
+        m.f("1")
+        assert reg == {"Центр марта 1": None} and runtime.COUNTS["numbers"] == 1       # «марта» IS a month on the Russian side, the Uzbek side has none: rejected, never a false match
+    m = uz.load("auth/x.py", 'def f(a):\n    return f"Новый центр {a}"\n', [entry("Новый центр {0}", "Yangi markaz {0}", ["auth/x.py:f"])])
+    with uz.request() as reg:
+        m.f("1")
+        assert reg == {"Новый центр 1": "Yangi markaz 1"}
+
+
+def test_the_texts_of_people_are_not_kept_by_the_lookup_of_constants():
+    registry._TEXT_MEMO.clear()
+    for i in range(50):
+        assert registry.text_uz(f"Имя человека {i}")[0] is registry.MISSING
+    assert registry._TEXT_MEMO == {}
+
+
+@pytest.mark.parametrize("src, ru, uzt, args", [
+    ('def f(a, b):\n    return f"Было {a}, стало {b}"\n', "Было {0}, стало {1}", "{0} edi, {1} boʻldi", ["1", "2"]),
+    ('def f(a, b):\n    return "Было {}, стало {}".format(a, b)\n', "Было {}, стало {}", "{} edi, {} boʻldi", ["1", "2"]),
+])
+def test_every_template_with_two_substitutions_needs_a_sample_and_two_readers(uz, src, ru, uzt, args):
+    sample = {"args": args, "ru": ru.format(*args), "uz": uzt.format(*args)}
+    for more, ok in (({}, False), ({"sample": sample}, False), ({"sample": sample, "read_by": ["was"]}, False), ({"sample": sample, "read_by": ["was", "was"]}, False),
+                     ({"sample": dict(sample, args=["1", "1"]), "read_by": ["was", "became"]}, False), ({"sample": sample, "read_by": ["was", "became"]}, True)):
+        m = uz.load("auth/x.py", src, [entry(ru, uzt, ["auth/x.py:f"], **more)])
+        with uz.request() as reg:
+            r = m.f("7", "8")
+            assert (reg[r] is not None) is ok, more
+
+
+def test_the_journal_names_the_route_not_the_address(uz, caplog):
+    route = SimpleNamespace(path="/org/invites/{code}")
+    token = runtime.PATH.set({"path": "/org/invites/SECRET-CODE-123", "route": route})
+    runtime._NOTED.clear()
+    try:
+        with caplog.at_level("INFO", logger="algo.uz"):
+            runtime.note("auth/x.py:f:1", "no_entry")
+    finally:
+        runtime.PATH.reset(token)
+    line = caplog.text
+    assert "route=/org/invites/{code}" in line and "SECRET-CODE-123" not in line
+    assert runtime.route_of(None) == "-" and runtime.route_of({"path": "/x"}) == "-"
+
+
+@pytest.mark.parametrize("env, log_text, expected", [("staging", None, False), ("production", None, False), ("preview", None, False), ("stage", None, False),
+                                                      ("staging", "1", True), ("testing", None, True), ("development", None, True)])
+def test_the_text_of_a_phrase_reaches_the_journal_only_where_it_is_allowed(monkeypatch, env, log_text, expected):
+    monkeypatch.setenv("APP_ENV", env)
+    monkeypatch.delenv("ALGO_UZ_LOG_TEXT", raising=False)
+    if log_text:
+        monkeypatch.setenv("ALGO_UZ_LOG_TEXT", log_text)
+    assert runtime.stage_texts() is expected

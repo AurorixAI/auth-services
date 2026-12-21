@@ -118,7 +118,7 @@ class UzOutgoing:
             await self.app(scope, receive, send)
             return
         reg: dict = {}
-        token, ptoken = runtime.REG.set(reg), runtime.PATH.set(scope.get("path", ""))
+        token, ptoken = runtime.REG.set(reg), runtime.PATH.set(scope)
         state = {"start": None, "chunks": [], "size": 0, "mode": "wait"}
 
         async def flush_original() -> None:

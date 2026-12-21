@@ -38,6 +38,8 @@ def _translations(text: str, places) -> Tuple[set, str]:
     out, why = set(), ""
     for place in sorted(places):
         entry, w = catalog.resolve(text, place)
+        if entry is not None and not catalog.sample_ok(entry):
+            entry, w = None, "needs_sample"
         if entry is None:
             why = why or w
         else:
@@ -78,19 +80,19 @@ def text_uz(text: str):
             places = set().union(*(c.places for c in consts))
             out, why = _translations(text, places)
             r = (NO, why) if why else ((NO, "two_translations") if len(out) != 1 else (next(iter(out)), ""))
-        _TEXT_MEMO[text] = r
+        if r[0] is not MISSING:
+            _TEXT_MEMO[text] = r            # only what was found: the texts of people that pass through the answers are never kept
     return r
 
 
 class Site:
     """One place of the code that builds a phrase: the f-string, the ``.format``, a glue.  Numbered, the number is in the code."""
-    __slots__ = ("sid", "place", "line", "kind", "key", "rufmt", "nsub", "subkinds", "repeat", "entry", "why", "literal")
+    __slots__ = ("sid", "place", "line", "kind", "key", "rufmt", "nsub", "subkinds", "entry", "why", "literal")
 
     def __init__(self, place: str, line: int, kind: str, key: Optional[str] = None, rufmt: Optional[str] = None, subkinds=(), literal: bool = True) -> None:
         self.place, self.line, self.kind, self.key, self.rufmt = place, line, kind, key, rufmt
         self.subkinds = tuple(subkinds)
         self.nsub = len(self.subkinds)
-        self.repeat = sum(self.subkinds.count(k) for k in set(self.subkinds) if k != "other" and self.subkinds.count(k) > 1)      # substitutions of one kind (sum and sum, date and date)
         self.literal = literal
         self.entry, self.why, self.sid = None, "no_entry", -1
 
@@ -111,12 +113,8 @@ def bind(site: Site) -> None:
     if site.key is None:
         return
     entry, why = catalog.resolve(site.key, site.place)
-    if entry is not None and site.repeat:
-        sample, read_by = entry.get("sample"), entry.get("read_by")
-        args = sample.get("args") if isinstance(sample, dict) else None
-        if not (isinstance(sample, dict) and sample.get("ru") and sample.get("uz") and isinstance(args, list) and len(set(map(str, args))) == len(args) >= 2
-                and isinstance(read_by, list) and len(read_by) == site.repeat):
-            entry, why = None, "needs_sample"
+    if entry is not None and not catalog.sample_ok(entry):
+        entry, why = None, "needs_sample"
     site.entry, site.why = entry, why
 
 

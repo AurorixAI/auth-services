@@ -18,7 +18,7 @@ from src.core.uz import registry
 from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, const_uz
 
 REG: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_reg", default=None)       # None = a Russian request: the calls return at once
-PATH: "contextvars.ContextVar[str]" = contextvars.ContextVar("uz_path", default="")
+PATH: "contextvars.ContextVar" = contextvars.ContextVar("uz_path", default=None)      # the scope of the request: the journal writes the ROUTE (a template), never the address (codes of invitations live in it)
 PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module loads (they live as long as the process)
 _BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
 DATA = object()                                   # a part with Cyrillic that nobody recorded: a text of a person, taken as it is
@@ -27,20 +27,39 @@ LOGGER = logging.getLogger("algo.uz")
 _NOTED: Dict[tuple, float] = {}
 NOTE_EVERY_SECONDS = 3600.0
 
-_MONTHS = re.compile(r"(?i)\b(янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек|yan|fev|may|iyun|iyul|avg|sen|okt|noy|dek|apr|mar)\w*")
-_MONTH_NO = {"янв": 1, "yan": 1, "фев": 2, "fev": 2, "мар": 3, "mar": 3, "апр": 4, "apr": 4, "май": 5, "мая": 5, "may": 5, "июн": 6, "iyun": 6, "июл": 7, "iyul": 7,
-             "авг": 8, "avg": 8, "сен": 9, "sen": 9, "окт": 10, "okt": 10, "ноя": 11, "noy": 11, "дек": 12, "dek": 12}
+_MONTH_WORDS = (      # (pattern, month): a name of a month, never the beginning of an ordinary word («markaz», «yangi», «yana», «3 marta», «Марина», «декларация»)
+    r"(?:yanvar|fevral|aprel|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr|январ|феврал|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
+    r"|(?:mart|may)(?:da|dan|ga|gacha|ning|ni)?|март\w*"
+    r"|yan|fev|mar|apr|iyn|iyl|avg|sen|okt|noy|dek|янв|февр?|мар|апр|авг|сент?|окт|нояб?|дек"
+    r"|май|мая|мае|маю|маем"
+)
+_MONTHS = re.compile(r"(?i)(?<!\w)(" + _MONTH_WORDS + r")(?!\w)")
+_MONTH_STARTS = (("yan", 1), ("янв", 1), ("fev", 2), ("фев", 2), ("mar", 3), ("мар", 3), ("apr", 4), ("апр", 4), ("may", 5), ("ма", 5), ("iyun", 6), ("iyn", 6), ("июн", 6),
+                 ("iyul", 7), ("iyl", 7), ("июл", 7), ("avg", 8), ("авг", 8), ("sen", 9), ("сен", 9), ("okt", 10), ("окт", 10), ("noy", 11), ("ноя", 11), ("dek", 12), ("дек", 12))
+
+
+def _month_no(word: str) -> int:
+    w = word.lower()
+    return next(n for start, n in _MONTH_STARTS if w.startswith(start))
+
+
 _DIGITS = re.compile(r"\d+")
 
 
 def numbers_of(text: str) -> list:
     """The numbers and the months of a phrase, with repeats: ``100 000`` is two groups, ``18 ноября`` and ``18-noyabr`` are the same day."""
-    return sorted(_DIGITS.findall(text) + ["m%d" % _MONTH_NO[m.group(1).lower()] for m in _MONTHS.finditer(text)])
+    return sorted(_DIGITS.findall(text) + ["m%d" % _month_no(m.group(1)) for m in _MONTHS.finditer(text)])
 
 
 def stage_texts() -> bool:
     """The text of a phrase (names and sums in it) goes into the journal only on stage / test / development, never on prod."""
-    return os.environ.get("ALGO_UZ_LOG_TEXT") == "1" or (os.environ.get("APP_ENV") or "").lower() in {"preview", "stage", "testing", "development"}
+    return os.environ.get("ALGO_UZ_LOG_TEXT") == "1" or (os.environ.get("APP_ENV") or "").lower() in {"testing", "development"}      # stage and prod are both APP_ENV=staging: stage sets the variable in its compose
+
+
+def route_of(scope) -> str:
+    """The template of the route (``/org/memberships/{membership_id}/payments``) of a request, ``-`` when it is not known."""
+    route = scope.get("route") if isinstance(scope, dict) else None
+    return getattr(route, "path", None) or "-"
 
 
 def note(site, why: str, text: Optional[str] = None, field: str = "") -> None:
@@ -52,7 +71,7 @@ def note(site, why: str, text: Optional[str] = None, field: str = "") -> None:
     if last is not None and now - last < NOTE_EVERY_SECONDS:
         return
     _NOTED[key] = now
-    LOGGER.info("uz_skip place=%s why=%s path=%s field=%s%s", place, why, PATH.get(), field, f" text={text!r}" if text and stage_texts() else "")
+    LOGGER.info("uz_skip place=%s why=%s route=%s field=%s%s", place, why, route_of(PATH.get()), field, f" text={text!r}" if text and stage_texts() else "")
 
 
 def lookup(v: str, reg: dict):
