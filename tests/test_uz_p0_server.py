@@ -78,9 +78,9 @@ def test_c10_the_answer_of_the_foreign_origin_guard_and_the_upload_limit_carry_i
     foreign = client.post("/api/v1/auth/login", json={}, headers={"Origin": "https://evil.example"})
     assert foreign.status_code == 403 and foreign.headers.get("x-algo-message") == "1"
     big = client.post("/api/v1/auth/org/import/preview", content=b"x", headers={"Content-Length": str(50 * 1024 * 1024)})
-    assert big.status_code in (411, 413, 401, 403)
-    if big.status_code in (411, 413):
-        assert big.headers.get("x-algo-message") == "1"
+    assert big.status_code == 413 and big.headers.get("x-algo-message") == "1", (big.status_code, big.text[:80])          # the limit answers before the body is read, whoever asks
+    no_length = client.post("/api/v1/auth/org/import/preview", content=iter([b"x"]))                                     # a body of no declared length
+    assert no_length.status_code == 411 and no_length.headers.get("x-algo-message") == "1", (no_length.status_code, no_length.text[:80])
 
 
 def test_c10_the_mark_is_readable_from_another_origin():
@@ -99,8 +99,9 @@ def test_c2_the_flag_is_read_from_the_data_of_the_last_money_lesson_not_from_the
     base = "group"
     assert ps.group_price_missing(line(True), base) is True and ps.price_student_text(line(True), base) == ps.PRICE_GROUP_MISSING_TEXT
     assert ps.group_price_missing(line(False), base) is False and ps.price_student_text(line(False), base).startswith("ученик платит")
-    monkeypatch.setattr(ps, "PRICE_GROUP_MISSING_TEXT", "Narx belgilanmagan")                  # ANOTHER text, the same fact: the flag stays
+    monkeypatch.setattr(ps, "price_student_text", lambda line, price_base: "Narx belgilanmagan")          # the WHOLE sentence is another text; the flag is the data of the line, it does not look at it
     assert ps.price_student_text(line(True), base) == "Narx belgilanmagan" and ps.group_price_missing(line(True), base) is True
+    assert ps.group_price_missing(line(False), base) is False                                                  # and the other way: no flag from a text that happens to be missing
     assert ps.group_price_missing(line(True), "student") is False and ps.group_price_missing({"marks": []}, base) is False        # the other base / no lesson with money
 
 
@@ -158,8 +159,9 @@ def test_c3_the_blue_row_of_the_openings_file_is_found_by_the_words_of_the_set_a
     ("system", None, {"removedTeacherId": "t1", "cause": "role_changed"}, "substitute_left"),
     ("system", None, {"removedTeacherId": "t1"}, "substitute_left"),
     ("system", None, {"dayOffId": "d1"}, "day_off_voided"),
-    ("system", None, {"previousRequestId": "p"}, "other"),
-    ("system", None, None, "other"),                              # an old record without the event
+    ("system", None, {"previousRequestId": "p"}, "other"),        # an event that names neither of the two causes
+    ("system", None, None, None),                                 # an old record without the event: nothing is known, no code (not «other»)
+    ("system", None, {}, None),
     ("system", "manager_assign", {"removedTeacherId": "t1"}, None),       # decided at once: nothing waits
     ("teacher", None, None, None),
 ])
@@ -168,8 +170,12 @@ def test_c4_the_reason_of_a_reopened_request_is_a_code_from_its_event(origin, tr
 
 
 def test_c4_the_text_of_the_comment_does_not_decide_it():
-    # the same event, ANOTHER sentence in the comment: the code is the same (the function does not receive the sentence at all)
-    assert ls.outcome_code_of("system", None, {"dayOffId": "d"}) == ls.outcome_code_of("system", None, {"dayOffId": "d"}) == "day_off_voided"
+    """The function receives no comment at all (the signature is the proof), and the answer of the real list - a reopened record with its Russian sentence - carries the code of the EVENT
+    (``test_p157_privacy_pg::test_a2_...``: ``outcomeCode`` is ``substitute_left`` next to a comment that says «больше не ведёт уроки»)."""
+    import inspect
+
+    assert list(inspect.signature(ls.outcome_code_of).parameters) == ["origin", "trigger", "reopened"]
+    assert ls.outcome_code_of("system", None, {"dayOffId": "d"}) == "day_off_voided" and ls.outcome_code_of("system", None, {"removedTeacherId": "t"}) == "substitute_left"
 
 
 def test_c4_the_teacher_text_of_a_handed_over_group_is_the_only_closed_text_that_begins_with_the_prefix():

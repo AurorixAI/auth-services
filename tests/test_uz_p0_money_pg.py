@@ -24,12 +24,14 @@ def test_c1_the_cancel_of_a_leaving_gives_back_the_forgiveness_the_closing_cance
     from src.auth import leave_service
     from src.models.auth import GroupAudit
 
-    monkeypatch.setattr(leave_service, "EMPTY_STAY_REASON", "Qabul kuni yopildi - qarz yo'q")
     a, b, c = three(world, fixed_today)
     s = fresh_student(world, "Простили и убрали")
     add(world, s, group=b, mode="add")
     m, wid = forgive_stay(world, s, b)
-    leave_stay(world, s, b)
+    with monkeypatch.context() as other_words:          # ANOTHER sentence only while the leaving closes the stay; it is the old one again when the leaving is cancelled (a code that compares words sees the mismatch)
+        other_words.setattr(leave_service, "EMPTY_STAY_REASON", "Qabul kuni yopildi - qarz yo'q")
+        leave_stay(world, s, b)
+    assert leave_service.EMPTY_STAY_REASON != "Qabul kuni yopildi - qarz yo'q"
     (row,) = writeoffs_of(world, m)
     assert row.voided_at is not None and row.void_reason == "Qabul kuni yopildi - qarz yo'q"          # cancelled by the closing, in the OTHER words
     undo = add(world, s, group=b, mode="add")["leave_undo"]
@@ -60,7 +62,7 @@ def test_c2_a_payroll_line_of_a_group_without_a_price_keeps_its_flag_and_its_250
     from src.auth import payroll_service
     from src.models.auth import GroupPrice
 
-    monkeypatch.setattr(payroll_service, "PRICE_GROUP_MISSING_TEXT", "Guruh narxi belgilanmagan")
+    monkeypatch.setattr(payroll_service, "price_student_text", lambda line, price_base: "Guruh narxi belgilanmagan")          # the WHOLE sentence of the line is another text; the flag must not follow the words
     w, g, people, members = build(pg_session, clock, students=1, payers=[])
     pg_session.query(GroupPrice).filter(GroupPrice.group_id == g.id).delete()
     pg_session.commit()

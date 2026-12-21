@@ -126,14 +126,14 @@ def _closed_text_has_lead(r: "Req", viewer: Any) -> bool:
 
 def outcome_code_of(origin: str, trigger: Optional[str], reopened: Optional[Dict[str, Any]]) -> Optional[str]:
     """UZ-P0 С4: WHY the system opened a request again, as a code from the event ``reopened`` (``removedTeacherId`` - the substitute left; ``dayOffId`` - the day off was cancelled), never from the words of ``comment``.
-    ``None`` for a request of a teacher and for a record the system made decided at once (it has a ``trigger``); ``other`` for an old record that has no event."""
+    ``None`` for a request of a teacher, for a record the system made decided at once (it has a ``trigger``) and for an old record that has NO event (nothing is known - the screen says nothing); ``other`` for an event with neither of the two known keys."""
     if origin != "system" or trigger:
         return None
     if reopened and reopened.get("removedTeacherId"):
         return "substitute_left"
     if reopened and reopened.get("dayOffId"):
         return "day_off_voided"
-    return "other"
+    return "other" if reopened else None
 
 
 class Ctx:

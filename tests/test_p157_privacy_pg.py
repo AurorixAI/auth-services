@@ -190,6 +190,7 @@ def test_a2_what_an_administrator_wrote_on_his_own_action_is_not_in_the_teachers
     assert all(i["comment"] is None for i in triggered)
     reopened = [i for i in items if i["origin"] == "system" and i["trigger"] is None]
     assert len(reopened) == 1 and "больше не ведёт уроки" in reopened[0]["comment"]
+    assert reopened[0]["outcomeCode"] == "substitute_left" and all(i["outcomeCode"] is None for i in triggered)          # UZ-P0 С4: the code comes from the event, the sentence beside it is only a sentence
     text = json.dumps(items, ensure_ascii=False)
     for secret in ("Админская причина", "Причина смены вида", "Причина возврата"):
         assert secret not in text
