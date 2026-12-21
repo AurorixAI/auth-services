@@ -26,6 +26,8 @@ import sys
 import threading
 import time
 
+_clock = time.monotonic             # the REAL clock, kept at load: a test that replaces time.monotonic (a frozen or a faked clock) must not make the watchdog see a deadline gone
+
 DEFAULT_LIMIT = 1200
 LOCK_TIMEOUT_SECONDS = 120
 GRACE = 60                       # seconds after the limit before the hard stop
@@ -66,7 +68,7 @@ class _Watchdog:
     def add(self, seconds, grace, what, out) -> int:
         with self._cond:
             token = next(self._ids)
-            self._phases[token] = (time.monotonic() + seconds + grace, what, seconds, out)
+            self._phases[token] = (_clock() + seconds + grace, what, seconds, out)
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="hang-watchdog", daemon=True)
                 self._thread.start()
@@ -81,7 +83,7 @@ class _Watchdog:
     def _run(self):
         with self._cond:
             while True:
-                now = time.monotonic()
+                now = _clock()
                 due = [p for p in self._phases.values() if p[0] <= now]
                 if due:
                     _, what, seconds, out = due[0]

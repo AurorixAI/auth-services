@@ -91,6 +91,24 @@ def test_no_false_hard_stop_after_phases_that_ended_in_time():
     assert "::error" not in done.stdout + done.stderr
 
 
+def test_a_test_that_replaces_time_monotonic_inside_a_phase_does_not_stop_the_process():
+    """A fresh machine of CI: the clock reads small numbers; a test (test_k2_2_reset_pg) sets ``time.monotonic`` to a faked value; the watchdog woke up by the next phase and saw «the deadline is gone» (exit 70)."""
+    done = _child("""
+        import time
+        with hang_guard.time_limit(30, "tests/x.py::test_fakes_the_clock", grace=30, out=sys.stdout):
+            real = time.monotonic
+            time.monotonic = lambda: 1e12                      # far beyond any deadline read from the real clock
+            try:
+                with hang_guard.time_limit(30, "tests/x.py::test_the_next_phase", grace=30, out=sys.stdout):
+                    pass                                       # opened and closed: the watchdog wakes up and looks at its phases
+                time.sleep(0.5)
+            finally:
+                time.monotonic = real
+        """)
+    assert done.returncode == 0, (done.returncode, done.stdout, done.stderr)
+    assert "::error" not in done.stdout + done.stderr
+
+
 @needs_pg
 def test_a_wait_for_a_lock_ends_with_an_error_not_with_a_silence(monkeypatch):
     from sqlalchemy import create_engine, text
