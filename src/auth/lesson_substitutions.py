@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
 import logging
 import re
 from types import SimpleNamespace
@@ -428,7 +429,7 @@ class SubstitutionsBase:
             parts.append(f"причина: {why}")
         if who:
             parts.append(f"изменил: {who}")
-        return " ".join(p if p.endswith(".") else p + "." for p in (q[0].upper() + q[1:] if i else q for i, q in enumerate(parts)))          # S5: no second dot after a part that already ends with one («Изменил: Валиев Р.»)
+        return " ".join(p if p.endswith(".") else p + "." for p in (cap_first(q) if i else q for i, q in enumerate(parts)))          # S5: no second dot after a part that already ends with one («Изменил: Валиев Р.»)
 
     def _lesson_rules_fields(self, r: Req, ctx: Ctx) -> Dict[str, Any]:
         """LESSON-RULES: who confirmed a waiting cancellation and when (the manager's eyes), how long it has waited, whether the teacher could still mark a lesson that was given back (the window of the centre)."""

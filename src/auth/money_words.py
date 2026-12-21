@@ -6,6 +6,8 @@ Russian agreement: "одна тысяча", "две тысячи", "пять т�
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
+
 MAX_AMOUNT = 999_999_999_999
 
 _HUNDREDS = (
@@ -78,4 +80,4 @@ def number_words(amount: int) -> str:
 def amount_words(amount: int, currency_word: str = "сум") -> str:
     """"Пятьсот тысяч сум": the sum in words, first letter capital, the currency word unchanged."""
     text = f"{number_words(amount)} {currency_word}"
-    return text[0].upper() + text[1:]
+    return cap_first(text)

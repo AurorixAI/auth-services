@@ -15,6 +15,7 @@ student does not come back from the group he was moved to (he is in both groups 
 """
 from __future__ import annotations
 
+from src.core.text import low_first
 import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
@@ -130,7 +131,7 @@ def try_undo(
     for pause, first, last in PauseService(db).restore_after_leave(org_id, membership, since, actor_id):
         ids.append(str(pause.id))
         restored.append(_item("pause", f"Пауза {_range(first, last)} восстановлена", first_day=first.isoformat(), last_day=last.isoformat()))
-    text = "Ученика убрали сегодня — возвращаем как было: " + "; ".join(i["text"][0].lower() + i["text"][1:] for i in restored) if restored else "Ученика убрали сегодня — возвращаем как было"
+    text = "Ученика убрали сегодня — возвращаем как было: " + "; ".join(low_first(i["text"]) for i in restored) if restored else "Ученика убрали сегодня — возвращаем как было"
     from .leave_service import STAY_CLOSED_VIA  # lazy
     from .payments_service import AUDIT_WRITEOFF_VOID, PaymentService  # lazy
 

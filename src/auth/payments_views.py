@@ -6,6 +6,7 @@ sentences (``payments_texts``).  Nothing here decides an amount.
 """
 from __future__ import annotations
 
+from src.core.text import low_first
 import logging
 from collections import Counter
 from datetime import date, timedelta
@@ -338,7 +339,7 @@ def tab_words(e, tab: str) -> Tuple[Optional[str], Optional[str]]:
     if l.status.period_mode == bl.LESSONS and l.status.lessons_left is not None:
         return tx.advance_text(l.advance), tx.lessons_left_text(l.status.lessons_left).lower()
     until = tx.cover_text(l.covered_by, cover_day(l))
-    return tx.advance_text(l.advance), until[:1].lower() + until[1:] if until else None
+    return tx.advance_text(l.advance), low_first(until) if until else None
 
 
 def _with_left(gone: Optional[date], words: Optional[str]) -> Optional[str]:

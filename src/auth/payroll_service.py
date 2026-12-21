@@ -26,6 +26,7 @@ ALGO - Payroll service (N13 P3).  Owner only; money lives here and in ``payroll_
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
 import calendar
 import hashlib
 import json
@@ -542,7 +543,7 @@ class PayrollService:
                             f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
                             "и закрытые месяцы считаются по прежнему правилу."),
             "options": [{"value": v, "words": key.words(v)} for v in key.allowed]}
-        row = "Не выбрано" if value is None else key.words(value)[:1].upper() + key.words(value)[1:]
+        row = "Не выбрано" if value is None else cap_first(key.words(value))
         out.update(since_line=row if value is None else f"{row} · действует {out['since_text']}", pending_line=None, cancel_label=None, step_hint=BASIS_STEP_HINT)
         if pending is not None:
             out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"])}

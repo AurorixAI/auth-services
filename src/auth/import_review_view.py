@@ -4,6 +4,7 @@
 decisions of the ``Resolver`` (the classification of the rows, the outcome of each, the state of the centre) and writes nothing."""
 from __future__ import annotations
 
+from src.core.text import cap_first
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Dict, List, Tuple
 
@@ -123,7 +124,7 @@ class ReviewView:
             return rt.RESULT_NEW_TWIN if res["twin"] else rt.RESULT_NEW
         kind, undone = r.c.return_kind(st.person[1], st.group)
         tail = {"earlier": rt.RETURN_EARLIER, "today": rt.RETURN_TODAY, "today_kept": rt.RETURN_TODAY_KEPT}.get(kind or "", "")
-        return rt.result_added(st.gname, res["mode"] == "add", tail[:1].upper() + tail[1:] if tail else "")
+        return rt.result_added(st.gname, res["mode"] == "add", cap_first(tail) if tail else "")
 
     def summary(self, st: "Row", res: Dict[str, Any]) -> str:
         if st.chosen_by == "default":

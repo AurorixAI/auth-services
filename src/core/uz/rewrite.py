@@ -1,7 +1,8 @@
 """The processing of the modules at load: what pytest does with ``assert``, here for the phrases of the server.
 
 ``install()`` puts a finder in front of the others; a module ``src.*`` (not ``src/core/uz`` and not ``config.py``) that has Cyrillic in it is parsed, its
-f-strings and ``.format`` calls are replaced by calls of ``runtime`` (the same Russian string comes back), compiled WITHOUT a ``.pyc`` and run.  The line
+f-strings, ``.format``, ``+``, ``+=`` on a name, ``join``, the methods of a string and ``cap_first`` are replaced by calls of ``runtime`` (the same Russian
+string comes back), compiled WITHOUT a ``.pyc`` and run.  The line
 numbers of the source are kept, so a traceback is the same.  A module that cannot be processed is loaded as it is and named in ``FALLBACKS``.
 """
 from __future__ import annotations
@@ -24,6 +25,9 @@ FALLBACKS: Dict[str, str] = {}        # file -> why it was loaded as it is
 _SKIP_FILES = ("/src/core/config.py",)
 _LOG_NAMES = {"logger", "log", "_logger", "LOGGER", "LOG", "logging"}
 _LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
+_STR_METHODS = {"strip", "lstrip", "rstrip", "capitalize", "lower", "upper", "removeprefix", "removesuffix", "replace"}
+_NOT_TEXT_CALLS = {"len", "int", "float", "sum", "abs", "min", "max", "range", "list", "tuple", "set", "sorted", "round", "dict", "enumerate", "zip"}
+_NOT_TEXT_NODES = (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _MONEY, _DATE, _NUMBER = {"money", "_money"}, {"ddmm", "period_text", "range_text", "date_text", "month_text", "day_text"}, {"num", "len"}
 
 
@@ -42,6 +46,19 @@ def kind_of(expr: ast.AST) -> str:
     if name in _NUMBER or (isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float))):
         return "number"
     return "other"
+
+
+def not_text(node: ast.AST) -> bool:
+    """The code itself shows that the value is a number, a list or a tuple (a ``+`` of it is no phrase)."""
+    if isinstance(node, ast.Constant):
+        return not isinstance(node.value, str)
+    if isinstance(node, _NOT_TEXT_NODES):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return not_text(node.operand)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _NOT_TEXT_CALLS:
+        return True
+    return False
 
 
 def _is_docstring(stmt: ast.stmt) -> bool:
@@ -110,7 +127,7 @@ def place_of(rel: str, stack) -> str:
 
 
 class Rewriter(ast.NodeTransformer):
-    """Step 1: the f-string with its own Cyrillic and ``.format``.  (The glue and the methods of a string come in the next step.)"""
+    """The f-string (with its own Cyrillic: a template of the dictionary; without: a glue), ``.format``, ``+``, ``+=`` on a name, ``join``, the methods of a string."""
 
     def __init__(self, rel: str) -> None:
         self.rel, self.stack, self.count = rel, [], 0
@@ -150,13 +167,36 @@ class Rewriter(ast.NodeTransformer):
                 vals.append(ast.copy_location(ast.JoinedStr([v]), node))
                 kinds.append(kind_of(v.value))
                 pieces.append("")
-        if not vals or not any(CYR.search(p) for p in pieces):
+        if not vals:
             return node
         esc = [p.replace("{", "{{").replace("}", "}}") for p in pieces]
         rufmt = "".join(e + "{%d}" % i for i, e in enumerate(esc[:-1])) + esc[-1]
+        if not any(CYR.search(p) for p in pieces):
+            if len(vals) == 1 and pieces == ["", ""]:
+                return node                          # f"{x}" is x
+            sid = add_site(Site(self.place(), node.lineno, "glue-fstring", rufmt=rufmt, subkinds=kinds, pieces=pieces))
+            self.count += 1
+            return self._call("_uz_fg_", [ast.Constant(sid)] + vals, node)
         sid = add_site(Site(self.place(), node.lineno, "fstring", key=rufmt, rufmt=rufmt, subkinds=kinds))
         self.count += 1
         return self._call("_uz_t_", [ast.Constant(sid)] + vals, node)
+
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        if not isinstance(node.op, ast.Add) or not_text(node.left) or not_text(node.right):
+            return node
+        sid = add_site(Site(self.place(), node.lineno, "add"))
+        self.count += 1
+        return self._call("_uz_add_", [ast.Constant(sid), node.left, node.right], node)
+
+    def visit_AugAssign(self, node):
+        self.generic_visit(node)
+        if not isinstance(node.op, ast.Add) or not isinstance(node.target, ast.Name) or not_text(node.value):
+            return node                              # an attribute or an item as the target: the target would be worked out twice
+        sid = add_site(Site(self.place(), node.lineno, "iadd"))
+        self.count += 1
+        value = self._call("_uz_iadd_", [ast.Constant(sid), ast.Name(node.target.id, ast.Load()), node.value], node)
+        return ast.fix_missing_locations(ast.copy_location(ast.Assign([ast.Name(node.target.id, ast.Store())], value), node))
 
     def visit_Call(self, node):
         f = node.func
@@ -173,6 +213,18 @@ class Rewriter(ast.NodeTransformer):
             sid = add_site(Site(self.place(), node.lineno, "format", key=key, subkinds=[], literal=literal))
             self.count += 1
             return self._call("_uz_fmt_", [ast.Constant(sid), f.value] + node.args, node, node.keywords)
+        if isinstance(f, ast.Attribute) and f.attr == "join" and len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+            sid = add_site(Site(self.place(), node.lineno, "join"))
+            self.count += 1
+            return self._call("_uz_join_", [ast.Constant(sid), f.value, node.args[0]], node)
+        if isinstance(f, ast.Attribute) and f.attr in _STR_METHODS:
+            sid = add_site(Site(self.place(), node.lineno, "method"))
+            self.count += 1
+            return self._call("_uz_m_", [ast.Constant(sid), ast.Constant(f.attr), f.value] + node.args, node, node.keywords)
+        if isinstance(f, ast.Name) and f.id in ("cap_first", "low_first") and len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+            sid = add_site(Site(self.place(), node.lineno, "cap"))
+            self.count += 1
+            return self._call("_uz_cap_", [ast.Constant(sid), ast.Constant(f.id), node.args[0]], node)
         return node
 
 

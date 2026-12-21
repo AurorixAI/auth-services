@@ -7,6 +7,7 @@ printed statement and the receipt can never disagree.  The golden fixtures (``te
 """
 from __future__ import annotations
 
+from src.core.text import cap_first, low_first
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -82,7 +83,7 @@ def receipt_state_text(debt: int, advance: int, cover: Optional[str] = None, par
     ``оплачено 100 000 из 420 000 сум · к оплате 320 000 сум до 05.11``; a closed membership is ``расчёт закрыт``.  Б11.24 п. 4: ``forward`` (``вперёд оплачено N``) says the money ahead of a period that has not begun; when the head
     already says the advance (no debt, an advance) it is the same money and is not said twice, whatever the two sums are; with a debt the advance is not in the head and ``forward`` stays."""
     if closed:
-        return SETTLED_TEXT[0].lower() + SETTLED_TEXT[1:]
+        return low_first(SETTLED_TEXT)
     if partial and cover:
         return cover
     parts = [f"не оплачено {money(debt)}" if debt else (f"аванс {money(advance)}" if advance else "всё оплачено")]
@@ -345,7 +346,7 @@ def pay_due_example_package(lessons: int, max_days: int) -> str:
 
 
 def _lower_first(text: str) -> str:
-    return text[:1].lower() + text[1:]
+    return low_first(text)
 
 
 def debt_also_text(debt: int, lessons: Optional[int], overdue_days: Optional[int]) -> str:
@@ -620,7 +621,7 @@ def advance_label_lessons() -> str:
 
 
 def _first_upper(text: str) -> str:
-    return text[:1].upper() + text[1:]
+    return cap_first(text)
 
 
 def summary_text(

@@ -17,6 +17,7 @@ An error in the numbers never breaks the action (R3 #7): ``safe`` logs it and an
 """
 from __future__ import annotations
 
+from src.core.text import cap_first, low_first
 import functools
 import logging
 import traceback
@@ -372,7 +373,7 @@ def text_of(students: List[Dict[str, Any]], payroll: List[Dict[str, Any]], *, do
         else:
             parts.append(f"зарплата за {title} {'изменилась' if done else 'изменится'}" + note)
     text = "; ".join(parts)
-    return (text[0].upper() + text[1:]) if text else ""
+    return (cap_first(text)) if text else ""
 
 
 def _block(db, org_id: Any, students: List[Dict[str, Any]], payroll: List[Dict[str, Any]], *, done: bool, group_id: Any = None, closed_blocks: bool = False, action_month: Optional[str] = None) -> Dict[str, Any]:
@@ -425,7 +426,7 @@ def with_makeup(block: Dict[str, Any], makeup: Optional[Dict[str, Any]]) -> Dict
         return block
     block["makeup"] = makeup
     sentence = makeup["text"]
-    block["text"] = sentence if not block.get("text") else f"{block['text']}; {sentence[0].lower() + sentence[1:]}"
+    block["text"] = sentence if not block.get("text") else f"{block['text']}; {low_first(sentence)}"
     return block
 
 
@@ -455,9 +456,9 @@ def merge_blocks(blocks: List[Dict[str, Any]], *, done: bool = False) -> Dict[st
     if back:
         parts.append(f"в пакеты {'возвращено' if done else 'вернётся'} {back} {plural(back, 'урок', 'урока', 'уроков')}")
     pay_text = text_of([], payroll, done=done, closed_blocks=True)
-    text = "; ".join(parts + ([pay_text[0].lower() + pay_text[1:]] if pay_text else []))
+    text = "; ".join(parts + ([low_first(pay_text)] if pay_text else []))
     return {"students": package, "lessonsBack": back, "lessonsSpent": spent, "payroll": payroll,
-            "text": (text[0].upper() + text[1:]) if text else "", "dryRun": not done}
+            "text": (cap_first(text)) if text else "", "dryRun": not done}
 
 
 # ============================================================================================ the probes of the actions

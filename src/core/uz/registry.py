@@ -87,10 +87,11 @@ def text_uz(text: str):
 
 class Site:
     """One place of the code that builds a phrase: the f-string, the ``.format``, a glue.  Numbered, the number is in the code."""
-    __slots__ = ("sid", "place", "line", "kind", "key", "rufmt", "nsub", "subkinds", "entry", "why", "literal")
+    __slots__ = ("sid", "place", "line", "kind", "key", "rufmt", "nsub", "subkinds", "entry", "why", "literal", "pieces")
 
-    def __init__(self, place: str, line: int, kind: str, key: Optional[str] = None, rufmt: Optional[str] = None, subkinds=(), literal: bool = True) -> None:
+    def __init__(self, place: str, line: int, kind: str, key: Optional[str] = None, rufmt: Optional[str] = None, subkinds=(), literal: bool = True, pieces=()) -> None:
         self.place, self.line, self.kind, self.key, self.rufmt = place, line, kind, key, rufmt
+        self.pieces = tuple(pieces)
         self.subkinds = tuple(subkinds)
         self.nsub = len(self.subkinds)
         self.literal = literal

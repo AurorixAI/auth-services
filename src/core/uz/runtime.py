@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import operator
 import os
 import re
 import time
 from collections import Counter
 from typing import Dict, Optional
 
+from src.core.text import cap_first, low_first
 from src.core.uz import registry
 from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, const_uz
 
@@ -196,4 +198,172 @@ def _part(reg: dict, v):
     return v
 
 
-HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_}
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ glue and methods
+
+SAFE_SEPARATORS = (" · ", "; ", ", ", ": ", " — ", "\n")
+NEVER_SAFE_STARTS = (", чем", ", сколько")           # the second half of a comparison: the Uzbek word order differs
+_TAIL = re.compile(r"[\W_]*\Z")
+_HEAD = re.compile(r"\A[\W_]*")
+_SENTENCE_END = re.compile(r"[.!?…][\"»”)]?\s*\Z")
+_PAIRS = {"(": ")", "«": "»", "“": "”", '"': '"', "[": "]"}
+GLUE: Dict[tuple, Counter] = {}                    # (place, line, kind) -> outcomes: the list of every glue of the code with what came of it (the shadow run prints it)
+
+
+def _enclosed(text: str) -> bool:
+    """The whole text sits in one pair of brackets or quotes: ``(из них 5)``, ``«Лицей-А»``."""
+    t = text.strip()
+    if len(t) < 2 or t[0] not in _PAIRS:
+        return False
+    close, depth = _PAIRS[t[0]], 0
+    for i, ch in enumerate(t):
+        if ch == t[0] and close != t[0]:
+            depth += 1
+        elif ch == close and (close != t[0] or i > 0):
+            depth -= 1
+            if depth == 0:
+                return i == len(t) - 1
+    return False
+
+
+def _part_enclosed(parts, seps, i: int) -> bool:
+    """Part ``i`` stands between an opening and its closing bracket or quote written next to it (``«{x}»``, ``({x})``)."""
+    before = (_TAIL.search(parts[i - 1]).group() if i > 0 else "") + seps[i]
+    after = seps[i + 1] + (_HEAD.match(parts[i + 1]).group() if i + 1 < len(parts) else "")
+    before, after = before.rstrip(), after.lstrip()
+    return bool(before) and before[-1] in _PAIRS and after[:1] == _PAIRS[before[-1]]
+
+
+def joint_is_safe(parts, seps, i: int) -> bool:
+    """May the Uzbek phrases of parts ``i - 1`` and ``i`` be put together in the same order?  Only where the joint is a separator, a sentence border or a bracket
+    that holds a part whole; everything else («Оплачено до» + a date, a number + a word) is a thing for a twin."""
+    a, mid, b = parts[i - 1], seps[i], parts[i]
+    if not a or not b:
+        return True
+    if b.startswith(NEVER_SAFE_STARTS):
+        return False
+    seam = _TAIL.search(a).group() + mid + _HEAD.match(b).group()
+    if any(sep in seam for sep in SAFE_SEPARATORS):
+        return True
+    if b.startswith(".") or (_SENTENCE_END.search(a) and (mid + b)[:1].isspace()):
+        return True
+    return _enclosed(a) or _enclosed(b) or _part_enclosed(parts, seps, i) or _part_enclosed(parts, seps, i - 1)
+
+
+def glue(reg: dict, ru: str, parts, seps, site) -> None:
+    """The phrase put together from parts (``+``, ``+=``, ``join``, an f-string without words of its own): a pair only when every joint is safe."""
+    server = [p for p in parts if CYR.search(p) and lookup(p, reg) is not DATA]
+    if not server:
+        return                                              # all of it is a person's text, or no text at all
+    stats = GLUE.setdefault((site.place, site.line, site.kind), Counter())
+    if any(CYR.search(sep) for sep in seps) or not all(joint_is_safe(parts, seps, i) for i in range(1, len(parts))):
+        stats["russian: joint"] += 1
+        return put(reg, ru, NO, site, "glue")
+    out = [seps[0]]
+    for i, p in enumerate(parts):
+        u = lookup(p, reg) if CYR.search(p) else DATA
+        if u is NO:
+            stats["russian: infected"] += 1
+            return put(reg, ru, NO, site, "infected")
+        out.append(p if u is DATA else u)
+        out.append(seps[i + 1])
+    stats["pair"] += 1
+    finish(reg, ru, "".join(out), site)
+
+
+def _uz_add_(sid: int, a, b, /):
+    r = a + b
+    if type(r) is str and type(a) is str and type(b) is str:
+        reg = REG.get()
+        if reg is not None and CYR.search(r):
+            site = SITES[sid]
+            try:
+                glue(reg, r, (a, b), ("", "", ""), site)
+            except Exception as exc:             # noqa: BLE001
+                failed(reg, r, site, exc)
+    return r
+
+
+def _uz_iadd_(sid: int, a, b, /):
+    r = operator.iadd(a, b)
+    if type(r) is str and type(a) is str and type(b) is str:
+        reg = REG.get()
+        if reg is not None and CYR.search(r):
+            site = SITES[sid]
+            try:
+                glue(reg, r, (a, b), ("", "", ""), site)
+            except Exception as exc:             # noqa: BLE001
+                failed(reg, r, site, exc)
+    return r
+
+
+def _uz_join_(sid: int, sep, it, /):
+    if type(sep) is not str or not hasattr(it, "__iter__"):
+        return sep.join(it)
+    parts = it if type(it) is list else list(it)          # an iterator is turned into a list ONCE, before both halves
+    r = sep.join(parts)
+    reg = REG.get()
+    if reg is not None and CYR.search(r) and len(parts) > 0:
+        site = SITES[sid]
+        try:
+            glue(reg, r, parts, ("",) + (sep,) * (len(parts) - 1) + ("",), site)
+        except Exception as exc:                 # noqa: BLE001
+            failed(reg, r, site, exc)
+    return r
+
+
+def _uz_fg_(sid: int, /, *vals: str) -> str:
+    """An f-string without Cyrillic of its own: only a glue of what the values carry."""
+    site = SITES[sid]
+    ru = site.rufmt.format(*vals)
+    reg = REG.get()
+    if reg is not None and CYR.search(ru):
+        try:
+            glue(reg, ru, vals, site.pieces, site)
+        except Exception as exc:                 # noqa: BLE001
+            failed(reg, ru, site, exc)
+    return ru
+
+
+def _uz_m_(sid: int, name: str, s, /, *a, **k):
+    """``strip / lstrip / rstrip / capitalize / lower / upper / removeprefix / removesuffix / replace``: the same operation on the Uzbek text."""
+    r = getattr(s, name)(*a, **k)
+    if type(s) is not str or type(r) is not str or r == s:
+        return r
+    reg = REG.get()
+    if reg is not None and CYR.search(r):
+        site = SITES[sid]
+        try:
+            u = lookup(s, reg)
+            if u is DATA:
+                return r                          # a person's text stays a person's text
+            if u is NO or any(type(x) is str and CYR.search(x) for x in a) or any(type(x) is str and CYR.search(x) for x in k.values()):
+                put(reg, r, NO, site, "infected" if u is NO else "glue")
+            else:
+                finish(reg, r, getattr(u, name)(*a, **k), site)
+        except Exception as exc:                 # noqa: BLE001
+            failed(reg, r, site, exc)
+    return r
+
+
+def _uz_cap_(sid: int, name: str, s, /):
+    """``cap_first`` / ``low_first``: the first letter of a phrase changes, in Uzbek too."""
+    fn = cap_first if name == "cap_first" else low_first
+    r = fn(s)
+    if type(s) is not str or type(r) is not str or r == s:
+        return r
+    reg = REG.get()
+    if reg is not None and CYR.search(r):
+        site = SITES[sid]
+        try:
+            u = lookup(s, reg)
+            if u is DATA:
+                return r
+            put(reg, r, NO, site, "infected") if u is NO else finish(reg, r, fn(u), site)
+        except Exception as exc:                 # noqa: BLE001
+            failed(reg, r, site, exc)
+    return r
+
+
+HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_}

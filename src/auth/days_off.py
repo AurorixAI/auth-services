@@ -18,6 +18,7 @@ A day off cancels what EXISTS when it is given.  A WEEKLY lesson that appears la
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
 import logging
 import random
 import time
@@ -265,7 +266,7 @@ def void_summary(restored: int, waiting: int, kept: int, *, dry_run: bool) -> st
     «Вернём в расписание: …; снова будут ждать решения: …; останутся отменёнными: …».  A part with a zero is left out; nothing at all: «В расписание не вернётся ни один урок» / «Выходной отменён.»."""
     labels = ("Вернём в расписание", "снова будут ждать решения", "останутся отменёнными") if dry_run else ("В расписание вернулось", "снова ждут решения", "остались отменёнными")
     parts = [f"{label}: {_lessons_part(count)}" for label, count in zip(labels, (restored, waiting, kept)) if count > 0]
-    parts = [p[0].upper() + p[1:] if i == 0 else p for i, p in enumerate(parts)]          # the first part opens the sentence: «Снова ждут решения: …» when nothing came back
+    parts = [cap_first(p) if i == 0 else p for i, p in enumerate(parts)]          # the first part opens the sentence: «Снова ждут решения: …» when nothing came back
     if dry_run:
         return "; ".join(parts) if parts else "В расписание не вернётся ни один урок"
     return "Выходной отменён." + (f" {'; '.join(parts)}." if parts else "")

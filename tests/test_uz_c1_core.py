@@ -12,6 +12,7 @@ import sys
 import textwrap
 import threading
 import traceback
+import types
 from types import SimpleNamespace
 
 import pytest
@@ -34,17 +35,24 @@ def uz(monkeypatch):
         monkeypatch.setattr(builtins, name, fn, raising=False)
     saved = list(catalog.ENTRIES)
     runtime.COUNTS.clear()
+    made = []
 
-    def load(rel, source, entries=()):
+    def load(rel, source, entries=(), package=None):
         catalog.set_entries(list(entries))
         code = rewrite.process(textwrap.dedent(source), f"/app/src/{rel}")
         ns = {"__name__": "synthetic." + rel.replace("/", ".")}
+        if package:                                   # the real file of the code, processed as a copy: its relative imports are those of the package
+            ns.update(__name__=package + ".uzcopy_" + rel.rsplit("/", 1)[-1][:-3], __package__=package)
+        module = types.ModuleType(ns["__name__"])          # a real module object: a dataclass looks its own module up in sys.modules
+        module.__dict__.update(ns)
+        sys.modules[module.__name__] = module
+        made.append(module.__name__)
         token = runtime.REG.set(runtime.PERMANENT)
         try:
-            exec(code, ns)
+            exec(code, module.__dict__)
         finally:
             runtime.REG.reset(token)
-        return SimpleNamespace(**ns)
+        return module
 
     @contextlib.contextmanager
     def request():
@@ -56,6 +64,8 @@ def uz(monkeypatch):
             runtime.REG.reset(token)
 
     yield SimpleNamespace(load=load, request=request)
+    for name in made:
+        sys.modules.pop(name, None)
     catalog.set_entries(saved)
     registry.rebind_all()
 
