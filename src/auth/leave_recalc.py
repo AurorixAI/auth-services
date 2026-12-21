@@ -85,7 +85,7 @@ def wording(item: RecalcItem, done: bool = False) -> Dict[str, Any]:
         text = f"Прощено: {tx.num(item.before or 0)} → {tx.money(item.after or 0)}"
     else:
         text = f"{item.label}: {tx.num(item.before or 0)} → {tx.money(item.after or 0)}"
-    return {"label": item.label, "before": item.before, "after": item.after, "basis_text": item.basis_text, "text": text, "done": done}
+    return {"label": item.label, "before": item.before, "after": item.after, "basis_text": item.basis_text, "text": text, "done": done, **({"kind": "forgiven"} if item.kind == "forgiven" else {})}
 
 
 def lines_of(found: Sequence[RecalcItem], done: bool = False, group_name: Optional[str] = None) -> Optional[Any]:

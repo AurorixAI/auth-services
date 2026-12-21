@@ -8913,6 +8913,18 @@
             "title": "Done",
             "type": "boolean"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "const": "forgiven",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "label": {
             "title": "Label",
             "type": "string"
