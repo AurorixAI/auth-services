@@ -62,6 +62,7 @@ KEYS = {
     "lessons": "осталось уроков (пакет)",
 }
 TOTAL_LABEL = "Итого"
+TOTAL_LABELS = frozenset({TOTAL_LABEL.casefold()})          # UZ-P0 С3: the words the blue row can carry in the file (one per language of the files we write); the file is the only carrier of the mark - the row names no student and no membership
 
 
 class FileError(PaymentInvalid):
@@ -318,7 +319,7 @@ def _is_total_row(record: Dict[str, "_Cell"]) -> bool:
         cell = record.get(key)
         return "" if cell is None or cell.value is None else str(cell.value).strip()
 
-    return text("last").casefold() == TOTAL_LABEL.casefold() and not text("membership") and not text("student")
+    return text("last").casefold() in TOTAL_LABELS and not text("membership") and not text("student")
 
 
 def _text(cell: Optional[_Cell]) -> str:

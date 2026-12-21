@@ -799,19 +799,20 @@ def allocation_text(ledger: bl.Ledger, credit_id: str) -> str:
     sits in a period that has not begun yet, or in no period at all.  Money that reached a period which started after the payment but has begun since (a back-dated
     payment, a period that began meanwhile) is shown with that period: ``за 22.10–21.11 — 450 000 сум`` (S1: the same words as the drawer and the statement)."""
     by_id = {s.id: s for s in ledger.segments}
-    parts: List[Tuple[str, int]] = []
+    ranked: List[Tuple[int, str, int]] = []          # UZ-P0 С3: (the place of the part, its words, its sum) - the order is by the kind of the part, not by its words
     for a in ledger.allocations:
         if a.credit_id != credit_id:
             continue
         seg = by_id.get(a.segment_id)
         if a.segment_id == bl.ADVANCE_SEGMENT or seg is None or not seg.begun:
-            parts.append(("аванс", a.amount))
+            ranked.append((1, "аванс", a.amount))
         else:
-            parts.append((_segment_word(by_id.get(a.segment_id)), a.amount))
-    parts.append(("возвращено", ledger.refunded_from.get(credit_id, 0)))
-    parts.append(("деньги перешли в другую группу", ledger.transferred_from.get(credit_id, 0)))
+            ranked.append((0, _segment_word(by_id.get(a.segment_id)), a.amount))
+    ranked.append((2, "возвращено", ledger.refunded_from.get(credit_id, 0)))
+    ranked.append((3, "деньги перешли в другую группу", ledger.transferred_from.get(credit_id, 0)))
     # the advance goes last, the cut-offs after it
-    parts.sort(key=lambda p: {"аванс": 1, "возвращено": 2, "деньги перешли в другую группу": 3}.get(p[0], 0))
+    ranked.sort(key=lambda p: p[0])
+    parts = [(words, amount) for _place, words, amount in ranked]
     return tx.allocation_summary(parts)
 
 

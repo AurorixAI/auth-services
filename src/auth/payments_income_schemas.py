@@ -182,6 +182,7 @@ class JournalHistoryItem(PayModel):
     replaced_at: Optional[str] = None  # naive UTC, ISO: when that version was replaced (cancelled by the correction)
     replaced_by_name: Optional[str] = None  # who corrected it
     reason: Optional[str] = None  # the reason typed for the correction
+    reason_is_default: bool = Field(default=False, exclude=True)  # UZ-P0 С3: the reason is the one the ledger stored when none was typed (set where the history is read; not in the answer: the file reads it)
 
 
 class JournalRow(PayModel):

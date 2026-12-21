@@ -347,9 +347,9 @@ def asof_line(as_of: date, accounting_start: date, date_from: Optional[date], da
 
 def totals_line(summary) -> str:
     """Row 3: «Стоимость обучения 1 103 000 · Оплачено 1 153 000 · Прощено 50 000 · Остаток: Аванс 60 000» (the non-zero extras only)."""
-    parts = []
-    for label, value in total_lines(summary):
-        parts.append(f"{label}: {value}" if label == "Остаток" else f"{label} {tx.num(value)}")
+    *sums, (balance_label, balance_text) = total_lines(summary)          # UZ-P0 С3: the balance is the LAST tile by construction (the only one that is text), not «the tile whose name is Остаток»
+    parts = [f"{label} {tx.num(value)}" for label, value in sums]
+    parts.append(f"{balance_label}: {balance_text}")
     return " · ".join(parts)
 
 

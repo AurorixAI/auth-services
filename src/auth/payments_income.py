@@ -59,7 +59,7 @@ from .export_safety import FORMULA_STARTS, csv_safe_row  # noqa: F401  (one rule
 from .money_journal_actions import DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE, DEBT_CONFIRMED, DEBT_CONFIRMED_UNDONE, LESSONS_START_CHANGED, PAY_FROM_CHANGED, SERIES_DECIDED
 from .payments_reports import MAX_DAY_SERIES_DAYS, PaymentsReports, method_clause, validate_range
 from .payments_service import (
-    AUDIT_PAYMENT_REPLACE, AUDIT_PAYMENT_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, DECISION_ACTIONS, InvalidPeriod, PaymentInvalid, PaymentService, earlier_versions)
+    AUDIT_PAYMENT_REPLACE, AUDIT_PAYMENT_VOID, AUDIT_REFUND, AUDIT_REFUND_VOID, AUDIT_TRANSFER, AUDIT_WRITEOFF, AUDIT_WRITEOFF_VOID, DECISION_ACTIONS, DEFAULT_REPLACE_REASON, InvalidPeriod, PaymentInvalid, PaymentService, earlier_versions)
 
 MAX_JOURNAL_PAGE = 100
 MAX_EXPORT_ROWS = 20_000
@@ -848,7 +848,7 @@ class IncomeReports:
                 seen.add(cur.id)
                 items.append(JournalHistoryItem(
                     receipt_no=cur.receipt_no, amount=int(cur.amount), method_label=tx.method_label(cur.method), replaced_at=_iso(cur.voided_at),
-                    replaced_by_name=_staff(users.get(cur.voided_by)), reason=cur.void_reason))
+                    replaced_by_name=_staff(users.get(cur.voided_by)), reason=cur.void_reason, reason_is_default=cur.void_reason == DEFAULT_REPLACE_REASON))
                 cur = was.get(cur.replaces_payment_id) if cur.replaces_payment_id else None
             return items[::-1]
 

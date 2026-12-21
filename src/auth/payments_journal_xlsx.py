@@ -21,7 +21,6 @@ from . import business_clock as bc
 from .payments_income_schemas import JournalRow
 
 SHEET_TITLE = "Журнал оплат"
-DEFAULT_REASON = "Исправлено"             # what the ledger stores when the corrector typed no reason: not worth saying again
 HEADER = ["№ квитанции", "Дата", "Ученик", "ID ученика", "Группа", "Преподаватель", "Оплачено", "Способ", "Кто внёс", "Внесена", "Статус",
           "Примечание", "Подробности"]
 COL = {name: i for i, name in enumerate(
@@ -70,7 +69,7 @@ def details_text(r: JournalRow) -> str:
     for h in r.history:
         head = f"исправлена {_dd_mm(h.replaced_at)}: было {tx.money(h.amount)}" + (f" (№ {h.receipt_no})" if h.receipt_no else "")
         lines.append(xs.words_join([f"{head}, способ: {h.method_label}", f"исправил {h.replaced_by_name}" if h.replaced_by_name else None,
-                                    f"причина: {h.reason}" if h.reason and h.reason != DEFAULT_REASON else None]))
+                                    f"причина: {h.reason}" if h.reason and not h.reason_is_default else None]))
     return "\n".join(lines)
 
 
