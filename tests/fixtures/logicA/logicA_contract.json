@@ -8914,16 +8914,13 @@
             "type": "boolean"
           },
           "kind": {
-            "anyOf": [
-              {
-                "const": "forgiven",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "charge",
+              "ahead",
+              "forgiven"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": "string"
           },
           "label": {
             "title": "Label",
@@ -8940,7 +8937,8 @@
           "after",
           "basis_text",
           "text",
-          "done"
+          "done",
+          "kind"
         ],
         "title": "RecalcLineOut",
         "type": "object"

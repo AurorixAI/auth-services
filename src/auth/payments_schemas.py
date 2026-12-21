@@ -1820,16 +1820,7 @@ class RecalcLineOut(PayModel):
     basis_text: Optional[str] = None
     text: str
     done: bool = False
-    kind: Optional[Literal["forgiven"]] = None  # UZ-P0 С9: ``forgiven`` on the line of the forgiveness (the screen tells it by this, not by the word «Прощено»); NOT in the answer on the other lines
-
-    model_config = ConfigDict(json_schema_serialization_defaults_required=True, json_schema_extra=lambda schema: schema.__setitem__("required", [k for k in schema.get("required", []) if k != "kind"]))          # ``kind`` is not always in the answer: not «required» in the contract
-
-    @model_serializer(mode="wrap")
-    def _no_empty_kind(self, handler):
-        data = handler(self)
-        if data.get("kind") is None:
-            data.pop("kind", None)
-        return data
+    kind: Literal["charge", "ahead", "forgiven"]  # UZ-P0 С9: the kind of EVERY line (a sum of a begun period falls / a period paid ahead will not begin / the forgiveness that went with it); the screen tells the line by this, not by its words
 
 
 class RecalcCutOut(PayModel):

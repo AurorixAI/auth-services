@@ -36,7 +36,7 @@ def test_om_a_debtor_leaves_the_month_is_cut_to_the_four_lessons_and_the_total_i
     g, s = om(world, fixed_today)
     fixed_today(D(2026, 11, 11))
     body, m = preview(world, g, s)
-    assert m["recalc"]["more"] == 0 and m["recalc"]["lines"] == [{"label": "Ноябрь", "before": 600_000, "after": 200_000, "basis_text": "пересчёт по день ухода · 4 урока из 12", "text": f"Ноябрь: {N(600_000)} → {M(200_000)}", "done": False}]
+    assert m["recalc"]["more"] == 0 and m["recalc"]["lines"] == [{"label": "Ноябрь", "before": 600_000, "after": 200_000, "basis_text": "пересчёт по день ухода · 4 урока из 12", "text": f"Ноябрь: {N(600_000)} → {M(200_000)}", "done": False, "kind": "charge"}]
     assert stays(m)["debt"]["text"] == "Останется долг " + M(200_000) and m["money"]["unpaid"] == 200_000 and body["as_of"] == "2026-11-11"
     done = leave(world, g, s)
     assert done["recalc"]["lines"][0]["text"] == f"Ноябрь: {N(600_000)} → {M(200_000)}" and done["recalc"]["lines"][0]["done"] is True

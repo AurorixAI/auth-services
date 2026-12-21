@@ -58,6 +58,7 @@
       "basis_text": "пересчёт по день ухода · 4 урока из 12",
       "before": 600000,
       "done": false,
+      "kind": "charge",
       "label": "Ноябрь",
       "text": "Ноябрь: 600 000 → 200 000 сум"
      },
@@ -66,6 +67,7 @@
       "basis_text": null,
       "before": null,
       "done": false,
+      "kind": "ahead",
       "label": "Декабрь",
       "text": "Декабрь не начнётся: 300 000 сум останутся авансом"
      }

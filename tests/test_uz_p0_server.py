@@ -279,15 +279,20 @@ def test_c8_the_row_of_the_moment_is_there_when_the_moment_is_and_is_not_when_it
 
 # ---- С9: the recalculation ----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-def test_c9_only_the_line_of_the_forgiveness_carries_the_kind_and_the_other_lines_are_the_old_ones():
+def test_c9_every_line_of_the_recalculation_carries_its_kind():
+    from pydantic import ValidationError
+
     from src.auth.payments_schemas import RecalcLineOut
 
     forgiven = leave_recalc.wording(leave_recalc.RecalcItem("forgiven", "Прощено", 600_000, 415_000))
     charge = leave_recalc.wording(leave_recalc.RecalcItem("charge", "Ноябрь", 600_000, 415_000, "пересчёт по день ухода"))
     ahead = leave_recalc.wording(leave_recalc.RecalcItem("ahead", "Декабрь", None, 300_000))
-    assert forgiven["kind"] == "forgiven" and "kind" not in charge and "kind" not in ahead
-    assert RecalcLineOut(**forgiven).model_dump(mode="json")["kind"] == "forgiven"
-    assert "kind" not in RecalcLineOut(**charge).model_dump(mode="json") and set(RecalcLineOut(**charge).model_dump(mode="json")) == {"label", "before", "after", "basis_text", "text", "done"}
+    assert [x["kind"] for x in (charge, ahead, forgiven)] == ["charge", "ahead", "forgiven"]
+    assert [RecalcLineOut(**x).model_dump(mode="json")["kind"] for x in (charge, ahead, forgiven)] == ["charge", "ahead", "forgiven"]
+    assert set(RecalcLineOut(**charge).model_dump(mode="json")) == {"label", "before", "after", "basis_text", "text", "done", "kind"}          # the old fields are the old ones
+    assert RecalcLineOut.model_json_schema(mode="serialization")["required"].count("kind") == 1                                                # in the contract: always there
+    with pytest.raises(ValidationError):
+        RecalcLineOut(**{k: v for k, v in charge.items() if k != "kind"})                                                                        # a line with no kind is not an answer
 
 
 # ---- the 422 of FastAPI: which row is ours; the 422 of the new routes carries the mark of ours ---------------------------------------------------------------------------------------

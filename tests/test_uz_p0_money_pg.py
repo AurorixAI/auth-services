@@ -84,6 +84,6 @@ def test_c9_the_forgiven_line_of_a_leaving_carries_the_kind_and_the_sums_are_the
     fixed_today(D(2026, 11, 11))
     _, m = preview(world, g, s)
     charge, forgiven = m["recalc"]["lines"]
-    assert (charge["before"], charge["after"], "kind" in charge) == (600_000, 200_000, False)
+    assert (charge["before"], charge["after"], charge["kind"]) == (600_000, 200_000, "charge")
     assert (forgiven["before"], forgiven["after"], forgiven["kind"]) == (300_000, 0, "forgiven")
     assert {x["code"]: x for x in m["effects"]["stays"]}["advance"]["amount"] == 100_000
