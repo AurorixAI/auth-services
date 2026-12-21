@@ -98,6 +98,7 @@ def on_membership_closed(db: Session, membership: StudentGroup, left_at: datetim
 
 
 EMPTY_STAY_REASON = "Пребывание закрыто в день записи — неоплаченной суммы нет"
+STAY_CLOSED_VIA = "stay_closed_same_day"          # UZ-P0 С1: the mark of the line of the journal of decisions; the decision is taken by it, never by the words above
 
 
 def cancel_forgiveness_of_empty_stay(db: Session, membership: StudentGroup, period, actor_id: str) -> List[UUID]:
@@ -127,7 +128,7 @@ def cancel_forgiveness_of_empty_stay(db: Session, membership: StudentGroup, peri
         row.voided_at, row.voided_by, row.void_reason = _utcnow(), UUID(str(actor_id)), EMPTY_STAY_REASON
         pay._audit(org_id, membership, actor_id, role, AUDIT_WRITEOFF_VOID, {
             "actor_id": str(actor_id), "membership_id": str(membership.id), "student_id": str(membership.student_id), "writeoff_id": str(row.id), "amount": int(row.amount),
-            "reason": row.void_reason, "effective_on": row.effective_on.isoformat(), "auto": True, "via": "stay_closed_same_day"})
+            "reason": row.void_reason, "effective_on": row.effective_on.isoformat(), "auto": True, "via": STAY_CLOSED_VIA})
     db.flush()
     return [r.id for r in rows]
 

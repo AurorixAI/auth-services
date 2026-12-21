@@ -15,6 +15,7 @@ student does not come back from the group he was moved to (he is in both groups 
 """
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -130,11 +131,14 @@ def try_undo(
         ids.append(str(pause.id))
         restored.append(_item("pause", f"Пауза {_range(first, last)} восстановлена", first_day=first.isoformat(), last_day=last.isoformat()))
     text = "Ученика убрали сегодня — возвращаем как было: " + "; ".join(i["text"][0].lower() + i["text"][1:] for i in restored) if restored else "Ученика убрали сегодня — возвращаем как было"
-    from .leave_service import EMPTY_STAY_REASON  # lazy
-    from .payments_service import PaymentService  # lazy
+    from .leave_service import STAY_CLOSED_VIA  # lazy
+    from .payments_service import AUDIT_WRITEOFF_VOID, PaymentService  # lazy
 
-    voided = db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == mid, StudentWriteoff.voided_at.isnot(None), StudentWriteoff.void_reason == EMPTY_STAY_REASON,
-                                              StudentWriteoff.voided_at >= since).all()
+    closed_by_stay = [uuid.UUID(s["writeoff_id"]) for s in (g.snapshot or {} for g in db.query(GroupAudit).filter(
+        GroupAudit.org_id == org_id, GroupAudit.group_id == membership.group_id, GroupAudit.action == AUDIT_WRITEOFF_VOID, GroupAudit.created_at >= since).all())
+        if s.get("via") == STAY_CLOSED_VIA and s.get("membership_id") == str(mid) and s.get("writeoff_id")]          # UZ-P0 С1: the forgiveness the CLOSING of the stay cancelled is known by the line of the journal (``via`` + ``writeoff_id``), not by the words of ``void_reason``
+    voided = db.query(StudentWriteoff).filter(StudentWriteoff.id.in_(closed_by_stay), StudentWriteoff.membership_id == mid, StudentWriteoff.voided_at.isnot(None),
+                                              StudentWriteoff.voided_at >= since).all() if closed_by_stay else []
     cancelled_sum = sum(int(w.amount) for w in voided)
     if voided:
         text += ". " + FORGIVENESS_NOT_BACK
