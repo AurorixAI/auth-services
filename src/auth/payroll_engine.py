@@ -633,6 +633,12 @@ def diff_lines(
     return out
 
 
+def fee_changed(row: Mapping[str, Any]) -> bool:
+    """A row of ``diff_lines`` that is ``changed`` and whose price of the month differs (UZ-P0 С2): read from the two ``brief`` of the row, not from the words of ``changes``."""
+    saved, fresh = row.get("saved"), row.get("fresh")
+    return row.get("status") == "changed" and saved is not None and fresh is not None and saved.get("monthly_fee") != fresh.get("monthly_fee")
+
+
 def _key(line: Mapping[str, Any]) -> str:
     """The identity of a line: ``<membership>`` or ``<membership>:<type>`` (a sheet saved before LOGIC-A has the membership only)."""
     return line.get("line_key") or line["membership_id"]

@@ -176,15 +176,28 @@ def header_words(basis: Optional[str], base: Optional[str]) -> str:
     return f"{basis_words(basis)} · {price_base_words(base)}"
 
 
-def price_student_text(line: Dict[str, Any], price_base: str) -> Optional[str]:
-    """ALGO-64 С4: the quiet line under the price of a line of a month paid «от цены группы»: «ученик платит 360 000» / «учится бесплатно» (the price of the student is another number than the base), «цена ученика: у группы цена не
-    задана»; ``None`` in the other cases.  Read from the last lesson of the line that carries money (the marks of a saved sheet carry ``student_price``), so a tick of a saved sheet keeps it."""
+def _last_money_mark(line: Dict[str, Any], price_base: str) -> Optional[Dict[str, Any]]:
+    """The last lesson of a line that carries money - the ONE place the quiet line under the price and its flag read (UZ-P0 С2); ``None`` when the month is not paid «от цены группы» or has no such lesson."""
     if price_base != centre_policy.PRICE_BASE_GROUP:
         return None
     money = [m for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING, engine.UNPAID) and "price" in m]
     if not money:
         return None
-    last = max(money, key=lambda m: (m["date"], m.get("lesson_id") or ""))
+    return max(money, key=lambda m: (m["date"], m.get("lesson_id") or ""))
+
+
+def group_price_missing(line: Dict[str, Any], price_base: str) -> bool:
+    """UZ-P0 С2: the group has no price (the price of the student is not known) - read from the data of the line; the words of ``price_student_text`` are built from this, not the flag from the words."""
+    last = _last_money_mark(line, price_base)
+    return bool(last and last.get("group_missing"))
+
+
+def price_student_text(line: Dict[str, Any], price_base: str) -> Optional[str]:
+    """ALGO-64 С4: the quiet line under the price of a line of a month paid «от цены группы»: «ученик платит 360 000» / «учится бесплатно» (the price of the student is another number than the base), «цена ученика: у группы цена не
+    задана»; ``None`` in the other cases.  Read from the last lesson of the line that carries money (the marks of a saved sheet carry ``student_price``), so a tick of a saved sheet keeps it."""
+    last = _last_money_mark(line, price_base)
+    if last is None:
+        return None
     if last.get("group_missing"):
         return PRICE_GROUP_MISSING_TEXT
     student = last.get("student_price")
@@ -1183,7 +1196,7 @@ class PayrollService:
             percents=percent_inputs,
             divisor_default=divisor_default,
             lines=[LineOut(**{**line, "line_key": line.get("line_key") or line["membership_id"], "price_student_text": price_student_text(line, price_base),
-                              "group_price_missing": price_student_text(line, price_base) == PRICE_GROUP_MISSING_TEXT}) for line in lines],
+                              "group_price_missing": group_price_missing(line, price_base)}) for line in lines],
             groups=[GroupBlockOut(**block) for block in engine.group_blocks(lines)],
             total_amount=counters["total_amount"],
             counted_total=counters["counted"],
@@ -2101,7 +2114,7 @@ class PayrollService:
         for row in rows:
             old = manual.get(row["membership_id"])
             new = source.get(row["membership_id"])
-            if old is None or new is None or "цена в месяц" not in row["changes"]:
+            if old is None or new is None or not engine.fee_changed(row):          # UZ-P0 С2: the price of the month differs in the two ``brief`` of the row, not «the words of the change are in the list»
                 continue
             was = payments_texts.money(int(old['monthly_fee'] or 0))
             origin = {
