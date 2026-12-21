@@ -119,6 +119,7 @@ class SubstitutionItem(BaseModel):
     clearedTo: Optional[PersonRef] = None  # the teacher who took the lesson over; null = the main teacher leads again
     clearedTrigger: Optional[str] = None  # put | member_removed | role_changed | group_teacher_changed | cancel | move | release
     outcome: str = "pending"  # #157 A11: THE code of what became of the record (P157_API.md §2) - one function for the list, the detail and ``mine``; the texts are the front's
+    outcomeCode: Optional[str] = None  # UZ-P0 С4: why the system opened the request again - substitute_left | day_off_voided | other; null for a request of a teacher / a record decided at once (the screen reads it instead of the beginning of ``comment``)
     lastActivityAt: Optional[str] = None  # #157 A8: the later of the decision and the newest event of the record; the «Решённые» are sorted by it
     needsDecision: bool = False  # #157: ``needsDecision`` of the newest ``day_off_voided`` of the record (an administrator has to decide something after a day off was cancelled); false when there is none
     confirmedBy: Optional[PersonRef] = None  # LESSON-RULES: who confirmed a waiting cancellation (the manager's eyes only)

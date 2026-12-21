@@ -85,7 +85,8 @@ def settled(base: Dict[str, Any], **changes) -> Dict[str, Any]:
 
 
 def item(name: str, lesson: str, day: str, requester: str, now_local: datetime, *, reason="sick", comment=None, suggested: Optional[str] = None,
-         status="pending", origin="teacher", decision=None, previous=None, room=None, batch: Optional[str] = None, suggested_active=True) -> Dict[str, Any]:
+         status="pending", origin="teacher", decision=None, previous=None, room=None, batch: Optional[str] = None, suggested_active=True,
+         outcome_code: Optional[str] = None) -> Dict[str, Any]:
     group, _dow, start, end = SCHEDULE[lesson]
     minutes = minutes_between(now_local, day, start)
     pending = status == "pending"
@@ -100,7 +101,7 @@ def item(name: str, lesson: str, day: str, requester: str, now_local: datetime, 
         "overdue": bool(pending and minutes <= 0), "decision": decision, "previous": previous,
         "trigger": None, "clearedAt": None, "clearedBy": None, "clearedTo": None, "clearedTrigger": None,
         "confirmedBy": None, "confirmedAt": None, "waitingDays": None, "teacherCanMark": None, "canWithdraw": None, "kindChange": None,          # LESSON-RULES: null for every record of these chains; LESSON-TAILS S6: no kind change in them
-        "outcome": outcome_of(status, decision), "needsDecision": False, "closedTrigger": CLOSING_TRIGGER.get((decision or {}).get("closedReason")) if status == "closed" else None,
+        "outcome": outcome_of(status, decision), "outcomeCode": outcome_code, "needsDecision": False, "closedTrigger": CLOSING_TRIGGER.get((decision or {}).get("closedReason")) if status == "closed" else None,
         "lastActivityAt": (decision or {}).get("at") or iso(utc(now_local)),      # #157: no event of these chains comes later than the decision (or the creation)
     }
 
@@ -205,7 +206,7 @@ DEL = datetime(2026, 10, 25, 10, 0)
 c6a_done = settled(c6a, status="substituted", decision=decision("substitute", "admin", NOW + timedelta(minutes=5), substitute="D"),
                 minutesToStart=minutes_between(NOW + timedelta(minutes=5), "2026-11-02", "10:00"), urgent=False)
 c6b = item("c6b", "L1", "2026-11-02", "A", DEL, reason="other", origin="system", batch="c6b",
-           comment="Заменяющий Рахимов Т. больше не работает в центре. Нужно новое решение.",
+           comment="Заменяющий Рахимов Т. больше не работает в центре. Нужно новое решение.", outcome_code="substitute_left",          # UZ-P0 С4: the code of the event ``reopened`` (``removedTeacherId``)
            previous={"id": c6a["id"], "status": "substituted", "teacherName": short("A"), "substituteName": short("D")})
 assert c6b["minutesToStart"] == 11520
 put("b2c6_reopened.json", "SubstitutionItem", c6b)

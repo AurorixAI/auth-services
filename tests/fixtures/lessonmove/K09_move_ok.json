@@ -58,16 +58,17 @@
     "clearedBy": null,
     "clearedTo": null,
     "clearedTrigger": null,
+    "outcome": "rescheduled",
+    "outcomeCode": null,
+    "lastActivityAt": "2026-10-21T09:00:00.000001",
+    "needsDecision": false,
     "confirmedBy": null,
     "confirmedAt": null,
     "waitingDays": null,
     "teacherCanMark": null,
     "canWithdraw": null,
-    "outcome": "rescheduled",
-    "lastActivityAt": "2026-10-21T09:00:00.000001",
-    "needsDecision": false,
-    "closedTrigger": null,
-    "kindChange": null
+    "kindChange": null,
+    "closedTrigger": null
   },
   "result": {
     "kind": "reschedule",

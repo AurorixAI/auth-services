@@ -52,6 +52,7 @@
     "needsDecision": false,
     "origin": "teacher",
     "outcome": "substituted",
+    "outcomeCode": null,
     "overdue": false,
     "previous": null,
     "reasonCode": "sick",

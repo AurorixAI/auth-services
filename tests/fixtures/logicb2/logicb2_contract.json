@@ -2456,6 +2456,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "outcomeCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomecode"
+          },
           "overdue": {
             "default": false,
             "title": "Overdue",
@@ -2901,6 +2912,17 @@
             "default": "pending",
             "title": "Outcome",
             "type": "string"
+          },
+          "outcomeCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomecode"
           },
           "overdue": {
             "default": false,

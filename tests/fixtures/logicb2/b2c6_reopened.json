@@ -33,6 +33,7 @@
   "needsDecision": false,
   "origin": "system",
   "outcome": "pending",
+  "outcomeCode": "substitute_left",
   "overdue": false,
   "previous": {
     "id": "b406d538-4b4b-516f-9dd4-9ba2ac2ea9ca",

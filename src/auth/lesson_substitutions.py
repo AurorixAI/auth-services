@@ -113,6 +113,29 @@ def viewer_for(actor: Any, *, teacher: bool) -> Any:
     return actor if teacher else MANAGER
 
 
+def _legacy_day_off_name(reason: Optional[str]) -> Optional[str]:
+    """UZ-P0 С4: the name of the day off of an OLD event (written before FIX5: no ``dayOffName``) - the one place the saved sentence «Выходной «…»» is read; a new event says it in its field."""
+    found = re.match(r"Выходной «(.+?)»", reason or "")
+    return found.group(1) if found else None
+
+
+def _closed_text_has_lead(r: "Req", viewer: Any) -> bool:
+    """UZ-P0 С4: the text of a closed record already begins with «Запрос закрыт: …» - the ONE case is the teacher's text of a handed-over group (``item``); read from the closed reason, not from the beginning of the sentence."""
+    return r.closed_reason == "GROUP_TEACHER_CHANGED" and viewer != MANAGER
+
+
+def outcome_code_of(origin: str, trigger: Optional[str], reopened: Optional[Dict[str, Any]]) -> Optional[str]:
+    """UZ-P0 С4: WHY the system opened a request again, as a code from the event ``reopened`` (``removedTeacherId`` - the substitute left; ``dayOffId`` - the day off was cancelled), never from the words of ``comment``.
+    ``None`` for a request of a teacher and for a record the system made decided at once (it has a ``trigger``); ``other`` for an old record that has no event."""
+    if origin != "system" or trigger:
+        return None
+    if reopened and reopened.get("removedTeacherId"):
+        return "substitute_left"
+    if reopened and reopened.get("dayOffId"):
+        return "day_off_voided"
+    return "other"
+
+
 class Ctx:
     """Everything the items of one answer need, loaded in batches."""
 
@@ -128,6 +151,7 @@ class Ctx:
         self.triggers: Dict[UUID, str] = {}                      # request id -> the trigger of its ``requested`` event (a record the system made)
         self.cleared: Dict[UUID, LessonSubstitutionEvent] = {}   # request id -> its last ``assignment_cleared`` event
         self.closed_trigger: Dict[UUID, str] = {}                # request id -> the trigger of its last ``closed`` event (#157 A9)
+        self.reopened: Dict[UUID, Dict[str, Any]] = {}           # request id -> the snapshot of its ``reopened`` event (UZ-P0 С4: WHY the system opened it again - ``removedTeacherId`` / ``dayOffId``)
         self.kind_changes: Dict[UUID, Dict[str, Any]] = {}       # request id -> the snapshot of its ``closed`` event ``KIND_CHANGED`` (FIX4 А4: the words of the history name what became of what)
         self.restored: Set[UUID] = set()                         # requests whose lesson was given back (``lesson_restored``, #157 A10)
         self.voided: Set[UUID] = set()                           # requests a day off that was cancelled left behind (``day_off_voided``, #157 A4)
@@ -251,7 +275,7 @@ class SubstitutionsBase:
         if not ids:
             return
         rows = (self.db.query(LessonSubstitutionEvent).filter(LessonSubstitutionEvent.request_id.in_(ids),
-                                                              LessonSubstitutionEvent.action.in_(("requested", "assignment_cleared", "closed", "lesson_restored", "day_off_voided", "confirmed")))
+                                                              LessonSubstitutionEvent.action.in_(("requested", "assignment_cleared", "closed", "lesson_restored", "day_off_voided", "confirmed", "reopened")))
                 .order_by(LessonSubstitutionEvent.created_at, LessonSubstitutionEvent.id).all())
         for e in rows:
             if e.action == "assignment_cleared":
@@ -264,6 +288,8 @@ class SubstitutionsBase:
                 ctx.restored.add(e.request_id)
             elif e.action == "confirmed":
                 ctx.confirmed[e.request_id] = e
+            elif e.action == "reopened":
+                ctx.reopened[e.request_id] = e.snapshot or {}
             elif e.action == "day_off_voided":
                 ctx.voided.add(e.request_id)
                 ctx.needs_decision[e.request_id] = bool((e.snapshot or {}).get("needsDecision"))
@@ -365,7 +391,7 @@ class SubstitutionsBase:
             "minutesToStart": minutes, "urgent": bool(pending and R.is_urgent(minutes)), "overdue": bool(pending and R.is_overdue(minutes)),
             "decision": decision, "previous": prev, "trigger": ctx.triggers.get(r.id) if r.origin == "system" else None, **self._cleared(r, ctx),
             "outcome": self.outcome_of(r, ctx), "kindChange": self._kind_change_phrase(ctx.kind_changes[r.id]) if r.closed_reason == "KIND_CHANGED" and ctx.viewer == MANAGER and r.id in ctx.kind_changes else None,
-            "needsDecision": ctx.needs_decision.get(r.id, False), "closedTrigger": ctx.closed_trigger.get(r.id) if r.status == "closed" else None,
+            "outcomeCode": outcome_code_of(r.origin, ctx.triggers.get(r.id), ctx.reopened.get(r.id)), "needsDecision": ctx.needs_decision.get(r.id, False), "closedTrigger": ctx.closed_trigger.get(r.id) if r.status == "closed" else None,
             "lastActivityAt": max(t for t in (r.decided_at or r.created_at, ctx.last_event.get(r.id)) if t is not None).isoformat(),
             **self._lesson_rules_fields(r, ctx),
         }
@@ -391,7 +417,7 @@ class SubstitutionsBase:
         day = f"{r.lesson_date[8:10]}.{r.lesson_date[5:7]}"
         kinds = snap.get("cancellationKind") or {}
         trigger = snap.get("trigger")
-        named = snap.get("dayOffName") or (lambda m: m.group(1) if m else None)(re.match(r"Выходной «(.+?)»", snap.get("reason") or ""))          # FIX5: the day off has a name (the text of the record starts with it): «выходной день «Хайит» 28.10»
+        named = snap.get("dayOffName") or _legacy_day_off_name(snap.get("reason"))          # FIX5: the day off has a name (the text of the record starts with it): «выходной день «Хайит» 28.10»
         label = f"выходной день «{named}» {day}" if named else f"выходной день {day}"
         why = (label if trigger == "day_off" else f"{label} отменён" if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
         by = self._author(ctx, r.decided_by) or {}
@@ -434,7 +460,7 @@ class SubstitutionsBase:
         item = self.one(r, viewer)
         if message is None:
             message = "Учитель отозвал запрос" if r.status == "withdrawn" else (
-                (item['decision']['closedReasonText'] if item['decision']['closedReasonText'].startswith("Запрос закрыт") else f"Запрос закрыт: {item['decision']['closedReasonText']}") if r.status == "closed" and item["decision"] and item["decision"]["closedReasonText"]
+                (item['decision']['closedReasonText'] if _closed_text_has_lead(r, viewer) else f"Запрос закрыт: {item['decision']['closedReasonText']}") if r.status == "closed" and item["decision"] and item["decision"]["closedReasonText"]
                 else R.ERROR_CATALOGUE["SUBSTITUTION_ALREADY_DECIDED"][1])
         return R.err(409, "SUBSTITUTION_ALREADY_DECIDED", message, item=item if viewer == MANAGER or r.requester_id == viewer else None)      # a teacher gets the record of ANOTHER one as a refusal only
 

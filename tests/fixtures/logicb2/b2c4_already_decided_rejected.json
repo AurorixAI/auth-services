@@ -51,6 +51,7 @@
         "needsDecision": false,
         "origin": "teacher",
         "outcome": "rejected",
+        "outcomeCode": null,
         "overdue": false,
         "previous": null,
         "reasonCode": "sick",

@@ -53,6 +53,7 @@
     "needsDecision": false,
     "origin": "teacher",
     "outcome": "rescheduled",
+    "outcomeCode": null,
     "overdue": false,
     "previous": null,
     "reasonCode": "personal",

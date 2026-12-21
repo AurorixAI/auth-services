@@ -43,6 +43,7 @@
   "needsDecision": false,
   "origin": "teacher",
   "outcome": "group_archived",
+  "outcomeCode": null,
   "overdue": false,
   "previous": null,
   "reasonCode": "sick",

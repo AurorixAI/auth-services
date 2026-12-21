@@ -35,6 +35,7 @@
       "needsDecision": false,
       "origin": "teacher",
       "outcome": "pending",
+      "outcomeCode": null,
       "overdue": true,
       "previous": null,
       "reasonCode": "sick",
