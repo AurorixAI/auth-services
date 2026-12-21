@@ -12,6 +12,8 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from src.core import algo_message
+
 logger = logging.getLogger(__name__)
 
 NEW_PREFIXES = ("/api/v1/platform", "/api/v1/public/demo-requests", "/api/v1/auth/password-links", "/api/v1/auth/password/forgot", "/api/v1/auth/email-change", "/api/v1/auth/support")
@@ -67,7 +69,7 @@ async def platform_error_handler(request: Request, exc: PlatformError):
     headers = _cors(request)
     if exc.retry_after is not None:
         headers["Retry-After"] = str(exc.retry_after)
-    return JSONResponse(status_code=exc.status_code, content=error_body(exc), headers=headers)
+    return JSONResponse(status_code=exc.status_code, content=error_body(exc), headers=algo_message.with_mark(headers, exc.message))
 
 
 _RU = {
@@ -105,7 +107,7 @@ async def validation_handler(request: Request, exc: RequestValidationError):
 async def payment_error_handler(request: Request, exc):
     """R3d Д1: the ONE place that turns a money refusal nobody caught on its road (``BackdateOwnerOnly``, ``OpeningOwnerOnly``, ``RestoreOwnerOnly`` and the rest of ``PaymentError``) into its own status and ``{code, message}``, never a 500."""
     logger.warning("money refusal reached the common handler (its router did not catch it): %s code=%s %s %s", type(exc).__name__, getattr(exc, "code", None), request.method, request.url.path)
-    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=_cors(request))
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=algo_message.with_mark(_cors(request), exc.detail))
 
 
 BAD_CODE_TEXT = "Не найдено"
@@ -116,7 +118,7 @@ async def bad_code_handler(request: Request, exc):
     trace in the log.  It is a thing that is not there: 404, in ONE place for every address with a code.  Any other ``DataError`` is what it was - a 500 of the common handler."""
     if "invalid input syntax for type uuid" not in str(getattr(exc, "orig", None) or exc):
         raise exc
-    return JSONResponse(status_code=404, content={"detail": {"code": "NOT_FOUND", "message": BAD_CODE_TEXT}}, headers=_cors(request))
+    return JSONResponse(status_code=404, content={"detail": {"code": "NOT_FOUND", "message": BAD_CODE_TEXT}}, headers=algo_message.with_mark(_cors(request), BAD_CODE_TEXT))
 
 
 def register(app) -> None:

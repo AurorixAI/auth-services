@@ -32,7 +32,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from src.core import request_watch
+from src.core import algo_message, request_watch
 from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -342,6 +342,7 @@ class ConcurrencyFuse:
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
             (b"retry-after", RETRY_AFTER_SECONDS.encode()),
+            *(([(algo_message.HEADER.lower().encode(), algo_message.VALUE.encode())]) if algo_message.is_ours(BUSY_TEXT) else []),
         ]
         try:                                              # a hung-up client does not read it; the middleware around still wants an answer
             await send({"type": "http.response.start", "status": 503, "headers": headers})
@@ -414,7 +415,7 @@ async def pool_timeout_handler(request: Request, exc: Exception) -> JSONResponse
     return JSONResponse(
         status_code=503,
         content={"detail": BUSY_TEXT if reading else BUSY_WRITE_TEXT, "code": BUSY_CODE},
-        headers={"Retry-After": RETRY_AFTER_SECONDS},
+        headers=algo_message.with_mark({"Retry-After": RETRY_AFTER_SECONDS}, BUSY_TEXT if reading else BUSY_WRITE_TEXT),
     )
 
 
@@ -459,5 +460,5 @@ async def db_limit_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=503,
         content={"detail": DB_LIMIT_READ_TEXT if reading else DB_LIMIT_SAVED_TEXT if saved else DB_LIMIT_WRITE_TEXT, "code": DB_LIMIT_CODE},
-        headers={"Retry-After": DB_LIMIT_RETRY_AFTER},
+        headers=algo_message.with_mark({"Retry-After": DB_LIMIT_RETRY_AFTER}, DB_LIMIT_READ_TEXT if reading else DB_LIMIT_SAVED_TEXT if saved else DB_LIMIT_WRITE_TEXT),
     )

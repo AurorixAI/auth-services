@@ -182,6 +182,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Algo-Message"],  # UZ-P0 С10: a screen on another origin may read it
 )
 
 from src.auth.platform_http import PlatformResponseHeaders
@@ -203,6 +204,9 @@ def _cors_headers(request) -> dict:
     return {}
 
 
+from src.core import algo_message  # UZ-P0 С10: ``X-Algo-Message: 1`` on an error whose text is ours
+
+
 # Handle HTTPException with CORS headers (401, 403, 404 etc.)
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request, exc: HTTPException):
@@ -210,7 +214,7 @@ async def http_exception_handler(request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail},
-        headers={**(exc.headers or {}), **_cors_headers(request)},
+        headers=algo_message.with_mark({**(exc.headers or {}), **_cors_headers(request)}, exc.detail),
     )
 
 
@@ -226,7 +230,7 @@ async def algo_exception_handler(request, exc: AlgoException):
     return JSONResponse(
         status_code=status_code,
         content={"detail": {"code": exc.code, "message": exc.message}},
-        headers=_cors_headers(request),
+        headers=algo_message.with_mark(_cors_headers(request), exc.message),
     )
 
 
@@ -263,7 +267,7 @@ async def global_exception_handler(request, exc):
     return JSONResponse(
         status_code=500,
         content={"detail": INTERNAL_ERROR_TEXT, "request_id": request_id},
-        headers={**_cors_headers(request), "X-Request-ID": request_id},
+        headers=algo_message.with_mark({**_cors_headers(request), "X-Request-ID": request_id}, INTERNAL_ERROR_TEXT),
     )
 
 

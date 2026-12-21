@@ -22,6 +22,7 @@ from pydantic import BeforeValidator, Field
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from src.core import algo_message
 from src.core.config import get_settings
 from src.core.database import get_db
 from src.core.overload import ARRIVED_KEY
@@ -173,7 +174,7 @@ def _arrived_at(request: Request) -> Optional[float]:
 
 
 def _busy() -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": payments_index.BUSY_TEXT, "code": payments_index.BUSY_CODE}, headers={"Retry-After": payments_index.RETRY_AFTER})
+    return JSONResponse(status_code=503, content={"detail": payments_index.BUSY_TEXT, "code": payments_index.BUSY_CODE}, headers=algo_message.with_mark({"Retry-After": payments_index.RETRY_AFTER}, payments_index.BUSY_TEXT))
 
 
 @router.get("/org/payments/summary", response_model=PaymentsSummary)

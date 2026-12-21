@@ -11,6 +11,8 @@ from typing import Dict
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from src.core import algo_message
+
 MULTIPART_OVERHEAD = 64 * 1024  # boundaries and headers around the file part
 
 
@@ -56,5 +58,7 @@ class UploadSizeLimitMiddleware:
     async def _refuse(scope: Scope, send: Send, status: int, detail: str) -> None:
         body = json.dumps({"detail": detail}, ensure_ascii=False).encode("utf-8")
         headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()), (b"connection", b"close")]
+        if algo_message.is_ours(detail):
+            headers.append((algo_message.HEADER.lower().encode(), algo_message.VALUE.encode()))
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": body})
