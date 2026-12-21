@@ -1,0 +1,180 @@
+"""The calls the processed modules make instead of an f-string, a ``.format`` and so on, and the list of a request.
+
+Every call returns the SAME Russian string the source would have built (computed first, with the same exceptions).  In an Uzbek request (``REG`` is a
+dict) it also writes into the list «Russian string -> Uzbek string» or «Russian string -> NO» (built by the server, no translation).  The Uzbek part is
+all in ``try/except Exception``: whatever happens there never reaches the caller.
+"""
+from __future__ import annotations
+
+import contextvars
+import logging
+import os
+import re
+import time
+from collections import Counter
+from typing import Dict, Optional
+
+from src.core.uz import registry
+from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, const_uz
+
+REG: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_reg", default=None)       # None = a Russian request: the calls return at once
+PATH: "contextvars.ContextVar[str]" = contextvars.ContextVar("uz_path", default="")
+PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module loads (they live as long as the process)
+_BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
+DATA = object()                                   # a part with Cyrillic that nobody recorded: a text of a person, taken as it is
+COUNTS: Counter = Counter()                       # translated | no_entry | several_places | needs_sample | glue | infected | two_translations | numbers | failure | twin_refused ...
+LOGGER = logging.getLogger("algo.uz")
+_NOTED: Dict[tuple, float] = {}
+NOTE_EVERY_SECONDS = 3600.0
+
+_MONTHS = re.compile(r"(?i)\b(янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек|yan|fev|may|iyun|iyul|avg|sen|okt|noy|dek|apr|mar)\w*")
+_MONTH_NO = {"янв": 1, "yan": 1, "фев": 2, "fev": 2, "мар": 3, "mar": 3, "апр": 4, "apr": 4, "май": 5, "мая": 5, "may": 5, "июн": 6, "iyun": 6, "июл": 7, "iyul": 7,
+             "авг": 8, "avg": 8, "сен": 9, "sen": 9, "окт": 10, "okt": 10, "ноя": 11, "noy": 11, "дек": 12, "dek": 12}
+_DIGITS = re.compile(r"\d+")
+
+
+def numbers_of(text: str) -> list:
+    """The numbers and the months of a phrase, with repeats: ``100 000`` is two groups, ``18 ноября`` and ``18-noyabr`` are the same day."""
+    return sorted(_DIGITS.findall(text) + ["m%d" % _MONTH_NO[m.group(1).lower()] for m in _MONTHS.finditer(text)])
+
+
+def stage_texts() -> bool:
+    """The text of a phrase (names and sums in it) goes into the journal only on stage / test / development, never on prod."""
+    return os.environ.get("ALGO_UZ_LOG_TEXT") == "1" or (os.environ.get("APP_ENV") or "").lower() in {"preview", "stage", "testing", "development"}
+
+
+def note(site, why: str, text: Optional[str] = None, field: str = "") -> None:
+    """One line of the journal of skips: place, address, field; the same place and reason not more often than once an hour per process."""
+    place = site if isinstance(site, str) else (f"{site.place}:{site.line}" if site is not None else "?")
+    key = (place, why, field)
+    now = time.monotonic()
+    last = _NOTED.get(key)
+    if last is not None and now - last < NOTE_EVERY_SECONDS:
+        return
+    _NOTED[key] = now
+    LOGGER.info("uz_skip place=%s why=%s path=%s field=%s%s", place, why, PATH.get(), field, f" text={text!r}" if text and stage_texts() else "")
+
+
+def lookup(v: str, reg: dict):
+    """What the server knows about a string a part carries: its Uzbek text, ``NO``, or ``DATA`` (nobody recorded it and it is no constant of ours)."""
+    r = reg.get(v, MISSING)
+    if r is MISSING:
+        r = PERMANENT.get(v, MISSING)
+        if r is MISSING:
+            c = CONSTS.get(id(v))
+            if c is not None and c.obj is v:
+                return const_uz(c)[0]
+            return DATA
+    return r
+
+
+def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None:
+    """The first pair for a Russian string wins; the same one again is nothing; another translation of the same string makes it ``NO``."""
+    if uz is not NO and uz == ru:
+        if not CYR.search(ru):
+            return
+        uz, why = NO, "no_entry"             # a phrase of the server that came out unchanged was not translated
+    if uz is NO:
+        COUNTS[why or "no_entry"] += 1
+        note(site, why or "no_entry", ru)
+        reg.setdefault(ru, NO)
+        return
+    old = reg.get(ru, MISSING)
+    if old is MISSING:
+        reg[ru] = uz
+        COUNTS["translated"] += 1
+    elif old is not NO and old != uz:
+        reg[ru] = NO
+        COUNTS["two_translations"] += 1
+        note(site, "two_translations", ru)
+
+
+def finish(reg: dict, ru: str, uz: str, site, words: bool = False) -> None:
+    if not words and numbers_of(ru) != numbers_of(uz):
+        put(reg, ru, NO, site, "numbers")
+    else:
+        put(reg, ru, uz, site)
+
+
+def failed(reg: dict, ru: str, site, exc: BaseException) -> None:
+    """The Uzbek part broke: no pair, the string is marked ``NO`` so that a phrase built from it is Russian too."""
+    COUNTS["failure"] += 1
+    try:
+        reg.setdefault(ru, NO)
+        note(site, "failure:" + type(exc).__name__)
+    except Exception:                        # noqa: BLE001 - the journal must not break a request either
+        pass
+
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the calls
+
+
+def _uz_t_(sid: int, /, *vals: str) -> str:
+    """An f-string with its own Cyrillic: the Russian string, and the pair from the dictionary by the place."""
+    site = SITES[sid]
+    ru = site.rufmt.format(*vals)
+    reg = REG.get()
+    if reg is not None and CYR.search(ru):
+        try:
+            _template(reg, site, ru, vals)
+        except Exception as exc:             # noqa: BLE001
+            failed(reg, ru, site, exc)
+    return ru
+
+
+def _template(reg: dict, site, ru: str, vals) -> None:
+    entry = site.entry
+    if entry is None:
+        return put(reg, ru, NO, site, site.why)
+    uv = []
+    for v in vals:
+        if CYR.search(v):
+            u = lookup(v, reg)
+            if u is NO:
+                return put(reg, ru, NO, site, "infected")
+            uv.append(v if u is DATA else u)
+        else:
+            uv.append(v)
+    finish(reg, ru, entry["uz"].format(*uv), site)
+
+
+def _uz_fmt_(sid: int, tmpl, /, *a, **k):
+    """``tmpl.format(*a, **k)``: the template is the key of the dictionary (a literal: by the place; a constant of another file: by the object)."""
+    r = tmpl.format(*a, **k)
+    if type(tmpl) is not str or type(r) is not str:
+        return r
+    reg = REG.get()
+    if reg is not None and CYR.search(r):
+        site = SITES[sid]
+        try:
+            _format(reg, site, tmpl, r, a, k)
+        except Exception as exc:             # noqa: BLE001
+            failed(reg, r, site, exc)
+    return r
+
+
+def _format(reg: dict, site, tmpl: str, r: str, a, k) -> None:
+    if site.literal:
+        entry = site.entry
+        uz_tmpl = entry["uz"] if entry is not None else NO
+        why = site.why
+    else:
+        c = CONSTS.get(id(tmpl))
+        uz_tmpl, why = const_uz(c) if c is not None and c.obj is tmpl else (NO, "no_entry")
+    if uz_tmpl is NO:
+        return put(reg, r, NO, site, why)
+    ua = [_part(reg, v) for v in a]
+    uk = {n: _part(reg, v) for n, v in k.items()}
+    if any(x is _BAD for x in ua) or any(x is _BAD for x in uk.values()):
+        return put(reg, r, NO, site, "infected")
+    finish(reg, r, uz_tmpl.format(*ua, **uk), site)
+
+
+def _part(reg: dict, v):
+    if type(v) is str and CYR.search(v):
+        u = lookup(v, reg)
+        return _BAD if u is NO else (v if u is DATA else u)
+    return v
+
+
+HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_}

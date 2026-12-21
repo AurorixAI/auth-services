@@ -1,0 +1,186 @@
+"""The layer at the exit: an Uzbek request gets the phrases of its answer in Uzbek.
+
+A pure ASGI layer OUTSIDE all the layers of ours (the 503 of a full server, the 413 and the 403 pass through it).  A 500 is made by the handler of
+``Exception``, which stands outside every layer: it calls ``translate_response`` itself.  Only ``application/json``; the status and the other headers stay,
+``Content-Length`` is recomputed; a streamed or a big answer that is not JSON is never collected.  Any error of the layer gives the original body.
+The kind of a field comes from its NAME (``fields.json``): ``text`` is looked up, ``data`` never.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from collections import Counter
+from typing import Callable, Optional
+
+from src.core.uz import catalog, registry, runtime
+from src.core.uz.registry import CYR, MISSING, NO
+
+LOGGER = logging.getLogger("algo.uz")
+MAX_COLLECTED_BYTES = 16 * 1024 * 1024
+OUT_COUNTS: Counter = Counter()           # found | constant | no | missing | unknown_field | failure | layer_error
+UNKNOWN_FIELDS: Counter = Counter()
+OBSERVER: Optional[Callable[..., None]] = None      # the shadow run: (route, key, kind, ru, outcome, uz)
+_FIELDS = {"text": frozenset(), "data": frozenset(), "routes": {}}
+_ESCAPED_CYR = b"\\u04"
+
+
+def load_fields(path: Optional[str] = None) -> None:
+    raw = catalog.load_fields(path)
+    _FIELDS["text"], _FIELDS["data"], _FIELDS["routes"] = frozenset(raw.get("text", ())), frozenset(raw.get("data", ())), dict(raw.get("routes", {}))
+
+
+def kind_of(key: str, route_key: str) -> Optional[str]:
+    kind = _FIELDS["routes"].get(route_key + "|" + key)
+    if kind:
+        return kind
+    if key in _FIELDS["text"]:
+        return "text"
+    return "data" if key in _FIELDS["data"] else None
+
+
+def is_uz(headers) -> bool:
+    for name, value in headers:
+        if name == b"x-lang":
+            return value.strip().lower() == b"uz"
+    return False
+
+
+def translate_string(s: str, reg: dict) -> tuple:
+    """``(text, outcome)``: the list of the request, then the constants by the text; whatever is not known stays as it is."""
+    r = reg.get(s, MISSING)
+    if r is MISSING:
+        r = runtime.PERMANENT.get(s, MISSING)
+    outcome = "found"
+    if r is MISSING:
+        r, _why = registry.text_uz(s)
+        outcome = "constant"
+    if r is MISSING:
+        return s, "missing"
+    if r is NO:
+        return s, "no"
+    return r, outcome
+
+
+def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes]:
+    """The body with the phrases in Uzbek; ``None`` when nothing changes (the original bytes go out untouched)."""
+    if b"\xd0" not in raw and b"\xd1" not in raw and _ESCAPED_CYR not in raw:
+        return None
+    data = json.loads(raw)
+    changed = [False]
+
+    def one(s: str, key: str, kind: Optional[str]):
+        if not CYR.search(s):
+            return s
+        if kind == "text":
+            out, outcome = translate_string(s, reg)
+            OUT_COUNTS[outcome] += 1
+        else:
+            out, outcome = s, ("data" if kind == "data" else "unknown_field")
+            if kind is None:
+                OUT_COUNTS["unknown_field"] += 1
+                UNKNOWN_FIELDS[(route_key, key)] += 1
+        if OBSERVER is not None:
+            OBSERVER(route_key, key, kind, s, outcome, out)
+        if out != s:
+            changed[0] = True
+        return out
+
+    def walk(x, key: str, kind: Optional[str]):
+        t = type(x)
+        if t is str:
+            return one(x, key, kind)
+        if t is dict:
+            return {k: walk(v, k, kind_of(k, route_key)) for k, v in x.items()}
+        if t is list:
+            return [walk(v, key, kind) for v in x]
+        return x
+
+    out = walk(data, "", None)
+    if not changed[0]:
+        return None
+    return json.dumps(out, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":")).encode("utf-8")
+
+
+def _route_key(scope) -> str:
+    route = scope.get("route")
+    path = getattr(route, "path", None)
+    return f"{scope.get('method', '')} {path}" if path else ""
+
+
+class UzOutgoing:
+    """``app.add_middleware(UzOutgoing)`` AFTER every other layer (the last added is the outermost)."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not is_uz(scope.get("headers", ())):
+            await self.app(scope, receive, send)
+            return
+        reg: dict = {}
+        token, ptoken = runtime.REG.set(reg), runtime.PATH.set(scope.get("path", ""))
+        state = {"start": None, "chunks": [], "size": 0, "mode": "wait"}
+
+        async def flush_original() -> None:
+            await send(state["start"])
+            for chunk in state["chunks"]:
+                await send({"type": "http.response.body", "body": chunk, "more_body": True})
+            state["chunks"], state["mode"] = [], "pass"
+
+        async def out(message) -> None:
+            if state["mode"] == "pass":
+                await send(message)
+            elif message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message.get("headers", ())}
+                if message.get("status") in (204, 304) or b"application/json" not in headers.get(b"content-type", b"").lower() or b"content-encoding" in headers:
+                    state["mode"] = "pass"
+                    await send(message)
+                else:
+                    state["start"], state["mode"] = message, "collect"
+            elif message["type"] == "http.response.body" and state["mode"] == "collect":
+                body = message.get("body", b"")
+                state["chunks"].append(body)
+                state["size"] += len(body)
+                if message.get("more_body"):
+                    if state["size"] > MAX_COLLECTED_BYTES:
+                        await flush_original()
+                    return
+                raw = b"".join(state["chunks"])
+                start = state["start"]
+                try:
+                    new = translate_json(raw, reg, _route_key(scope))
+                except Exception as exc:                # noqa: BLE001 - the layer never breaks an answer
+                    OUT_COUNTS["layer_error"] += 1
+                    runtime.note("outgoing", "layer_error:" + type(exc).__name__)
+                    new = None
+                if new is not None:
+                    headers_out = [(k, v) for k, v in start.get("headers", ()) if k.lower() != b"content-length"]
+                    headers_out.append((b"content-length", str(len(new)).encode("ascii")))
+                    start = {**start, "headers": headers_out}
+                    raw = new
+                state["mode"] = "pass"
+                await send(start)
+                await send({"type": "http.response.body", "body": raw, "more_body": False})
+            else:
+                await send(message)
+
+        try:
+            await self.app(scope, receive, out)
+        finally:
+            runtime.REG.reset(token)
+            runtime.PATH.reset(ptoken)
+
+
+def translate_response(request, response):
+    """For the handler of a 500 (it stands outside this layer): the same answer with the Uzbek text when the request is Uzbek; else the response itself."""
+    try:
+        if not is_uz(request.scope.get("headers", ())) or b"application/json" not in (response.headers.get("content-type") or "").encode().lower():
+            return response
+        new = translate_json(bytes(response.body), {}, "")
+        if new is None:
+            return response
+        response.body = new
+        response.headers["content-length"] = str(len(new))
+    except Exception:                                   # noqa: BLE001
+        OUT_COUNTS["layer_error"] += 1
+    return response

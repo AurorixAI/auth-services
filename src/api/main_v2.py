@@ -188,6 +188,11 @@ app.add_middleware(
 from src.auth.platform_http import PlatformResponseHeaders
 app.add_middleware(PlatformResponseHeaders)  # after CORS = outside it: /api/v1/platform answers carry no CORS headers and no cache
 
+if os.environ.get("ALGO_UZ_TEXTS") == "1":    # UZ-C1: the OUTERMOST layer (503, 413, 403 pass through it); not imported without the variable
+    from src.core.uz.outgoing import UzOutgoing, load_fields as _uz_load_fields
+    _uz_load_fields()
+    app.add_middleware(UzOutgoing)
+
 # Prometheus metrics
 from prometheus_fastapi_instrumentator import Instrumentator
 Instrumentator(excluded_handlers=["/metrics", "/health/live", "/health/ready"]).instrument(app).expose(app)
@@ -264,11 +269,15 @@ async def global_exception_handler(request, exc):
     request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
     tb = traceback.format_exception(type(exc), exc, exc.__traceback__)
     logger.error("Unhandled error [request_id=%s] %s %s: %s", request_id, request.method, request.url.path, "".join(tb))
-    return JSONResponse(
+    response = JSONResponse(
         status_code=500,
         content={"detail": INTERNAL_ERROR_TEXT, "request_id": request_id},
         headers=algo_message.with_mark({**_cors_headers(request), "X-Request-ID": request_id}, INTERNAL_ERROR_TEXT),
     )
+    if os.environ.get("ALGO_UZ_TEXTS") == "1":     # UZ-C1: a 500 is made outside every layer, so the handler translates its own answer
+        from src.core.uz.outgoing import translate_response
+        response = translate_response(request, response)
+    return response
 
 
 # ─── Routers ───

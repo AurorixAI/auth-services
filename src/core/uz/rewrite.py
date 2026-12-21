@@ -1,0 +1,262 @@
+"""The processing of the modules at load: what pytest does with ``assert``, here for the phrases of the server.
+
+``install()`` puts a finder in front of the others; a module ``src.*`` (not ``src/core/uz`` and not ``config.py``) that has Cyrillic in it is parsed, its
+f-strings and ``.format`` calls are replaced by calls of ``runtime`` (the same Russian string comes back), compiled WITHOUT a ``.pyc`` and run.  The line
+numbers of the source are kept, so a traceback is the same.  A module that cannot be processed is loaded as it is and named in ``FALLBACKS``.
+"""
+from __future__ import annotations
+
+import ast
+import builtins
+import importlib.abc
+import importlib.machinery
+import importlib.util
+import logging
+import sys
+from typing import Dict, List, Optional, Set
+
+from src.core.uz import catalog, registry, runtime
+from src.core.uz.registry import CYR, Site, add_const, add_site
+
+LOGGER = logging.getLogger("algo.uz")
+PROCESSED: List[str] = []             # the files processed, by the place name
+FALLBACKS: Dict[str, str] = {}        # file -> why it was loaded as it is
+_SKIP_FILES = ("/src/core/config.py",)
+_LOG_NAMES = {"logger", "log", "_logger", "LOGGER", "LOG", "logging"}
+_LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
+_MONEY, _DATE, _NUMBER = {"money", "_money"}, {"ddmm", "period_text", "range_text", "date_text", "month_text", "day_text"}, {"num", "len"}
+
+
+def _call_name(node: ast.AST) -> str:
+    f = getattr(node, "func", None)
+    return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
+
+
+def kind_of(expr: ast.AST) -> str:
+    """What a substitution is, as far as the code shows: ``money`` | ``date`` | ``number`` | ``other`` (two of one kind need a sample and ``read_by``)."""
+    name = _call_name(expr)
+    if name in _MONEY:
+        return "money"
+    if name in _DATE or name == "strftime":
+        return "date"
+    if name in _NUMBER or (isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float))):
+        return "number"
+    return "other"
+
+
+def _is_docstring(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
+class _Places(ast.NodeVisitor):
+    """«file:function» of every Cyrillic constant that stands by itself (not a piece of an f-string, not a docstring, not a template of ``.format``)."""
+
+    def __init__(self, rel: str) -> None:
+        self.rel, self.stack, self.found = rel, [], {}
+
+    def place(self) -> str:
+        return place_of(self.rel, self.stack)
+
+    def _scope(self, node, kind: str) -> None:
+        body = getattr(node, "body", [])
+        skip = body[0] if body and _is_docstring(body[0]) else None
+        self.stack.append((kind, node.name))
+        for child in ast.iter_child_nodes(node):
+            if child is not skip:
+                self.visit(child)
+        self.stack.pop()
+
+    def visit_FunctionDef(self, node):
+        self._scope(node, "def")
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self._scope(node, "class")
+
+    def visit_Module(self, node):
+        body = node.body
+        for child in body[1:] if body and _is_docstring(body[0]) else body:
+            self.visit(child)
+
+    def visit_JoinedStr(self, node):
+        for v in node.values:
+            if isinstance(v, ast.FormattedValue):
+                self.visit(v.value)
+
+    def visit_Call(self, node):
+        f = node.func
+        if isinstance(f, ast.Attribute) and f.attr == "format" and isinstance(f.value, ast.Constant):
+            for a in node.args:
+                self.visit(a)
+            for k in node.keywords:
+                self.visit(k.value)
+            return
+        self.generic_visit(node)
+
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and CYR.search(node.value):
+            self.found.setdefault(node.value, set()).add(self.place())
+
+
+def place_of(rel: str, stack) -> str:
+    """The outermost function with its classes: ``auth/payments_texts.py:receipt_state_text``, ``auth/x.py:Class.method``, ``auth/x.py:<module>``."""
+    names = []
+    for kind, name in stack:
+        names.append(name)
+        if kind == "def":
+            break
+    return f"{rel}:{'.'.join(names) if names else '<module>'}"
+
+
+class Rewriter(ast.NodeTransformer):
+    """Step 1: the f-string with its own Cyrillic and ``.format``.  (The glue and the methods of a string come in the next step.)"""
+
+    def __init__(self, rel: str) -> None:
+        self.rel, self.stack, self.count = rel, [], 0
+
+    def place(self) -> str:
+        return place_of(self.rel, self.stack)
+
+    def _scope(self, node, kind: str):
+        self.stack.append((kind, node.name))
+        self.generic_visit(node)
+        self.stack.pop()
+        return node
+
+    def visit_FunctionDef(self, node):
+        return self._scope(node, "def")
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        return self._scope(node, "class")
+
+    def _call(self, name: str, args, node, keywords=()):
+        new = ast.Call(ast.Name(name, ast.Load()), list(args), list(keywords))
+        return ast.fix_missing_locations(ast.copy_location(new, node))
+
+    def visit_FormattedValue(self, node):
+        node.value = self.visit(node.value)      # the format_spec is left as it is
+        return node
+
+    def visit_JoinedStr(self, node):
+        self.generic_visit(node)
+        pieces, vals, kinds = [""], [], []
+        for v in node.values:
+            if isinstance(v, ast.Constant):
+                pieces[-1] += v.value
+            else:
+                vals.append(ast.copy_location(ast.JoinedStr([v]), node))
+                kinds.append(kind_of(v.value))
+                pieces.append("")
+        if not vals or not any(CYR.search(p) for p in pieces):
+            return node
+        esc = [p.replace("{", "{{").replace("}", "}}") for p in pieces]
+        rufmt = "".join(e + "{%d}" % i for i, e in enumerate(esc[:-1])) + esc[-1]
+        sid = add_site(Site(self.place(), node.lineno, "fstring", key=rufmt, rufmt=rufmt, subkinds=kinds))
+        self.count += 1
+        return self._call("_uz_t_", [ast.Constant(sid)] + vals, node)
+
+    def visit_Call(self, node):
+        f = node.func
+        if isinstance(f, ast.Attribute) and f.attr in _LOG_METHODS and isinstance(f.value, ast.Name) and f.value.id in _LOG_NAMES:
+            return node                          # the journal of the server is not an answer
+        self.generic_visit(node)
+        if isinstance(f, ast.Attribute) and f.attr == "format":
+            literal = isinstance(f.value, ast.Constant) and isinstance(f.value.value, str)
+            if literal and not CYR.search(f.value.value):
+                return node
+            if isinstance(f.value, ast.Constant) and not literal:
+                return node
+            key = f.value.value if literal else None
+            sid = add_site(Site(self.place(), node.lineno, "format", key=key, subkinds=[], literal=literal))
+            self.count += 1
+            return self._call("_uz_fmt_", [ast.Constant(sid), f.value] + node.args, node, node.keywords)
+        return node
+
+
+def _register_consts(code, found: Dict[str, Set[str]]) -> None:
+    """The Cyrillic constants of the compiled code, by the OBJECT (the code object holds the objects that run)."""
+    stack = [code]
+    while stack:
+        c = stack.pop()
+        todo = list(c.co_consts)
+        while todo:
+            k = todo.pop()
+            if isinstance(k, str):
+                if k in found:
+                    add_const(k, found[k])
+            elif isinstance(k, (tuple, frozenset)):
+                todo.extend(k)
+            elif hasattr(k, "co_consts"):
+                stack.append(k)
+
+
+def relname(path: str) -> str:
+    return path.replace("\\", "/").split("/src/")[-1]
+
+
+def process(source: str, path: str):
+    """The code of a module with the phrases of the server replaced; raises when it cannot (the loader then loads the module as it is)."""
+    rel = relname(path)
+    tree = ast.parse(source, path)
+    places = _Places(rel)
+    places.visit(tree)
+    rw = Rewriter(rel)
+    tree = rw.visit(tree)
+    ast.fix_missing_locations(tree)
+    code = compile(tree, path, "exec", dont_inherit=True)
+    _register_consts(code, places.found)
+    PROCESSED.append(rel)
+    return code
+
+
+class _Loader(importlib.machinery.SourceFileLoader):
+    def get_code(self, fullname):
+        path = self.get_filename(fullname)
+        try:
+            source = importlib.util.decode_source(self.get_data(path))
+        except Exception:                            # noqa: BLE001 - the standard loader says what is wrong
+            return super().get_code(fullname)
+        if not CYR.search(source):
+            return super().get_code(fullname)       # nothing to build a Russian phrase from: the cached bytecode as always
+        try:
+            return process(source, path)
+        except Exception as exc:                    # noqa: BLE001
+            FALLBACKS[relname(path)] = f"{type(exc).__name__}: {exc}"[:200]
+            LOGGER.warning("uz: %s is loaded as it is (%s)", relname(path), FALLBACKS[relname(path)])
+            return super().get_code(fullname)
+
+    def exec_module(self, module):
+        token = runtime.REG.set(runtime.PERMANENT)  # a phrase built while the module loads lives as long as the process
+        try:
+            super().exec_module(module)
+        finally:
+            runtime.REG.reset(token)
+
+
+class _Finder(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name != "src" and not name.startswith("src."):
+            return None
+        if name == "src.core.uz" or name.startswith("src.core.uz."):
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        if spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader) and spec.origin and not spec.origin.replace("\\", "/").endswith(_SKIP_FILES):
+            spec.loader = _Loader(spec.loader.name, spec.loader.path)
+        return spec
+
+
+_INSTALLED: List[object] = []
+
+
+def install() -> None:
+    if _INSTALLED:
+        return
+    catalog.load()
+    for name, fn in runtime.HELPERS.items():
+        setattr(builtins, name, fn)
+    finder = _Finder()
+    sys.meta_path.insert(0, finder)
+    _INSTALLED.append(finder)
