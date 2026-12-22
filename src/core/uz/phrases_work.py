@@ -265,3 +265,26 @@ def _rate_reason(lesson_type, before, now):
 @uz_twin("attendance_rules.marks_changed_text", fp="9dd302aefe06")
 def _marks_changed_text(name, hhmm):
     return f"Belgilar oʻzgartirilgan: {u(name, data=True)}" + (f", soat {hhmm}" if hhmm else "") if name else "Belgilar allaqachon oʻzgartirilgan"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the openings file and the preview of the price base (twins_s2 rows 56-57, 137, 141-142)
+
+
+@uz_twin("openings_excel.duplicate_text", fp="2b85d3b6f4c9")
+def _duplicate_text(rows):
+    """Rows 56-57: two rows «5- va 9-qatorlar»; three and more «bir necha marta» and «5-, 9- va 12-qatorlar» (the Russian text says «дважды» for every number)."""
+    nums = [f"{r}-" for r in rows]
+    listed = f"{nums[0]} va {nums[1]}" if len(nums) == 2 else ", ".join(nums[:-1]) + f" va {nums[-1]}"
+    times = "ikki marta" if len(rows) == 2 else "bir necha marta"
+    return f"Oʻquvchi faylda {times} uchraydi ({listed}qatorlar): hech biri qoʻllanmadi"
+
+
+@uz_twin("payroll_price_base.cancel_text", fp="a71791df7a8b")
+def _cancel_text(start):
+    return f"{day_(start)}dagi oʻzgarish bekor qilinadi."
+
+
+@uz_twin("payroll_price_base.example_text", fp="6dcc5b15dd34")
+def _example_text(first, before, after):
+    more = "koʻp" if after > before else "kam"
+    return (f"Misol (joriy maʼlumotlar boʻyicha), {MONTHS[first.month - 1]}: jami oylik {money(before)} oʻrniga {money(after)} boʻlar edi — {money(abs(after - before))} {more}.")

@@ -405,7 +405,7 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         if len(seen[r.m.id]) > 1:
             dup = by_row[n]
             dup.status, dup.code = "error", "DUPLICATE"
-            dup.message = "Ученик встречается в файле дважды (строки " + " и ".join(str(x) for x in seen[r.m.id]) + "): ни одна не применена"
+            dup.message = duplicate_text(seen[r.m.id])
         elif item is not None:
             live.append((n, r, item))
     # ---- 4. the plan of all the rows that say something: which of them change, which are errors
@@ -450,6 +450,11 @@ def _empty_preview(start: date, items: int) -> OpeningBatchPreview:
 
     return OpeningBatchPreview(ok=True, digest=hashlib.sha256(b"").hexdigest(), accounting_start=start,
                                summary=OpeningBatchSummary(items=0, unchanged=0), impact=OpeningBatchImpact(), needs_reason=[], items=[])
+
+
+def duplicate_text(rows: List[int]) -> str:
+    """«Ученик встречается в файле дважды (строки 5 и 9): ни одна не применена»: the numbers of the rows of one membership (plain values: a twin writes the Uzbek)."""
+    return "Ученик встречается в файле дважды (строки " + " и ".join(str(x) for x in rows) + "): ни одна не применена"
 
 
 class _RowError(Exception):
