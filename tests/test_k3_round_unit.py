@@ -47,7 +47,7 @@ def smtp(monkeypatch):
 
 
 def received():
-    return letters.render_application_received(contact_name="Иван Секретов", centre_name="Центр Секретов")
+    return letters.render_application_received(contact_name="Иван Секретов", centre_name="Центр Секретов", lang="ru")
 
 
 def assert_clean(caplog):

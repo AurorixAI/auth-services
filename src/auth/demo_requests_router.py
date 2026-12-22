@@ -61,7 +61,7 @@ def _send_letters(request_id: str, mail: dict, send_applicant: bool) -> None:
         applicant = "failed"
         try:
             sent = letters.send_application_received(
-                mail["email"], contact_name=service.split_name(mail["contact_name"])[3], centre_name=mail["centre_name"]
+                mail["email"], contact_name=service.split_name(mail["contact_name"])[3], centre_name=mail["centre_name"], lang=mail["locale"]
             )
             applicant = "sent" if sent else "failed"
         except Exception as exc:  # noqa: BLE001

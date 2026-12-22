@@ -131,7 +131,7 @@ def deliver_staff_reply(message_id: str) -> None:
             greeting = " ".join(part for part in (author.first_name, author.patronymic) if part) or (author.first_name or "")
             status = _outcome(
                 db, ticket.id, "author_mail_at", rules.AUTHOR_MAIL_PER_TICKET_SECONDS, rules.AUTHOR_MAIL_KEY, rules.AUTHOR_MAIL_PER_DAY,
-                lambda: letters.send_support_reply(author.email, greeting=greeting, number=ticket.number, org_role=role),
+                lambda: letters.send_support_reply(author.email, greeting=greeting, number=ticket.number, org_role=role, lang=author.language),
             )
         message.mail_status, message.mail_status_at = status, pc.utcnow()
         db.commit()

@@ -1,0 +1,10 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small %}
+{% block preheader %}Markaz egasi kirish uchun pochtangizni oʻzgartirmoqda.{% endblock %}
+{% block title %}ALGO platformasidagi pochtangiz oʻzgartirilmoqda{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}<strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazi egasi ALGO platformasiga kirish uchun pochtangizni oʻzgartirmoqda. Yangi manzil: <strong class="ink" style="color:#0f172a;">{{ new_email_masked }}</strong>. Yangi manzil tasdiqlanmaguncha avvalgidek shu pochta bilan kirasiz.{% endcall %}
+{% call small() %}Agar bu xato boʻlsa, markaz egasiga murojaat qiling yoki <a class="link" href="mailto:{{ support_email }}" style="color:#2563eb;">{{ support_email }}</a> manziliga yozing.{% endcall %}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni markaz egasi ALGO platformasidagi pochtangizni almashtirishni soʻragani sababli oldingiz.{% endblock %}

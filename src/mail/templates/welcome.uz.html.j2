@@ -1,0 +1,14 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small, button, url_fallback %}
+{% block preheader %}Arizangiz maʼqullandi. Parol oʻrnatish qoldi — shundan soʻng kirishingiz mumkin.{% endblock %}
+{% block title %}ALGO platformasiga xush kelibsiz{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}<strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazini ALGO platformasiga taklif qilishdan xursandmiz. Siz uchun markaz egasining shaxsiy kabinetini tayyorladik — parol oʻrnatish qoldi.{% endcall %}
+{{ button(cta_url, "Parol oʻrnatib, kirish") }}
+{% call small() %}Havola shaxsiy va {{ expires_phrase }} davomida amal qiladi (muddat: {{ expires_text }}, Toshkent vaqti bilan). Uni faqat bir marta ochish mumkin.{% endcall %}
+{% call small() %}Havola muddati tugagan boʻlsa, shu xatga javob yozing — yangisini yuboramiz.{% endcall %}
+{% if email %}{% call small() %}Kirish uchun elektron pochtangiz: <strong class="ink" style="color:#0f172a;">{{ email }}</strong>{% endcall %}{% endif %}
+{{ url_fallback(cta_url) }}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni «{{ centre_name }}» markazi uchun ALGO platformasida kirish ruxsati yaratilgani sababli oldingiz.{% endblock %}

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from src.core.database import get_db
 from src.core.security import hash_password
 from src.mail import letters
+from src.mail.render import mail_language
 from src.models.auth import Organization, OrganizationMember, User
 from src.models.platform import DEMO_REQUEST_STATUSES, DemoRequest, DemoRequestNote
 
@@ -272,6 +273,7 @@ def approve(
     first, last = first[:100], last[:100]
     patronymic = patronymic[:100] if patronymic else None
     now = utcnow()
+    owner_language = mail_language(row.locale)       # UZ-C3 B (LESSONS 347): the owner is created in the language of the form he filled («en» and anything else stay «ru»)
     org = Organization(
         name=org_name or row.centre_name, org_type=row.org_type or "center", city=row.city, address=row.address, phone=row.phone,
         email=owner_email, status="active", approved_at=now, approved_by=p.user.id,  # the type and the address of the request (A7)
@@ -283,7 +285,7 @@ def approve(
         email=owner_email,
         password_hash=hash_password(secrets.token_urlsafe(48)),  # nobody knows it: the owner sets his own through the link
         first_name=first, last_name=last, patronymic=patronymic if not first_override else None, role="owner",
-        default_org_id=org.id, language="ru", is_active=True, is_verified=False, must_change_password=False,
+        default_org_id=org.id, language=owner_language, is_active=True, is_verified=False, must_change_password=False,
     )
     db.add(owner)
     try:
@@ -306,7 +308,7 @@ def approve(
     db.commit()
 
     sent = letters.send_welcome(
-        owner_email, greeting=greeting, centre_name=org.name, token=token, expires_at=link.expires_at, email=owner_email
+        owner_email, greeting=greeting, centre_name=org.name, token=token, expires_at=link.expires_at, email=owner_email, lang=owner_language
     )
     entry.details = {**(entry.details or {}), "email_sent": bool(sent)}
     db.commit()
@@ -341,7 +343,7 @@ def decline(
     db.commit()
     if send_email:
         sent = letters.send_application_declined(
-            row.email, greeting=dr.split_name(row.contact_name)[3], centre_name=row.centre_name, reason=reason
+            row.email, greeting=dr.split_name(row.contact_name)[3], centre_name=row.centre_name, reason=reason, lang=row.locale
         )
         entry.details = {**(entry.details or {}), "email_sent": bool(sent)}
         db.commit()

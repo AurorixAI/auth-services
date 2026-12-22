@@ -37,7 +37,7 @@ def test_what_the_author_wrote_is_escaped_in_html_and_defanged_in_both_parts():
 def test_the_letter_to_the_author_says_there_is_an_answer_and_carries_neither_the_answer_nor_a_token(monkeypatch):
     monkeypatch.setenv("FRONTEND_URL", "https://app.test")
     monkeypatch.setenv("MAIL_REPLY_TO", "hello@example.test")
-    r = letters.render_support_reply(greeting="Дилноза", number=17, org_role="admin")
+    r = letters.render_support_reply(greeting="Дилноза", number=17, org_role="admin", lang="ru")
     assert r.subject == "Есть ответ на обращение №17 — ALGO"
     for part in (r.text, r.html):
         assert "Дилноза" in part and "№17" in part and "Ответить можно только в кабинете ALGO" in part and "https://app.test/admin/support" in part

@@ -97,7 +97,7 @@ def start(db: Session, *, org_id, actor: dict, member_id, new_email_raw: object,
     org = db.get(Organization, org_id)
     job = dict(
         old_email=user.email, new_email=new_email, token=token, expires_at=row.expires_at, greeting=greeting_of(user),
-        centre_name=org.name if org else "",
+        centre_name=org.name if org else "", lang=user.language,
     )
     try:
         db.commit()
@@ -115,8 +115,8 @@ def send_start_letters(job: dict) -> None:
     from src.mail import letters
 
     for send, to, kwargs in (
-        (letters.send_email_change_confirm, job["new_email"], dict(greeting=job["greeting"], centre_name=job["centre_name"], token=job["token"], expires_at=job["expires_at"])),
-        (letters.send_email_change_notice, job["old_email"], dict(greeting=job["greeting"], centre_name=job["centre_name"], new_email_masked=mask(job["new_email"]))),
+        (letters.send_email_change_confirm, job["new_email"], dict(greeting=job["greeting"], centre_name=job["centre_name"], token=job["token"], expires_at=job["expires_at"], lang=job["lang"])),
+        (letters.send_email_change_notice, job["old_email"], dict(greeting=job["greeting"], centre_name=job["centre_name"], new_email_masked=mask(job["new_email"]), lang=job["lang"])),
     ):
         try:
             send(to, **kwargs)
@@ -205,7 +205,7 @@ def confirm(db: Session, token: str, background=None) -> dict:
             snapshot={"new_email_masked": mask(row.new_email), "old_email_masked": mask(old or "")}, created_at=now,
         )
     )
-    job = dict(to=row.new_email, greeting=greeting_of(user), new_email=row.new_email)
+    job = dict(to=row.new_email, greeting=greeting_of(user), new_email=row.new_email, lang=user.language)
     try:
         db.commit()
     except IntegrityError:  # the address was taken between the check and the commit (the unique index of users.email)

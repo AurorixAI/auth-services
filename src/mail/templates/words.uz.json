@@ -1,0 +1,69 @@
+{
+ "SUBJECTS": {
+  "application_received": "Ariza qabul qilindi — ALGO",
+  "welcome": "ALGO platformasiga xush kelibsiz — parol oʻrnating",
+  "application_declined": "Arizangiz boʻyicha javob — ALGO",
+  "password_reset": "ALGO parolini tiklash",
+  "staff_invite": "ALGO platformasiga taklif — {centre_name}",
+  "password_changed": "ALGO paroli oʻzgartirildi",
+  "email_change_confirm": "Yangi pochta manzilini tasdiqlang — ALGO",
+  "email_change_notice": "ALGO pochtangiz oʻzgartirilmoqda",
+  "email_changed": "ALGO pochtasi oʻzgartirildi",
+  "support_reply": "Murojaat №{number} boʻyicha javob bor — ALGO"
+ },
+ "ROLE_WORDS": {
+  "owner": "markaz egasi",
+  "admin": "administrator",
+  "teacher": "oʻqituvchi"
+ },
+ "ROLE_TEXT": {
+  "teacher": "oʻqituvchi",
+  "admin": "administrator"
+ },
+ "ROLE_TEXT_DEFAULT": "xodim",
+ "INITIATOR_TEXT": {
+  "owner": "Markaz egasi",
+  "admin": "Administrator"
+ },
+ "INITIATOR_TEXT_DEFAULT": "Rahbar",
+ "STEPS": [
+  [
+   "1",
+   "Tanishuv",
+   "Qisqa qoʻngʻiroq yoki xabar: markazingiz qanday ishlashini va siz uchun nima muhimligini bilib olamiz."
+  ],
+  [
+   "2",
+   "Demo",
+   "ALGO platformasini markazingiz misolida koʻrsatamiz — majburiyatsiz."
+  ],
+  [
+   "3",
+   "Kirish",
+   "Agar bir-birimizga mos kelsak, kirishni ochamiz va havolali shaxsiy taklif yuboramiz."
+  ]
+ ],
+ "EXPIRES_PHRASE": {
+  "72 часа": "72 soat",
+  "7 дней": "7 kun",
+  "1 час": "1 soat"
+ },
+ "MONTHS": [
+  "yanvar",
+  "fevral",
+  "mart",
+  "aprel",
+  "may",
+  "iyun",
+  "iyul",
+  "avgust",
+  "sentabr",
+  "oktabr",
+  "noyabr",
+  "dekabr"
+ ],
+ "DATE_FORMAT": "{day}-{month}, {time}",
+ "DATE_EXAMPLE": "28-oktabr, 14:30",
+ "TASHKENT_SUFFIX": "Toshkent vaqti bilan",
+ "NOTE": "Months are nominative (no case ending): the template wording avoids suffixes on dates and numbers. Team letters stay Russian."
+}

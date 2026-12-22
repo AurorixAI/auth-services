@@ -1,6 +1,9 @@
 """Letter rendering: Jinja2 HTML (autoescaped) + plain text of the same letter. Pure functions: no SMTP, no database."""
 from __future__ import annotations
 
+import json
+import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -10,6 +13,8 @@ from typing import Any, Dict
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 from src.auth.demo_request_choices import LOCALE_LABELS, NEEDS_LABELS, ORG_TYPE_LABELS, POSITION_LABELS, TOOL_LABELS, label
+
+logger = logging.getLogger(__name__)
 
 TEMPLATES = Path(__file__).parent / "templates"
 TASHKENT = timezone(timedelta(hours=5))
@@ -53,6 +58,24 @@ STEPS = (
     ("3", "Доступ", "Если мы подходим друг другу, откроем доступ и пришлём персональное приглашение со ссылкой."),
 )
 
+# UZ-C3 part B: the Uzbek side of the letters to a person. The files are ``*.uz.html.j2`` / ``*.uz.txt.j2`` next to the Russian ones, the words that the code adds
+# (subjects, roles, steps, terms, dates) are in ``templates/words.uz.json``. The letters to the team of ALGO are always Russian.
+TEAM_LETTERS = frozenset({"new_application", "support_new", "support_author_reply", "money_reconcile", "money_reconcile_failed"})
+RU = "ru"
+UZ = "uz"
+_UZ = json.loads((TEMPLATES / "words.uz.json").read_text(encoding="utf-8"))
+SUBJECTS_UZ: Dict[str, str] = dict(_UZ["SUBJECTS"])
+STEPS_UZ = tuple(tuple(step) for step in _UZ["STEPS"])
+MONTHS_UZ = tuple(_UZ["MONTHS"])
+LANG_QUERY = "lang_default=uz"
+LINK_KEYS = ("cta_url", "cabinet_url")      # the links to the cabinet in the letters to a person (the links of the team letters go to the console and are Russian)
+
+
+def mail_language(value: Any) -> str:
+    """The language of a letter: ``uz`` only for «uz» and only while the Uzbek texts are on (``ALGO_UZ_TEXTS=1``, read at the call: ONE switch turns the screens' texts and the
+    letters Russian, also for a person whose profile says «uz»); ``en``, empty, unknown, not a string -> ``ru``."""
+    return UZ if isinstance(value, str) and value.strip().lower() == UZ and os.environ.get("ALGO_UZ_TEXTS") == "1" else RU
+
 
 @dataclass(frozen=True)
 class Rendered:
@@ -62,13 +85,15 @@ class Rendered:
     text: str
 
 
-def tashkent_text(moment: datetime | None) -> str:
-    """A naive-UTC moment as «28 октября, 14:30» in Tashkent time."""
+def tashkent_text(moment: datetime | None, lang: str = RU) -> str:
+    """A naive-UTC moment as «28 октября, 14:30» (Uzbek: «28-oktabr, 14:30») in Tashkent time."""
     if moment is None:
         return ""
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     local = moment.astimezone(TASHKENT)
+    if mail_language(lang) == UZ:
+        return _UZ["DATE_FORMAT"].format(day=local.day, month=MONTHS_UZ[local.month - 1], time=f"{local:%H:%M}")
     return f"{local.day} {MONTHS[local.month - 1]}, {local:%H:%M}"
 
 
@@ -110,39 +135,55 @@ def _source_text(source: dict | None) -> str:
 APPLICANT_WORDS_LETTERS = ("application_received", "welcome", "application_declined")
 
 
-def _prepare(letter: str, ctx: dict) -> dict:
+def _prepare(letter: str, ctx: dict, lang: str) -> dict:
+    uz = mail_language(lang) == UZ and letter not in TEAM_LETTERS
+    lang = UZ if uz else RU
+    role_text, role_default = (_UZ["ROLE_TEXT"], _UZ["ROLE_TEXT_DEFAULT"]) if uz else (ROLE_TEXT, "сотрудник")
+    initiator_text, initiator_default = (_UZ["INITIATOR_TEXT"], _UZ["INITIATOR_TEXT_DEFAULT"]) if uz else (INITIATOR_TEXT, "Руководитель")
+
+    def phrase(default: str) -> str:
+        """The term of a link («72 часа»): a Russian one that the caller named is said in Uzbek too."""
+        given = out.get("expires_phrase")
+        if given is None:
+            return _UZ["EXPIRES_PHRASE"][default] if uz else default
+        return _UZ["EXPIRES_PHRASE"].get(given, given) if uz else given
+
     out = dict(ctx)
+    if uz:
+        for key in LINK_KEYS:       # UZ_SPEC section 10: a link of an Uzbek letter opens the Uzbek screens (it counts only while the person has no cookie); the Russian letter has the link as it was
+            if out.get(key):
+                out[key] = f"{out[key]}?{LANG_QUERY}"
     for key in ("greeting", "centre_name", "city", "reason", "email", "initiator_name", "new_email", "new_email_masked", "support_email"):
         if key in out:
             # the name and the centre came from the applicant's own form: in a letter he or the owner receives they must not turn into links
             inert = letter in APPLICANT_WORDS_LETTERS and key in ("greeting", "centre_name")
             out[key] = _inert(out[key], 500) if inert else _clean(out[key], 500)
     if letter == "application_received":
-        out.setdefault("steps", STEPS)
+        out.setdefault("steps", STEPS_UZ if uz else STEPS)
     elif letter == "welcome":
-        out["expires_text"] = tashkent_text(out.get("expires_at"))
-        out.setdefault("expires_phrase", "72 часа")
+        out["expires_text"] = tashkent_text(out.get("expires_at"), lang)
+        out["expires_phrase"] = phrase("72 часа")
         out.setdefault("email", "")
     elif letter == "staff_invite":
-        out["expires_text"] = tashkent_text(out.get("expires_at"))
-        out.setdefault("expires_phrase", "7 дней")
-        out["role_text"] = ROLE_TEXT.get(out.get("org_role"), "сотрудник")
+        out["expires_text"] = tashkent_text(out.get("expires_at"), lang)
+        out["expires_phrase"] = phrase("7 дней")
+        out["role_text"] = role_text.get(out.get("org_role"), role_default)
     elif letter == "password_reset":
-        out.setdefault("expires_phrase", "1 час")
+        out["expires_phrase"] = phrase("1 час")
         out.setdefault("greeting", "")
         out.setdefault("email", "")
         out.setdefault("kind", "console")  # console (the team) / self («Забыли пароль») / staff (the owner or the administrator of the centre)
         out.setdefault("centre_name", "")
         out.setdefault("initiator_name", "")
-        out["initiator_text"] = INITIATOR_TEXT.get(out.get("initiator_role"), "Руководитель")
-        out["expires_text"] = tashkent_text(out.get("expires_at"))
-        out["requested_text"] = tashkent_text(out.get("requested_at"))
+        out["initiator_text"] = initiator_text.get(out.get("initiator_role"), initiator_default)
+        out["expires_text"] = tashkent_text(out.get("expires_at"), lang)
+        out["requested_text"] = tashkent_text(out.get("requested_at"), lang)
     elif letter == "password_changed":
         out.setdefault("greeting", "")
-        out["changed_text"] = tashkent_text(out.get("changed_at"))
+        out["changed_text"] = tashkent_text(out.get("changed_at"), lang)
     elif letter == "email_change_confirm":
         out.setdefault("greeting", "")
-        out["expires_text"] = tashkent_text(out.get("expires_at"))
+        out["expires_text"] = tashkent_text(out.get("expires_at"), lang)
     elif letter in ("email_change_notice", "email_changed"):
         out.setdefault("greeting", "")
     elif letter == "application_declined":
@@ -198,14 +239,27 @@ def _prepare(letter: str, ctx: dict) -> dict:
     return out
 
 
-def render(letter: str, ctx: dict) -> Rendered:
-    if letter not in SUBJECTS:
-        raise KeyError(letter)
-    data = _prepare(letter, ctx)
+def _render_in(letter: str, ctx: dict, lang: str) -> Rendered:
+    uz = lang == UZ
+    data = _prepare(letter, ctx, lang)
     data.setdefault("site_url", "https://algolab.me")
-    subject = SUBJECTS[letter].format(**{k: data.get(k, "") for k in ("centre_name", "city", "number", "total", "new", "failed")}) if "{" in SUBJECTS[letter] else SUBJECTS[letter]
+    pattern = (SUBJECTS_UZ if uz else SUBJECTS)[letter]
+    subject = pattern.format(**{k: data.get(k, "") for k in ("centre_name", "city", "number", "total", "new", "failed")}) if "{" in pattern else pattern
     data["subject"] = subject
-    template = TEMPLATE_OF.get(letter, letter)
+    template = TEMPLATE_OF.get(letter, letter) + (".uz" if uz else "")
     html = _html.get_template(f"{template}.html.j2").render(**data)
     text = re.sub(r"\n{3,}", "\n\n", _text.get_template(f"{template}.txt.j2").render(**data))
     return Rendered(letter=letter, subject=subject, html=html, text=text)
+
+
+def render(letter: str, ctx: dict, lang: str) -> Rendered:
+    """The letter in the language of its RECEIVER (``lang`` is required: nobody may forget it). Only «uz» is Uzbek; the team letters are always Russian.
+    A failure of the Uzbek template or of its words gives the Russian letter and a line in the journal - a letter that did not go is worse than one in Russian."""
+    if letter not in SUBJECTS:
+        raise KeyError(letter)
+    if mail_language(lang) == UZ and letter not in TEAM_LETTERS:
+        try:
+            return _render_in(letter, ctx, UZ)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("letter %s: the Uzbek template failed (%s), the Russian letter goes", letter, type(exc).__name__)
+    return _render_in(letter, ctx, RU)

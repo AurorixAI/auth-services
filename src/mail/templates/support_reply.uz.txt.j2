@@ -1,0 +1,10 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}Murojaat №{{ number }} boʻyicha javob bor
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+ALGO jamoasi №{{ number }} murojaatingizga javob berdi. Kabinetdagi «Mening murojaatlarim» boʻlimini oching — javob shu yerda:
+{{ cabinet_url }}
+
+Javob berish faqat ALGO kabinetida mumkin: bu xatga yozilgan javob bizga yetib bormaydi.{% endblock %}
+{% block footer_reason %}Siz bu xatni ALGO yordam xizmatiga yozganingiz sababli oldingiz.{% endblock %}

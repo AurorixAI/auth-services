@@ -320,15 +320,15 @@ def test_letters_every_new_letter_renders_in_both_forms_names_the_sender_and_nev
     when = datetime(2026, 10, 30, 9, 0)
     made = {
         "staff": letters.render_password_reset(
-            greeting="Анна", token="T0KEN", email="a@x.uz", kind="staff", expires_at=when, centre_name="Центр «Альфа»", initiator_name="Олег Петров", initiator_role="owner"
+            greeting="Анна", token="T0KEN", email="a@x.uz", kind="staff", expires_at=when, centre_name="Центр «Альфа»", initiator_name="Олег Петров", initiator_role="owner", lang="ru"
         ),
-        "staff admin": letters.render_password_reset(greeting="Анна", token="T0KEN", kind="staff", centre_name="Альфа", initiator_name="Ира Смирнова", initiator_role="admin"),
-        "self": letters.render_password_reset(greeting="Анна", token="T0KEN", email="a@x.uz", kind="self", expires_at=when, requested_at=when),
-        "console": letters.render_password_reset(greeting="Анна", token="T0KEN"),
-        "changed": letters.render_password_changed(greeting="Анна", changed_at=when),
-        "confirm": letters.render_email_change_confirm(greeting="Анна", centre_name="Альфа", token="T0KEN", expires_at=when),
-        "notice": letters.render_email_change_notice(greeting="Анна", centre_name="Альфа", new_email_masked="n***@x.uz"),
-        "done": letters.render_email_changed(greeting="Анна", new_email="new@x.uz"),
+        "staff admin": letters.render_password_reset(greeting="Анна", token="T0KEN", kind="staff", centre_name="Альфа", initiator_name="Ира Смирнова", initiator_role="admin", lang="ru"),
+        "self": letters.render_password_reset(greeting="Анна", token="T0KEN", email="a@x.uz", kind="self", expires_at=when, requested_at=when, lang="ru"),
+        "console": letters.render_password_reset(greeting="Анна", token="T0KEN", lang="ru"),
+        "changed": letters.render_password_changed(greeting="Анна", changed_at=when, lang="ru"),
+        "confirm": letters.render_email_change_confirm(greeting="Анна", centre_name="Альфа", token="T0KEN", expires_at=when, lang="ru"),
+        "notice": letters.render_email_change_notice(greeting="Анна", centre_name="Альфа", new_email_masked="n***@x.uz", lang="ru"),
+        "done": letters.render_email_changed(greeting="Анна", new_email="new@x.uz", lang="ru"),
     }
     for name, rendered in made.items():
         for part in (rendered.text, rendered.html):
@@ -348,6 +348,6 @@ def test_letters_every_new_letter_renders_in_both_forms_names_the_sender_and_nev
 def test_letters_the_subjects_of_the_new_letters_survive_the_encoding(monkeypatch):
     monkeypatch.setenv("MAIL_REPLY_TO", "support@algolab.me")
     for name in ("password_changed", "email_change_confirm", "email_change_notice", "email_changed"):
-        rendered = render.render(name, {"greeting": "А", "changed_at": None, "expires_at": None, "centre_name": "Ц", "new_email_masked": "n***@x.uz", "new_email": "n@x.uz", "support_email": "s@x.uz", "cta_url": "https://x"})
+        rendered = render.render(name, {"greeting": "А", "changed_at": None, "expires_at": None, "centre_name": "Ц", "new_email_masked": "n***@x.uz", "new_email": "n@x.uz", "support_email": "s@x.uz", "cta_url": "https://x"}, "ru")
         msg = sender.build_message("a@x.uz", rendered)
         assert str(msg["Subject"]) == rendered.subject and msg["Reply-To"] == "support@algolab.me" and "List-Unsubscribe" not in msg

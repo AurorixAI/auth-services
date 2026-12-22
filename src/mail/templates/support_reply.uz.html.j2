@@ -1,0 +1,11 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small, button %}
+{% block preheader %}Murojaat №{{ number }} boʻyicha javob bor.{% endblock %}
+{% block title %}Murojaat №{{ number }} boʻyicha javob bor{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}ALGO jamoasi №{{ number }} murojaatingizga javob berdi. Kabinetdagi «Mening murojaatlarim» boʻlimini oching — javob shu yerda.{% endcall %}
+{{ button(cabinet_url, "«Mening murojaatlarim» boʻlimini ochish") }}
+{% call small() %}Javob berish faqat ALGO kabinetida mumkin: bu xatga yozilgan javob bizga yetib bormaydi.{% endcall %}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni ALGO yordam xizmatiga yozganingiz sababli oldingiz.{% endblock %}

@@ -188,6 +188,9 @@ app.add_middleware(
 from src.auth.platform_http import PlatformResponseHeaders
 app.add_middleware(PlatformResponseHeaders)  # after CORS = outside it: /api/v1/platform answers carry no CORS headers and no cache
 
+from src.core.request_lang import RequestLanguage
+app.add_middleware(RequestLanguage)  # UZ-C3 B: ``X-Lang`` of EVERY request (files too) for ``request_language()``: the language a new person is created with
+
 if os.environ.get("ALGO_UZ_TEXTS") == "1":    # UZ-C1: the OUTERMOST layer (503, 413, 403 pass through it); not imported without the variable
     try:
         from src.core.uz.outgoing import UzOutgoing, load_fields as _uz_load_fields

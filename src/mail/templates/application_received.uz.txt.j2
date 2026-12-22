@@ -1,0 +1,16 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}Ariza qabul qilindi
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+ALGO platformasiga qiziqishingiz uchun rahmat. «{{ centre_name }}» markazi uchun kirish arizasini oldik.
+
+ALGO platformasiga kirish taklif asosida beriladi: platforma ishingizga darhol mos kelishi uchun har bir markaz bilan shaxsan tanishamiz. Menejer 1–2 ish kuni ichida siz bilan bogʻlanadi.
+
+Keyingi qadamlar:
+{% for number, head, body in steps %}
+{{ number }}. {{ head }} — {{ body }}
+{%- endfor %}
+
+Savollaringiz bormi? Shu xatga javob yozing — har birini oʻqiymiz.{% endblock %}
+{% block footer_reason %}Siz bu xatni algolab.me saytida ALGO platformasiga kirish uchun ariza qoldirganingiz sababli oldingiz.{% endblock %}

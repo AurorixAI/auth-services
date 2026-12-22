@@ -31,6 +31,7 @@ from . import password_rules, user_sessions
 from .models import Invitation, MemberAudit, Organization, OrganizationMember, User
 from .ops_rules import ERROR_CATALOGUE, OpsError, conflict, forbidden, unprocessable
 from .platform_errors import PlatformError
+from src.core.request_lang import request_language
 from src.core.startup_guard import is_dev_env
 
 logger = logging.getLogger(__name__)
@@ -202,18 +203,26 @@ class Invites:
             remember_code(email, raw)
         answer = self._sent(invite)
         invite_id = str(invite.id)
+        lang = request_language()                     # UZ-C3 B: read HERE, in the request; the task below runs after it and knows the language only as an argument. «Отправить ещё раз» is a new request: its language
         if background is not None:
-            background.add_task(deliver_in_background, invite_id, raw)
+            background.add_task(deliver_in_background, invite_id, raw, lang)
         else:
-            self.deliver(invite_id, raw)
+            self.deliver(invite_id, raw, lang)
             self.db.expire_all()
             answer = self._sent(self.db.query(Invitation).filter(Invitation.id == invite.id).one())
         return answer
 
-    def _letter_args(self, invite: Invitation, code: str) -> dict:
-        """What the letter needs, as plain values (read inside a short transaction that is closed BEFORE the mail server is called)."""
+    def _letter_args(self, invite: Invitation, code: str, lang: str) -> dict:
+        """What the letter needs, as plain values (read inside a short transaction that is closed BEFORE the mail server is called).
+        UZ-C3 B: a person the system already knows is written to in HIS language (``users.language``); a new one in the language of the request of the one who invited."""
+        from src.mail.render import mail_language  # late: the mail package imports src.auth modules
+
         org = self.db.query(Organization).filter(Organization.id == invite.org_id).first()
-        return {"to": invite.email, "centre_name": org.name if org else "", "org_role": invite.org_role, "code": code, "expires_at": invite.expires_at}
+        known = self.db.query(User.language).filter(func.lower(User.email) == normalize_email(invite.email)).first()
+        return {
+            "to": invite.email, "centre_name": org.name if org else "", "org_role": invite.org_role, "code": code, "expires_at": invite.expires_at,
+            "lang": mail_language(known[0] if known is not None else lang),
+        }
 
     @staticmethod
     def _send_letter(letter: dict, invite_id: Any) -> bool:
@@ -226,12 +235,12 @@ class Invites:
             logger.error("Invitation letter failed: invitation=%s %s", invite_id, type(exc).__name__)
             return False
 
-    def deliver(self, invite_id: str, code: str) -> bool:
+    def deliver(self, invite_id: str, code: str, lang: str) -> bool:
         """The background half of ``create``: send the letter (no lock held while SMTP works), then record the outcome. Returns whether the letter went."""
         invite = self.db.query(Invitation).filter(Invitation.id == invite_id).first()
         if invite is None or invite.status not in ("pending", "queued"):
             return False                                           # cancelled / accepted meanwhile: nothing to send
-        letter = self._letter_args(invite, code)
+        letter = self._letter_args(invite, code, lang)
         org_id, email, my_id = invite.org_id, normalize_email(invite.email), invite.id
         self.db.rollback()                                         # the transaction ends and the connection goes back to the pool BEFORE the mail server is called (K2-2 R3, 7)
         sent = self._send_letter(letter, my_id)                    # no transaction, no connection, no lock while SMTP works (up to the 15 s time-out per step)
@@ -426,6 +435,7 @@ class Invites:
             user = User(
                 email=email, password_hash=hash_password(request.password), first_name=request.first_name, last_name=request.last_name,
                 role=invite.org_role, default_org_id=org.id, is_verified=True,  # the link came by letter: the mailbox is proven (K2-1, A1)
+                language=request_language(),  # UZ-C3 B (LESSONS 347): the language of the request that ACCEPTED the invitation; the profile outweighs the cookie after the sign-in
             )
             self.db.add(user)
             self.db.flush()
@@ -441,14 +451,14 @@ class Invites:
         return AuthResponse(user=self.svc._build_user_response(user), tokens=tokens, org=self.svc._build_org_response(org))
 
 
-def deliver_in_background(invite_id: str, code: str) -> None:
+def deliver_in_background(invite_id: str, code: str, lang: str) -> None:
     """The task that runs after the response of «Пригласить» / «Отправить ещё раз»: a session of its own, the letter, the recorded outcome. Never raises."""
     from .background import background_session
     from .service import AuthService
 
     db = background_session()
     try:
-        Invites(AuthService(db)).deliver(invite_id, code)
+        Invites(AuthService(db)).deliver(invite_id, code, lang)
     except Exception as exc:  # noqa: BLE001 - the row then stays «pending» and the list shows it as «failed» after two minutes
         logger.error("Invitation delivery failed: invitation=%s %s", invite_id, type(exc).__name__)
         db.rollback()

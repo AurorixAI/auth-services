@@ -1,0 +1,16 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}Ariza koʻrib chiqildi
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+ALGO platformasiga qiziqishingiz va «{{ centre_name }}» markazi arizasiga ajratgan vaqtingiz uchun rahmat.
+
+Arizani diqqat bilan koʻrib chiqdik. Afsuski, hozir sizga platformaga kirish huquqini bera olmaymiz.
+{% if reason %}
+
+Jamoa izohi:
+{{ reason }}
+{% endif %}
+
+Vaziyat oʻzgarsa, {{ site_url }} saytida yangi ariza qoldirishingiz yoki shu xatga javob yozishingiz mumkin — suhbatga mamnuniyat bilan qaytamiz.{% endblock %}
+{% block footer_reason %}Siz bu xatni algolab.me saytida ALGO platformasiga kirish uchun ariza qoldirganingiz sababli oldingiz.{% endblock %}

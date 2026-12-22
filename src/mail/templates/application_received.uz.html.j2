@@ -1,0 +1,26 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small %}
+{% block preheader %}ALGO platformasiga kirish uchun arizangizni oldik va tez orada siz bilan bogʻlanamiz.{% endblock %}
+{% block title %}Ariza qabul qilindi{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}ALGO platformasiga qiziqishingiz uchun rahmat. <strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazi uchun kirish arizasini oldik.{% endcall %}
+{% call p() %}ALGO platformasiga kirish taklif asosida beriladi: platforma ishingizga darhol mos kelishi uchun har bir markaz bilan shaxsan tanishamiz. <strong class="ink" style="color:#0f172a;">Menejer 1–2 ish kuni ichida siz bilan bogʻlanadi.</strong>{% endcall %}
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="panel" style="margin:24px 0 20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;">
+  <tr><td style="padding:22px 24px 6px 24px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#2563eb;">Keyingi qadamlar</td></tr>
+  {% for number, head, body in steps %}
+  <tr><td style="padding:12px 24px {{ '22px' if loop.last else '6px' }} 24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td width="34" valign="top" style="width:34px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:26px;font-weight:700;color:#2563eb;">{{ number }}</td>
+      <td valign="top" style="font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+        <div class="ink" style="font-size:16px;line-height:24px;font-weight:600;color:#0f172a;">{{ head }}</div>
+        <div class="text" style="font-size:15px;line-height:23px;color:#475569;">{{ body }}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+  {% endfor %}
+</table>
+{% call small() %}Savollaringiz bormi? Shu xatga javob yozing — har birini oʻqiymiz.{% endcall %}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni algolab.me saytida ALGO platformasiga kirish uchun ariza qoldirganingiz sababli oldingiz.{% endblock %}
