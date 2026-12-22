@@ -455,3 +455,28 @@ def test_my_payroll_of_a_teacher_in_uzbek_has_no_russian_phrase_of_the_code(pg_s
         shown = c2.post(f"{ORG}/payroll/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id), str(w.B.id)]})
         assert shown.status_code == 200, shown.text
     spy.assert_clean(world_names(w))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check of the import (students): the people who look alike, the rows of the file, the answers
+
+
+from tests.test_import_existing_group_pg import w  # noqa: E402,F401  (fixture of the world of the import)
+
+
+def test_the_check_of_the_matches_of_the_import_in_uzbek(w, monkeypatch, uz_dictionary):
+    import tests.import_q_helpers as iqh
+    from tests.test_import_matches_pg import book, stranger
+    from tests.import_q_helpers import preview as q_preview
+
+    monkeypatch.setattr(iqh, "client", lambda wd, who="admin", **k: uz_client(client(wd, who, **k)))
+    stranger(w, "a", "Орлов", "Тимур", w.G2, None)
+    stranger(w, "b", "Орлов", "Тимур", w.G1, None)
+    stranger(w, "c", "Юсупов", "Алим", w.G2, None)
+    stranger(w, "d", "Юсупов", "Алим", w.G2, "+998 90 000 00 01")
+    with Spy() as spy:
+        (e,) = q_preview(w, book([], [["Орлов", "Тимур", 9, None, "8-В"]]))["review"]
+        (f,) = q_preview(w, book([], [["Юсупов", "Алим", 9, None, "8-В"]]))["review"]
+        g = q_preview(w, book([], [["Ахмедов", "Тимур", 7, None, "7-Б"], ["Ахмедов", "Тимур", 7, None, "7-Б"]]))
+    assert [o["label"] for o in e["options"]][-1] == "Yangi oʻquvchi"
+    assert e["options"][0]["label"].startswith("Bu oʻsha — ") and f["options"][0]["label"].startswith("Bu oʻsha — markazdagi 1-oʻquvchi (") and f["options"][1]["label"].startswith("Bu oʻsha — markazdagi 2-oʻquvchi (")
+    spy.assert_clean(("Орлов", "Тимур", "Орлов Тимур", "Юсупов", "Алим", "Юсупов Алим", "Ахмедов Тимур", "Ахмедов", "7‑Б", "9‑А", "8‑В", "7-Б", "8-В", "9-А", "Иван Owner"))

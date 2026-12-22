@@ -34,6 +34,7 @@ def uz(monkeypatch):
     for name, fn in runtime.HELPERS.items():
         monkeypatch.setattr(builtins, name, fn, raising=False)
     saved = list(catalog.ENTRIES)
+    saved_pairs = dict(runtime.PERMANENT)             # the sentences the real modules built at their load: the tests after this one need them (UZ-С2 B2)
     runtime.COUNTS.clear()
     runtime.PERMANENT.clear()
     made = []
@@ -68,6 +69,8 @@ def uz(monkeypatch):
     for name in made:
         sys.modules.pop(name, None)
     catalog.set_entries(saved)
+    runtime.PERMANENT.clear()
+    runtime.PERMANENT.update(saved_pairs)
     registry.rebind_all()
 
 

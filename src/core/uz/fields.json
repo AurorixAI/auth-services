@@ -468,6 +468,13 @@
   "GET /auth/org/payroll/price-base|same_reason": "text",
   "GET /auth/org/payroll/price-base|title": "text",
   "GET /auth/org/payroll/sheets/{sheet_id}/diff|changes": "text",
+  "POST /auth/org/import/commit|question": "text",
+  "POST /auth/org/import/commit|result": "text",
+  "POST /auth/org/import/commit|title": "text",
+  "POST /auth/org/import/preview|question": "text",
+  "POST /auth/org/import/preview|result": "text",
+  "POST /auth/org/import/preview|title": "text",
+  "POST /org/days-off/preview|title": "text",
   "PUT /auth/org/payroll/price-base|same_reason": "text",
   "PUT /auth/org/payroll/price-base|title": "text"
  },

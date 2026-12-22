@@ -346,3 +346,45 @@ def _row_no(n, word="строка"):
 def _wd(day):
     """«пн 11.01» -> «du 11.01»: the short weekday of Uzbek, then the day and the month."""
     return f"{WEEKDAYS[day.weekday()]} {ddmm(day)}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the lines of comparison of the check of the import (the class and the day go after a «·», the Uzbek word «sinf» after the number)
+
+
+@uz_twin("import_review_view.centre_line", fp="a9d745e51741")
+def _centre_line(name, where, phone, class_level, added):
+    head = f"{u(name, data=True)} · " if name is not None else ""
+    klass = f" · {class_level}-sinf" if class_level else ""
+    day = f" · {u(added)}" if added is not None else ""
+    return f"{head}{u(where, data=True)} · {u(phone)}{klass}{day}"
+
+
+@uz_twin("import_review_view.row_line", fp="705bd374b3f9")
+def _row_line(name, group, phone, class_level):
+    head = f"{u(name, data=True)} · " if name is not None else ""
+    klass = f" · {class_level}-sinf" if class_level else ""
+    return f"{head}{u(group, data=True)} · {u(phone)}{klass}"
+
+
+@uz_twin("import_review_view.file_line_text", fp="ce3d24ed1500")
+def _file_line_text(phone, class_level, money):
+    klass = f" · {class_level}-sinf" if class_level else ""
+    return f"{u(phone)}{klass}{f' · {u(money)}' if money is not None else ''}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the words of the check of the import where a number and a word stand together (own: the table has no row; the order of the dictionary of the lead is kept)
+
+
+@uz_twin("import_review_texts.result_same_rows", fp="a72db82e259b")
+def _result_same_rows(n):
+    return "Bu qator yuqoridagi qatorning takrori deb hisoblanadi" if n == 1 else f"Bu {n} ta qator yuqoridagi qatorlarning takrori deb hisoblanadi"
+
+
+@uz_twin("import_review_texts.opening_not_written", fp="c105d79deac0")
+def _opening_not_written(n):
+    return f"Oʻquvchi allaqachon guruhda boʻlgan qatorlarda toʻlov yoki qarz koʻrsatilgan, ular yozilmaydi — {n} ta qator"
+
+
+@uz_twin("import_review_texts.same_numbered", fp="8e2bb87852c4")
+def _same_numbered(i, detail):
+    return f"Bu oʻsha — markazdagi {i}-oʻquvchi" + (f" ({u(detail)})" if detail else "")

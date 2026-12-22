@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from src.core.text import cap_first
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Dict, List, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from . import import_review_texts as rt
 from .business_clock import utc_to_business_wall
@@ -24,6 +24,24 @@ def added_on(s: Student, with_time: bool = False) -> str:
         return ""
     wall = utc_to_business_wall(s.created_at)      # Asia/Tashkent
     return f"добавлен {wall.strftime('%d.%m.%Y')}" + (f" {wall.strftime('%H:%M')}" if with_time else "")
+
+
+def centre_line(name: Optional[str], where: str, phone: str, class_level, added: Optional[str]) -> str:
+    """«Саидов Азиз · 7‑Б · +998 90 555 44 33 · 9 класс · добавлен 01.09.2026»: ``name`` is ``None`` when it is the name of the row, ``added`` is ``None`` for a card with no day (plain values: a twin writes the Uzbek)."""
+    klass = f" · {class_level} класс" if class_level else ""
+    return f"{f'{name} · ' if name is not None else ''}{where} · {phone}{klass}{f' · {added}' if added is not None else ''}"
+
+
+def row_line(name: Optional[str], group: str, phone: str, class_level) -> str:
+    """The line of a row of the file in a comparison: the name (``None`` when it is the name of the row), the group, the phone, the class (plain values: a twin writes the Uzbek)."""
+    klass = f" · {class_level} класс" if class_level else ""
+    return f"{f'{name} · ' if name is not None else ''}{group} · {phone}{klass}"
+
+
+def file_line_text(phone: str, class_level, money: Optional[str]) -> str:
+    """The row as the file says it: the phone, the class, and the payment / debt of the row (``None`` when the row carries none; plain values: a twin writes the Uzbek)."""
+    klass = f" · {class_level} класс" if class_level else ""
+    return f"{phone}{klass}{f' · {money}' if money is not None else ''}"
 
 
 class ReviewView:
@@ -80,24 +98,18 @@ class ReviewView:
 
     def centre_text(self, c: Student, st: "Row") -> str:
         """The line of a student of the centre in a comparison: where he is, the phone, the class, when he was added (and his name when it is not the row's)."""
-        added = f" · {added_on(c)}" if c.created_at else ""
-        klass = f" · {c.class_level} класс" if c.class_level else ""
-        name = f"{student_name(c)} · " if self.r.c.srd[c.id].strict != st.rd.strict else ""
-        return f"{name}{self.where(c)} · {show_phone(c.student_phone)}{klass}{added}"
+        name = student_name(c) if self.r.c.srd[c.id].strict != st.rd.strict else None
+        return centre_line(name, self.where(c), show_phone(c.student_phone), c.class_level, added_on(c) if c.created_at else None)
 
     @staticmethod
     def row_text(r: "Row", st: "Row") -> str:
-        klass = f" · {r.item['class_level']} класс" if r.item.get("class_level") else ""
-        name = f"{r.full} · " if r.rd.strict != st.rd.strict else ""
-        return f"{name}{rt.gname(r.gname)} · {show_phone(r.item['phone'])}{klass}"
+        return row_line(r.full if r.rd.strict != st.rd.strict else None, rt.gname(r.gname), show_phone(r.item["phone"]), r.item.get("class_level"))
 
     @staticmethod
     def file_line(st: "Row") -> str:
         """The row as the file says it: the phone, the class and (36.7) the payment and the debt the row carries, so that the person sees WHICH row he declares a new student."""
-        klass = f" · {st.item['class_level']} класс" if st.item.get("class_level") else ""
         opening = st.item.get("opening")
-        money = f" · {rt.file_money(opening[0], opening[1])}" if opening is not None else ""
-        return f"{show_phone(st.item['phone'])}{klass}{money}"
+        return file_line_text(show_phone(st.item["phone"]), st.item.get("class_level"), rt.file_money(opening[0], opening[1]) if opening is not None else None)
 
     # ------------------------------------------------------------------------------------------------------------------ what will happen
     def result(self, st: "Row", res: Dict[str, Any]) -> str:
