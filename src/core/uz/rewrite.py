@@ -168,6 +168,10 @@ class Rewriter(ast.NodeTransformer):
         return node
 
     def visit_FunctionDef(self, node):
+        if not self.stack:                           # a function of the module that has a twin is handed to the twin AT its definition: ``from x import f`` gets the same
+            twin = f"{self.rel.rsplit('/', 1)[-1][:-3]}.{node.name}"
+            if twin in registry.TWINS:
+                node.decorator_list.append(ast.fix_missing_locations(ast.copy_location(ast.Call(ast.Name("_uz_twin_", ast.Load()), [ast.Constant(twin)], []), node)))
         return self._scope(node, "def")
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -347,6 +351,7 @@ def install() -> None:
     if _INSTALLED:
         return
     catalog.load()
+    from src.core.uz import phrases      # noqa: F401  (the twins register themselves: before any module is processed)
     for name, fn in runtime.HELPERS.items():
         setattr(builtins, name, fn)
     finder = _Finder()

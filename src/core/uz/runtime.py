@@ -9,6 +9,11 @@ from __future__ import annotations
 import contextlib
 import contextlib
 import contextvars
+import dataclasses
+import datetime
+import decimal
+import functools
+import inspect
 import logging
 import operator
 import os
@@ -19,7 +24,7 @@ from typing import Dict, Optional
 
 from src.core.text import cap_first, low_first
 from src.core.uz import registry
-from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, const_uz
+from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, TWIN_REFUSED, TWINS, const_uz
 
 REG: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_reg", default=None)       # None = a Russian request: the calls return at once
 PATH: "contextvars.ContextVar" = contextvars.ContextVar("uz_path", default=None)      # the scope of the request: the journal writes the ROUTE (a template), never the address (codes of invitations live in it)
@@ -34,7 +39,7 @@ NOTE_EVERY_SECONDS = 3600.0
 _MONTH_WORDS = (      # (pattern, month): a name of a month, never the beginning of an ordinary word («markaz», «yangi», «yana», «3 marta», «Марина», «декларация»)
     r"(?:yanvar|fevral|aprel|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr|январ|феврал|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
     r"|(?:mart|may)(?:da|dan|ga|gacha|ning|ni)?|март\w*"
-    r"|yan|fev|mar|apr|iyn|iyl|avg|sen|okt|noy|dek|янв|февр?|мар|апр|авг|сент?|окт|нояб?|дек"
+    r"|yan|fev|mar|apr|iyn|iyl|avg|sen|sent(?=\.)|okt|noy|dek|янв|февр?|мар|апр|авг|сент?|окт|нояб?|дек"
     r"|май|мая|мае|маю|маем"
 )
 _MONTHS = re.compile(r"(?i)(?<!\w)(" + _MONTH_WORDS + r")(?!\w)")
@@ -398,7 +403,98 @@ def _uz_cap_(sid: int, name: str, s, /):
     return r
 
 
-HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_}
+# ------------------------------------------------------------------------------------------------------------------------------ twins
+
+
+class Refuse(Exception):
+    """A twin refuses: an argument it cannot read (a text with no pair that is not data, a thing that is not a plain value)."""
+
+
+_PLAIN = (type(None), bool, int, float, str, datetime.date, datetime.datetime, datetime.time, datetime.timedelta, decimal.Decimal)
+
+
+def is_plain(x, depth: int = 0) -> bool:
+    """The values a twin may be given: a number, a string, a date, ``None``, a list / tuple / set / dict of those, a FROZEN dataclass of those.
+    A session, an ORM object, an iterator, a generator, a function: no."""
+    if depth > 6:
+        return False
+    if isinstance(x, _PLAIN):
+        return True
+    if isinstance(x, (list, tuple, set, frozenset)):
+        return all(is_plain(v, depth + 1) for v in x)
+    if isinstance(x, dict):
+        return all(is_plain(k, depth + 1) and is_plain(v, depth + 1) for k, v in x.items())
+    if dataclasses.is_dataclass(x) and not isinstance(x, type) and getattr(type(x), "__dataclass_params__", None) is not None and type(x).__dataclass_params__.frozen:
+        return all(is_plain(getattr(x, f.name), depth + 1) for f in dataclasses.fields(x))
+    return False
+
+
+def u(text, *, data: bool = False):
+    """The Uzbek text of a text ARGUMENT of a twin: its pair of this request, or a constant of the code.  ``NO`` or an unknown Cyrillic text that is not data -> ``Refuse``;
+    ``data=True`` names an argument that is a person's text (a name of a group): it goes in as it is."""
+    if text is None or not isinstance(text, str) or not CYR.search(text):
+        return text
+    reg = REG.get()
+    found = lookup(text, reg if reg is not None else {})
+    if found is DATA:
+        if data:
+            return text
+        raise Refuse("a Cyrillic text nobody recorded")
+    if found is NO:
+        raise Refuse("a text with no translation")
+    return found
+
+
+def _uz_twin_(name: str, /):
+    """The decorator the processing puts over a function that has a twin: the Russian function runs first, with the list of the request OFF, then the twin writes the pair."""
+    def decorate(f):
+        tw = TWINS.get(name)
+        if tw is None:
+            return f
+        if inspect.iscoroutinefunction(f) or inspect.isasyncgenfunction(f) or inspect.isgeneratorfunction(f):
+            TWIN_REFUSED[name] = "async or generator function"
+            COUNTS["twin_refused"] += 1
+            return f
+
+        @functools.wraps(f)
+        def wrapper(*a, **k):
+            reg = REG.get()
+            if reg is None:
+                return f(*a, **k)
+            token = REG.set(None)                   # nothing inside writes a pair: the twin is the only one who does
+            try:
+                r = f(*a, **k)                      # an exception goes up and the twin is not called
+            finally:
+                REG.reset(token)
+            if type(r) is str and CYR.search(r):
+                _twin_pair(reg, tw, r, a, k)
+            return r
+
+        wrapper.__uz_twin__ = name
+        return wrapper
+
+    return decorate
+
+
+def _twin_pair(reg: dict, tw, ru: str, a, k) -> None:
+    try:
+        if not (is_plain(a) and is_plain(k)):
+            return put(reg, ru, NO, tw.name, "twin_refused")
+        token = REG.set(reg)
+        try:
+            uz = tw.fn(*a, **k)
+        finally:
+            REG.reset(token)
+        if uz is None:
+            return put(reg, ru, NO, tw.name, "twin_refused")
+        finish(reg, ru, uz, tw.name, words=tw.numbers == "words")
+    except Refuse:
+        put(reg, ru, NO, tw.name, "twin_refused")
+    except Exception as exc:                        # noqa: BLE001
+        failed(reg, ru, tw.name, exc)
+
+
+HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_, "_uz_twin_": _uz_twin_}
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the shared calculations

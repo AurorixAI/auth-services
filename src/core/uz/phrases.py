@@ -1,0 +1,301 @@
+"""Twins: the Uzbek phrase of a Russian function that BUILDS a phrase from parts, where the Uzbek word order differs (UZ-С1 п. 7).
+
+``@uz_twin("payments_texts.money", fp="…")`` over a function with the SAME arguments as the Russian one.  The processing hands the Russian function to the twin when it is
+DEFINED (``runtime._uz_twin_``): the Russian result is computed first (the list of the request is off meanwhile), then the twin writes the pair.  A twin gets plain values only
+(a text argument goes through ``u()``: the pair of the request or a constant; a person's text through ``u(x, data=True)``); it never touches a calculation, a session or the database.
+``fp`` is the fingerprint of the Russian function (``fingerprint_of``): the guard is red when the Russian function changed.  Words: ``artifacts/uz-translate/server/edit/twins_*.md``.
+"""
+from __future__ import annotations
+
+import ast
+import hashlib
+import pathlib
+from typing import Callable, List, Optional, Tuple
+
+from src.core.text import cap_first
+from src.core.uz.registry import TWINS, Twin
+from src.core.uz.runtime import Refuse, u  # noqa: F401  (u is for the twins below)
+
+NBSP = "\u00a0"
+SRC = pathlib.Path(__file__).resolve().parent.parent.parent
+
+
+def uz_twin(name: str, fp: Optional[str] = None, numbers: str = "digits") -> Callable:
+    """Register a twin.  ``numbers="words"`` says that a number stands as a WORD in the Uzbek text: the check of the numbers is skipped for it."""
+    def register(fn):
+        TWINS[name] = Twin(name, fn, fp, numbers)
+        return fn
+
+    return register
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ fingerprints
+
+
+def _function_node(path: pathlib.Path, name: str):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return node
+    return None
+
+
+def fingerprint_of(name: str) -> Optional[str]:
+    """The fingerprint of the Russian function ``module.function``: the parse of it without comments and without its docstring (a change of words in the description does not count)."""
+    module, func = name.rsplit(".", 1)
+    paths = [p for p in SRC.rglob(module + ".py") if "/core/uz/" not in str(p)]
+    if len(paths) != 1:
+        return None
+    node = _function_node(paths[0], func)
+    if node is None:
+        return None
+    if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
+        node.body = node.body[1:] or [ast.Pass()]
+    node.decorator_list = []
+    return hashlib.sha1(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()[:12]
+
+
+def verify_fingerprints() -> List[Tuple[str, str]]:
+    errors = []
+    for name, tw in sorted(TWINS.items()):
+        now = fingerprint_of(name)
+        if now is None:
+            errors.append((name, "the Russian function of this twin is not found (renamed, moved, or two files of the name): fix the name of the twin"))
+        elif tw.fp != now:
+            errors.append((name, f"the Russian function changed (or the twin has no fingerprint): look at the twin, then set fp=\"{now}\""))
+    return errors
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the words
+
+MONTHS = ("yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr")
+MONTHS_SHORT = ("yan.", "fev.", "mar.", "apr.", "may", "iyun", "iyul", "avg.", "sent.", "okt.", "noy.", "dek.")
+COVER_WORDS = {"forgiven": "qarz kechirilgan", "recalc": "toʻlov kerak emas"}          # the default: «toʻlangan»
+
+
+def num(amount: int) -> str:
+    return f"{amount:,}".replace(",", NBSP)
+
+
+def money(amount: int) -> str:
+    return num(amount) + NBSP + "soʻm"
+
+
+def ddmm(day) -> str:
+    return day.strftime("%d.%m")
+
+
+def day_(d) -> str:
+    return f"{d.day}-{MONTHS[d.month - 1]}"
+
+
+def span(first, last) -> str:
+    if first == last:
+        return day_(first)
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first.day}–{last.day}-{MONTHS[last.month - 1]}"
+    return f"{day_(first)} – {day_(last)}"
+
+
+def short_span(first, last) -> str:
+    mon = lambda d: MONTHS_SHORT[d.month - 1]          # noqa: E731
+    if first == last:
+        return f"{first.day}-{mon(first)}"
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first.day}–{last.day}-{mon(last)}"
+    return f"{first.day}-{mon(first)} – {last.day}-{mon(last)}"
+
+
+def cover(day, kind: Optional[str]) -> str:
+    """«15.11 gacha toʻlangan» / «… qarz kechirilgan» / «… toʻlov kerak emas»: the date goes in front of the word."""
+    return f"{ddmm(day)} gacha {COVER_WORDS.get(kind or '', 'toʻlangan')}"
+
+
+def ta_dars(n: int) -> str:
+    return f"{n} ta dars"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ payments_texts: the helpers (twins_s1b «Помощники»)
+
+
+@uz_twin("payments_texts.money", fp="3682a5058672")
+def _money(amount):
+    return money(amount)
+
+
+@uz_twin("payments_texts.day_genitive", fp="f7a10df2096b")
+def _day_genitive(day):
+    return day_(day)
+
+
+@uz_twin("payments_texts.span_text", fp="8085e0bdca1d")
+def _span_text(first, last):
+    return span(first, last)
+
+
+@uz_twin("payments_texts.short_span_text", fp="6e15f5bc2447")
+def _short_span_text(first, last):
+    return short_span(first, last)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ coverage and purpose (rows 7-15, 39, 64-65)
+
+
+@uz_twin("payments_texts.cover_text", fp="0a9715dccd04")
+def _cover_text(kind, day):
+    return cover(day, kind) if day else None
+
+
+@uz_twin("payments_texts.paid_until_text", fp="36f2c18b8ee5")
+def _paid_until_text(day):
+    return cover(day, None) if day else None
+
+
+@uz_twin("payments_texts.left_text", fp="66ab2554d62e")
+def _left_text(day):
+    return f"ketgan: {ddmm(day)}"
+
+
+@uz_twin("payments_texts.debt_sub", fp="f8c1f2bd7480")
+def _debt_sub(overdue_days, paid_until, kind=None, left_on=None):
+    parts = []
+    if left_on:
+        parts.append(f"ketgan: {ddmm(left_on)}")
+    if overdue_days:
+        parts.append(f"{overdue_days} kun kechikkan")
+    if paid_until:
+        parts.append(cover(paid_until, kind))
+    return " · ".join(parts) or None
+
+
+@uz_twin("payments_texts.debt_text", fp="0c24053c3247")
+def _debt_text(amount, lessons=None):
+    return f"Qarz {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
+
+
+@uz_twin("payments_texts.due_text", fp="d6545fbac2c3")
+def _due_text(amount, lessons=None):
+    return f"Toʻlanishi kerak: {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
+
+
+@uz_twin("payments_texts.advance_text", fp="85eee1b7efff")
+def _advance_text(amount):
+    return f"Oldindan toʻlov {money(amount)}"
+
+
+@uz_twin("payments_texts.paid_forward_text", fp="15ea74241577")
+def _paid_forward_text(amount):
+    return f"oldindan toʻlangan: {money(amount)}"
+
+
+@uz_twin("payments_texts.lessons_left_text", fp="de176699bba2")
+def _lessons_left_text(left):
+    return f"{left} ta dars qoldi"
+
+
+@uz_twin("payments_texts.due_until_words", fp="7f86ac78ab34")
+def _due_until_words(day, today):
+    if day == today:
+        return "bugun oxirgi kun"
+    if (day - today).days == 1:
+        return f"ertagacha, {ddmm(day)}"
+    return f"{ddmm(day)} gacha"
+
+
+@uz_twin("payments_texts.due_until_phrase", fp="5a645cdc43df")
+def _due_until_phrase(day, today):
+    if day == today:
+        return "bugun"
+    if (day - today).days == 1:
+        return f"ertaga, {ddmm(day)}"
+    return ddmm(day)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the window of a payment: partial, after, summary (rows 16-47)
+
+
+@uz_twin("payments_texts.partial_cover_text", fp="ff9ccba6e9bf")
+def _partial_cover_text(paid, forgiven, charge, debt, due, due_until):
+    parts = []
+    if paid > 0:
+        parts.append(f"toʻlangan: {num(paid)} / {money(charge)}")
+    if forgiven > 0:
+        parts.append(f"qarz kechirilgan: {money(forgiven)}" if paid > 0 else f"qarz kechirilgan: {num(forgiven)} / {money(charge)}")
+    if debt > 0:
+        parts.append(f"qarz {money(debt)}")
+    if due > 0:
+        parts.append(f"toʻlanishi kerak: {money(due)}" + (f" ({ddmm(due_until)} gacha)" if due_until else ""))
+    return " · ".join(parts)
+
+
+@uz_twin("payments_texts.after_text", fp="eb9c66763471")
+def _after_text(debt, due, paid_until, lessons_left=None, advance=0, kind=None):
+    parts = [f"qarz — {money(debt)}" if debt > 0 else None, f"toʻlanishi kerak — {money(due)}" if due > 0 else None]
+    if any(parts):
+        return "Toʻlovdan keyin qoladi: " + " · ".join(p for p in parts if p)
+    if lessons_left:
+        return f"{lessons_left} ta dars qoldi"
+    if paid_until:
+        return cover(paid_until, kind)
+    return f"Oldindan toʻlov {money(advance)}" if advance > 0 else "Hammasi toʻlangan"
+
+
+@uz_twin("payments_texts.summary_text", fp="ec6539108de4")
+def _summary_text(*, debt_paid, debt_before, due_paid, due_before, advance, debt_after, paid_until_after, advance_periods=(), lessons=None, kind=None, partial=None):
+    parts = []
+    if debt_paid:
+        parts.append(f"Qarz toʻliq yopiladi: {money(debt_paid)}" if debt_paid >= debt_before else f"Qarz qisman yopiladi: {money(debt_before)} ichidan {money(debt_paid)}")
+    if due_paid:
+        parts.append(f"«Toʻlanishi kerak» toʻliq yopiladi: {money(due_paid)}" if due_paid >= due_before else f"«Toʻlanishi kerak» qisman yopiladi: {money(due_before)} ichidan {money(due_paid)}")
+    if lessons is None and advance:
+        where = "keyingi davr" if len(advance_periods) <= 1 else "keyingi davrlar"
+        if advance_periods:
+            first, last = advance_periods[0][0], advance_periods[-1][1]
+            where += f" ({ddmm(first)}–{ddmm(last)})" if first != last else f" ({ddmm(first)})"
+        parts.append(f"Ortiqcha toʻlov {money(advance)} → {where} uchun oldindan toʻlov")
+    head = cap_first(" · ".join(parts)) if parts else ""
+    if lessons is not None:
+        covered, left = lessons
+        tail = f"toʻlangan darslar: {covered}, shundan qolgani: {left}"
+        text = f"{head} → {tail}" if head else cap_first(tail)
+        if debt_after:
+            text += f" · toʻlanmay qoladi: {money(debt_after)}"
+        if advance:
+            text += f" · oldindan toʻlov {money(advance)}"
+        return text
+    if partial:
+        partial_uz = u(partial)
+        return f"{head} → {partial_uz}" if head else cap_first(partial_uz)
+    if advance and paid_until_after is not None:
+        return f"{head}, {cover(paid_until_after, kind)}"
+    if paid_until_after is not None:
+        text = f"{head} → {cover(paid_until_after, kind)}" if head else cover(paid_until_after, kind)
+    else:
+        text = head
+    if debt_after:
+        text += f" · toʻlanmay qoladi: {money(debt_after)}"
+    return text
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the receipt (rows 56-63)
+
+
+@uz_twin("payments_texts.receipt_state_text", fp="8966e21783ed")
+def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, forward=None):
+    if closed:
+        return "hisob-kitob yopilgan"
+    cover_uz = u(cover) if cover else None            # the pair of the phrase of the coverage (cover_text / partial_cover_text twins): none -> the whole phrase stays Russian
+    if partial and cover:
+        return cover_uz
+    parts = [f"toʻlanmagan: {money(debt)}" if debt else (f"oldindan toʻlov {money(advance)}" if advance else "hammasi toʻlangan")]
+    if forward and (debt or not advance):
+        forward_uz = u(forward)
+        cover_uz = f"{cover_uz} · {forward_uz}" if cover_uz else forward_uz
+    if cover_uz:
+        parts.append(cover_uz)
+    return ", ".join(parts)
+
+
+@uz_twin("payments_texts.delta_text", fp="44baf76fac14")
+def _delta_text(pct, previous_ref):
+    return f"{u(previous_ref)} {abs(pct)}%"

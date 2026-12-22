@@ -216,25 +216,19 @@ def test_the_first_letter_changes_in_the_uzbek_text_too(uz):
 # ------------------------------------------------------------------------------------------------------------------------------ test 4: the Russian outcomes of the real code
 
 
-def test_4_a_state_with_a_coverage_phrase_that_has_no_twin_is_Russian_whole(uz):
+def test_4_a_state_with_a_coverage_phrase_that_has_no_twin_is_Russian_whole(uz, monkeypatch):
+    from src.core.uz.registry import TWINS
+
+    monkeypatch.delitem(TWINS, "payments_texts.cover_text")                      # the coverage has no twin (as before the twins existed)
     m = real(uz, "auth/payments_texts.py", [entry("не оплачено {0}", "{0} toʻlanmagan", ["auth/payments_texts.py:receipt_state_text"])])
     with uz.request() as reg:
         money = m.money(100000)
         cover = m.cover_text(None, __import__("datetime").date(2026, 11, 14))
-        reg[money] = "100\u00a0000\u00a0soʻm"                            # what a twin of money will write
+        reg[money] = "100\u00a0000\u00a0soʻm"                            # what a twin of money writes
         text = m.receipt_state_text(100000, 0, cover=cover)
         assert text == f"не оплачено {money}, Оплачено до 14.11"
         assert reg[cover] is None                                          # «Оплачено до» + a date: a glue without a safe joint
         assert reg[text] is None                                           # never «100 000 soʻm toʻlanmagan, Оплачено до 14.11»
-
-
-def test_4_the_forgiven_day_is_a_term_not_a_sum_and_stays_Russian(uz):
-    import datetime
-
-    m = real(uz, "auth/payments_texts.py")
-    with uz.request() as reg:
-        text = m.cover_text("forgiven", datetime.date(2026, 11, 30))
-        assert text == "Прощено до 30.11" and reg[text] is None
 
 
 def test_4_a_comparison_whose_second_half_starts_with_chem_is_Russian_even_when_its_pieces_are_known(uz):

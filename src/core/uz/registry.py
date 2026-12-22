@@ -123,3 +123,15 @@ def rebind_all() -> None:
     for site in SITES:
         bind(site)
     GENERATION[0] += 1
+
+
+class Twin:
+    """A function that writes the Uzbek phrase of a Russian one from the SAME arguments (``@uz_twin`` in ``phrases.py``)."""
+    __slots__ = ("name", "fn", "fp", "numbers")
+
+    def __init__(self, name: str, fn, fp: Optional[str], numbers: str) -> None:
+        self.name, self.fn, self.fp, self.numbers = name, fn, fp, numbers
+
+
+TWINS: Dict[str, Twin] = {}                   # "payments_texts.money" -> Twin
+TWIN_REFUSED: Dict[str, str] = {}             # a function that cannot have a twin (async, a generator) -> why
