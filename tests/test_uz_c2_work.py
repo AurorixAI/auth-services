@@ -236,10 +236,10 @@ def test_days_off_the_head_of_the_plan_is_the_old_build_on_every_branch_and_has_
              (lessons("A"), (), (), 0), (lessons("A", "A"), (), (), 0), (lessons("A", "B", "C", "D", "E"), (), (), 0), (lessons(*"ABCDEFGHIJKLMNOPQRSTU"), (), (), 7)]
     for cancellable, convertible, remaining, waiting in cases:
         assert do.plan_head(list(cancellable), convertible, remaining, waiting) == old_plan_head(do.tx, do._one, list(cancellable), convertible, remaining, waiting)
-    assert both(uz, do.plan_head, lessons("A"), (), (), 0) == ("Будет отменён 1 урок в 1 группе", "1 ta dars 1 ta guruhda bekor qilinadi")
-    assert both(uz, do.plan_head, lessons("A", "B", "B", "A", "C"), (), (), 0) == ("Будут отменены 5 уроков в 3 группах", "5 ta dars 3 ta guruhda bekor qilinadi")
-    assert both(uz, do.plan_head, [], (), (), 2) == ("Новых отмен не будет: 2 ждущие отмены станут праздником", "Yangi bekor qilishlar boʻlmaydi: 2 ta kutayotgan bekor qilish bayramga aylanadi")
-    assert both(uz, do.plan_head, [], (1,), (), 0) == ("Новых отмен не будет", "Yangi bekor qilishlar boʻlmaydi")
+    assert both(uz, do.plan_head, lessons("A"), (), (), 0) == ("Будет отменён 1 урок в 1 группе", "1 ta guruhda 1 ta dars bekor qilinadi")
+    assert both(uz, do.plan_head, lessons("A", "B", "B", "A", "C"), (), (), 0) == ("Будут отменены 5 уроков в 3 группах", "3 ta guruhda 5 ta dars bekor qilinadi")
+    assert both(uz, do.plan_head, [], (), (), 2) == ("Новых отмен не будет: 2 ждущие отмены станут праздником", "Yangi dars bekor qilinmaydi: qaror kutayotgan 2 ta bekor qilish bayramga oʻtkaziladi")
+    assert both(uz, do.plan_head, [], (1,), (), 0) == ("Новых отмен не будет", "Yangi dars bekor qilinmaydi")
     assert both(uz, do.plan_head, [], (), (), 0) == ("Уроков для отмены нет", "Bekor qilinadigan dars yoʻq")
 
 
@@ -367,7 +367,7 @@ def test_already_decided_text_is_the_old_build_on_every_branch_and_has_its_uzbek
                     assert ck.already_decided_text(kind, role, name, t) == old_already_decided(kind, role, name, t, ck.ROLE_WORDS, ck.KIND_WORDS)
     assert both(uz, ck.already_decided_text, None, "teacher", "Валиев Р.", "15:30") == ("Преподаватель отозвал отмену в 15:30.", "Oʻqituvchi bekor qilishni qaytarib oldi, soat 15:30.")
     assert both(uz, ck.already_decided_text, None, "admin", "Валиев Р.", None)[0] == "Урок уже вернули на отметку: Валиев Р.."          # the Russian code puts its stop always
-    assert both(uz, ck.already_decided_text, None, "admin", "Валиев Р.", None)[1] == "Dars allaqachon belgilashga qaytarilgan: Валиев Р."
+    assert both(uz, ck.already_decided_text, None, "admin", "Валиев Р.", None)[1] == "Dars allaqachon belgilash uchun qaytarilgan: Валиев Р."
     assert both(uz, ck.already_decided_text, "centre", "owner", "Али К.", "09:05") == ("Отмену подтвердил Али К. (владелец) в 09:05: по вине центра.",
                                                                                       "Bekor qilishni Али К. (markaz egasi) tasdiqladi, soat 09:05: markaz aybi bilan.")      # the full stop after a name that ends with one
     assert both(uz, ck.already_decided_text, "holiday", "admin", None, None) == ("Отмену подтвердил другой сотрудник: праздник.", "Bekor qilishni boshqa xodim tasdiqladi: bayram.")

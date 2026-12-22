@@ -99,9 +99,9 @@ def _note_text(state_text, unmarked, open_, cancels, excuses, undecided, unpaid,
 def _plan_head_text(lessons, groups, waiting_converted, others):
     if not lessons:
         if waiting_converted:
-            return f"Yangi bekor qilishlar boʻlmaydi: {waiting_converted} ta kutayotgan bekor qilish bayramga aylanadi"
-        return "Yangi bekor qilishlar boʻlmaydi" if others else "Bekor qilinadigan dars yoʻq"
-    return f"{lessons} ta dars {groups} ta guruhda bekor qilinadi"
+            return f"Yangi dars bekor qilinmaydi: qaror kutayotgan {waiting_converted} ta bekor qilish bayramga oʻtkaziladi"
+        return "Yangi dars bekor qilinmaydi" if others else "Bekor qilinadigan dars yoʻq"
+    return f"{groups} ta guruhda {lessons} ta dars bekor qilinadi"
 
 
 @uz_twin("days_off.money_text", fp="698063995a00")
@@ -208,7 +208,7 @@ def _already_decided_text(kind, role, name, time_text):
     at = f", soat {time_text}" if time_text else ""
     if kind is None:
         by_teacher = role == "teacher"
-        head = "Oʻqituvchi bekor qilishni qaytarib oldi" if by_teacher else "Dars allaqachon belgilashga qaytarilgan"
+        head = "Oʻqituvchi bekor qilishni qaytarib oldi" if by_teacher else "Dars allaqachon belgilash uchun qaytarilgan"
         text = head + (f": {u(name, data=True)}" if name and not by_teacher else "") + at
         return text if text.endswith(".") else text + "."          # twins_s3 row 1: the stop is put after reading the end of the Uzbek phrase («Валиев Р.» has its own)
     who = f"{u(name, data=True)} ({ROLE_UZ.get(role, 'xodim')})" if name else "boshqa xodim"

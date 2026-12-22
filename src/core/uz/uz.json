@@ -293,7 +293,7 @@
    "ru": " в {0}",
    "uz": " soat {0} da",
    "places": [
-    "auth/cancellation_kind.py:already_decided"
+    "auth/cancellation_kind.py:already_decided_text"
    ]
   },
   {
@@ -504,13 +504,6 @@
    "uz": ", «{0}» guruhiga qoʻshamiz",
    "places": [
     "auth/import_review_view.py:ReviewView.summary"
-   ]
-  },
-  {
-   "ru": ", и кроме уроков, которые ученик ещё не оплатил.",
-   "uz": ", oʻquvchi hali toʻlamagan darslar ham kirmaydi.",
-   "places": [
-    "auth/my_payroll_profile.py:<module>"
    ]
   },
   {
@@ -921,7 +914,7 @@
    "ru": "{0} {1} {2} в {3} {4}",
    "uz": "{0}: {1} {2} ({3} {4})",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ],
    "sample": {
     "args": [
@@ -986,7 +979,7 @@
    "ru": "{0} {1} {2} праздником",
    "uz": "{0} {1} bayram {2}",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ],
    "sample": {
     "args": [
@@ -1006,7 +999,7 @@
    "ru": "{0} {1} без отметки",
    "uz": "{0} {1}da davomat belgilanmagan",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
    "sample": {
     "args": [
@@ -1066,7 +1059,7 @@
    "ru": "{0} {1} оплаты учеников",
    "uz": "{0} {1} oʻquvchilar toʻlovini kutmoqda",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
    "sample": {
     "args": [
@@ -1085,7 +1078,7 @@
    "ru": "{0} {1} подтверждения центра",
    "uz": "{0} {1} markaz tasdigʻini kutmoqda",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
    "sample": {
     "args": [
@@ -1104,7 +1097,7 @@
    "ru": "{0} {1} решения",
    "uz": "{0} {1} qaror kutmoqda",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
    "sample": {
     "args": [
@@ -1123,7 +1116,7 @@
    "ru": "{0} {1} решения об оплате",
    "uz": "{0} {1} oylikka qoʻshilishi haqida qaror kutmoqda",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
    "sample": {
     "args": [
@@ -1545,7 +1538,7 @@
    "ru": "{0} отменён",
    "uz": "{0} bekor qilindi",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text"
+    "auth/lesson_substitutions.py:day_off_why_text"
    ]
   },
   {
@@ -3009,14 +3002,14 @@
    "ru": "Будет отменён",
    "uz": "Bekor qilinadi",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
    "ru": "Будут отменены",
    "uz": "Bekor qilinadi",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
@@ -3340,6 +3333,13 @@
    ]
   },
   {
+   "ru": "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром, и кроме уроков, которые ученик ещё не оплатил.",
+   "uz": "Hisobga dars kuni guruh roʻyxatida boʻlgan barcha oʻquvchilar kiradi. Markaz tasdiqlagan uzrli sabab bilan qoldirilgan darslar kirmaydi, oʻquvchi hali toʻlamagan darslar ham kirmaydi.",
+   "places": [
+    "auth/my_payroll_profile.py:<module>"
+   ]
+  },
+  {
    "ru": "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром.",
    "uz": "Hisobga dars kuni guruh roʻyxatida boʻlgan barcha oʻquvchilar kiradi. Markaz tasdiqlagan uzrli sabab bilan qoldirilgan darslar kirmaydi.",
    "places": [
@@ -3621,7 +3621,7 @@
    "ru": "Вид отмены изменён: {0}{1} {2}–{3}",
    "uz": "Bekor qilish turi oʻzgartirildi: {0}{1} {2}–{3}",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text"
+    "auth/lesson_substitutions.py:kind_changed_text"
    ],
    "sample": {
     "args": [
@@ -5702,7 +5702,7 @@
    "ru": "Ждут решения владельца · {0}",
    "uz": "Markaz egasi qarorini kutmoqda · {0}",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._waiting_owner"
+    "auth/my_payroll_profile.py:waiting_head_text"
    ]
   },
   {
@@ -7500,7 +7500,7 @@
    "ru": "Начнёт действовать с {0}. {1} и прошлые месяцы не меняются.",
    "uz": "Kuchga kirish sanasi: {0}. {1} va oldingi oylar oʻzgarmaydi.",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService.change_text"
+    "auth/payroll_price_base.py:price_change_text"
    ],
    "sample": {
     "args": [
@@ -8620,14 +8620,14 @@
    "ru": "Новых отмен не будет",
    "uz": "Yangi bekor qilishlar boʻlmaydi",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
    "ru": "Новых отмен не будет: {0}",
    "uz": "Yangi bekor qilishlar boʻlmaydi: {0}",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
@@ -9679,7 +9679,7 @@
    "ru": "Отмена снимается, {0}{1} Деньги считаются как за обычный урок.",
    "uz": "Bekor qilish olib tashlanadi, {0}{1} Pul oddiy dars kabi hisoblanadi.",
    "places": [
-    "auth/cancellation_kind.py:outcome_texts"
+    "auth/cancellation_kind.py:held_text"
    ],
    "sample": {
     "args": [
@@ -9698,7 +9698,7 @@
    "ru": "Отмена снимается. Урок старше {0} дн.: отметит администратор или владелец.",
    "uz": "Bekor qilish olib tashlanadi. Dars {0} kundan eski: davomatni administrator yoki markaz egasi belgilaydi.",
    "places": [
-    "auth/cancellation_kind.py:outcome_texts"
+    "auth/cancellation_kind.py:held_text"
    ]
   },
   {
@@ -9751,7 +9751,7 @@
    "ru": "Отмену подтвердил {0}",
    "uz": "Bekor qilishni tasdiqlagan: {0}",
    "places": [
-    "auth/cancellation_kind.py:already_decided"
+    "auth/cancellation_kind.py:already_decided_text"
    ]
   },
   {
@@ -9835,7 +9835,7 @@
    "ru": "Отметки изменены: {0}",
    "uz": "Belgilarni oʻzgartirgan: {0}",
    "places": [
-    "auth/attendance_rules.py:AttendanceRules.conflict_error"
+    "auth/attendance_rules.py:marks_changed_text"
    ]
   },
   {
@@ -9863,7 +9863,7 @@
    "ru": "Отметки уже изменены",
    "uz": "Belgilar allaqachon oʻzgartirilgan",
    "places": [
-    "auth/attendance_rules.py:AttendanceRules.conflict_error"
+    "auth/attendance_rules.py:marks_changed_text"
    ]
   },
   {
@@ -10364,7 +10364,7 @@
    "ru": "Перенесён на {0}",
    "uz": "Koʻchirilgan: {0}",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._cancelled"
+    "auth/my_payroll_profile.py:moved_text"
    ]
   },
   {
@@ -11260,7 +11260,7 @@
    "ru": "Преподаватель отозвал отмену",
    "uz": "Oʻqituvchi bekor qilishni qaytarib oldi",
    "places": [
-    "auth/cancellation_kind.py:already_decided",
+    "auth/cancellation_kind.py:already_decided_text",
     "auth/lesson_cancel.py:LessonCancelMixin.withdraw_cancellation"
    ],
    "same": true
@@ -14366,7 +14366,7 @@
    "ru": "Урок уже вернули на отметку",
    "uz": "Dars allaqachon belgilashga qaytarilgan",
    "places": [
-    "auth/cancellation_kind.py:already_decided"
+    "auth/cancellation_kind.py:already_decided_text"
    ]
   },
   {
@@ -14541,7 +14541,7 @@
    "ru": "Уроков для отмены нет",
    "uz": "Bekor qilinadigan darslar yoʻq",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
@@ -16889,14 +16889,14 @@
    "ru": "выходной день {0}",
    "uz": "dam olish kuni {0}",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text"
+    "auth/lesson_substitutions.py:day_off_why_text"
    ]
   },
   {
    "ru": "выходной день «{0}» {1}",
    "uz": "dam olish kuni «{0}» {1}",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text"
+    "auth/lesson_substitutions.py:day_off_why_text"
    ],
    "sample": {
     "args": [
@@ -16968,9 +16968,9 @@
    "ru": "группах",
    "uz": "ta guruh",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ],
-   "ctx": "auth/days_off.py:plan_head"
+   "ctx": "auth/days_off.py:plan_head_text"
   },
   {
    "ru": "группах",
@@ -16991,9 +16991,9 @@
    "ru": "группе",
    "uz": "ta guruh",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ],
-   "ctx": "auth/days_off.py:plan_head"
+   "ctx": "auth/days_off.py:plan_head_text"
   },
   {
    "ru": "группе",
@@ -17348,7 +17348,7 @@
    "ru": "другой сотрудник",
    "uz": "boshqa xodim",
    "places": [
-    "auth/cancellation_kind.py:already_decided"
+    "auth/cancellation_kind.py:already_decided_text"
    ]
   },
   {
@@ -17383,7 +17383,7 @@
    "ru": "ждущая отмена",
    "uz": "ta qaror kutayotgan bekor qilish",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
@@ -17404,14 +17404,14 @@
    "ru": "ждущие отмены",
    "uz": "ta qaror kutayotgan bekor qilish",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
    "ru": "ждущих отмен",
    "uz": "ta qaror kutayotgan bekor qilish",
    "places": [
-    "auth/days_off.py:plan_head"
+    "auth/days_off.py:plan_head_text"
    ]
   },
   {
@@ -17813,7 +17813,7 @@
    "ru": "изменил: {0}",
    "uz": "oʻzgartirgan: {0}",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text"
+    "auth/lesson_substitutions.py:kind_changed_text"
    ]
   },
   {
@@ -19140,21 +19140,21 @@
    "ru": "отменённый урок ждёт",
    "uz": "ta bekor qilingan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "отменённых урока ждут",
    "uz": "ta bekor qilingan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "отменённых уроков ждут",
    "uz": "ta bekor qilingan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -19624,7 +19624,7 @@
    "ru": "преподаватель отметит посещаемость",
    "uz": "davomatni oʻqituvchi belgilaydi",
    "places": [
-    "auth/cancellation_kind.py:outcome_texts"
+    "auth/cancellation_kind.py:held_text"
    ]
   },
   {
@@ -19659,7 +19659,7 @@
    "ru": "причина: {0}",
    "uz": "sabab: {0}",
    "places": [
-    "auth/lesson_substitutions.py:SubstitutionsBase._kind_changed_text",
+    "auth/lesson_substitutions.py:kind_changed_text",
     "auth/payments_journal_xlsx.py:details_text",
     "auth/payments_reports.py:PaymentsReports.statement_file",
     "auth/payments_statement_texts.py:build_entries"
@@ -19686,21 +19686,21 @@
    "ru": "пропуск ждёт",
    "uz": "ta qoldirilgan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "пропуска ждут",
    "uz": "ta qoldirilgan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "пропусков ждут",
    "uz": "ta qoldirilgan dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -19945,19 +19945,11 @@
   },
   {
    "ru": "с {0}",
-   "uz": "{0}dan boshlab",
+   "uz": "{0} dan boshlab",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService.view"
+    "auth/payroll_service.py:since_text_of"
    ],
-   "ctx": "auth/payroll_price_base.py:PriceBaseService.view"
-  },
-  {
-   "ru": "с {0}",
-   "uz": "{0}dan boshlab",
-   "places": [
-    "auth/payroll_service.py:PayrollService.basis_view"
-   ],
-   "ctx": "auth/payroll_service.py:PayrollService.basis_view"
+   "ctx": "auth/payroll_service.py:since_text_of"
   },
   {
    "ru": "с {0} ",
@@ -19991,10 +19983,8 @@
    "ru": "с самого начала",
    "uz": "eng boshidan",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService.view",
-    "auth/payroll_service.py:PayrollService.basis_view"
-   ],
-   "same": true
+    "auth/payroll_service.py:since_text_of"
+   ]
   },
   {
    "ru": "с учётом перерасчёта за отменённые уроки: −{0}",
@@ -20296,7 +20286,7 @@
    "ru": "сотрудник",
    "uz": "xodim",
    "places": [
-    "auth/cancellation_kind.py:already_decided",
+    "auth/cancellation_kind.py:already_decided_text",
     "mail/render.py:_prepare"
    ],
    "same": true
@@ -20388,7 +20378,7 @@
    "ru": "станет",
    "uz": "boʻladi",
    "places": [
-    "auth/days_off.py:plan_head",
+    "auth/days_off.py:plan_head_text",
     "auth/payments_texts.py:pay_due_impact_texts"
    ],
    "same": true
@@ -20397,7 +20387,7 @@
    "ru": "станут",
    "uz": "boʻladi",
    "places": [
-    "auth/days_off.py:plan_head",
+    "auth/days_off.py:plan_head_text",
     "auth/payments_texts.py:pay_due_impact_texts"
    ],
    "same": true
@@ -20820,17 +20810,17 @@
    "ru": "урок",
    "uz": "ta dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ],
-   "ctx": "auth/my_payroll_profile.py:MyPayrollProfile._note"
+   "ctx": "auth/my_payroll_profile.py:note_text"
   },
   {
    "ru": "урок",
    "uz": "ta dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._unit_hint"
+    "auth/my_payroll_profile.py:unit_hint_text"
    ],
-   "ctx": "auth/my_payroll_profile.py:MyPayrollProfile._unit_hint"
+   "ctx": "auth/my_payroll_profile.py:unit_hint_text"
   },
   {
    "ru": "урок",
@@ -20930,7 +20920,7 @@
    "ru": "урок ждёт",
    "uz": "ta dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -20944,7 +20934,7 @@
    "ru": "урок не закрыт",
    "uz": "ta dars yopilmagan",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -20965,7 +20955,7 @@
    "ru": "урок отметит {0}",
    "uz": "davomatni {0} belgilaydi",
    "places": [
-    "auth/cancellation_kind.py:outcome_texts"
+    "auth/cancellation_kind.py:held_text"
    ]
   },
   {
@@ -21010,8 +21000,8 @@
     "auth/leave_effects.py:_lessons_word",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
     "auth/money_effects.py:merge_blocks",
-    "auth/my_payroll_profile.py:MyPayrollProfile._note",
-    "auth/my_payroll_profile.py:MyPayrollProfile._unit_hint",
+    "auth/my_payroll_profile.py:note_text",
+    "auth/my_payroll_profile.py:unit_hint_text",
     "auth/pay_from_edit.py:_dates_of",
     "auth/payments_texts.py:lessons_word",
     "auth/series_decisions.py:calc_text"
@@ -21022,14 +21012,14 @@
    "ru": "урока ждут",
    "uz": "ta dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "урока не закрыты",
    "uz": "ta dars yopilmagan",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -21074,8 +21064,8 @@
     "auth/leave_effects.py:_lessons_word",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
     "auth/money_effects.py:merge_blocks",
-    "auth/my_payroll_profile.py:MyPayrollProfile._note",
-    "auth/my_payroll_profile.py:MyPayrollProfile._unit_hint",
+    "auth/my_payroll_profile.py:note_text",
+    "auth/my_payroll_profile.py:unit_hint_text",
     "auth/pay_from_edit.py:_dates_of",
     "auth/payments_statement_texts.py:charge_words",
     "auth/payments_texts.py:lessons_word",
@@ -21125,14 +21115,14 @@
    "ru": "уроков ждут",
    "uz": "ta dars",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
    "ru": "уроков не закрыты",
    "uz": "ta dars yopilmagan",
    "places": [
-    "auth/my_payroll_profile.py:MyPayrollProfile._note"
+    "auth/my_payroll_profile.py:note_text"
    ]
   },
   {
@@ -21164,7 +21154,7 @@
     "auth/import_review_texts.py:count_students",
     "auth/lessons_start.py:question_texts",
     "auth/money_effects.py:deduction_text",
-    "auth/my_payroll_profile.py:MyPayrollProfile._waiting_owner",
+    "auth/my_payroll_profile.py:waiting_item_text",
     "auth/payments_texts.py:advance_card_text",
     "auth/payments_texts.py:pay_due_impact_texts",
     "auth/series_decisions.py:students_word"
@@ -21244,7 +21234,7 @@
     "auth/money_effects.py:_of_students",
     "auth/money_effects.py:deduction_text",
     "auth/money_whatif.py:summary_text",
-    "auth/my_payroll_profile.py:MyPayrollProfile._waiting_owner",
+    "auth/my_payroll_profile.py:waiting_item_text",
     "auth/payments_texts.py:advance_card_text",
     "auth/payments_texts.py:genitive_students",
     "auth/payments_texts.py:pay_due_impact_texts",
@@ -21319,7 +21309,7 @@
     "auth/money_effects.py:_of_students",
     "auth/money_effects.py:deduction_text",
     "auth/money_whatif.py:summary_text",
-    "auth/my_payroll_profile.py:MyPayrollProfile._waiting_owner",
+    "auth/my_payroll_profile.py:waiting_item_text",
     "auth/payments_texts.py:advance_card_text",
     "auth/payments_texts.py:genitive_students",
     "auth/payments_texts.py:pay_due_impact_texts",
