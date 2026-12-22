@@ -20,7 +20,12 @@ TOO_BIG_UNPACKED = "Файл слишком велик после распако
 
 
 class ImportFileRejected(Exception):
-    """The file itself cannot be imported (not an xlsx, too heavy, too long): HTTP 422 with this Russian text."""
+    """The file itself cannot be imported (not an xlsx, too heavy, too long, two sheets or two columns of one meaning): HTTP 422 with this Russian text.
+    ``code`` (UZ-P5) names the refusal for a test and a log (``SHEET_TWICE``, ``COLUMN_TWICE``); the answer carries the text only."""
+
+    def __init__(self, message: str = "", code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 _CHUNK = 64 * 1024

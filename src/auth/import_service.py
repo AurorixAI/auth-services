@@ -35,19 +35,25 @@ from typing import Optional
 
 from pydantic import BaseModel
 from . import business_clock as bc
+from . import excel_names as en
 from . import import_limits as limits
+from . import xlsx_style as xs
+from src.core.uz_files import say
 
 logger = logging.getLogger(__name__)
 
 # ── Sheet + column names (the template we dictate) ──────────────────────────
-SHEET_GROUPS = "Группы"
-SHEET_STUDENTS = "Ученики"
-SHEET_INSTRUCTIONS = "Инструкция"
+# UZ-P5: every name lives ONCE, in the table ``excel_names.TABLE`` (Russian + Uzbek); the Russian constants below are what they were (the answers, the tests and the plan speak them),
+# the file we write now takes ``en.name(key)`` (Uzbek for a person who works in Uzbek), the file we read knows both.
+SHEET_GROUPS = en.ru("sheet_groups")
+SHEET_STUDENTS = en.ru("sheet_students")
+SHEET_INSTRUCTIONS = en.ru("sheet_info")
 
-# Column headers per sheet. "*" marks required — stripped when matching.
-COLS_GROUPS = ["Название группы*", "Класс (1-11)", "Почта учителя", "Макс. учеников"]
-COLS_STUDENTS = ["Фамилия*", "Имя*", "Класс (1-11)*", "Телефон", "Группа*", "Комментарий",
-                 "Оплачено до (дата)", "Долг, сум", "Долг на дату"]   # LOGIC-A (decision 1): the opening balance of the student in the group
+# Column headers per sheet (keys of the table). "*" marks required — stripped when matching.
+KEYS_GROUPS = ("group_name", "class_group", "teacher_email", "max_students")
+KEYS_STUDENTS = ("last", "first", "class_student", "phone", "group", "comment", "paid", "debt", "debt_on")   # LOGIC-A (decision 1): the opening balance of the student in the group
+COLS_GROUPS = [en.ru(k) for k in KEYS_GROUPS]
+COLS_STUDENTS = [en.ru(k) for k in KEYS_STUDENTS]
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -110,13 +116,10 @@ class ParsedWorkbook:
     groups: list[ParsedRow] = field(default_factory=list)
     students: list[ParsedRow] = field(default_factory=list)
     fatal: Optional[str] = None  # set if the file itself is unreadable/wrong
+    unknown: list = field(default_factory=list)  # UZ-P5: [(letter, header)] of the columns of «Ученики» with data that nobody reads (a warning of the plan)
 
 
-def _norm_header(h) -> str:
-    """Normalize a header cell for matching: strip, drop trailing '*', lower."""
-    if h is None:
-        return ""
-    return str(h).replace("*", "").strip().lower()
+_norm_header = en.norm_header      # UZ-P5: no '*', every space (a line break, a non-breaking one) is one, case and the sign of the apostrophe do not matter
 
 
 def _cell(v) -> str:
@@ -129,23 +132,21 @@ def _cell(v) -> str:
 
 
 # Older templates called the column «Email учителя»: both headers are accepted (normalised header -> the normalised header of the current template)
-HEADER_ALIASES = {"email учителя": "почта учителя", "e-mail учителя": "почта учителя"}
-EXAMPLE_MARK = "пример — удалите"      # the grey example row of the template carries this text in its last column; the importer ignores that row
-NOTE_HEADER = "Пометка"                  # the header of that last column (it holds nothing else and is never read as data)
+HEADER_ALIASES = {en.norm_header(old): en.internal(key) for key, olds in en.ALIASES.items() for old in olds}
+EXAMPLE_MARK = en.ru("example")       # the grey example row of the template carries this text (or the Uzbek one) in its last column; the importer ignores that row; ONE constant (``xlsx_style.EXAMPLE_MARK`` is this)
+NOTE_HEADER = en.ru("note")           # the header of that last column (it holds nothing else and is never read as data)
 
 
 def _is_example(cells) -> bool:
-    """A row that carries the mark «пример — удалите» (any dash, any case) in any cell is the example of the template, never data."""
-    for cell in cells:
-        value = getattr(cell, "value", cell)
-        if isinstance(value, str) and EXAMPLE_MARK in re.sub(r"\s*[-–—]\s*", " — ", value.casefold()):
-            return True
-    return False
+    """A row that carries the mark «пример — удалите» / «namuna — oʻchiring» (any dash, any case, any apostrophe) in any cell is the example of the template, never data."""
+    return any(en.is_mark(getattr(cell, "value", cell), "example") for cell in cells)
 
 
-def _read_sheet(ws, expected_cols: list[str]) -> list[ParsedRow]:
+def _read_sheet(ws, keys: tuple, sheet_key: str, unknown: Optional[list] = None) -> list[ParsedRow]:
     """Map columns by header name (order-independent, tolerant of extras); the example row of the template is skipped.
 
+    A column is a key of ``excel_names.TABLE`` in either language; the data of a row is stored by the inner key (the normalised Russian header). Two columns of ONE key refuse the file
+    (nobody can tell which of the two to believe). ``unknown`` (a list) gets ``(letter, header)`` of every column that holds data and that nobody reads.
     The sheet is streamed (read-only workbook): at most ``MAX_IMPORT_ROWS`` data rows are kept; a longer sheet is refused (422).
     ``ws.iter_rows`` pads skipped rows, so the position in the iteration is the Excel row (the header is row 1).
     """
@@ -157,21 +158,22 @@ def _read_sheet(ws, expected_cols: list[str]) -> list[ParsedRow]:
     except StopIteration:
         return []
 
-    # header index → normalized expected key
-    wanted = {_norm_header(c): c for c in expected_cols}
-    col_map: dict[int, str] = {}
-    for idx, cell in enumerate(header_cells):
-        key = _norm_header(cell)
-        key = HEADER_ALIASES.get(key, key)
-        if key in wanted:
-            col_map[idx] = key
+    found, twins = en.match_columns(header_cells, keys)
+    if twins:
+        key, first, second = twins[0]
+        raise limits.ImportFileRejected(en.twice_column_text(sheet_key, _shown(header_cells[first]), en.column_letter(first), _shown(header_cells[second]), en.column_letter(second)), "COLUMN_TWICE")
+    col_map = {idx: en.internal(key) for idx, key in found.items()}
+    unread = {idx for idx, cell in enumerate(header_cells) if idx not in found and en.norm_header(cell) and en.norm_header(cell) not in _NOTE_HEADERS}
 
     out: list[ParsedRow] = []
+    with_data: set = set()
     for excel_row, cells in enumerate(rows_iter, start=2):
         if excel_row > limits.MAX_SCANNED_ROWS:
             raise limits.ImportFileRejected(limits.TOO_MANY_ROWS.format(sheet=ws.title))
         if _is_example(cells):
             continue  # the grey example row of the template
+        if unknown is not None:
+            with_data.update(idx for idx in unread if idx < len(cells) and _cell(cells[idx]))
         values = {}
         any_value = False
         for idx, key in col_map.items():
@@ -184,12 +186,22 @@ def _read_sheet(ws, expected_cols: list[str]) -> list[ParsedRow]:
         if len(out) >= limits.MAX_IMPORT_ROWS:
             raise limits.ImportFileRejected(limits.TOO_MANY_ROWS.format(sheet=ws.title))
         out.append(ParsedRow(row=excel_row, data=values))
+    if unknown is not None:
+        unknown.extend((en.column_letter(idx), _shown(header_cells[idx])) for idx in sorted(with_data))
     return out
 
 
+_NOTE_HEADERS = frozenset(en.norm_header(t) for t in en.texts("note"))      # «Пометка» / «Eslatma»: the grey column of the template, never data
+
+
+def _shown(cell) -> str:
+    """A header as the person typed it (for a message): one line, no stars at the end."""
+    return re.sub(r"\s+", " ", str(cell)).strip()
+
+
 def parse_workbook(data: bytes) -> ParsedWorkbook:
-    """Read the two sheets of the template. A file that cannot be an import at all (not an xlsx, a zip bomb, too many sheets / rows)
-    raises ``ImportFileRejected`` (the route answers 422); a readable file without the sheets comes back with ``fatal`` set."""
+    """Read the two sheets of the template (either language: each sheet and each column is known by itself). A file that cannot be an import at all (not an xlsx, a zip bomb, too many
+    sheets / rows, two sheets or two columns of one meaning) raises ``ImportFileRejected`` (the route answers 422); a readable file without the sheets comes back with ``fatal`` set."""
     from openpyxl import load_workbook
 
     limits.check_zip(data)
@@ -201,18 +213,20 @@ def parse_workbook(data: bytes) -> ParsedWorkbook:
     try:
         if len(wb.sheetnames) > limits.MAX_IMPORT_SHEETS:
             raise limits.ImportFileRejected(limits.TOO_MANY_SHEETS)
-        names = set(wb.sheetnames)
-        missing = [s for s in (SHEET_GROUPS, SHEET_STUDENTS) if s not in names]
+        sheets = {}
+        for key in ("sheet_groups", "sheet_students"):
+            titles = en.sheets_of(wb.sheetnames, key)
+            if len(titles) > 1:
+                raise limits.ImportFileRejected(en.twice_sheet_text(key, titles[0], titles[1]), "SHEET_TWICE")
+            sheets[key] = titles[0] if titles else None
+        missing = [en.name(k) for k in ("sheet_groups", "sheet_students") if sheets[k] is None]
         if missing:
-            result.fatal = (
-                "В файле нет обязательных вкладок: "
-                + ", ".join(missing)
-                + ". Скачайте актуальный шаблон."
-            )
+            names = ", ".join(missing)
+            result.fatal = f"В файле нет обязательных вкладок: {names}. Скачайте актуальный шаблон."      # a phrase with a name inside, not a glue of pieces: the names of the person's language have no Cyrillic
             return result
 
-        result.groups = _read_sheet(wb[SHEET_GROUPS], COLS_GROUPS)
-        result.students = _read_sheet(wb[SHEET_STUDENTS], COLS_STUDENTS)
+        result.groups = _read_sheet(wb[sheets["sheet_groups"]], KEYS_GROUPS, "sheet_groups")
+        result.students = _read_sheet(wb[sheets["sheet_students"]], KEYS_STUDENTS, "sheet_students", result.unknown)
         return result
     except limits.ImportFileRejected:
         raise
@@ -226,19 +240,19 @@ def parse_workbook(data: bytes) -> ParsedWorkbook:
 # Validation → plan
 # ════════════════════════════════════════════════════════════════════════════
 # Normalized-header keys (must match _norm_header of the COLS_* entries)
-K_LAST = "фамилия"
-K_FIRST = "имя"
-K_GROUP_NAME = "название группы"
-K_CLASS = "класс (1-11)"
-K_TEACHER_EMAIL = "почта учителя"
-K_MAX_STUDENTS = "макс. учеников"
-K_STUDENT_CLASS = "класс (1-11)"
-K_PHONE = "телефон"
-K_GROUP = "группа"
-K_COMMENT = "комментарий"
-K_PAID_UNTIL = "оплачено до (дата)"
-K_DEBT = "долг, сум"
-K_DEBT_ON = "долг на дату"
+K_LAST = en.internal("last")
+K_FIRST = en.internal("first")
+K_GROUP_NAME = en.internal("group_name")
+K_CLASS = en.internal("class_group")
+K_TEACHER_EMAIL = en.internal("teacher_email")
+K_MAX_STUDENTS = en.internal("max_students")
+K_STUDENT_CLASS = en.internal("class_student")
+K_PHONE = en.internal("phone")
+K_GROUP = en.internal("group")
+K_COMMENT = en.internal("comment")
+K_PAID_UNTIL = en.internal("paid")
+K_DEBT = en.internal("debt")
+K_DEBT_ON = en.internal("debt_on")
 
 
 def _parse_class_level(raw: str) -> Optional[int]:
@@ -321,7 +335,7 @@ def _today() -> date:
     return ps.business_today()
 
 
-TEMPLATE_FILE_NAME = "Шаблон_импорта.xlsx"
+TEMPLATE_FILE_NAME = "Шаблон_импорта.xlsx"      # the Russian name; ``template_file_name()`` is the one the person gets (the Uzbek one for an Uzbek request)
 DATE_HINT = "Формат даты: ДД.ММ.ГГГГ, например 31.10.2026"
 PHONE_HINT = "Телефон с кодом страны: +998901234567"
 INSTRUCTION_PARAGRAPHS = (
@@ -339,27 +353,34 @@ INSTRUCTION_PARAGRAPHS = (
 )
 
 
+def template_file_name() -> str:
+    return say(TEMPLATE_FILE_NAME)
+
+
 def build_template_xlsx() -> bytes:
     """The template of the import in the house style (``xlsx_style``): «Инструкция» FIRST as ordinary text, then «Группы» and «Ученики», each with the header on
     row 1 (the importer reads the headers by their text), one grey example row marked «пример — удалите» (the importer ignores it) and format hints for the dates
-    and the phones (a comment on the header, a prompt on the cell, the number format of the column)."""
+    and the phones (a comment on the header, a prompt on the cell, the number format of the column).
+
+    UZ-P5: for a person who works in Uzbek (``uz_files.uzbek_file``) every name is the Uzbek one of ``excel_names.TABLE`` and every phrase of the server is said by ``say``; the Russian file is the
+    same, byte for byte, as before. Columns are found by their KEY, never by the Russian text."""
     from openpyxl import Workbook
     from openpyxl.comments import Comment
     from openpyxl.utils import get_column_letter
     from openpyxl.workbook.defined_name import DefinedName
     from openpyxl.worksheet.datavalidation import DataValidation
 
-    from . import xlsx_style as xs
-
     wb = Workbook()
+    sheet_groups = en.name("sheet_groups")
 
     # ── Инструкция ───────────────────────────────────────────────────────────
     ws_info = wb.active
-    ws_info.title = SHEET_INSTRUCTIONS
+    ws_info.title = en.name("sheet_info")
     ws_info.column_dimensions["A"].width = 110
-    xs.put(ws_info, 1, 1, "Импорт данных в ALGO — как заполнять", font=xs.FONT_TITLE, alignment=xs.ALIGN_LEFT)
+    xs.put(ws_info, 1, 1, say("Импорт данных в ALGO — как заполнять"), font=xs.FONT_TITLE, alignment=xs.ALIGN_LEFT)
     ws_info.row_dimensions[1].height = 21
     for i, text in enumerate(INSTRUCTION_PARAGRAPHS, start=3):
+        text = say(text)
         xs.put(ws_info, i, 1, text, font=xs.FONT_BODY, alignment=xs.ALIGN_LEFT_TOP)
         lines = xs.lines_needed(text, 110)
         if lines > 1:
@@ -370,64 +391,64 @@ def build_template_xlsx() -> bytes:
 
     LAST_ROW = limits.MAX_IMPORT_ROWS + 2      # the dropdowns and the checks of the cells reach the last row a file may have (the header, the example row and the rows up to the limit)
 
-    def data_sheet(title: str, cols: list[str], example: list, date_cols: tuple[str, ...] = (), phone_col: Optional[str] = None):
-        ws = wb.create_sheet(title)
-        headers = [*cols, NOTE_HEADER]
+    def data_sheet(sheet_key: str, keys: tuple, example: list, date_keys: tuple = (), phone_key: Optional[str] = None):
+        ws = wb.create_sheet(en.name(sheet_key))
+        headers = [*(en.name(k) for k in keys), en.name("note")]
         xs.header_row(ws, 1, headers)
-        xs.example_row(ws, 2, [*example, EXAMPLE_MARK])
-        for i, name in enumerate(headers, start=1):
-            plain = name.replace("*", "").strip()
+        xs.example_row(ws, 2, [*example, en.name("example")])
+        for i, key in enumerate([*keys, "note"], start=1):
             letter = get_column_letter(i)
-            if plain in date_cols:
+            if key in date_keys:
                 ws.column_dimensions[letter].number_format = xs.DATE
                 ws.cell(row=2, column=i).number_format = xs.DATE
-                ws.cell(row=1, column=i).comment = Comment(DATE_HINT, "ALGO", width=260, height=60)
-            if plain == phone_col:
+                ws.cell(row=1, column=i).comment = Comment(say(DATE_HINT), "ALGO", width=260, height=60)
+            if key == phone_key:
                 ws.column_dimensions[letter].number_format = "@"
                 ws.cell(row=2, column=i).number_format = "@"
-                ws.cell(row=1, column=i).comment = Comment(PHONE_HINT, "ALGO", width=260, height=60)
+                ws.cell(row=1, column=i).comment = Comment(say(PHONE_HINT), "ALGO", width=260, height=60)
         ws.freeze_panes = "A2"
-        return ws, headers
+        return ws, [*keys, "note"]
 
-    def prompt(ws, headers: list[str], names: tuple[str, ...], dv: "DataValidation") -> None:
+    def prompt(ws, columns: list, names: tuple, dv: "DataValidation") -> None:
         ws.add_data_validation(dv)
-        for i, name in enumerate(headers, start=1):
-            if name.replace("*", "").strip() in names:
+        for i, key in enumerate(columns, start=1):
+            if key in names:
                 letter = get_column_letter(i)
                 dv.add(f"{letter}3:{letter}{LAST_ROW}")
 
     # ── Группы ───────────────────────────────────────────────────────────────
-    ws_g, head_g = data_sheet(SHEET_GROUPS, COLS_GROUPS, ["Алгебра-9А", 9, "a.karimov@example.com", 25])
+    ws_g, _cols_g = data_sheet("sheet_groups", KEYS_GROUPS, [say("Алгебра-9А"), 9, "a.karimov@example.com", 25])
     dv_class_g = DataValidation(type="whole", operator="between", formula1=1, formula2=11, allow_blank=True)
     ws_g.add_data_validation(dv_class_g)
     dv_class_g.add(f"B3:B{LAST_ROW}")
 
     # ── Ученики ──────────────────────────────────────────────────────────────
-    ws_s, head_s = data_sheet(
-        SHEET_STUDENTS, COLS_STUDENTS,
-        ["Усмонова", "Малика", 9, "+998901234567", "Алгебра-9А", None, example_date, None, None],
-        date_cols=("Оплачено до (дата)", "Долг на дату"), phone_col="Телефон")
+    ws_s, cols_s = data_sheet(
+        "sheet_students", KEYS_STUDENTS,
+        [say("Усмонова"), say("Малика"), 9, "+998901234567", say("Алгебра-9А"), None, example_date, None, None],
+        date_keys=("paid", "debt_on"), phone_key="phone")
     dv_class_s = DataValidation(type="whole", operator="between", formula1=1, formula2=11, allow_blank=False)
     ws_s.add_data_validation(dv_class_s)
     dv_class_s.add(f"C3:C{LAST_ROW}")
-    prompt(ws_s, head_s, ("Оплачено до (дата)", "Долг на дату"), DataValidation(
-        type="date", operator="greaterThanOrEqual", formula1="DATE(2000,1,1)", allow_blank=True, showInputMessage=True, promptTitle="Дата",
-        prompt="ДД.ММ.ГГГГ, например 31.10.2026", showErrorMessage=True, errorTitle="Дата", error="Нужна дата в формате ДД.ММ.ГГГГ"))
-    prompt(ws_s, head_s, ("Телефон",), DataValidation(
-        type="textLength", operator="lessThanOrEqual", formula1=20, allow_blank=True, showInputMessage=True, promptTitle="Телефон",
-        prompt="+998901234567 (с кодом страны)"))
+    prompt(ws_s, cols_s, ("paid", "debt_on"), DataValidation(
+        type="date", operator="greaterThanOrEqual", formula1="DATE(2000,1,1)", allow_blank=True, showInputMessage=True, promptTitle=say("Дата"),
+        prompt=say("ДД.ММ.ГГГГ, например 31.10.2026"), showErrorMessage=True, errorTitle=say("Дата"), error=say("Нужна дата в формате ДД.ММ.ГГГГ")))
+    prompt(ws_s, cols_s, ("phone",), DataValidation(
+        type="textLength", operator="lessThanOrEqual", formula1=20, allow_blank=True, showInputMessage=True, promptTitle=en.name("phone"),
+        prompt=say("+998901234567 (с кодом страны)")))
 
     # Group-name dropdown in Ученики, sourced from Группы!A (via defined name); the example group of the first row is part of the list - harmless.
     wb.defined_names.add(
-        DefinedName("group_names", attr_text=f"'{SHEET_GROUPS}'!$A$2:$A${LAST_ROW}")
+        DefinedName("group_names", attr_text=f"'{sheet_groups}'!$A$2:$A${LAST_ROW}")
     )
     dv_group = DataValidation(type="list", formula1="group_names", allow_blank=True)
     ws_s.add_data_validation(dv_group)
     dv_group.add(f"E3:E{LAST_ROW}")
 
+    mark = en.name("example")
     for ws in (ws_g, ws_s):
         xs.autosize(ws, header_row_number=1, last_col=ws.max_column, min_width=14)
-        ws.column_dimensions[get_column_letter(ws.max_column)].width = max(ws.column_dimensions[get_column_letter(ws.max_column)].width or 0, len(EXAMPLE_MARK) + 2)
+        ws.column_dimensions[get_column_letter(ws.max_column)].width = max(ws.column_dimensions[get_column_letter(ws.max_column)].width or 0, len(mark) + 2)
         xs.print_setup(ws, header=1)
 
     buf = BytesIO()

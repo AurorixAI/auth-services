@@ -30,6 +30,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from . import excel_names as en
 from . import import_review_texts as qt
 from . import import_service as legacy
 from .models import Group, GroupAudit, OrganizationMember, Student, StudentGroup, User
@@ -220,6 +221,8 @@ def build_plan(org_id: Any, parsed: "legacy.ParsedWorkbook", db: Session, *, mon
 
     plan = _Plan()
     plan.counts.students_total = len(parsed.students)
+    for letter, header in parsed.unknown:      # UZ-P5: a column with data that nobody reads (an abbreviated or a foreign header): the money in it would be lost for a new student, a second upload does not repair it
+        plan.warn(legacy.SHEET_STUDENTS, 0, "Колонка", en.unknown_column_text(header, letter), "COLUMN_UNKNOWN")
     staff = _org_staff(db, org_id)
     accounting_start = PaymentService(db)._loader(org_id).settings.accounting_start
     enrol_day = legacy._today()

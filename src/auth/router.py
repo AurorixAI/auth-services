@@ -1412,7 +1412,7 @@ def download_import_template(user: dict = Depends(require_org_admin)):
     return Response(
         content=data,
         media_type=_XLSX_MIME,
-        headers=xlsx_style.attachment_headers(import_service.TEMPLATE_FILE_NAME),
+        headers=xlsx_style.attachment_headers(import_service.template_file_name()),
     )
 
 

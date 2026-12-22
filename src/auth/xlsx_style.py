@@ -29,6 +29,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 
+from . import excel_names
 from .export_safety import formula_like, plain
 
 # ------------------------------------------------------------------------------------------------------------ palette
@@ -197,7 +198,7 @@ def example_row(ws, row: int, values: Sequence[Any], *, start_col: int = 1) -> i
     return row
 
 
-EXAMPLE_MARK = "пример — удалите"
+EXAMPLE_MARK = excel_names.ru("example")      # UZ-P5: ONE constant - the table of the names of the Excel files (the importer also knows the Uzbek mark)
 
 
 # ----------------------------------------------------------------------------------------------------- measuring
