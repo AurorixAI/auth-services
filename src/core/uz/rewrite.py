@@ -13,6 +13,7 @@ import importlib.abc
 import importlib.machinery
 import importlib.util
 import logging
+import os
 import sys
 from typing import Dict, List, Optional, Set
 
@@ -20,6 +21,7 @@ from src.core.uz import catalog, registry, runtime
 from src.core.uz.registry import CYR, Site, add_const, add_site
 
 LOGGER = logging.getLogger("algo.uz")
+OFF: List[str] = []                   # why the layer switched itself off at start (a broken file of the dictionary): the service then works in Russian only
 PROCESSED: List[str] = []             # the files processed, by the place name
 FALLBACKS: Dict[str, str] = {}        # file -> why it was loaded as it is
 _SKIP_FILES = ("/src/core/config.py",)
@@ -328,7 +330,7 @@ class _Loader(importlib.machinery.SourceFileLoader):
             return process(source, path)
         except Exception as exc:                    # noqa: BLE001
             FALLBACKS[relname(path)] = f"{type(exc).__name__}: {exc}"[:200]
-            LOGGER.warning("uz: %s is loaded as it is (%s)", relname(path), FALLBACKS[relname(path)])
+            LOGGER.error("uz_off why=the module %s is loaded as it is (%s)", relname(path), FALLBACKS[relname(path)].replace("\n", " "))
             return super().get_code(fullname)
 
     def exec_module(self, module):
@@ -354,13 +356,30 @@ class _Finder(importlib.abc.MetaPathFinder):
 _INSTALLED: List[object] = []
 
 
-def install() -> None:
+def switch_off(exc: BaseException) -> bool:
+    """A file of the layer is broken: ONE line ERROR, the variable goes to ``0`` (every place that asks it, ``main_v2`` and ``uz_pairs`` too, is Russian), the service starts as it was."""
+    why = f"{type(exc).__name__}: {exc}".replace("\n", " ")[:300]
+    OFF.append(why)
+    os.environ["ALGO_UZ_TEXTS"] = "0"
+    LOGGER.error("uz_off why=%s", why)
+    return False
+
+
+def install() -> bool:
+    """Put the finder in front of the others.  Everything the layer reads is read and checked FIRST; a broken file switches the layer off (the guard of CI stays red on the same file)."""
     if _INSTALLED:
-        return
-    catalog.load()
-    from src.core.uz import phrases, phrases_money, phrases_work      # noqa: F401  (the twins register themselves: before any module is processed)
+        return True
+    try:
+        catalog.load()
+        from src.core.uz import outgoing, phrases, phrases_money, phrases_work      # noqa: F401  (the twins register themselves: before any module is processed)
+        outgoing.load_fields()
+        catalog.load_keep()
+        catalog.load_russian_only()
+    except Exception as exc:                        # noqa: BLE001 - Uzbek is the decoration: payments are accepted whatever is wrong with it
+        return switch_off(exc)
     for name, fn in runtime.HELPERS.items():
         setattr(builtins, name, fn)
     finder = _Finder()
     sys.meta_path.insert(0, finder)
     _INSTALLED.append(finder)
+    return True

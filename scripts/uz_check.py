@@ -151,15 +151,20 @@ def main(argv=None) -> int:
     ap.add_argument("--keep")
     ap.add_argument("-v", action="store_true")
     args = ap.parse_args(argv)
-    catalog.load(args.dictionary)
+    try:                                                  # a broken file is an error of the guard (the service itself starts in Russian: uz_off)
+        catalog.load(args.dictionary)
+        catalog.load_fields()
+        russian_only = catalog.load_russian_only(args.russian_only)
+        keep = catalog.load_keep(args.keep)
+    except Exception as exc:                              # noqa: BLE001
+        print(f"ERROR src/core/uz: {type(exc).__name__}: {exc}: fix the file")
+        return 1
     extraction = uz_extract.extract()
     errors = [("uz.json", p) for p in catalog.PROBLEMS] + check_entries(catalog.ENTRIES, extraction) + check_twins()
     if not args.no_openapi:
         errors += check_fields(openapi_string_names())
     missing = missing_entries(catalog.ENTRIES, extraction)
-    russian_only = catalog.load_russian_only(args.russian_only)
     from src.core.uz.registry import TWINS
-    keep = catalog.load_keep(args.keep)
     errors += check_strict(missing, russian_only, set(TWINS), keep) + check_russian_only(russian_only, extraction) + check_keep(keep, extraction)
     for place, message in errors:
         print(f"ERROR {place}: {message}")

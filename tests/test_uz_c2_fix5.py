@@ -35,3 +35,118 @@ def test_1_adopt_gives_no_translation_over_a_translation_and_a_translation_never
         assert reg["Итого 5"] is NO
         runtime.adopt({"Итого 5": "5 hammasi"})
         assert reg["Итого 5"] is NO
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 2: a bad dictionary does not stop the server
+
+import os  # noqa: E402
+import pathlib  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import textwrap  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+UZ_DIR = ROOT / "src" / "core" / "uz"
+
+
+BREAKAGES = {
+    "dictionary_missing": ("uz.json", None),
+    "dictionary_not_json": ("uz.json", "{ not json"),
+    "dictionary_entry_not_an_object": ("uz.json", json.dumps({"entries": ["just a string"]})),
+    "dictionary_without_entries": ("uz.json", json.dumps({"phrases": []})),
+    "fields_missing": ("fields.json", None),
+    "fields_not_json": ("fields.json", "[1, 2"),
+    "fields_not_an_object": ("fields.json", json.dumps(["text", "data"])),
+    "keep_not_json": ("keep.json", "{"),
+    "russian_only_not_json": ("russian_only.json", "nope"),
+}
+
+
+@pytest.fixture
+def broken_dir(tmp_path):
+    def make(kind):
+        folder = tmp_path / kind
+        folder.mkdir()
+        for f in ("uz.json", "fields.json", "keep.json", "russian_only.json"):
+            shutil.copy(UZ_DIR / f, folder / f)
+        name, content = BREAKAGES[kind]
+        if content is None:
+            (folder / name).unlink()
+        else:
+            (folder / name).write_text(content, encoding="utf-8")
+        return folder
+
+    return make
+
+
+def _run(args, folder, extra_env=None, stdin=subprocess.DEVNULL, timeout=200):
+    env = {k: v for k, v in os.environ.items() if k not in ("ALGO_UZ_DICTIONARY", "ALGO_UZ_DIR")}
+    env.update(PYTHONPATH=str(ROOT), ALGO_UZ_TEXTS="1", ALGO_UZ_DIR=str(folder), **(extra_env or {}))
+    return subprocess.run([sys.executable, "-W", "ignore", *args], cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=timeout, stdin=stdin)
+
+
+APP_PROBE = textwrap.dedent("""
+    import json, os
+    import src.api.main_v2 as m
+    import src.auth.payments_texts as pt
+    from src.core import uz_pairs
+    from starlette.testclient import TestClient
+    r = TestClient(m.app).get("/health/live", headers={"X-Lang": "uz"})
+    print(json.dumps({"status": r.status_code, "layers": [x.cls.__name__ for x in m.app.user_middleware], "var": os.environ["ALGO_UZ_TEXTS"],
+                      "money": pt.money(1350000), "pairs": uz_pairs.ENABLED, "helpers": hasattr(__import__("builtins"), "_uz_t_")}, ensure_ascii=False))
+""")
+
+
+@pytest.mark.parametrize("kind", sorted(BREAKAGES))
+def test_2_the_application_starts_in_russian_with_one_error_line_whatever_file_is_broken(broken_dir, kind):
+    done = _run(["-c", APP_PROBE], broken_dir(kind))
+    assert done.returncode == 0, done.stderr[-1500:]
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["status"] == 200 and "UzOutgoing" not in out["layers"] and out["var"] == "0" and out["pairs"] is False and out["helpers"] is False
+    assert out["money"] == "1\u00a0350\u00a0000\u00a0сум"
+    lines = [line for line in done.stderr.splitlines() if "uz_off why=" in line]
+    assert len(lines) == 1, done.stderr[-1500:]
+
+
+@pytest.mark.parametrize("kind", sorted(BREAKAGES))
+def test_2_the_bootstrap_script_starts_in_russian_with_one_error_line(broken_dir, kind):
+    done = _run(["-m", "scripts.create_platform_owner"], broken_dir(kind))      # the input is closed: the script loads the application, then stops at the first question
+    assert done.returncode == 1 and "Отменено" in done.stderr, done.stderr[-1500:]
+    assert len([line for line in done.stderr.splitlines() if "uz_off why=" in line]) == 1, done.stderr[-1500:]
+
+
+def test_2_a_good_dictionary_still_switches_the_layer_on(broken_dir):
+    folder = broken_dir("keep_not_json")
+    shutil.copy(UZ_DIR / "keep.json", folder / "keep.json")
+    done = _run(["-c", APP_PROBE], folder)
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["var"] == "1" and "UzOutgoing" in out["layers"] and out["helpers"] is True and "uz_off" not in done.stderr
+
+
+@pytest.mark.parametrize("kind", sorted(BREAKAGES))
+def test_2_the_guard_of_ci_stays_red_on_the_same_breakage(broken_dir, kind):
+    done = _run(["scripts/uz_check.py", "--no-openapi"], broken_dir(kind))
+    assert done.returncode == 1 and "ERROR src/core/uz" in done.stdout, (done.stdout + done.stderr)[-800:]
+
+
+def test_2_a_module_the_processing_cannot_handle_runs_as_its_source_with_one_error_line(tmp_path, monkeypatch, caplog):
+    from src.core.uz import rewrite
+
+    path = tmp_path / "src" / "auth" / "plain.py"
+    path.parent.mkdir(parents=True)
+    path.write_text('def f(a):\n    return f"Долг {a} сум"\n', encoding="utf-8")
+
+    def boom(source, path):
+        raise RuntimeError("the handler of the module is broken")
+
+    monkeypatch.setattr(rewrite, "process", boom)
+    loader = rewrite._Loader("plain", str(path))
+    with caplog.at_level("ERROR", logger="algo.uz"):
+        code = loader.get_code("plain")
+    ns = {}
+    exec(code, ns)
+    assert ns["f"](5) == "Долг 5 сум"
+    off = [r.getMessage() for r in caplog.records if "uz_off why=" in r.getMessage()]
+    assert len(off) == 1 and "auth/plain.py" in off[0] and "handler of the module is broken" in off[0]
+    rewrite.FALLBACKS.pop("auth/plain.py", None)

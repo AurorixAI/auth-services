@@ -15,6 +15,11 @@ from typing import Dict, List, Optional, Tuple
 DICTIONARY_PATH = os.path.join(os.path.dirname(__file__), "uz.json")
 FIELDS_PATH = os.path.join(os.path.dirname(__file__), "fields.json")
 
+
+def data_path(name: str) -> str:
+    """A file of the package; ``ALGO_UZ_DIR`` names another folder with the same files (the tests of a broken file start a real process this way)."""
+    return os.path.join(os.environ.get("ALGO_UZ_DIR") or os.path.dirname(__file__), name)
+
 ENTRIES: List[dict] = []
 INDEX: Dict[str, List[dict]] = {}
 PROBLEMS: List[str] = []
@@ -61,17 +66,23 @@ def set_entries(entries: List[dict]) -> None:
     for entry in entries:
         why = _valid(entry)
         if why:
-            PROBLEMS.append(f"{str(entry.get('ru'))[:60]!r}: {why}")
+            PROBLEMS.append(f"{str(entry.get('ru') if isinstance(entry, dict) else entry)[:60]!r}: {why}")
             continue
         ENTRIES.append(entry)
         INDEX.setdefault(entry["ru"], []).append(entry)
 
 
 def load(path: Optional[str] = None) -> None:
-    path = path or os.environ.get("ALGO_UZ_DICTIONARY") or DICTIONARY_PATH
+    path = path or os.environ.get("ALGO_UZ_DICTIONARY") or data_path("uz.json")
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    set_entries(data["entries"] if isinstance(data, dict) else data)
+    entries = data.get("entries") if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        raise ValueError("uz.json: «entries» must be a list")
+    bad = next((i for i, e in enumerate(entries) if not isinstance(e, dict)), None)
+    if bad is not None:
+        raise ValueError(f"uz.json: entry {bad} is not an object")
+    set_entries(entries)
 
 
 def resolve(ru: str, place: str) -> Tuple[Optional[dict], str]:
@@ -88,18 +99,35 @@ def resolve(ru: str, place: str) -> Tuple[Optional[dict], str]:
     return None, "several_places"
 
 
+def _read_json(path: str, what: str):
+    with open(path, encoding="utf-8") as fh:
+        try:
+            return json.load(fh)
+        except ValueError as exc:
+            raise ValueError(f"{what}: not a JSON ({exc})") from None
+
+
 def load_fields(path: Optional[str] = None) -> dict:
-    with open(path or FIELDS_PATH, encoding="utf-8") as fh:
-        return json.load(fh)
+    """``{"text": [names], "data": [names], "routes": {"METHOD /path|name": kind}}``; any other shape raises (the service then stays Russian, the guard is red)."""
+    raw = _read_json(path or data_path("fields.json"), "fields.json")
+    if not isinstance(raw, dict):
+        raise ValueError("fields.json: not an object")
+    for kind in ("text", "data"):
+        names = raw.get(kind, [])
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError(f"fields.json: «{kind}» must be a list of names")
+    routes = raw.get("routes", {})
+    if not isinstance(routes, dict) or not all(isinstance(k, str) and v in ("text", "data") for k, v in routes.items()):
+        raise ValueError("fields.json: «routes» must map «METHOD /path|name» to text or data")
+    return raw
 
-
-RUSSIAN_ONLY_PATH = os.path.join(os.path.dirname(__file__), "russian_only.json")
 
 
 def load_russian_only(path: Optional[str] = None) -> Dict[str, str]:
     """``{"auth/file.py" or "auth/file.py:function": why}``: the places whose Russian text is never translated (the console of the team, the requests from the Russian site)."""
-    with open(path or RUSSIAN_ONLY_PATH, encoding="utf-8") as fh:
-        raw = json.load(fh)
+    raw = _read_json(path or data_path("russian_only.json"), "russian_only.json")
+    if not isinstance(raw, dict):
+        raise ValueError("russian_only.json: not an object")
     return {k: v for k, v in raw.items() if not k.startswith("_")}
 
 
@@ -111,10 +139,10 @@ def is_russian_only(place: str, table: Dict[str, str]) -> bool:
     return any(key == place or (key.startswith(file + ":") and func.split(".")[-1] == key.split(":", 1)[1]) for key in table)
 
 
-KEEP_PATH = os.path.join(os.path.dirname(__file__), "keep.json")
-
 
 def load_keep(path: Optional[str] = None) -> Dict[str, List[str]]:
     """``{"Russian text": ["file:function", ...]}``: words that stay Russian ON PURPOSE at these places (letters of the tables of names, headers of the import template, letters to the team)."""
-    with open(path or KEEP_PATH, encoding="utf-8") as fh:
-        return json.load(fh)
+    raw = _read_json(path or data_path("keep.json"), "keep.json")
+    if not isinstance(raw, dict) or not all(isinstance(v, list) and all(isinstance(p, str) for p in v) for v in raw.values()):
+        raise ValueError("keep.json: must be {text: [places]}")
+    return raw
