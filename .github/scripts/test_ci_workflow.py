@@ -139,6 +139,7 @@ class HangGuard(unittest.TestCase):
         "tests/test_ledger_freeze_b_timing_pg.py", "tests/test_money_issued_d2b_timing_pg.py", "tests/test_money_issued_d3_timing_pg.py",
         "tests/test_uz_p0_diag_pg.py", "tests/test_uz_p0_money_pg.py", "tests/test_uz_p0_server.py",
         "tests/test_uz_c1_core.py", "tests/test_uz_c1_glue.py", "tests/test_uz_c1_guard.py", "tests/test_uz_c1_payment_pg.py", "tests/test_uz_c1_stores_pg.py", "tests/test_uz_c1_twins.py",
+        "tests/test_uz_c2_guard.py",
     )
 
     def test_every_test_file_has_a_measured_weight_or_is_named_in_the_short_list_of_the_unmeasured(self):

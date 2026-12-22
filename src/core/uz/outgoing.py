@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter
 from typing import Callable, Optional
 
@@ -23,6 +24,8 @@ MAX_UNKNOWN_FIELDS = 2000
 OBSERVER: Optional[Callable[..., None]] = None      # the shadow run: (route, key, kind, ru, outcome, uz)
 _FIELDS = {"text": frozenset(), "data": frozenset(), "routes": {}}
 _ESCAPED_CYR = b"\\u04"
+CONSOLE_PREFIX = "/api/v1/platform"                 # the console of the team is Russian only, whatever ``X-Lang`` says (UZ-С2 п. 5)
+_DATE_KEY = re.compile(r"^\d{4}-\d{2}-\d{2}_")      # a key made of a date and a lesson («2026-11-23_lesson-mon»): a code of ours, never a phrase
 
 
 def load_fields(path: Optional[str] = None) -> None:
@@ -34,9 +37,15 @@ def kind_of(key: str, route_key: str) -> Optional[str]:
     kind = _FIELDS["routes"].get(route_key + "|" + key)
     if kind:
         return kind
+    if _DATE_KEY.match(key):
+        return "data"
     if key in _FIELDS["text"]:
         return "text"
     return "data" if key in _FIELDS["data"] else None
+
+
+def is_console(path) -> bool:
+    return isinstance(path, str) and (path == CONSOLE_PREFIX or path.startswith(CONSOLE_PREFIX + "/"))
 
 
 def is_uz(headers) -> bool:
@@ -92,6 +101,8 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
         if t is str:
             return one(x, key, kind)
         if t is dict:
+            if key == "fields":                 # ``{"fields": {field: sentence}}`` of the 422 of the new routes: the names are ours, the values are phrases of the server
+                return {k: walk(v, k, "text" if type(v) is str else kind_of(k, route_key)) for k, v in x.items()}
             return {k: walk(v, k, kind_of(k, route_key)) for k, v in x.items()}
         if t is list:
             return [walk(v, key, kind) for v in x]
@@ -116,7 +127,7 @@ class UzOutgoing:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or not is_uz(scope.get("headers", ())):
+        if scope["type"] != "http" or not is_uz(scope.get("headers", ())) or is_console(scope.get("path")):
             await self.app(scope, receive, send)
             return
         reg: dict = {}
@@ -176,7 +187,7 @@ class UzOutgoing:
 def translate_response(request, response):
     """For the handler of a 500 (it stands outside this layer): the same answer with the Uzbek text when the request is Uzbek; else the response itself."""
     try:
-        if not is_uz(request.scope.get("headers", ())) or b"application/json" not in (response.headers.get("content-type") or "").encode().lower():
+        if not is_uz(request.scope.get("headers", ())) or is_console(request.scope.get("path")) or b"application/json" not in (response.headers.get("content-type") or "").encode().lower():
             return response
         new = translate_json(bytes(response.body), {}, "")
         if new is None:

@@ -16,7 +16,7 @@ returns the Uzbek string; `fp` is the fingerprint of the Russian function (`pyth
 until the twin is looked at. A twin takes plain values only (numbers, strings, dates, lists of them); a session, an iterator, an ORM object → no pair.
 
 **Guard red.** `PYTHONPATH=. python scripts/uz_check.py` names the place and what to do (a place not in the code, a missing `sample` / `ctx`, different `{n}`, Cyrillic in `uz`, a field of the
-answers without a kind in `fields.json`, a twin that went stale). A warning is a number (phrases without an entry; `%`, `*`, cuts of a text that nobody replaces).
+answers without a kind in `fields.json`, a twin that went stale). A phrase of the code without an entry is an ERROR (С2): write the entry, build it by a twin (a function with a twin covers the phrases inside it), or, if the text must stay Russian (the console of the team, the requests of the Russian site), name the place in `russian_only.json` with the reason (a place that is gone from the code is an error too). A warning is a number (`%`, `*`, cuts of a text that nobody replaces). A request to `/api/v1/platform/*` stays Russian whatever `X-Lang` says.
 The shadow run: `pytest -p tests.uz_shadow <files>` (Uzbek for every request, a fake translation; the answers do not change) prints what is not recognised, by field.
 
 **Switch it off on a server.** (1) nginx stops passing `X-Lang` to the service + reload: every answer is Russian within seconds. (2) Remove `ALGO_UZ_TEXTS` and recreate the container:

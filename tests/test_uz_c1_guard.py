@@ -86,7 +86,7 @@ def test_a_string_field_of_the_answers_without_a_kind_is_an_error_and_every_fiel
     assert uz_check.check_fields(uz_check.openapi_string_names()) == []
 
 
-def test_the_guard_exits_red_on_a_broken_dictionary_and_green_on_an_empty_one(tmp_path, capsys):
+def test_the_guard_exits_red_on_a_broken_dictionary_and_green_when_every_place_is_covered(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"entries": [{"ru": "Долг {0}", "uz": "{nomi}", "places": ["auth/nowhere.py:f"]}]}), encoding="utf-8")
     good = tmp_path / "good.json"
@@ -95,7 +95,12 @@ def test_the_guard_exits_red_on_a_broken_dictionary_and_green_on_an_empty_one(tm
     try:
         assert uz_check.main(["--dictionary", str(bad), "--no-openapi"]) == 1
         assert "ERROR auth/nowhere.py:f" in capsys.readouterr().out
-        assert uz_check.main(["--dictionary", str(good), "--no-openapi"]) == 0
+        assert uz_check.main(["--dictionary", str(good), "--no-openapi"]) == 1                 # С2: strict - an empty dictionary leaves every phrase without an entry
+        assert "ERROR " in capsys.readouterr().out
+        every = {p.split(":")[0]: "test" for e in uz_extract.extract()["phrases"] for p in e["places"]}
+        only = tmp_path / "only.json"
+        only.write_text(json.dumps(every), encoding="utf-8")
+        assert uz_check.main(["--dictionary", str(good), "--no-openapi", "--russian-only", str(only)]) == 0       # ... unless the places are named as Russian on purpose
     finally:
         catalog.set_entries(saved)
         registry.rebind_all()
