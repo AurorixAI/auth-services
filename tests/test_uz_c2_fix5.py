@@ -560,3 +560,10 @@ def test_14_a_russian_request_never_gets_a_list(translating):
 
     sent = _asgi(outgoing.UzOutgoing(app), headers=[(b"x-lang", b"ru")])
     assert seen == [None] and sent[1]["body"] == b'{"detail":"\xd0\x94\xd0\xbe\xd0\xbb\xd0\xb3"}'
+
+
+def test_9_the_phrases_of_the_server_the_shadow_run_found_in_data_fields_are_text_by_route():
+    reg = {"Появится долг 5 сум": "5 soʻm qarz paydo boʻladi", "засчитано": "hisoblandi"}
+    got = _translate({"title": "Появится долг 5 сум", "kindText": "засчитано", "reasonText": "засчитано", "debtGroupName": "засчитано"}, "POST /org/payments/{payment_id}/void", reg)
+    assert got == {"title": "5 soʻm qarz paydo boʻladi", "kindText": "hisoblandi", "reasonText": "hisoblandi", "debtGroupName": "засчитано"}      # the name of a group stays
+    assert _translate({"changes": ["засчитано"]}, "GET /org/payroll/sheets/{sheet_id}/diff", reg) == {"changes": ["hisoblandi"]}
