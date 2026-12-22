@@ -14,10 +14,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.core.uz import phrases, phrases_money, phrases_work  # noqa: E402,F401
+from src.core.uz import phrases, phrases_files, phrases_money, phrases_work  # noqa: E402,F401
 from src.core.uz.registry import TWINS  # noqa: E402
 
-FILES = [ROOT / "src/core/uz" / f"{n}.py" for n in ("phrases", "phrases_money", "phrases_work")]
+FILES = [ROOT / "src/core/uz" / f"{n}.py" for n in ("phrases", "phrases_files", "phrases_money", "phrases_work")]
 DECORATOR = re.compile(r'(@uz_twin\("(?P<name>[^"]+)"[^)]*?\bfp=")(?P<fp>[0-9a-f]*)(")')
 
 

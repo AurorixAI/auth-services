@@ -21,6 +21,7 @@ from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import Session, aliased
 
 from src.models.auth import Group, MembershipPause, Organization, Student, StudentGroup, StudentPayment, StudentRefund, StudentWriteoff
+from src.core.uz_files import say
 
 from . import billing_ledger as bl
 from . import ledger_service as ls
@@ -1118,9 +1119,9 @@ class IncomeReports:
             writer = csv.writer(buf, delimiter=";")
             for line in jx.title_lines(rows, org_name=org.name if org else None, as_of=as_of, first=first, last=last, filters=filters,
                                        kind_label=f"Сумма «{kind_label}»" if kind else None, kind_sum=kind_sum):
-                writer.writerow(csv_safe_row([line]))
+                writer.writerow(csv_safe_row([say(line)]))
             writer.writerow([])
-            writer.writerow(jx.HEADER)
+            writer.writerow([say(h) for h in jx.HEADER])
             for r in rows:
                 values = jx.table_values(r)
                 values[jx.COL["date"] - 1] = r.paid_on.strftime("%d.%m.%Y")

@@ -29,6 +29,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 
+from src.core.uz_files import say
+
 from . import excel_names
 from .export_safety import formula_like, plain
 
@@ -143,14 +145,14 @@ def title_block(ws, lines: Sequence[Optional[str]], last_col: int) -> int:
         text = lines[number - 1] if number <= len(lines) else None
         if last_col > 1:
             ws.merge_cells(start_row=number, start_column=1, end_row=number, end_column=last_col)
-        put(ws, number, 1, text or None, font=FONT_TITLE if number == 1 else FONT_SUBTITLE,
+        put(ws, number, 1, say(text) or None, font=FONT_TITLE if number == 1 else FONT_SUBTITLE,
             alignment=Alignment(horizontal="left", vertical="center", wrap_text=True))
     return HEADER_ROW
 
 
 def header_cell(ws, row: int, col: int, value: Any, *, number_format: Optional[str] = None, left: bool = False):
     """One cell of a table header: bold, wrapped, D9E2F3, thin border (a real date works too: pass ``number_format``)."""
-    return put(ws, row, col, value, number_format=number_format, font=FONT_BOLD, fill=fill(HEAD_FILL), border=BORDER,
+    return put(ws, row, col, say(value), number_format=number_format, font=FONT_BOLD, fill=fill(HEAD_FILL), border=BORDER,
                alignment=ALIGN_HEADER_LEFT if left else ALIGN_HEADER)
 
 
@@ -181,7 +183,7 @@ def total_row(ws, row: int, label: str, values: Mapping[int, Any], last_col: int
     formats = formats or {}
     for col in range(start_col, last_col + 1):
         put(ws, row, col, None, fill=fill(HEAD_FILL), font=FONT_BOLD, border=TOTAL_BORDER)
-    put(ws, row, label_col or start_col, label, font=FONT_BOLD, fill=fill(HEAD_FILL), border=TOTAL_BORDER, alignment=ALIGN_LEFT)
+    put(ws, row, label_col or start_col, say(label), font=FONT_BOLD, fill=fill(HEAD_FILL), border=TOTAL_BORDER, alignment=ALIGN_LEFT)
     for col, value in values.items():
         if value is None:
             continue
@@ -345,7 +347,7 @@ def file_name(*parts: Optional[str], ext: str = "xlsx") -> str:
         text = text.strip("._")
         if text:
             cleaned.append(text)
-    name = "_".join(cleaned)[:120].strip("._") or "Файл"
+    name = "_".join(cleaned)[:120].strip("._") or say("Файл")
     return f"{name}.{ext}"
 
 

@@ -14,6 +14,8 @@ import io
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.core.uz_files import say
+
 from . import payments_statement_texts as st_tx
 from . import payments_texts as tx
 from . import xlsx_style as xs
@@ -61,22 +63,24 @@ def _dd_mm(moment: Optional[str]) -> str:
 
 
 def details_text(r: JournalRow) -> str:
-    """«Куда пошли деньги» + the version history of a corrected payment, or the cancellation line of a cancelled one."""
+    """«Куда пошли деньги» + the version history of a corrected payment, or the cancellation line of a cancelled one.  A line is said in the language of the file (``say``) before the lines are joined:
+    the names and the reasons inside it are the words of people and the line is the one phrase."""
     if r.status == "voided":
         parts = [f"отменена {_dd_mm(r.voided_at)}".strip(), r.voided_by_name, f"причина: {r.void_reason}" if r.void_reason else None]
-        return xs.words_join(parts)
-    lines = [r.allocation_text] if r.allocation_text else []
+        return say(xs.words_join(parts))
+    lines = [say(r.allocation_text)] if r.allocation_text else []
     for h in r.history:
-        head = f"исправлена {_dd_mm(h.replaced_at)}: было {tx.money(h.amount)}" + (f" (№ {h.receipt_no})" if h.receipt_no else "")
-        lines.append(xs.words_join([f"{head}, способ: {h.method_label}", f"исправил {h.replaced_by_name}" if h.replaced_by_name else None,
-                                    f"причина: {h.reason}" if h.reason and not h.reason_is_default else None]))
+        was = tx.money(h.amount)
+        head = f"исправлена {_dd_mm(h.replaced_at)}: было {was} (№ {h.receipt_no})" if h.receipt_no else f"исправлена {_dd_mm(h.replaced_at)}: было {was}"      # one phrase: a glue of two has no pair
+        lines.append(say(xs.words_join([f"{head}, способ: {h.method_label}", f"исправил {h.replaced_by_name}" if h.replaced_by_name else None,
+                                        f"причина: {h.reason}" if h.reason and not h.reason_is_default else None])))
     return "\n".join(lines)
 
 
 def table_values(r: JournalRow) -> List[Any]:
     """The cells of one row in the order of ``HEADER`` (real types)."""
-    return [r.receipt_no, r.paid_on, r.student_name, r.display_id or None, r.group_name, r.teacher_name or None, int(r.amount), r.method_label,
-            r.created_by_name or None, _local(r.created_at), status_text(r), r.note or None, details_text(r) or None]
+    return [r.receipt_no, r.paid_on, r.student_name, r.display_id or None, r.group_name, r.teacher_name or None, int(r.amount), say(r.method_label),
+            r.created_by_name or None, _local(r.created_at), say(status_text(r)), r.note or None, details_text(r) or None]          # the words of the server in the language of the file; a name, a group, a note are a person's
 
 
 def by_method(rows: Sequence[JournalRow]) -> List[Tuple[str, int, int]]:
@@ -88,6 +92,11 @@ def by_method(rows: Sequence[JournalRow]) -> List[Tuple[str, int, int]]:
             item[0] += 1
             item[1] += int(r.amount)
     return sorted(((label, n, total) for label, (n, total) in sums.items()), key=lambda x: (-x[2], x[0]))
+
+
+def kind_line(kind_label: str, kind_sum: int) -> str:
+    """«Сумма «за текущий период»: 150 000»: the sum of the kind of the filter (a function of its own: the text of the line is made of two parts and has no words of its own, a twin of ``phrases_files`` writes it)."""
+    return f"{kind_label}: {tx.num(kind_sum)}"
 
 
 def title_lines(rows: Sequence[JournalRow], *, org_name: Optional[str], as_of: date, first: date, last: date, filters: Sequence[str],
@@ -102,7 +111,7 @@ def title_lines(rows: Sequence[JournalRow], *, org_name: Optional[str], as_of: d
     if active or not (cancelled or replaced):
         parts += [f"Оплат {len(active)}", f"Оплачено {tx.num(total)}"]
     if kind_label and kind_sum is not None:
-        parts.append(f"{kind_label}: {tx.num(kind_sum)}")
+        parts.append(kind_line(kind_label, kind_sum))
     if cancelled:
         parts.append(f"Отменённых {cancelled}")
     if replaced:
@@ -117,7 +126,7 @@ def build_journal_xlsx(rows: Sequence[JournalRow], *, org_name: Optional[str], a
     rows = emitted(rows)
     wb = Workbook()
     ws = wb.active
-    ws.title = SHEET_TITLE
+    ws.title = say(SHEET_TITLE)
     header_at = xs.title_block(ws, title_lines(rows, org_name=org_name, as_of=as_of, first=first, last=last, filters=filters,
                                                kind_label=kind_label, kind_sum=kind_sum), LAST_COL)
     xs.header_row(ws, header_at, HEADER, left=(COL["student"], COL["note"], COL["details"]))
@@ -144,21 +153,21 @@ def build_journal_xlsx(rows: Sequence[JournalRow], *, org_name: Optional[str], a
     last_data = row
     if not rows:
         row += 1
-        xs.section_row(ws, row, "Оплат за период нет", LAST_COL, font_=xs.FONT_NOTE)
+        xs.section_row(ws, row, say("Оплат за период нет"), LAST_COL, font_=xs.FONT_NOTE)
         last_data = header_at
     else:
         active = [r for r in rows if r.status == "active"]
         row += 1
-        xs.total_row(ws, row, TOTAL_LABEL, {COL["student"]: f"Оплат: {len(active)}", COL["amount"]: sum(int(r.amount) for r in active)}, LAST_COL)
+        xs.total_row(ws, row, TOTAL_LABEL, {COL["student"]: say(f"Оплат: {len(active)}"), COL["amount"]: sum(int(r.amount) for r in active)}, LAST_COL)
     methods = by_method(rows)
     if methods:
         row += 2
-        xs.section_row(ws, row, METHODS_TITLE, LAST_COL)
+        xs.section_row(ws, row, say(METHODS_TITLE), LAST_COL)
         row += 1
         xs.header_row(ws, row, ["Способ", "Оплат", "Оплачено"], start_col=COL["student"])
         for label, n, total in methods:
             row += 1
-            xs.put(ws, row, COL["student"], label, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_LEFT)
+            xs.put(ws, row, COL["student"], say(label), font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_LEFT)
             xs.put(ws, row, COL["student"] + 1, n, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER)
             xs.put(ws, row, COL["student"] + 2, total, number_format=xs.MONEY, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER)
     xs.autosize(ws, header_row_number=header_at, last_col=LAST_COL, min_width=12, wrap_cols=WRAP_COLS)
@@ -173,8 +182,8 @@ def journal_file_name(first: date, last: date) -> str:
     """«Журнал_оплат_октябрь-2026.xlsx» for a calendar month, else «Журнал_оплат_01.10-15.11.2026.xlsx» (the dates without a year when it is one)."""
     key = st_tx.single_month(first, last)
     if key:
-        return xs.file_name("Журнал оплат", f"{xs.MONTH_NAMES[int(key[5:7]) - 1]}-{key[:4]}")
+        return xs.file_name(say("Журнал оплат"), say(xs.month_slug(date(int(key[:4]), int(key[5:7]), 1))))
     if first == last:
-        return xs.file_name("Журнал оплат", xs.date_ru(first))
+        return xs.file_name(say("Журнал оплат"), xs.date_ru(first))
     span = f"{first.strftime('%d.%m')}-{last.strftime('%d.%m.%Y')}" if first.year == last.year else f"{xs.date_ru(first)}-{xs.date_ru(last)}"
-    return xs.file_name("Журнал оплат", span)
+    return xs.file_name(say("Журнал оплат"), span)

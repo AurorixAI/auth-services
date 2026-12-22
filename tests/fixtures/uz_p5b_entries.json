@@ -1,0 +1,31 @@
+[
+ {
+  "ru": "Файл",
+  "uz": "Fayl",
+  "places": [
+   "auth/xlsx_style.py:file_name"
+  ],
+  "why": "twins_s2 row 126: a file whose name has no words (an empty name of a teacher) is «Fayl.xlsx»"
+ },
+ {
+  "ru": "исправлена {0}: было {1} (№ {2})",
+  "uz": "tuzatilgan {0}: avval {1} (№ {2})",
+  "places": [
+   "auth/payments_journal_xlsx.py:details_text"
+  ],
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "100 000",
+    "7"
+   ],
+   "ru": "исправлена Litsey-A: было 100 000 (№ 7)",
+   "uz": "tuzatilgan Litsey-A: avval 100 000 (№ 7)"
+  },
+  "read_by": [
+   "исполнитель П5-Б",
+   "ведущий"
+  ],
+  "why": "the receipt number of a corrected payment in the «Подробности» of the journal: one phrase instead of a glue of two (a glue without a separator has no pair)"
+ }
+]
