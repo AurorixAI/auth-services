@@ -6,7 +6,8 @@
 Errors: an entry whose place is not in the code · a phrase built in two or more functions with an entry that says neither ``ctx`` nor ``same`` · a template with two or more
 substitutions without ``sample`` {args, ru, uz} (different args, and ``ru`` / ``uz`` really are the templates with the args) and ``read_by`` (two or more different names) ·
 different ``{n}`` in ``ru`` and ``uz`` · Cyrillic in ``uz`` · a string field of the answers without a kind in ``fields.json`` · a twin whose Russian function changed.
-Warnings: a place of the code without an entry (in С2 an error) · ``%`` / ``*`` on a Russian literal and the cuts of a text (``x[:-1]``): nobody replaces them.
+· a phrase or a whole constant of the code without an entry (С2: strict) that is neither in ``russian_only.json`` nor built by a function that has a twin · an item of ``russian_only.json`` or a pair of ``keep.json`` whose place is no longer in the code (or an item without a reason).
+Warnings: ``%`` / ``*`` on a Russian literal and the cuts of a text (``x[:-1]``): nobody replaces them.
 Every message names the file (the place), the line when it is known, and what to do.
 """
 import argparse
@@ -75,8 +76,42 @@ def check_entries(entries, extraction) -> list:
 
 
 def missing_entries(entries, extraction) -> list:
+    """The templates AND the whole constants of the code that no entry names (``(ru, place)``)."""
     have = {(e["ru"], p) for e in entries for p in e.get("places", [])}
-    return [(p["ru"], pl) for p in extraction["phrases"] for pl in p["places"] if (p["ru"], pl) not in have]
+    found = [(p["ru"], pl) for p in extraction["phrases"] for pl in p["places"]] + [(c["ru"], pl) for c in extraction["constants"] for pl in c["places"]]
+    return sorted({pair for pair in found if pair not in have})
+
+
+def twin_covered(place: str, twin_names) -> bool:
+    """A phrase built inside a function that has a twin: the twin writes the pair, an entry of the inner phrase is not needed."""
+    file, _, func = place.partition(":")
+    key = file.rsplit("/", 1)[-1][:-3] + "." + func.split(".")[-1]
+    return key in twin_names
+
+
+def check_strict(missing, russian_only, twin_names, keep=None) -> list:
+    """С2: a phrase or a constant without an entry is an error, except the places of ``russian_only.json``, the pairs «text + place» of ``keep.json`` and the functions with a twin."""
+    keep = keep or {}
+    return [(pl, f"no entry for «{ru[:70]}»: add it to the dictionary (or build it by a twin), or, if it must stay Russian, put the place in src/core/uz/russian_only.json, or the pair text + place in src/core/uz/keep.json")
+            for ru, pl in missing if not catalog.is_russian_only(pl, russian_only) and not twin_covered(pl, twin_names) and pl not in keep.get(ru, ())]
+
+
+def check_keep(keep, extraction) -> list:
+    """A pair of ``keep.json`` whose place is no longer in the code is an error (the same as an item of ``russian_only.json``)."""
+    places = {pl for p in extraction["phrases"] for pl in p["places"]} | {pl for c in extraction["constants"] for pl in c["places"]} | {g["place"] for g in extraction["glue"]}
+    return [(place, f"keep.json: «{ru[:40]}» is kept Russian at a place that is no longer in the code: remove the pair") for ru, where in sorted(keep.items()) for place in where if place not in places]
+
+
+def check_russian_only(table, extraction) -> list:
+    """An item whose place is gone from the code, or without a reason, is an error."""
+    places = {pl for p in extraction["phrases"] for pl in p["places"]} | {pl for c in extraction["constants"] for pl in c["places"]} | {g["place"] for g in extraction["glue"]}
+    errors = []
+    for key, why in sorted(table.items()):
+        if not (isinstance(why, str) and why.strip()):
+            errors.append((key, "russian_only.json: write the reason why this stays Russian"))
+        if not any(catalog.is_russian_only(pl, {key: why}) for pl in places):
+            errors.append((key, "russian_only.json: this place is no longer in the code (renamed, moved, or without Russian text): remove the item"))
+    return errors
 
 
 def check_fields(names) -> list:
@@ -112,6 +147,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dictionary")
     ap.add_argument("--no-openapi", action="store_true")
+    ap.add_argument("--russian-only")
+    ap.add_argument("--keep")
     ap.add_argument("-v", action="store_true")
     args = ap.parse_args(argv)
     catalog.load(args.dictionary)
@@ -120,14 +157,22 @@ def main(argv=None) -> int:
     if not args.no_openapi:
         errors += check_fields(openapi_string_names())
     missing = missing_entries(catalog.ENTRIES, extraction)
+    russian_only = catalog.load_russian_only(args.russian_only)
+    from src.core.uz.registry import TWINS
+    keep = catalog.load_keep(args.keep)
+    errors += check_strict(missing, russian_only, set(TWINS), keep) + check_russian_only(russian_only, extraction) + check_keep(keep, extraction)
     for place, message in errors:
         print(f"ERROR {place}: {message}")
     if args.v:
+        for e in catalog.ENTRIES:
+            for pl in e.get("places", []):
+                if catalog.is_russian_only(pl, russian_only):
+                    print(f"warning {pl}: the dictionary has «{e['ru'][:50]}» for a place that russian_only.json keeps Russian (the entry still acts on a text found by its text)")
         for ru, place in missing:
             print(f"warning {place}: no entry for «{ru[:70]}»")
         for u in extraction["untouched"]:
             print(f"warning src/{u['file']}:{u['line']}: {u['what']} (nobody replaces it)")
-    print(f"errors {len(errors)}  phrases without an entry {len(missing)} (a warning in С1, an error in С2)  untouched {len(extraction['untouched'])}  entries {len(catalog.ENTRIES)}")
+    print(f"errors {len(errors)}  phrases without an entry {len(missing)} (of them an error: {sum(1 for e in errors if 'no entry for' in e[1])})  russian_only {len(russian_only)}  keep {sum(len(v) for v in keep.values())}  untouched {len(extraction['untouched'])}  entries {len(catalog.ENTRIES)}")
     return 1 if errors else 0
 
 

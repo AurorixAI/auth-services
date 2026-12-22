@@ -120,6 +120,29 @@ def _legacy_day_off_name(reason: Optional[str]) -> Optional[str]:
     return found.group(1) if found else None
 
 
+def kind_change_text(kind_from: str, kind_to: str) -> str:
+    """«по вине центра → праздник» from the two kinds (plain values: a twin of ``phrases_work`` writes its Uzbek)."""
+    from .cancellation_kind import KIND_WORDS
+
+    return f"{KIND_WORDS.get(kind_from, kind_from)} → {KIND_WORDS.get(kind_to, kind_to)}"
+
+
+def day_off_why_text(named: Optional[str], day: str, voided: bool) -> str:
+    """«выходной день «Хайит» 28.10» (``voided``: + « отменён»): why a kind of a cancellation changed."""
+    label = f"выходной день «{named}» {day}" if named else f"выходной день {day}"
+    return f"{label} отменён" if voided else label
+
+
+def kind_changed_text(group_name: Optional[str], day: str, start: str, end: str, phrase: Optional[str], why: Optional[str], who: Optional[str]) -> str:
+    """The line «Вид отмены изменён» of the history from plain values (``group_name`` a person's text, ``phrase`` / ``why`` the pairs of the functions above, ``who`` a name or a word of a role)."""
+    parts = [f"Вид отмены изменён: {group_name + ', ' if group_name is not None else ''}{day} {start}–{end}" + (f": {phrase}" if phrase else "")]
+    if why:
+        parts.append(f"причина: {why}")
+    if who:
+        parts.append(f"изменил: {who}")
+    return " ".join(p if p.endswith(".") else p + "." for p in (cap_first(q) if i else q for i, q in enumerate(parts)))          # S5: no second dot after a part that already ends with one («Изменил: Валиев Р.»)
+
+
 def _closed_text_has_lead(r: "Req", viewer: Any) -> bool:
     """UZ-P0 С4: the text of a closed record already begins with «Запрос закрыт: …» - the ONE case is the teacher's text of a handed-over group (``item``); read from the closed reason, not from the beginning of the sentence."""
     return r.closed_reason == "GROUP_TEACHER_CHANGED" and viewer != MANAGER
@@ -401,35 +424,25 @@ class SubstitutionsBase:
     def _kind_change_phrase(snap: Dict[str, Any]) -> Optional[str]:
         """«по вине центра → праздник»: WHAT became of WHAT, in the words of the kinds - ONE function for the line of the history and its own field ``kindChange`` (LESSON-TAILS S6); ``None`` when the
         snapshot does not say one of the two kinds (the screen shows the line without the words, never «None → None»)."""
-        from .cancellation_kind import KIND_WORDS
-
         kinds = snap.get("cancellationKind") or {}
         if not kinds.get("from") or not kinds.get("to"):
             return None
-        return f"{KIND_WORDS.get(kinds.get('from'), kinds.get('from'))} → {KIND_WORDS.get(kinds.get('to'), kinds.get('to'))}"
+        return kind_change_text(kinds.get("from"), kinds.get("to"))
 
     def _kind_changed_text(self, r: Req, ctx: Ctx, snap: Dict[str, Any]) -> str:
         """FIX4 А4: «Вид отмены изменён» of the history says WHICH lesson (group, date, time), WHAT became of WHAT («по вине центра → праздник»), WHY («выходной день 23.11»; the words of the owner for a change
         he made by hand) and WHO - all from the event of the record (the server speaks, the screen shows it as it is)."""
-        from .cancellation_kind import KIND_WORDS, ROLE_WORDS
+        from .cancellation_kind import ROLE_WORDS
         from .days_off import DAY_OFF_VOID_KIND
 
         group = ctx.groups.get(r.group_id)
         day = f"{r.lesson_date[8:10]}.{r.lesson_date[5:7]}"
-        kinds = snap.get("cancellationKind") or {}
         trigger = snap.get("trigger")
         named = snap.get("dayOffName") or _legacy_day_off_name(snap.get("reason"))          # FIX5: the day off has a name (the text of the record starts with it): «выходной день «Хайит» 28.10»
-        label = f"выходной день «{named}» {day}" if named else f"выходной день {day}"
-        why = (label if trigger == "day_off" else f"{label} отменён" if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
+        why = (day_off_why_text(named, day, False) if trigger == "day_off" else day_off_why_text(named, day, True) if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
         by = self._author(ctx, r.decided_by) or {}
         who = by.get("name") or ROLE_WORDS.get(by.get("role") or "")
-        phrase = self._kind_change_phrase(snap)
-        parts = [f"Вид отмены изменён: {group.name + ', ' if group else ''}{day} {r.start_time}–{r.end_time}" + (f": {phrase}" if phrase else "")]
-        if why:
-            parts.append(f"причина: {why}")
-        if who:
-            parts.append(f"изменил: {who}")
-        return " ".join(p if p.endswith(".") else p + "." for p in (cap_first(q) if i else q for i, q in enumerate(parts)))          # S5: no second dot after a part that already ends with one («Изменил: Валиев Р.»)
+        return kind_changed_text(group.name if group else None, day, r.start_time, r.end_time, self._kind_change_phrase(snap), why, who)
 
     def _lesson_rules_fields(self, r: Req, ctx: Ctx) -> Dict[str, Any]:
         """LESSON-RULES: who confirmed a waiting cancellation and when (the manager's eyes), how long it has waited, whether the teacher could still mark a lesson that was given back (the window of the centre)."""

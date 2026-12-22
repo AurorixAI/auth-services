@@ -239,14 +239,18 @@ def plan_head(cancellable: List[DayOffLesson], convertible: Sequence[DayOffLesso
     «Новых отмен не будет» (the lessons are listed under it); the same when only cancellations that REMAIN are there (``remaining``: confirmed «по вине центра», a waiting one of a one-off lesson - FIX1 СФ4);
     nothing to do at all: «Уроков для отмены нет».  DAYOFF-2А С8а: nothing to cancel but cancellations that WAIT for the owner become a holiday (``waiting_converted``): the head says it, with the number
     and the declension of the server: «Новых отмен не будет: 1 ждущая отмена станет праздником» / «2 ждущие отмены станут праздником» / «5 ждущих отмен станут праздником»."""
-    if not cancellable:
+    return plan_head_text(len(cancellable), len(dict.fromkeys(l.groupName for l in cancellable)), waiting_converted, bool(convertible or remaining))
+
+
+def plan_head_text(lessons: int, groups: int, waiting_converted: int, others: bool) -> str:
+    """The title of the dry run from plain numbers (``lessons`` to cancel in ``groups`` groups; ``others`` = a hand cancellation that becomes a holiday or one that remains)."""
+    if not lessons:
         if waiting_converted:
             n = waiting_converted
             what = f"{n} {tx.plural(n, 'ждущая отмена', 'ждущие отмены', 'ждущих отмен')} {'станет' if _one(n) else 'станут'} праздником"
             return f"Новых отмен не будет: {what}"
-        return "Новых отмен не будет" if (convertible or remaining) else "Уроков для отмены нет"
-    names = list(dict.fromkeys(l.groupName for l in cancellable))
-    n, m = len(cancellable), len(names)
+        return "Новых отмен не будет" if others else "Уроков для отмены нет"
+    n, m = lessons, groups
     verb = "Будет отменён" if _one(n) else "Будут отменены"
     return f"{verb} {n} {tx.lessons_word(n)} в {m} {tx.plural(m, 'группе', 'группах', 'группах')}"
 

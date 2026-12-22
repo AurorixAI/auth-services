@@ -44,7 +44,7 @@ from .payroll_service import HeldLesson, PayrollBasisRequired, TeacherSeed
 logger = logging.getLogger(__name__)
 
 RULE_TEXT = "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром."
-RULE_TEXT_PAID = RULE_TEXT[:-1] + ", и кроме уроков, которые ученик ещё не оплатил."
+RULE_TEXT_PAID = "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром, и кроме уроков, которые ученик ещё не оплатил."          # a whole sentence: its Uzbek is one entry (UZ-С2), not a cut of the other
 UNIT_LABEL_STUDENT, UNIT_LABEL_LESSON = "За ученика на уроке", "За урок"
 UNIT_HINTS = {"group": "Цена группы за месяц ÷ {divisor} × ваш процент", "student": "Цена ученика за месяц ÷ {divisor} × ваш процент"}      # ALGO-64 С7, review П7: the «?» of the unit - the rule of the month as a formula (no price, no name of a student); the divisor is the real one
 UNIT_HINT_GROUP_MIXED = "число уроков в периоде оплаты"
@@ -58,6 +58,63 @@ NOT_COUNTED_MONTHS_BACK = 1                      # the block «Не вошли»
 UNMARKED, IN_PROGRESS, CANCEL_PENDING, CANCELLED_CENTRE, CANCELLED_HOLIDAY, DAY_OFF = "unmarked", "in_progress", "cancel_pending", "cancelled_centre", "cancelled_holiday", "day_off"
 MOVED, REPLACED, PAY_UNDECIDED, NO_PAY, NO_STUDENTS, UNPAID_ALL = "moved", "replaced", "pay_undecided", "no_pay", "no_students", "unpaid_all"
 NO_RATE_REASON = "no_rate"          # only for the list of the lessons of a month that has no calculation (a rate is missing): ``month_lessons``; the profile itself builds no blocks then
+
+
+def unit_hint_text(price_base: str, package: bool, divisors: List[int]) -> Optional[str]:
+    """The text of the «?» of the unit from plain values (a twin of ``phrases_work`` writes its Uzbek): ``divisors`` = the sorted sizes of the periods of pay of the block."""
+    template = (UNIT_HINTS_PACKAGE if package else UNIT_HINTS).get(price_base)          # T5: a centre that counts by packages - «Цена пакета ÷ N уроков × ваш процент»
+    if template is None:
+        return None
+    if len(divisors) == 1:
+        n = divisors[0]
+        return template.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
+    return template.format(divisor=UNIT_HINT_PACKAGE_MIXED if package else UNIT_HINT_GROUP_MIXED)
+
+
+def waiting_item_text(day: date, group_name: str, students: int) -> str:
+    return f"{tx.WEEKDAYS[day.weekday()]} {tx.ddmm(day)} · {group_name} · {students}{tx.NBSP}{tx.plural(students, 'ученик', 'ученика', 'учеников')}"
+
+
+def waiting_head_text(count: int) -> str:
+    return f"Ждут решения владельца · {count}"
+
+
+def moved_text(day: date) -> str:
+    return f"Перенесён на {day.strftime('%d.%m')}"
+
+
+def day_off_text() -> str:
+    return CANCELLED_BY_DAY_OFF_TEXT.split(":")[0]            # the tail of the sentence («отмените сам выходной») is the owner's way out, not the teacher's
+
+
+def cancel_pending_text(own: str) -> str:
+    return f"{TEXT_CANCELLED}: {own}" if own else TEXT_CANCELLED
+
+
+def cancel_kind_text(kind: str) -> str:
+    return f"{TEXT_CANCELLED}: {KIND_WORDS[kind]}"
+
+
+def note_text(state_text: Optional[str], unmarked: int, open_: int, cancels: int, excuses: int, undecided: int, unpaid: int, paid_tail: bool) -> Optional[str]:
+    """The ready sentence of what can still change the sum (``state_text`` = the words of an unsaved finished month, or empty)."""
+    parts = []
+    if unmarked:
+        parts.append(f"{unmarked} {tx.plural(unmarked, 'урок', 'урока', 'уроков')} без отметки")
+    if open_:
+        parts.append(f"{open_} {tx.plural(open_, 'урок не закрыт', 'урока не закрыты', 'уроков не закрыты')}")
+    if cancels:
+        parts.append(f"{cancels} {tx.plural(cancels, 'отменённый урок ждёт', 'отменённых урока ждут', 'отменённых уроков ждут')} подтверждения центра")
+    if excuses:
+        parts.append(f"{excuses} {tx.plural(excuses, 'пропуск ждёт', 'пропуска ждут', 'пропусков ждут')} решения")
+    if undecided:
+        parts.append(f"{undecided} {tx.plural(undecided, 'урок ждёт', 'урока ждут', 'уроков ждут')} решения об оплате")
+    if unpaid:
+        parts.append(f"{unpaid} {tx.plural(unpaid, 'урок ждёт', 'урока ждут', 'уроков ждут')} оплаты учеников")
+    if paid_tail and not unpaid:                           # with «ждут оплаты учеников» in the list the tail would repeat the same words
+        parts.append(NOTE_PAID_TAIL)
+    if not parts:
+        return None
+    return (f"{state_text}. " if state_text else "") + NOTE_HEAD + ", ".join(parts) + "."
 TEXT_UNMARKED, TEXT_IN_PROGRESS = "Без отметки", "Урок начат и не закрыт"
 NEXT_ADMIN_MARKS, NEXT_CLOSE_IN_JOURNAL = "отметку ставит администратор", "закройте урок в журнале"
 NEXT_PENDING, NEXT_REPLACED = "ждёт подтверждения центра", "урок в его зарплате"
@@ -328,9 +385,9 @@ class MyPayrollProfile:
         if not teacher.series_pairs:
             return None
         names = {h.group_id: h.group_name for h in teacher.held}
-        items = [{"date": day.isoformat(), "group": names.get(gid) or "", "students": n, "text": f"{tx.WEEKDAYS[day.weekday()]} {tx.ddmm(day)} · {names.get(gid) or ''} · {n}{tx.NBSP}{tx.plural(n, 'ученик', 'ученика', 'учеников')}"}
+        items = [{"date": day.isoformat(), "group": names.get(gid) or "", "students": n, "text": waiting_item_text(day, names.get(gid) or "", n)}
                  for (gid, day, _lesson), n in sorted(teacher.series_pairs.items(), key=lambda kv: (kv[0][1], str(kv[0][0]), kv[0][2]))]
-        return {"lessons": len(items), "pairs": sum(i["students"] for i in items), "items": items, "text": f"Ждут решения владельца · {len(items)}"}
+        return {"lessons": len(items), "pairs": sum(i["students"] for i in items), "items": items, "text": waiting_head_text(len(items))}
 
     def _build(self, org_id: str, teacher_id: UUID, month: str) -> Tuple[Dict[str, Any], Any]:
         now = bc.business_now()                                          # ONE moment for the whole request (month-edge Р7)
@@ -438,14 +495,8 @@ class MyPayrollProfile:
     def _unit_hint(block_lines: List[Dict[str, Any]], divisor: int, price_base: str, package: bool = False) -> Optional[str]:
         """ALGO-64 С7, review П7: the text of the «?» of the unit - the server's, for both rules of the month: «Цена группы за месяц ÷ 12 уроков × ваш процент» (the price of the group) /
         «Цена ученика за месяц ÷ 12 уроков × ваш процент» (the price of the student); the divisor is the real one (the lessons of the period of pay), «число уроков в периоде оплаты» when the periods differ."""
-        template = (UNIT_HINTS_PACKAGE if package else UNIT_HINTS).get(price_base)          # T5: a centre that counts by packages - «Цена пакета ÷ N уроков × ваш процент»
-        if template is None:
-            return None
         sizes = {m.get("divisor") or divisor for line in block_lines for m in line.get("marks") or [] if m.get("state") in (engine.COUNTED, engine.EXCUSED_PENDING)}
-        if len(sizes) == 1:
-            n = next(iter(sizes))
-            return template.format(divisor=f"{n}{tx.NBSP}{tx.plural(n, 'урок', 'урока', 'уроков')}")
-        return template.format(divisor=UNIT_HINT_PACKAGE_MIXED if package else UNIT_HINT_GROUP_MIXED)
+        return unit_hint_text(price_base, package, sorted(sizes))
 
     # ---------------------------------------------------------------------------------------------- «Не вошли в зарплату»
     def _not_counted(self, ctx: Any, teacher: TeacherSeed, universe: Universe, in_pay: Dict[Tuple[str, str, str], Dict[str, Any]], lines: List[Dict[str, Any]], now: datetime, no_rate: bool = False) -> List[Dict[str, Any]]:
@@ -529,16 +580,16 @@ class MyPayrollProfile:
     def _cancelled(row: Any, key: Tuple[str, str, str], me: UUID, moved: Dict[Tuple[str, str, str], Any], pending: set) -> Tuple[str, str, Optional[str]]:
         """``(code, text, next_text)`` of a cancelled lesson of mine: the words of the server (``KIND_WORDS``, ``CANCELLED_BY_DAY_OFF_TEXT``); the reason of a waiting cancellation only when the TEACHER wrote it."""
         if moved.get(key):
-            return MOVED, f"Перенесён на {date.fromisoformat(moved[key]).strftime('%d.%m')}", None
+            return MOVED, moved_text(date.fromisoformat(moved[key])), None
         if row.day_off_id is not None:
-            return DAY_OFF, CANCELLED_BY_DAY_OFF_TEXT.split(":")[0], None            # the tail of the sentence («отмените сам выходной») is the owner's way out, not the teacher's
+            return DAY_OFF, day_off_text(), None
         if key in pending or row.cancellation_kind == UNCONFIRMED:
             own = row.marked_by == me and (row.cancellation_reason or "").strip()
-            return CANCEL_PENDING, f"{TEXT_CANCELLED}: {own}" if own else TEXT_CANCELLED, NEXT_PENDING
+            return CANCEL_PENDING, cancel_pending_text(own), NEXT_PENDING
         if row.cancellation_kind == "holiday":
-            return CANCELLED_HOLIDAY, f"{TEXT_CANCELLED}: {KIND_WORDS['holiday']}", None
+            return CANCELLED_HOLIDAY, cancel_kind_text("holiday"), None
         if row.cancellation_kind == "centre":
-            return CANCELLED_CENTRE, f"{TEXT_CANCELLED}: {KIND_WORDS['centre']}", None
+            return CANCELLED_CENTRE, cancel_kind_text("centre"), None
         return CANCELLED_CENTRE, TEXT_CANCELLED, None                                   # an old cancellation: no kind, neutral for the money
 
     @staticmethod
@@ -550,21 +601,4 @@ class MyPayrollProfile:
 
         unmarked, open_, cancels, undecided, unpaid = count(UNMARKED), count(IN_PROGRESS), count(CANCEL_PENDING), count(PAY_UNDECIDED), count(UNPAID_ALL)
         excuses = sum(e["count"] for g in groups for l in g["lessons"] for e in l["extra"] if e["kind"] == "excuse_pending")
-        parts = []
-        if unmarked:
-            parts.append(f"{unmarked} {tx.plural(unmarked, 'урок', 'урока', 'уроков')} без отметки")
-        if open_:
-            parts.append(f"{open_} {tx.plural(open_, 'урок не закрыт', 'урока не закрыты', 'уроков не закрыты')}")
-        if cancels:
-            parts.append(f"{cancels} {tx.plural(cancels, 'отменённый урок ждёт', 'отменённых урока ждут', 'отменённых уроков ждут')} подтверждения центра")
-        if excuses:
-            parts.append(f"{excuses} {tx.plural(excuses, 'пропуск ждёт', 'пропуска ждут', 'пропусков ждут')} решения")
-        if undecided:
-            parts.append(f"{undecided} {tx.plural(undecided, 'урок ждёт', 'урока ждут', 'уроков ждут')} решения об оплате")
-        if unpaid:
-            parts.append(f"{unpaid} {tx.plural(unpaid, 'урок ждёт', 'урока ждут', 'уроков ждут')} оплаты учеников")
-        if basis == BASIS_PAID and not unpaid:                           # with «ждут оплаты учеников» in the list the tail would repeat the same words
-            parts.append(NOTE_PAID_TAIL)
-        if not parts:
-            return None
-        return (f"{ms.text}. " if ms.state == ENDED_UNSAVED and ms.text else "") + NOTE_HEAD + ", ".join(parts) + "."
+        return note_text(ms.text if ms.state == ENDED_UNSAVED and ms.text else None, unmarked, open_, cancels, excuses, undecided, unpaid, basis == BASIS_PAID)

@@ -1,0 +1,554 @@
+{
+ " (Ташкент)": [
+  "mail/render.py:_prepare"
+ ],
+ "CRITICAL: {0} задан при APP_ENV={1}: управляемые часы допустимы только на сквозном стенде (APP_ENV=development И {2}=1). Уберите {3} (и {4}) из окружения этого сервера.": [
+  "core/startup_guard.py:check_test_clock_allowed"
+ ],
+ "ID ученика (не менять)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "ID членства (не менять)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "[ALGO] Новая заявка: {centre_name}, {city}": [
+  "mail/render.py:<module>"
+ ],
+ "[ALGO] Обращение №{number}: {centre_name}": [
+  "mail/render.py:<module>"
+ ],
+ "[ALGO] Ответ автора по обращению №{number}: {centre_name}": [
+  "mail/render.py:<module>"
+ ],
+ "[ALGO] Сверка денег: расхождений {total}, новых {new}": [
+  "mail/render.py:<module>"
+ ],
+ "[ALGO] Сверка денег: сбой проверки, центров не проверено {failed}": [
+  "mail/render.py:<module>"
+ ],
+ "e-mail учителя": [
+  "auth/import_service.py:<module>"
+ ],
+ "email учителя": [
+  "auth/import_service.py:<module>"
+ ],
+ "id ученика (не менять)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "id членства (не менять)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "month должен иметь формат YYYY-MM": [
+  "auth/business_clock.py:<module>"
+ ],
+ "{0}=1, но не задан {1}: нет адреса Redis со смещением часов": [
+  "auth/business_clock.py:_redis"
+ ],
+ "«Цена в месяц» ученика больше не задаётся. Цена задаётся у группы: PUT /api/v1/auth/org/groups/{group_id}/price. Индивидуальная цена ученика — PUT /api/v1/auth/org/memberships/{membership_id}/price-override": [
+  "auth/payments_router.py:<module>"
+ ],
+ "Адрес": [
+  "auth/demo_requests.py:validate",
+  "mail/render.py:_prepare"
+ ],
+ "Без остатка (да)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "В-{0}": [
+  "auth/pay_tails_report.py:_refunds_over_limit",
+  "auth/payments_service.py:PaymentService.refund_receipt"
+ ],
+ "Всего": [
+  "mail/render.py:_prepare"
+ ],
+ "Группа*": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Группы": [
+  "auth/import_service.py:<module>"
+ ],
+ "Диагностика": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Долг на дату": [
+  "auth/import_service.py:<module>",
+  "auth/import_service.py:build_template_xlsx",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Долг, сум": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Должность": [
+  "auth/demo_requests.py:validate",
+  "mail/render.py:_prepare"
+ ],
+ "Журнал": [
+  "auth/platform_permissions.py:<module>"
+ ],
+ "Задачи": [
+  "mail/render.py:_prepare"
+ ],
+ "Запрос отклонён": [
+  "auth/platform_security.py:console_guard"
+ ],
+ "Имя*": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Источник": [
+  "auth/platform_demo_router.py:list_requests",
+  "mail/render.py:_prepare"
+ ],
+ "Кабинет 204": [
+  "auth/schemas.py:CreateLessonRequest",
+  "auth/schemas.py:CreateOneOffLessonRequest",
+  "auth/schemas.py:ScheduleLessonResponse"
+ ],
+ "Класс (1-11)": [
+  "auth/import_service.py:<module>"
+ ],
+ "Класс (1-11)*": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Комментарий": [
+  "auth/import_service.py:<module>",
+  "mail/render.py:_prepare"
+ ],
+ "Макс. учеников": [
+  "auth/import_service.py:<module>"
+ ],
+ "Математика": [
+  "auth/lesson_substitutions.py:Substitutions._reschedule",
+  "auth/schedule_rules.py:ScheduleRules.create_lesson",
+  "auth/schedule_rules.py:ScheduleRules.create_one_off",
+  "auth/schemas.py:CreateLessonRequest",
+  "auth/schemas.py:ScheduleLessonResponse",
+  "auth/service.py:AuthService._slot_payload"
+ ],
+ "Название группы*": [
+  "auth/import_service.py:<module>"
+ ],
+ "Не проверено центров": [
+  "auth/money_reconcile.py:_mail",
+  "mail/render.py:_prepare"
+ ],
+ "Недостаточно прав": [
+  "auth/platform_security.py:require_platform"
+ ],
+ "Новое обращение": [
+  "mail/render.py:_prepare"
+ ],
+ "Новых": [
+  "mail/render.py:_prepare"
+ ],
+ "Номер": [
+  "mail/render.py:_prepare"
+ ],
+ "Обращение №{0}": [
+  "auth/platform_audit.py:_target_labels"
+ ],
+ "Оплачено до (дата)": [
+  "auth/import_service.py:<module>",
+  "auth/import_service.py:build_template_xlsx",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Осталось уроков (пакет)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "Остатки": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "Ответ автора": [
+  "mail/render.py:_prepare"
+ ],
+ "Откуда узнали": [
+  "auth/demo_requests.py:_step3",
+  "mail/render.py:_prepare"
+ ],
+ "Первые центры": [
+  "mail/render.py:_prepare"
+ ],
+ "Поддержка": [
+  "auth/platform_permissions.py:<module>"
+ ],
+ "Поиск": [
+  "auth/platform_audit_router.py:list_audit",
+  "auth/platform_demo_router.py:list_requests",
+  "auth/platform_orgs_router.py:list_orgs",
+  "auth/platform_users_router.py:list_users",
+  "auth/support_console_router.py:list_tickets"
+ ],
+ "Получена": [
+  "mail/render.py:_prepare"
+ ],
+ "Посещаемость": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Почта учителя": [
+  "auth/import_service.py:<module>"
+ ],
+ "Причина": [
+  "auth/platform_demo_router.py:decline",
+  "auth/platform_orgs_router.py:block_org",
+  "auth/platform_orgs_router.py:unblock_org",
+  "auth/platform_users_router.py:block_user",
+  "auth/platform_users_router.py:unblock_user"
+ ],
+ "Проба (dry_run=true): ничего не записано, в теле dry_run: true; запись отвечает 201": [
+  "auth/money_effects.py:<module>"
+ ],
+ "Репетитор": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Репетиторский центр": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Сверка денег: есть расхождения": [
+  "mail/render.py:_prepare"
+ ],
+ "Сверка денег: сбой проверки": [
+  "mail/render.py:_prepare"
+ ],
+ "Слишком много попыток. Повторите позже.": [
+  "auth/platform_auth.py:change_password"
+ ],
+ "Согласие на обработку данных": [
+  "mail/render.py:_prepare"
+ ],
+ "Сотрудник": [
+  "auth/platform_audit_router.py:list_audit",
+  "auth/platform_team_router.py:_load_staff",
+  "auth/platform_team_router.py:reset_staff_password",
+  "auth/platform_team_router.py:update_staff"
+ ],
+ "Телефон": [
+  "auth/import_service.py:<module>",
+  "auth/import_service.py:build_template_xlsx",
+  "mail/render.py:_prepare"
+ ],
+ "Тип центра": [
+  "auth/demo_requests.py:validate",
+  "mail/render.py:_prepare"
+ ],
+ "Удобное время": [
+  "mail/render.py:_prepare"
+ ],
+ "Укажите ровно одно: business_now или offset_seconds": [
+  "auth/dev_router.py:put_dev_clock"
+ ],
+ "Университет": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Учебный центр": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Ученики": [
+  "auth/import_service.py:<module>"
+ ],
+ "Учеников": [
+  "mail/render.py:_prepare"
+ ],
+ "Фамилия": [
+  "auth/platform_team_router.py:create_staff",
+  "auth/platform_team_router.py:update_staff"
+ ],
+ "Фамилия*": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "Филиалов": [
+  "mail/render.py:_prepare"
+ ],
+ "Частная школа": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Чем пользуются": [
+  "mail/render.py:_prepare"
+ ],
+ "Экзамены": [
+  "auth/demo_request_choices.py:<module>"
+ ],
+ "Язык формы": [
+  "mail/render.py:_prepare"
+ ],
+ "а": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "б": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "без остатка (да)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "в": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "г": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "группа": [
+  "auth/import_service.py:<module>",
+  "auth/lessons_start.py:open_text",
+  "auth/openings_excel.py:<module>"
+ ],
+ "д": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "да": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "дано ": [
+  "mail/render.py:_prepare"
+ ],
+ "долг на дату": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "долг, сум": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "е": [
+  "auth/import_ops.py:match_key",
+  "auth/name_keys.py:<module>",
+  "auth/name_keys.py:latin_to_cyrillic",
+  "auth/regime_preview.py:name_key",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/student_identity.py:normalize_name",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ж": [
+  "auth/name_keys.py:<module>",
+  "auth/name_keys.py:_fold",
+  "auth/name_keys.py:_words",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "з": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "замер": [
+  "auth/payments_router.py:set_group_price",
+  "auth/payments_router.py:set_price_override"
+ ],
+ "и": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "имя": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "й": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "к": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "класс (1-11)": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "комментарий": [
+  "auth/import_service.py:<module>"
+ ],
+ "л": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "м": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "макс. учеников": [
+  "auth/import_service.py:<module>"
+ ],
+ "н": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "название группы": [
+  "auth/import_service.py:<module>"
+ ],
+ "найдено {0}": [
+  "mail/render.py:_prepare"
+ ],
+ "не проверено центров: {0}": [
+  "mail/render.py:_prepare"
+ ],
+ "нет": [
+  "mail/render.py:_prepare"
+ ],
+ "о": [
+  "auth/name_keys.py:<module>",
+  "auth/name_keys.py:_read",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "оплачено до (дата)": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "осталось уроков (пакет)": [
+  "auth/openings_excel.py:<module>"
+ ],
+ "п": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "почта учителя": [
+  "auth/import_service.py:<module>"
+ ],
+ "пример — удалите": [
+  "auth/import_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "р": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "с": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "смещение должно быть целым числом секунд в разумных пределах": [
+  "auth/business_clock.py:set_offset"
+ ],
+ "т": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "телефон": [
+  "auth/import_service.py:<module>"
+ ],
+ "у": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "управляемые часы выключены (нужны APP_ENV=development и ALGO_TEST_CLOCK=1)": [
+  "auth/business_clock.py:set_offset"
+ ],
+ "управляемые часы: Redis недоступен ({0}: {1})": [
+  "auth/business_clock.py:_read_offset",
+  "auth/business_clock.py:set_offset"
+ ],
+ "управляемые часы: в {0} не целое число ({1})": [
+  "auth/business_clock.py:_read_offset"
+ ],
+ "ф": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "фамилия": [
+  "auth/import_service.py:<module>",
+  "auth/openings_excel.py:<module>"
+ ],
+ "х": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ц": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ч": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "часы стенда идут только вперёд от настоящего времени; нужное время в прошлом - свежий стенд и дата впереди": [
+  "auth/business_clock.py:set_offset"
+ ],
+ "ш": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "щ": [
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ъ": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ы": [
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ь": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "э": [
+  "auth/name_keys.py:<module>",
+  "auth/name_keys.py:latin_to_cyrillic",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ю": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "я": [
+  "auth/name_keys.py:<module>",
+  "auth/student_id_service.py:<module>",
+  "auth/xlsx_style.py:<module>"
+ ],
+ "ё": [
+  "auth/import_ops.py:match_key",
+  "auth/name_keys.py:<module>",
+  "auth/name_keys.py:_words",
+  "auth/regime_preview.py:name_key",
+  "auth/student_id_service.py:<module>",
+  "auth/student_identity.py:normalize_name",
+  "auth/xlsx_style.py:<module>"
+ ]
+}

@@ -91,3 +91,30 @@ def resolve(ru: str, place: str) -> Tuple[Optional[dict], str]:
 def load_fields(path: Optional[str] = None) -> dict:
     with open(path or FIELDS_PATH, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+RUSSIAN_ONLY_PATH = os.path.join(os.path.dirname(__file__), "russian_only.json")
+
+
+def load_russian_only(path: Optional[str] = None) -> Dict[str, str]:
+    """``{"auth/file.py" or "auth/file.py:function": why}``: the places whose Russian text is never translated (the console of the team, the requests from the Russian site)."""
+    with open(path or RUSSIAN_ONLY_PATH, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    return {k: v for k, v in raw.items() if not k.startswith("_")}
+
+
+def is_russian_only(place: str, table: Dict[str, str]) -> bool:
+    """A place ``auth/file.py:function`` is named by the table as a whole file, or as the file and the function (``Class.method`` counts as the function of that name)."""
+    file, _, func = place.partition(":")
+    if file in table:
+        return True
+    return any(key == place or (key.startswith(file + ":") and func.split(".")[-1] == key.split(":", 1)[1]) for key in table)
+
+
+KEEP_PATH = os.path.join(os.path.dirname(__file__), "keep.json")
+
+
+def load_keep(path: Optional[str] = None) -> Dict[str, List[str]]:
+    """``{"Russian text": ["file:function", ...]}``: words that stay Russian ON PURPOSE at these places (letters of the tables of names, headers of the import template, letters to the team)."""
+    with open(path or KEEP_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
