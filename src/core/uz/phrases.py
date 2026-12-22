@@ -116,6 +116,11 @@ def ta_dars(n: int) -> str:
     return f"{n} ta dars"
 
 
+def year_month(day) -> str:
+    """«2026-yil noyabr»: the month with its year, no ending (the dictionary and the twins put «-dan boshlab», « uchun» after it)."""
+    return f"{day.year}-yil {MONTHS[day.month - 1]}"
+
+
 # ------------------------------------------------------------------------------------------------------------------------------ payments_texts: the helpers (twins_s1b «Помощники»)
 
 
@@ -392,3 +397,28 @@ def _pay_due_changed_text(before, after, to_due, to_debt):
         what.append(f"ruxsat etilgan toʻlanmagan darslar {before['lessons']} → {after['lessons']}")
     counts = f". «Toʻlanishi kerak» holatiga oʻtadi: {to_due}; qarzdor boʻladi: {to_debt}" if to_due is not None and to_debt is not None else ""
     return "Toʻlov muddati oʻzgartirildi: " + "; ".join(what) + counts + ". Summalar oʻzgarmaydi"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the months and the day of a change (UZ-С2: used by the money and by the payroll alike)
+
+
+@uz_twin("centre_policy.month_words", fp="8ced46498e71")
+def _month_words(first):
+    """«декабря 2026» -> «2026-yil dekabr oyi»: «с {0}» of the dictionary is «{0}dan boshlab» («2026-yil dekabr oyidan boshlab»), the bare field is «2026-yil dekabr oyi»."""
+    return f"{year_month(first)} oyi"
+
+
+@uz_twin("closed_period.month_title", fp="db3ddfdcb431")
+def _closed_period_month_title(first):
+    return year_month(first)
+
+
+@uz_twin("xlsx_style.month_title", fp="d77c7dc77e72")
+def _xlsx_month_title(key):
+    return f"{key[:4]}-yil {MONTHS[int(key[5:7]) - 1]}"
+
+
+@uz_twin("payroll_price_base._day_words", fp="4ca81f95642a")
+def _day_words(first):
+    """«1 января» -> «1-yanvar»: the day a change acts from (always the 1st); the dictionary puts the rest («Oʻzgartirish — {0}»)."""
+    return day_(first)
