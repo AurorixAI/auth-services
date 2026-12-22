@@ -394,7 +394,7 @@ EXAM_REASONS = (
 )
 
 
-@uz_twin("exam_bridge.reason_text", fp="?")
+@uz_twin("exam_bridge.reason_text", fp="4e3f3cd99e8d")
 def _exam_reason_text(text):
     """The title of an exam is a text of a person and stays as it is; a sentence nobody listed here is shown in Russian."""
     for pattern, uz in EXAM_REASONS:

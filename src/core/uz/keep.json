@@ -302,7 +302,6 @@
  ],
  "группа": [
   "auth/import_service.py:<module>",
-  "auth/lessons_start.py:open_text",
   "auth/openings_excel.py:<module>"
  ],
  "д": [

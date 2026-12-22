@@ -4,7 +4,7 @@
    "ru": " (включены в расчёт)",
    "uz": " (oylikka qoʻshilgan)",
    "places": [
-    "auth/payroll_engine.py:compute_line"
+    "auth/payroll_engine.py:warning_message"
    ]
   },
   {
@@ -126,9 +126,9 @@
    "ru": " · {0} класс",
    "uz": " · {0}-sinf",
    "places": [
-    "auth/import_review_view.py:ReviewView.centre_text",
-    "auth/import_review_view.py:ReviewView.file_line",
-    "auth/import_review_view.py:ReviewView.row_text"
+    "auth/import_review_view.py:centre_line",
+    "auth/import_review_view.py:file_line_text",
+    "auth/import_review_view.py:row_line"
    ],
    "same": true
   },
@@ -331,7 +331,7 @@
    "places": [
     "auth/lessons_start.py:LessonsStartService._refuse_later_day",
     "auth/lessons_start.py:_day_words",
-    "auth/openings_excel.py:import_preview",
+    "auth/openings_excel.py:duplicate_text",
     "auth/pay_from_edit.py:_short_dates"
    ],
    "same": true
@@ -484,7 +484,7 @@
    "ru": "): ни одна не применена",
    "uz": "): hech biri qoʻllanmadi",
    "places": [
-    "auth/openings_excel.py:import_preview"
+    "auth/openings_excel.py:duplicate_text"
    ]
   },
   {
@@ -703,13 +703,6 @@
     "mail/render.py:_prepare"
    ],
    "same": true
-  },
-  {
-   "ru": ": до этого список был заполнен автоматически",
-   "uz": ": bundan oldin roʻyxat avtomatik toʻldirilgan edi",
-   "places": [
-    "auth/openings_service.py:OpeningsService.set_state"
-   ]
   },
   {
    "ru": ": за более ранние дни внесите как долг",
@@ -2031,7 +2024,7 @@
    "ru": "{0}: «{1}» — не дата",
    "uz": "{0}: «{1}» — sana emas",
    "places": [
-    "auth/openings_excel.py:_date_of"
+    "auth/openings_excel.py:date_error_text"
    ],
    "sample": {
     "args": [
@@ -2167,8 +2160,8 @@
    "ru": "{0}: в ячейке формула без значения — сохраните файл как значения",
    "uz": "{0}: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang",
    "places": [
-    "auth/openings_excel.py:_date_of",
-    "auth/openings_excel.py:_int_of"
+    "auth/openings_excel.py:_int_of",
+    "auth/openings_excel.py:date_error_text"
    ],
    "same": true
   },
@@ -2262,7 +2255,7 @@
    "ru": "{0}: зарплата {1} вместо {2}{3}, на {4} {5}.",
    "uz": "{0}: jami oylik {2}{3} oʻrniga {1} boʻlar edi — {4} soʻm {5}.",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService._example"
+    "auth/payroll_price_base.py:example_text"
    ],
    "sample": {
     "args": [
@@ -2538,7 +2531,7 @@
    "ru": "{0}сум",
    "uz": "{0}soʻm",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService._example"
+    "auth/payroll_price_base.py:example_text"
    ]
   },
   {
@@ -6118,10 +6111,45 @@
    ]
   },
   {
-   "ru": "Запуск учёта остатков {0}",
-   "uz": "Qoldiqlar hisobini ishga tushirish: {0}",
+   "ru": "Запуск учёта остатков возвращён владельцем",
+   "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi",
    "places": [
-    "auth/openings_service.py:OpeningsService.set_state"
+    "auth/openings_service.py:<module>"
+   ]
+  },
+  {
+   "ru": "Запуск учёта остатков возвращён владельцем: до этого список был заполнен автоматически",
+   "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi. Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+   "places": [
+    "auth/openings_service.py:<module>"
+   ]
+  },
+  {
+   "ru": "Запуск учёта остатков завершён («Готово»)",
+   "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»)",
+   "places": [
+    "auth/openings_service.py:<module>"
+   ]
+  },
+  {
+   "ru": "Запуск учёта остатков завершён («Готово»): до этого список был заполнен автоматически",
+   "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+   "places": [
+    "auth/openings_service.py:<module>"
+   ]
+  },
+  {
+   "ru": "Запуск учёта остатков пропущен («Не нужно»)",
+   "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»)",
+   "places": [
+    "auth/openings_service.py:<module>"
+   ]
+  },
+  {
+   "ru": "Запуск учёта остатков пропущен («Не нужно»): до этого список был заполнен автоматически",
+   "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+   "places": [
+    "auth/openings_service.py:<module>"
    ]
   },
   {
@@ -7613,7 +7641,7 @@
    "ru": "Не задана цена в месяц",
    "uz": "Bir oylik narx belgilanmagan",
    "places": [
-    "auth/payroll_engine.py:compute_line"
+    "auth/payroll_engine.py:warning_message"
    ]
   },
   {
@@ -7641,7 +7669,7 @@
    "ru": "Не оплачено уроков: {0}{1}",
    "uz": "Oʻquvchi toʻlamagan darslar: {0}{1}",
    "places": [
-    "auth/payroll_engine.py:compute_line"
+    "auth/payroll_engine.py:warning_message"
    ],
    "sample": {
     "args": [
@@ -7901,7 +7929,7 @@
    "ru": "Не указан процент преподавателя",
    "uz": "Oʻqituvchining foizi koʻrsatilmagan",
    "places": [
-    "auth/payroll_engine.py:compute_line"
+    "auth/payroll_engine.py:warning_message"
    ]
   },
   {
@@ -12517,7 +12545,7 @@
    "ru": "Смена с {0} отменится.",
    "uz": "Oʻzgarish ({0}) bekor qilinadi.",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService.preview"
+    "auth/payroll_price_base.py:cancel_text"
    ]
   },
   {
@@ -13796,7 +13824,7 @@
    "ru": "Уважительных пропусков ожидает подтверждения: {0}",
    "uz": "Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: {0}",
    "places": [
-    "auth/payroll_engine.py:compute_line"
+    "auth/payroll_engine.py:warning_message"
    ]
   },
   {
@@ -14642,7 +14670,7 @@
    "ru": "Ученик встречается в файле дважды (строки ",
    "uz": "Oʻquvchi faylda ikki marta uchraydi (qatorlar ",
    "places": [
-    "auth/openings_excel.py:import_preview"
+    "auth/openings_excel.py:duplicate_text"
    ]
   },
   {
@@ -16393,9 +16421,9 @@
    "ru": "больше",
    "uz": "koʻp",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService._example"
+    "auth/payroll_price_base.py:example_text"
    ],
-   "ctx": "auth/payroll_price_base.py:PriceBaseService._example"
+   "ctx": "auth/payroll_price_base.py:example_text"
   },
   {
    "ru": "будет цена группы {0}",
@@ -16731,13 +16759,6 @@
    ]
   },
   {
-   "ru": "возвращён владельцем",
-   "uz": "markaz egasi qaytardi",
-   "places": [
-    "auth/openings_service.py:OpeningsService.set_state"
-   ]
-  },
-  {
    "ru": "войдёт в зарплату после оплаты",
    "uz": "oʻquvchilar toʻlagach, oylikka kiradi",
    "places": [
@@ -16941,6 +16962,14 @@
   },
   {
    "ru": "групп",
+   "uz": "ta guruh",
+   "places": [
+    "auth/lessons_start.py:open_text"
+   ],
+   "ctx": "auth/lessons_start.py:open_text"
+  },
+  {
+   "ru": "группа",
    "uz": "ta guruh",
    "places": [
     "auth/lessons_start.py:open_text"
@@ -17583,13 +17612,6 @@
    ]
   },
   {
-   "ru": "завершён («Готово»)",
-   "uz": "yakunlandi («Tayyor»)",
-   "places": [
-    "auth/openings_service.py:OpeningsService.set_state"
-   ]
-  },
-  {
    "ru": "зависит от оплат учеников",
    "uz": "oʻquvchilar toʻlovlariga bogʻliq",
    "places": [
@@ -18203,9 +18225,9 @@
    "ru": "меньше",
    "uz": "kam",
    "places": [
-    "auth/payroll_price_base.py:PriceBaseService._example"
+    "auth/payroll_price_base.py:example_text"
    ],
-   "ctx": "auth/payroll_price_base.py:PriceBaseService._example"
+   "ctx": "auth/payroll_price_base.py:example_text"
   },
   {
    "ru": "меняет",
@@ -19707,13 +19729,6 @@
    "uz": "ta qoldirilgan dars",
    "places": [
     "auth/my_payroll_profile.py:note_text"
-   ]
-  },
-  {
-   "ru": "пропущен («Не нужно»)",
-   "uz": "oʻtkazib yuborildi («Kerak emas»)",
-   "places": [
-    "auth/openings_service.py:OpeningsService.set_state"
    ]
   },
   {
