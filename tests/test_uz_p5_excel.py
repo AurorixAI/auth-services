@@ -166,7 +166,7 @@ def fake_file(latin=False, variant="month"):
 
 
 def read(data):
-    columns, rows = ox._read(data)
+    columns, rows, _unread = ox._read(data)
     return columns, [(n, {k: (c.value, c.formula) for k, c in rec.items()}) for n, rec in rows]
 
 
@@ -185,7 +185,7 @@ def test_3_jami_is_a_surname_unless_the_row_has_no_id_and_no_group():
                ["Jami", "Dilshod", "Algebra-9A", None, 100_000],            # a student whose surname is «Jami»
                ["Jami", "Oʻquvchilar: 1", None, None, 100_000],           # the blue row: no group, no id
                ["Итого", "Учеников: 1", None, None, 100_000]]
-    columns, rows = ox._read(bk.book({"Qoldiqlar": ws_rows}))
+    columns, rows, _unread = ox._read(bk.book({"Qoldiqlar": ws_rows}))
     assert [n for n, _ in rows] == [2]                                      # only the student
     data = bk.book({"Остатки": ws_rows[:1] + [["Итого", "Иван", "Алгебра-9А", None, 5]]})
     assert [n for n, _ in ox._read(data)[1]] == [2]                         # the Russian surname «Итого» with a group is a student too

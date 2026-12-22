@@ -147,5 +147,5 @@ def test_the_income_answers_in_uzbek_are_complete_sentences_the_screen_has_nothi
     (ru_o, ru_j), (uz_o, uz_j) = got["ru"], got["uz"]
     assert ru_o["delta_text"] and uz_o["delta_text"] and ru_o["delta_pct"] == uz_o["delta_pct"] and ru_o["delta_direction"] == uz_o["delta_direction"]
     assert ru_o["delta_text"].endswith(f" к {ru_o['previous_label']}") or ru_o["delta_text"].endswith(f" к {ru_o['previous_hint']}") or " к " in ru_o["delta_text"]
-    lines = [i["allocation_text"] for i in uz_j["items"] if i.get("allocation_text")]
+    lines = [i["allocation_text"] for i in uz_j["rows"] if i.get("allocation_text")]
     assert lines and all(part.rstrip().endswith("soʻm") for line in lines for part in line.split(" · ")), lines[:3]      # every Uzbek line says its unit itself: nothing to complete

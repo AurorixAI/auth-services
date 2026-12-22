@@ -5761,6 +5761,13 @@
    "same": true
   },
   {
+   "ru": "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»",
+   "uz": "Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi. Agar dars boʻlmagan boʻlsa, «Dars boʻlmadi» tugmasini bosing",
+   "places": [
+    "auth/ops_rules.py:<module>"
+   ]
+  },
+  {
    "ru": "Если мы подходим друг другу, откроем доступ и пришлём персональное приглашение со ссылкой.",
    "uz": "Agar bir-birimizga mos kelsak, kirishni ochamiz va havolali shaxsiy taklifni yuboramiz.",
    "places": [
@@ -13404,6 +13411,13 @@
    ]
   },
   {
+   "ru": "Сумма может измениться до сохранения зарплаты",
+   "uz": "Oylik saqlanguncha summa oʻzgarishi mumkin",
+   "places": [
+    "auth/my_payroll.py:<module>"
+   ]
+  },
+  {
    "ru": "Сумма может измениться: ",
    "uz": "Summa oʻzgarishi mumkin: ",
    "places": [
@@ -16716,8 +16730,10 @@
    "ru": "ближайшее занятие группы",
    "uz": "guruhning eng yaqin darsi",
    "places": [
+    "auth/billing_start.py:<module>",
     "auth/billing_start.py:default_text"
-   ]
+   ],
+   "same": true
   },
   {
    "ru": "больше",
@@ -18700,6 +18716,13 @@
    ]
   },
   {
+   "ru": "начало учёта центра",
+   "uz": "markazda hisob boshlanadigan kun",
+   "places": [
+    "auth/billing_start.py:<module>"
+   ]
+  },
+  {
    "ru": "начался",
    "uz": "boshlanmadi",
    "places": [
@@ -19098,6 +19121,13 @@
    "uz": "toʻlov tuzatildi",
    "places": [
     "auth/payments_router.py:replace_payment"
+   ]
+  },
+  {
+   "ru": "оплата не считается, пока цена не задана",
+   "uz": "narx belgilanmaguncha toʻlov hisoblanmaydi",
+   "places": [
+    "auth/import_ops.py:<module>"
    ]
   },
   {
@@ -20345,6 +20375,13 @@
    ]
   },
   {
+   "ru": "с первого занятия группы",
+   "uz": "guruhning eng yaqin darsidan",
+   "places": [
+    "auth/billing_start.py:<module>"
+   ]
+  },
+  {
    "ru": "с первого урока после {0}",
    "uz": "{0} dan keyingi birinchi darsdan boshlab",
    "places": [
@@ -20414,8 +20451,10 @@
    "ru": "сегодня у группы занятие",
    "uz": "bugun guruhda dars bor",
    "places": [
+    "auth/billing_start.py:<module>",
     "auth/billing_start.py:default_text"
-   ]
+   ],
+   "same": true
   },
   {
    "ru": "сегодня ученик ещё числился в «{0}»",
@@ -20908,6 +20947,13 @@
    ]
   },
   {
+   "ru": "так выбрал сотрудник",
+   "uz": "xodim shunday tanlagan",
+   "places": [
+    "auth/billing_start.py:<module>"
+   ]
+  },
+  {
    "ru": "те же дни ",
    "uz": "xuddi shu kunlar: ",
    "places": [
@@ -21039,6 +21085,13 @@
    "read_by": [
     "переводчик s1a",
     "Opus"
+   ]
+  },
+  {
+   "ru": "у группы нет занятий в ближайшие дни",
+   "uz": "yaqin kunlarda guruhda dars yoʻq",
+   "places": [
+    "auth/billing_start.py:<module>"
    ]
   },
   {
