@@ -4,10 +4,12 @@ Words: ``artifacts/uz-translate/server/edit/twins_s2.md, twins_s3.md`` (read twi
 """
 from __future__ import annotations
 
+import re
 from datetime import date as dt_date
 
 from src.core.text import cap_first, low_first
 from src.core.uz.phrases import _series_dates_text, MONTHS, NBSP, WEEKDAYS, cover, day_, ddmm, money, num, span, u, uz_twin, year_month  # noqa: F401  (u: the Uzbek of a text argument; the helpers are those of the money and the dates)
+from src.core.uz.runtime import Refuse
 
 
 def n_word(n: int, word: str) -> str:
@@ -381,3 +383,22 @@ def _opening_not_written(n):
 @uz_twin("import_review_texts.same_numbered", fp="667e5c973099")
 def _same_numbered(i, detail):
     return f"Bu oʻsha — markazdagi {i}-oʻquvchi" + (f" ({u(detail)})" if detail else "")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the refusals exam-service writes for auth (its ``/internal/*`` answers are Russian always; the sentences are those of c3_exam_all.json)
+EXAM_REASONS = (
+    (re.compile(r"Нельзя отменить урок: экзамен («.+») уже запущен или имеет попытки учеников\."), "Darsni bekor qilib boʻlmaydi: {0} imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor."),
+    (re.compile(r"Нельзя прекратить регулярные занятия: экзамен («.+») уже активен или имеет попытки учеников\."), "Muntazam darslarni toʻxtatib boʻlmaydi: {0} imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor."),
+    (re.compile(r"Нельзя архивировать группу: экзамен («.+») уже идёт или имеет попытки учеников"), "Guruhni arxivga olib boʻlmaydi: {0} imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor"),
+    (re.compile(r"Экзамен («.+») уже нельзя безопасно вернуть в черновик"), "{0} imtihonini endi xavfsiz tarzda qoralamaga qaytarib boʻlmaydi"),
+)
+
+
+@uz_twin("exam_bridge.reason_text", fp="?")
+def _exam_reason_text(text):
+    """The title of an exam is a text of a person and stays as it is; a sentence nobody listed here is shown in Russian."""
+    for pattern, uz in EXAM_REASONS:
+        found = pattern.fullmatch(text)
+        if found:
+            return uz.replace("{0}", found.group(1))
+    raise Refuse("a refusal of exam-service the table does not name")

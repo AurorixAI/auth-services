@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from src.auth import payments_texts as tx
-from src.core.uz import phrases_work  # noqa: F401  (the twins register themselves)
+from src.core.uz import phrases_work, runtime  # noqa: F401  (the twins register themselves)
 from src.core.uz.registry import TWINS
 from tests.test_uz_c1_core import entry, uz  # noqa: F401  (fixture)
 
@@ -442,3 +442,26 @@ def test_the_conflict_of_the_marks_is_the_old_build_and_has_its_uzbek(uz):
     assert both(uz, ar.marks_changed_text, "Валиев Р.", "15:30") == ("Отметки изменены: Валиев Р., 15:30", "Belgilar oʻzgartirilgan: Валиев Р., soat 15:30")
     assert both(uz, ar.marks_changed_text, "Валиев Р.", None)[1] == "Belgilar oʻzgartirilgan: Валиев Р."
     assert both(uz, ar.marks_changed_text, None, "15:30") == ("Отметки уже изменены", "Belgilar allaqachon oʻzgartirilgan")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the refusals exam-service writes for auth
+
+
+@pytest.mark.parametrize("ru,uzt", [
+    ("Нельзя отменить урок: экзамен «Контрольная 5» уже запущен или имеет попытки учеников.", "Darsni bekor qilib boʻlmaydi: «Контрольная 5» imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor."),
+    ("Нельзя прекратить регулярные занятия: экзамен «A», «B {0}» уже активен или имеет попытки учеников.", "Muntazam darslarni toʻxtatib boʻlmaydi: «A», «B {0}» imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor."),
+    ("Нельзя архивировать группу: экзамен «A» уже идёт или имеет попытки учеников", "Guruhni arxivga olib boʻlmaydi: «A» imtihoni allaqachon boshlangan yoki unda oʻquvchilar urinishlari bor"),
+    ("Экзамен «A» уже нельзя безопасно вернуть в черновик", "«A» imtihonini endi xavfsiz tarzda qoralamaga qaytarib boʻlmaydi"),
+])
+def test_the_refusals_of_exam_service_are_read_and_the_title_of_the_exam_stays_as_the_person_wrote_it(uz, ru, uzt):
+    eb = load(uz, "auth/exam_bridge.py")
+    assert both(uz, eb.refusal_text, ru) == (ru, uzt) and both(uz, eb.refusal_text, {"message": f" {ru} "}) == (ru, uzt)
+    assert plain(uz, eb.refusal_text, ru) == ru
+
+
+def test_a_refusal_of_exam_service_nobody_named_stays_russian_and_an_empty_one_is_none(uz):
+    eb = load(uz, "auth/exam_bridge.py")
+    text = "Экзамен «A» занят: попробуйте позже"
+    ru, pair = both(uz, eb.refusal_text, text)
+    assert ru == text and pair in (runtime.NO, "NO PAIR")
+    assert [eb.refusal_text(x) for x in (None, "", "  ", {}, {"message": None}, 5)] == [None] * 6

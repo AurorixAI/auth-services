@@ -109,7 +109,13 @@ def refusal_text(detail: Any) -> Optional[str]:
     """The reason of a 409 as text: a string, or the ``message`` of a coded detail; ``None`` when exam-service gave none."""
     if isinstance(detail, dict):
         detail = detail.get("message")
-    return detail.strip() or None if isinstance(detail, str) else None
+    text = detail.strip() if isinstance(detail, str) else ""
+    return reason_text(text) if text else None
+
+
+def reason_text(text: str) -> str:
+    """The sentence exam-service wrote (its ``/internal/*`` answers are Russian for every reader): a phrase of our answer from here on (a twin writes the Uzbek of the sentences it knows)."""
+    return text
 
 
 def refusal(exc: ExamBridgeError, texts: Texts) -> Exception:
