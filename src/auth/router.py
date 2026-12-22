@@ -137,7 +137,7 @@ from .dependencies import (
 
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from .attendance_excuses import ExcusePauseRefused
+from .attendance_excuses import ExcusePauseRefused, ExcuseReasonRequired
 from .payments_service import CONCURRENT_EDIT_MESSAGE, ConcurrentEdit, PaymentError, is_deadlock
 from src.core.database import get_db
 from src.api.internal_router import has_valid_internal_token, require_internal_service_token
@@ -964,7 +964,7 @@ def archive_student(
     except OperationalError as e:
         raise _concurrent_edit_or_raise(e, db)
     except ArchiveError as e:
-        raise HTTPException(e.http_status, str(e))
+        raise HTTPException(e.http_status, e.detail)
     except PaymentError as e:  # LOGIC-A: a settlement refused (BALANCE_CHANGED, 403, 422)
         raise HTTPException(e.status_code, e.detail)
 
@@ -988,7 +988,7 @@ def restore_student(
     except OperationalError as e:
         raise _concurrent_edit_or_raise(e, db)
     except ArchiveError as e:
-        raise HTTPException(e.http_status, str(e))
+        raise HTTPException(e.http_status, e.detail)
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -1271,7 +1271,7 @@ def pay_from_default(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Группа не найдена")
     accounting_start = billing_start.accounting_start_of(db, user["org_id"])
     info = billing_start.default_pay_from(db, group, accounting_start=accounting_start, moment=naive_utc(bc.utc_now()))
-    return {**info, "text": billing_start.default_text(info, accounting_start)}
+    return {**info, "text": billing_start.default_text(info, accounting_start), "day_reason": billing_start.default_reason(info, accounting_start)}
 
 
 @router.post("/org/groups/{group_id}/students/bulk")
@@ -1860,6 +1860,8 @@ def save_group_attendance(
         raise HTTPException(403, str(e))
     except ExcusePauseRefused as e:  # LOGIC-A: an excuse on a day of the student's pause
         raise HTTPException(422, {"code": e.code, "message": str(e)})
+    except ExcuseReasonRequired as e:  # UZ-С4: «excused» without a reason - 400 as before, with a code
+        raise HTTPException(400, {"code": e.code, "message": str(e)})
     except ConcurrentEdit as e:  # LEDGER-FREEZE Г1-б: a deadlock INSIDE the check of the money handed out (``recalc_issued.deadlock_as_409``): the coded 409 on the road itself
         db.rollback()
         raise HTTPException(e.status_code, e.detail)

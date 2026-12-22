@@ -337,7 +337,7 @@ class OpeningService(_Base):
         if (require_reason_when_money or existing is not None) and (facts.has_money if facts else self._has_money_records(membership.id)):
             reason = (reason or "").strip()
             if not 3 <= len(reason) <= 500:
-                raise ReasonRequired("У ученика уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)")
+                raise ReasonRequired("У ученика уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)", reasonAsked=True)
         actor = UUID(str(actor_id))
         if existing is not None:
             existing.voided_at, existing.voided_by = _utcnow(), actor

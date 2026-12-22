@@ -318,6 +318,7 @@ class OpeningsImportFile(PayModel):
     errors: int = 0
     unknown: int = 0
     missing_in_file: int = 0  # live memberships of the table that the file does not mention (they stay as they were)
+    notes: List[OpeningWarning] = []  # UZ-С4: the notes of the FILE (``COLUMN_UNKNOWN``: a column with data that nobody reads - «Долг» instead of «Долг, сум»)
 
 
 class OpeningsImportPreview(OpeningBatchPreview):

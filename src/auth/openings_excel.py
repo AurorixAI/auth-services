@@ -26,6 +26,7 @@ from . import payment_status as ps
 from .openings_schemas import (
     OpeningBatchItem,
     OpeningBatchPreview,
+    OpeningWarning,
     OpeningsImportFile,
     OpeningsImportPreview,
     OpeningsImportRow,
@@ -61,6 +62,7 @@ HEADERS = [COLUMN_HEADERS[k] for k in ("last", "first", "class", "group", "paid"
 KEYS = {key: en.internal(TABLE_KEY[key]) for key in TABLE_KEY if key != "note"}      # the inner keys (the normalised Russian headers) of the columns that ALGO READS
 SHORT_KEYS = ("student", "membership", "none", "lessons")             # a header the person shortened («Qoldiq yoʻq», «Aʼzolik ID») is the same column
 TOTAL_LABEL = en.ru("total")
+_NOT_READ_HEADERS = frozenset(en.norm_header(t) for t in (*en.texts(TABLE_KEY["note"]), *en.texts("note")))      # the grey column «Пометка» / «Статус»: shown, never read, never «unknown»
 TOTAL_LABELS = frozenset(en.norm_header(t) for t in en.texts("total"))      # UZ-P0 С3 / UZ-P5: the words the blue row can carry in the file (one per language of the files we write); the row also names no student, no membership and no group
 
 
@@ -241,8 +243,8 @@ def _columns_of(titles) -> Tuple[Dict[str, int], list]:
     return {by_table[key]: i for i, key in found.items()}, [(by_table[key], a, b) for key, a, b in twins]
 
 
-def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]]]]:
-    """``(columns by key, [(excel row, {key: cell})])``.  Two passes over the sheet: the values (``data_only``: what the cell shows, nothing is
+def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]]], List[Tuple[str, str]]]:
+    """``(columns by key, [(excel row, {key: cell})], [(letter, header)] of the columns with data that nobody reads)``.  Two passes over the sheet: the values (``data_only``: what the cell shows, nothing is
     executed) and the formulas (a formula cell that has no value is an error of the row, not an empty cell).
 
     UZ-P5: the sheet is found ONCE by its name in either language (two sheets of one meaning refuse the file) and BOTH passes read that very sheet; a failure of the second pass is a
@@ -305,6 +307,9 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
     if "membership" not in columns and "student" not in columns and not ("last" in columns and "first" in columns and "group" in columns):
         raise _err("COLUMN_MISSING", "В файле нет колонок для поиска ученика (ID членства или фамилия, имя, группа)")
     rows: List[Tuple[int, Dict[str, _Cell]]] = []
+    head_cells = grid[head_at][1]
+    unread = {i for i, c in enumerate(head_cells) if i not in set(columns.values()) and en.norm_header(c) and en.norm_header(c) not in _NOT_READ_HEADERS}      # UZ-С4 (Opus № 12): «Долг» instead of «Долг, сум»
+    with_data: set = set()
     for n, cells in grid[head_at + 1:]:
         record = {}
         for key, i in columns.items():
@@ -313,10 +318,11 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
             continue
         if _is_total_row(record):
             continue
+        with_data.update(i for i in unread if i < len(cells) and imp._cell(cells[i]))
         rows.append((n, record))
     if len(rows) > MAX_FILE_ROWS:
         raise _err("TOO_MANY_ROWS", f"В файле больше {MAX_FILE_ROWS} строк")
-    return columns, rows
+    return columns, rows, [(en.column_letter(i), imp._shown(head_cells[i])) for i in sorted(with_data)]
 
 
 def _is_total_row(record: Dict[str, "_Cell"]) -> bool:
@@ -338,7 +344,7 @@ def _empty(cell: Optional[_Cell]) -> bool:
 
 
 def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsImportPreview:
-    columns, file_rows = _read(data)
+    columns, file_rows, unknown_columns = _read(data)
     settings, table, totals, state, today = svc.rows(org_id, include_left=True, limit=10 ** 9)
     by_id: Dict[UUID, TableRow] = {r.m.id: r for r in table}
     by_student: Dict[Tuple[UUID, str], List[TableRow]] = {}
@@ -350,6 +356,8 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
     rows: List[OpeningsImportRow] = []
     in_file: Dict[UUID, TableRow] = {}                     # the memberships of the file (found by id or by name), whatever the cells of their rows say
     candidates: List[Tuple[int, TableRow, str, Optional[OpeningBatchItem]]] = []   # (excel row, table row, matched_by, item | None)
+    says_none: set = set()          # UZ-С4: the memberships whose row ITSELF says the new value («Без остатка» = да / «Осталось уроков» filled): not a loss of a column
+    says_lessons: set = set()
     for n, rec in file_rows:
         out = OpeningsImportRow(row=n, status="error")
         rows.append(out)
@@ -402,8 +410,12 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
             continue
         candidates.append((n, match, matched_by, item))
         out.status = "noop"                                  # until the plan says otherwise
+        if _text(rec.get("none")).strip().casefold() in YES:
+            says_none.add(match.m.id)
+        elif item is not None and item.lessons_left is not None:
+            says_lessons.add(match.m.id)
 
-    _refuse_lost_columns(columns, in_file)
+    _refuse_lost_columns(columns, in_file, says_none, says_lessons)
     # ---- 3. one membership in two rows: neither is applied
     seen: Dict[UUID, List[int]] = {}
     for n, r, _, _ in candidates:
@@ -449,16 +461,21 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         unchanged=sum(1 for r in rows if r.status == "noop"), errors=errors,
         unknown=sum(1 for r in rows if r.code in ("UNKNOWN", "AMBIGUOUS")),
         missing_in_file=sum(1 for r in table if not r.left and str(r.m.id) not in mentioned))
+    file.notes = [OpeningWarning(code="COLUMN_UNKNOWN", message=en.unknown_column_text(header, letter)) for letter, header in unknown_columns]      # the same code and words as the import of students
     return OpeningsImportPreview(**preview.model_dump(), file=file, rows=rows, batch_items=final)
 
 
-def _refuse_lost_columns(columns: Dict[str, int], in_file: Dict[UUID, TableRow]) -> None:
+def _refuse_lost_columns(columns: Dict[str, int], in_file: Dict[UUID, TableRow], says_none: Optional[set] = None, says_lessons: Optional[set] = None) -> None:
     """UZ-P5 п. 8.2 (LESSONS 340): a missing COLUMN is not an empty cell. An empty cell of «Оплачено до» / «Долг» means «remove the opening»; a column that is not in the file says
-    nothing, so when the file has lost it and ALGO holds a value in it for a student of the file, the whole file is refused (nothing to lose -> the file is read as before)."""
+    nothing, so when the file has lost it and ALGO holds a value in it for a student of the file, the whole file is refused (nothing to lose -> the file is read as before).
+    UZ-С4 (Opus № 11): a row that ITSELF says the new value is not a loss: «Без остатка» = «да» replaces the whole opening (either column), and a filled «Осталось уроков» replaces the date of «Оплачено до»
+    (a centre «по урокам» deletes that column).  A row that says nothing new still counts, and a filled «Осталось уроков» does NOT excuse a lost «Долг»: the debt would go with no word of the row about it."""
+    says_none, says_lessons = says_none or set(), says_lessons or set()
     for name, attr in (("paid", "paid_until"), ("debt", "debt_amount")):
         if name in columns:
             continue
-        lost = sum(1 for r in in_file.values() if r.opening is not None and getattr(r.opening, attr))
+        said = says_none | (says_lessons if name == "paid" else set())
+        lost = sum(1 for i, r in in_file.items() if i not in said and r.opening is not None and getattr(r.opening, attr))
         if lost:
             raise _err("COLUMN_MISSING", en.missing_column_text(TABLE_KEY[name], lost))
 

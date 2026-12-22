@@ -29,7 +29,7 @@ LEAVE: List[Tuple[int, str, str]] = [
     (409, "BALANCE_CHANGED", "Сумма изменилась, откройте окно заново"),      # PAY-TAILS Б1.3: the sums (or the day) of the window moved; «keep» is checked too
     (422, "METHOD_REQUIRED", "Укажите способ возврата"),
     (422, "REASON_REQUIRED", "Причина: от 3 до 500 символов"),
-    (403, "", "Нет доступа к оплатам"),
+    (403, "MONEY_ACCESS_DENIED", "Нет доступа к оплатам"),
 ]
 PRICE: List[Tuple[int, str, str]] = [
     (409, "PRICE_BACKDATE_WITH_PAYMENTS", "Нельзя изменить цену задним числом: у {N} учеников уже есть оплаты за период, который это затронет ({names}). "

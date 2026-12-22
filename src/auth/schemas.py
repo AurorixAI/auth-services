@@ -567,6 +567,7 @@ class GroupAttendanceResponse(BaseModel):
     records: Dict[str, Dict[str, str]] = Field(default_factory=dict)
     statuses: Dict[str, str] = Field(default_factory=dict)  # { instance_key: status }
     cancellationReasons: Dict[str, str] = Field(default_factory=dict)
+    movedReasons: Dict[str, str] = Field(default_factory=dict)  # UZ-С4: instance_key -> the reason of a MOVE without the wrapper «Перенесён на …» (the screen of a moved lesson says the move itself)
     # PAY-F: instance_key -> `centre` | `holiday` | `day_off` (cancelled by a day off of the centre); a cancellation with no kind (old / a move) is absent
     cancellationKinds: Dict[str, str] = Field(default_factory=dict)
     # DAYOFF-2А С7: instance_key -> the reason of the LIVE day off that cancelled the lesson (every role: it is not money); only for the keys whose kind is `day_off`

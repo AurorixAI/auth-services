@@ -102,6 +102,12 @@ def group_archived() -> OpsError:
     return conflict("GROUP_ARCHIVED", ERROR_CATALOGUE["GROUP_ARCHIVED"][1])
 
 
+# UZ-С4: the 403 of a role without the money right says its CODE (the screen shows its own card instead of the bare words, and never reads the words)
+MONEY_ACCESS_DENIED = "MONEY_ACCESS_DENIED"
+
+# UZ-С4: the 409 ``NOBODY_CAME`` says its message (``Никто не пришёл. …``) and, apart, the QUESTION - the same sentence without its first words; the screen shows the question and never cuts the message by its words (LESSONS 352)
+NOBODY_CAME_QUESTION = "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»"
+
 # code -> (HTTP status, default message); the catalogue the contract exports (``errors.json``)
 ERROR_CATALOGUE: Dict[str, tuple[int, str]] = {
     "DUPLICATE_SLOT": (409, "Такой урок уже есть в расписании группы"),

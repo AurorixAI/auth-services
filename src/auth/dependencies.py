@@ -12,6 +12,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from . import user_sessions
+from .ops_rules import MONEY_ACCESS_DENIED
 from .cookies import AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME  # noqa: F401
 from .service import verify_access_token
 from src.core.database import get_db
@@ -263,7 +264,7 @@ def ensure_payments_access(user: dict, db: Session) -> dict:
         return user
     if org_role == "admin" and payments_enabled_for_admin(db, user["org_id"]):
         return user
-    raise HTTPException(status.HTTP_403_FORBIDDEN, "Нет доступа к оплатам")
+    raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": MONEY_ACCESS_DENIED, "message": "Нет доступа к оплатам"})
 
 
 def has_payments_access(user: dict, db: Session) -> bool:

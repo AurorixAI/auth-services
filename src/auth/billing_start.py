@@ -108,6 +108,28 @@ def default_text(info: Dict[str, Any], accounting_start: Optional[date] = None) 
     return f"Оплата с {when} — у группы нет занятий в ближайшие дни"
 
 
+# UZ-С4: WHY the day is what it is - the second half of the sentences above, apart (``day_reason`` of the answers; the screen shows it and never cuts the sentence by its words, LESSONS 352)
+REASON_TODAY, REASON_NEXT, REASON_START = "сегодня у группы занятие", "ближайшее занятие группы", "начало учёта центра"
+REASON_NO_LESSONS, REASON_STAFF, REASON_FIRST = "у группы нет занятий в ближайшие дни", "так выбрал сотрудник", "с первого занятия группы"
+
+
+def default_reason(info: Dict[str, Any], accounting_start: Optional[date] = None) -> str:
+    """The reason of ``default_text`` (the same branches)."""
+    chosen = info["default_pay_from"]
+    if info["first_lesson"] is not None and chosen == info["first_lesson"]:
+        return REASON_TODAY if chosen == info["today"] else REASON_NEXT
+    if accounting_start is not None and chosen == accounting_start and chosen > info["today"]:
+        return REASON_START
+    return REASON_NO_LESSONS
+
+
+def reason_of(explicit: bool, first_lesson: Optional[date]) -> str:
+    """The reason of ``text_of`` (the same branches)."""
+    if explicit:
+        return REASON_STAFF
+    return REASON_NO_LESSONS if first_lesson is None else REASON_FIRST
+
+
 def check_pay_from(value: date, today: date, accounting_start: date) -> date:
     """The explicit day: from the start of the accounting of the centre to ``PAY_FROM_MAX_AHEAD_DAYS`` ahead (422 ``PAY_FROM_RANGE``)."""
     if value < accounting_start or value > today + timedelta(days=PAY_FROM_MAX_AHEAD_DAYS):
@@ -150,7 +172,7 @@ def apply(db: Session, group: Group, period: StudentGroupPeriod, *, today: date,
     decided = explicit is not None and chosen != info["default_pay_from"]          # TRANSFER-PRORATION П2: the screen always sends the day it SHOWED; it is a decision of the staff only when it differs from the day the server computes at the moment of the save
     period.billing_from = None if chosen == today and not decided else chosen       # Х4: a day chosen on purpose is written even when it is today - the stay is then charged from the START of that day (``ledger_service.stay_of_period``)
     return {"pay_from": chosen, "explicit": decided, "default_pay_from": info["default_pay_from"], "first_lesson": info["first_lesson"],
-            "text": text_of(chosen, today, decided, info["first_lesson"])}
+            "text": text_of(chosen, today, decided, info["first_lesson"]), "day_reason": reason_of(decided, info["first_lesson"])}
 
 
 def transfer_charge_day(db: Session, org_id: Any, group: Group, today: date, moment: datetime, cache: Optional[Dict[Any, Any]] = None) -> Optional[date]:

@@ -623,7 +623,7 @@ class OpeningsService(_Base):
                 raise BatchInvalid("В пакете есть строки с ошибкой — ничего не записано", items=[p.out(today).model_dump(mode="json") for p in bad])
             need = [str(p.mid) for p in plan.items if p.needs_reason]
             if need and not (reason and 3 <= len(reason) <= 500):
-                raise ReasonRequired("У учеников уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)", membership_ids=need)
+                raise ReasonRequired("У учеников уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)", membership_ids=need, reasonAsked=True)
             # (3) the writes: N times OpeningService.apply, the facts already known, one flush
             batch_id = uuid4()
             service = OpeningService(self.db)

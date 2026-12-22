@@ -37,7 +37,7 @@ from .centre_policy import BASIS_PAID
 from .closed_period import month_last, month_title, unconfirmed_cancellations
 from .lesson_teachers import LessonTeachers
 from .lesson_types import load_book as load_type_book
-from .my_payroll import ENDED_UNSAVED, NO_RATE_TEXT, SAVED, MonthState, MyPayroll, previous_month
+from .my_payroll import ENDED_UNSAVED, NO_RATE_TEXT, PRELIMINARY_LINE, PRELIMINARY_TEXT, SAVED, MonthState, MyPayroll, previous_month
 from .ops_rules import hhmm_to_minutes, is_too_old_for_teacher
 from .payroll_service import HeldLesson, PayrollBasisRequired, TeacherSeed
 
@@ -215,6 +215,7 @@ class ProfileOut(BaseModel):
     state: str
     preliminary: bool
     text: Optional[str] = None
+    summary_line: Optional[str] = None          # UZ-С4: the line under the numbers of a month that is not saved (``text`` without the lead «Предварительно:»)
     pay_basis: str
     rule_text: str
     total: Optional[int] = None
@@ -395,7 +396,7 @@ class MyPayrollProfile:
         base, calc = self.my.build(ctx)
         ms, first = calc.state, ctx.first
         out: Dict[str, Any] = {
-            "month": base["month"], "title": month_title(first).capitalize(), "state": ms.state, "preliminary": ms.preliminary, "text": base["text"], "pay_basis": base["pay_basis"],
+            "month": base["month"], "title": month_title(first).capitalize(), "state": ms.state, "preliminary": ms.preliminary, "text": base["text"], "summary_line": PRELIMINARY_LINE if base["text"] == PRELIMINARY_TEXT else base["text"], "pay_basis": base["pay_basis"],
             "rule_text": RULE_TEXT_PAID if base["pay_basis"] == BASIS_PAID else RULE_TEXT, "total": base["total"], "no_total_reason": base["no_total_reason"], "lessons_held": base["lessons_held"],
             "lessons_in_pay": base["lessons_in_pay"], "not_counted_count": 0, "paid": None, "balance": None, "advance_taken": None, "note": None, "groups": [], "not_counted": None,
             "payouts": [{"date": p.paid_on.isoformat(), "amount": int(p.amount), "method": str(getattr(p.method, "value", p.method))} for p in ctx.items if p.voided_at is None],

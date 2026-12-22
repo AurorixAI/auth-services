@@ -144,6 +144,12 @@ class ExcusePauseRefused(ValueError):
     code = "EXCUSE_ON_PAUSE"
 
 
+class ExcuseReasonRequired(ValueError):
+    """400 ``EXCUSE_REASON_REQUIRED``: an «excused» mark was saved with no reason (the router maps it; the screen decides by the code, never by the words - UZ-С4)."""
+
+    code = "EXCUSE_REASON_REQUIRED"
+
+
 class ExcuseError(Exception):
     status_code = 400
     code: Optional[str] = None
@@ -396,11 +402,9 @@ class ExcusePlan:
 def _clean_reason(raw: Any) -> str:
     reason = (raw or "").strip() if isinstance(raw, str) else ""
     if len(reason) < REASON_MIN or len(reason) > REASON_MAX:
-        raise ValueError(
-            REASON_REQUIRED_MESSAGE
-            if not reason
-            else f"Причина должна содержать от {REASON_MIN} до {REASON_MAX} символов"
-        )
+        if not reason:
+            raise ExcuseReasonRequired(REASON_REQUIRED_MESSAGE)
+        raise ValueError(f"Причина должна содержать от {REASON_MIN} до {REASON_MAX} символов")
     return reason
 
 

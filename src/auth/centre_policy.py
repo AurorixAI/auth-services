@@ -191,6 +191,11 @@ def pending_of(versions: Any, today: date) -> Optional[Dict[str, Any]]:
     return max(ahead, key=lambda v: _parse_from(v.get("from"))) if ahead else None
 
 
+def change_text(title: str, before: str, after: str) -> str:
+    """The line of the journal of the rules: «Правило: было → стало» (UZ-С4: ONE function with a twin - the arrow is not a safe joint of the layer, so the line had no Uzbek)."""
+    return f"{title}: {before} → {after}"
+
+
 def _journal(org_id: Any, actor_id: Any, now: Any, key: PolicyKey, before: Any, after: Any, text: str, **extra: Any) -> OrgMoneyAudit:
     return OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)) if actor_id else None, action=POLICY_CHANGED, occurred_at=now, details={
         "section": key.section, "key": key.name, "before": before, "after": after, "text": text, **extra})
@@ -204,7 +209,7 @@ def _change_by_month(versions: List[Dict[str, Any]], key: PolicyKey, value: Any,
     current = value_of(versions, key, today)
     if current is None:                                                  # the first choice acts for all the time
         entry = {"from": "min", "value": value, "at": now.isoformat()}
-        return [entry], None, f"{key.title}: {key.words(None)} → {key.words(value)}", {"from": "min", "kind": "first"}
+        return [entry], None, change_text(key.title, key.words(None), key.words(value)), {"from": "min", "kind": "first"}
     if nothing_written and value != current:
         entry = {"from": "min", "value": value, "at": now.isoformat()}
         return [entry], current, f"{key.title}: {key.words(current)} → {key.words(value)} (исправлен первый выбор)", {"from": "min", "kind": "corrected"}
@@ -300,7 +305,7 @@ def update(db: Session, org_id: Any, actor_id: Any, changes: Dict[str, Any], *, 
         else:
             versions.append(entry)
         block[name] = versions
-        audit.append(_journal(org_id, actor_id, now, key, before, value, f"{key.title}: {key.words(before)} → {key.words(value)}"))
+        audit.append(_journal(org_id, actor_id, now, key, before, value, change_text(key.title, key.words(before), key.words(value))))
     if audit:
         block["updated_by"], block["updated_at"] = str(actor_id), now.isoformat()
         org.settings = {**(org.settings or {}), "policy": block}

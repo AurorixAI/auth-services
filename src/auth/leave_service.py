@@ -47,6 +47,7 @@ from .payments_service import (
     AUDIT_WRITEOFF,
     AUDIT_WRITEOFF_VOID,
     MethodRequired,
+    MoneyAccessDenied,
     PaymentConflict,
     PaymentError,
     PaymentForbidden,
@@ -251,7 +252,7 @@ class LeaveService:
         if not todo and not checked:
             return []
         if todo and not money:
-            raise PaymentForbidden("Нет доступа к оплатам")
+            raise MoneyAccessDenied("Нет доступа к оплатам")
         by_id = {str(m.id): m for m in memberships}
         seen = set()
         for item in [*todo, *checked]:

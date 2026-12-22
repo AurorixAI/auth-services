@@ -139,7 +139,7 @@ def test_archive_twice_is_a_conflict_and_changes_nothing(two):
     first = archive(two, s, reason="Первый раз")
     rows_before = [(r.id, r.created_at) for r in audit(two, s)]
     r = as_admin(two).post(f"{STUDENTS}/{s.id}/archive", json={"reason": "Второй раз"})
-    assert r.status_code == 409 and r.json()["detail"] == FULL_NAME_MSG
+    assert r.status_code == 409 and r.json()["detail"] == {"code": "STUDENT_ALREADY_ARCHIVED", "message": FULL_NAME_MSG}
     after = fresh(two, s)
     assert after.archive_reason == "Первый раз" and after.archived_at.isoformat() == first["archived_at"]
     assert [(r.id, r.created_at) for r in audit(two, s)] == rows_before
@@ -552,7 +552,7 @@ def test_a_student_archived_by_an_old_image_has_no_date_but_everything_still_ans
 def test_restore_of_a_student_who_is_not_archived_is_a_conflict(two):
     s = two.student
     r = as_admin(two).post(f"{STUDENTS}/{s.id}/restore", json={"group_ids": [str(two.second.id)]})
-    assert r.status_code == 409 and r.json()["detail"] == "Ученик не в архиве"
+    assert r.status_code == 409 and r.json()["detail"] == {"code": "STUDENT_NOT_ARCHIVED", "message": "Ученик не в архиве"}
     archive(two, s)
     restore(two, s)
     assert as_admin(two).post(f"{STUDENTS}/{s.id}/restore", json={}).status_code == 409

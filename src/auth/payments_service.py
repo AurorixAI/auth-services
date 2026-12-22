@@ -66,6 +66,7 @@ from src.models.auth import (
 )
 
 from . import billing_ledger as bl
+from .ops_rules import MONEY_ACCESS_DENIED
 from . import business_clock as bc
 from . import ledger_service as ls
 from .money_journal_actions import TRACE_ACTIONS
@@ -336,6 +337,12 @@ class ConcurrentEdit(PaymentConflict):
 
 class PaymentForbidden(PaymentError):
     status_code = 403
+
+
+class MoneyAccessDenied(PaymentForbidden):
+    """403 ``MONEY_ACCESS_DENIED``: the caller has no access to money (UZ-С4: the screen decides by the code)."""
+
+    code = MONEY_ACCESS_DENIED
 
 
 class BackdateOwnerOnly(PaymentForbidden):

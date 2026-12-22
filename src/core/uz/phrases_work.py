@@ -402,3 +402,11 @@ def _exam_reason_text(text):
         if found:
             return uz.replace("{0}", found.group(1))
     raise Refuse("a refusal of exam-service the table does not name")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ journal of the rules of the centre (UZ-С4)
+
+
+@uz_twin("centre_policy.change_text", fp="64665b601a68")
+def _policy_change_text(title, before, after):
+    return f"{u(title)}: {u(before)} → {u(after)}"

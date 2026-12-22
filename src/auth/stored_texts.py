@@ -3,6 +3,9 @@ reads them back for an Uzbek reader (``src.core.uz.stored``) build the very same
 hands the constant itself to the function, never a piece cut out of the text."""
 from __future__ import annotations
 
+import re
+from typing import Optional
+
 ENDING_STAYS_HOLIDAY = "урок остался отменённым как «праздник»"
 ENDING_KEPT_HOLIDAY_PAYROLL_CLOSED = "ждущая отмена осталась «праздник»: месяц зарплаты закрыт"
 ENDING_CENTRE_AGAIN = "отмена снова «по вине центра»"
@@ -32,6 +35,18 @@ def day_off_returned_text(reason: str) -> str:
 def moved_text(day_month: str, start: str, end: str, reason: str) -> str:
     """The text of a lesson moved by a decision: ``Перенесён на 05.11, 10:00–11:30: причина``."""
     return f"Перенесён на {day_month}, {start}–{end}: {reason}"
+
+
+_MOVED_RE = re.compile(r"Перенесён на (\d\d\.\d\d), (\d\d:\d\d)–(\d\d:\d\d): (.+)", re.S)
+
+
+def moved_reason_of(text: Optional[str]) -> Optional[str]:
+    """UZ-С4: the reason of a move WITHOUT the wrapper of ``moved_text`` (the screen of a moved lesson says the move itself, so it needs the reason alone).  The text is read by the pattern of the function that wrote it and
+    must be built AGAIN by it (a person's own sentence that only looks like it is not cut); ``None`` for any other text."""
+    m = _MOVED_RE.fullmatch(text or "")
+    if m is None or moved_text(m.group(1), m.group(2), m.group(3), m.group(4))[:500] != text:        # the writer cuts at 500
+        return None
+    return m.group(4).strip() or None
 
 
 def substitute_gone_text(name: str, why: str) -> str:

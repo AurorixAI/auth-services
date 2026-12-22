@@ -2968,7 +2968,7 @@ class AuthService:
                 view_after = billing_start.period_view(self.db, org_id, membership.id, ps.business_date(now_dt))
             said = billing_start.returned_text(view_before, view_after) if view_before and not billing["explicit"] else None      # PAY-TAILS Б11.51 С2': only the words (the day and the sums are the account's)
             if said:
-                billing["text"] = said
+                billing["text"], billing["day_reason"] = said, None          # UZ-С4: the sentence of a return is not a sentence about the day: it has no reason of the day
 
         if billing is not None and not leave_undone:      # PAY-TAILS Б1.4: the charge that has NOT begun - the forecast of the first period (the date only for a caller without the right to money); never a part of any sum
             self.db.flush()
@@ -3074,7 +3074,7 @@ class AuthService:
             return None
         opened = bl.opening_of_newest_stay(inp) if billing is not None and billing.get("explicit") else None      # ALGO-103 R6: the day was chosen by hand and is earlier than the first lesson of the group: one phrase - the charge goes from the first lesson
         if opened is not None:
-            billing["text"] = billing_start.text_of(opened, day, False, opened)
+            billing["text"], billing["day_reason"] = billing_start.text_of(opened, day, False, opened), billing_start.reason_of(False, opened)
         price = loader.books.price(membership.id, membership.group_id, day)
         if price.amount in (None, 0):
             return None
@@ -5039,11 +5039,13 @@ class AuthService:
             GroupAttendance.lesson_date <= period_end.isoformat(),
         )
         att_records = query.order_by(GroupAttendance.lesson_date).all()
+        from . import stored_texts as stx  # UZ-С4: the reason of a move without the wrapper
         from .days_off import live_day_off_reasons  # DAYOFF-2А С7
         live_day_offs = live_day_off_reasons(self.db, {a.day_off_id for a in att_records if a.day_off_id})
         records_map: Dict[str, Dict[str, str]] = {}
         statuses_map: Dict[str, str] = {}
         cancellation_reasons_map: Dict[str, str] = {}
+        moved_reasons_map: Dict[str, str] = {}
         cancellation_kinds_map: Dict[str, str] = {}  # PAY-F
         cancellation_day_offs_map: Dict[str, str] = {}  # DAYOFF-2А С7: instance_key -> the reason of the LIVE day off that cancelled the lesson
         roster_student_ids_map: Dict[str, List[str]] = {}
@@ -5101,6 +5103,9 @@ class AuthService:
                     cancellation_day_offs_map[instance_key] = live_reason
             if att.status == LessonAttendanceStatus.CANCELLED.value and att.cancellation_reason:
                 cancellation_reasons_map[instance_key] = att.cancellation_reason
+                moved_reason = stx.moved_reason_of(att.cancellation_reason)          # UZ-С4: the reason of a move alone, for the screen that says the move itself
+                if moved_reason:
+                    moved_reasons_map[instance_key] = moved_reason
             lessons_map[instance_key] = {
                 "id": lesson_key,
                 "instanceKey": instance_key,
@@ -5363,6 +5368,7 @@ class AuthService:
             records=records_map,
             statuses=statuses_map,
             cancellationReasons=cancellation_reasons_map,
+            movedReasons=moved_reasons_map,
             cancellationKinds=cancellation_kinds_map,
             cancellationDayOffs=cancellation_day_offs_map,
             rosterStudentIds=roster_student_ids_map,
@@ -5977,7 +5983,7 @@ class AuthService:
                 # LESSON-RULES С4 / С11: a lesson that was ARRANGED after its own day (the day the row of the arrangement was created, not the moment of the completion) and that nobody came to is not «held» by its teacher - it would be paid without a witness (always, ``confirmNobodyCame`` does not matter)
                 raise ops_rules.conflict("NOBODY_CAME_BACKDATED", "Никто не пришёл? Такой урок задним числом оформляет администратор — он видит его в уроках без отметки.")
             if records and att and att.status != LessonAttendanceStatus.COMPLETED.value and not any(m in ("present", "late") for m in records.values()) and getattr(req, "confirmNobodyCame", None) is False:     # only the request of the screen carries the field (``SaveAttendanceRequestB``)
-                raise ops_rules.conflict("NOBODY_CAME", "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»")
+                raise ops_rules.conflict("NOBODY_CAME", "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»", question=ops_rules.NOBODY_CAME_QUESTION)
 
         # Reasons for new "excused" marks are validated before any write.
         excuse_service = AttendanceExcuseService(self.db)

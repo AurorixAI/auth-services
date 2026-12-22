@@ -139,7 +139,10 @@
   "void_note",
   "warning",
   "words",
-  "zero_text"
+  "zero_text",
+  "question",
+  "day_reason",
+  "summary_line"
  ],
  "data": [
   "accepted_by_name",
@@ -455,7 +458,8 @@
   "voided_by_name",
   "who",
   "withGroupName",
-  "writeoff_id"
+  "writeoff_id",
+  "movedReasons"
  ],
  "pair": [
   "cancellationReason",

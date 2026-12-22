@@ -25,6 +25,7 @@ from .payroll_payouts import PayrollPayoutService
 from .payroll_service import BASIS_REQUIRED_TEACHER_TEXT, MonthInvalid, MonthSeed, PayrollService, basis_words, month_label, parse_month
 
 PRELIMINARY_TEXT = "Предварительно: сумма может измениться до сохранения зарплаты"
+PRELIMINARY_LINE = "Сумма может измениться до сохранения зарплаты"          # UZ-С4: the same words without the lead «Предварительно:» (the chip says it) - the screen shows the line, it never cuts the text
 NOT_SAVED_TEXT = "Зарплата за месяц ещё не сохранена"
 NOT_SAVED_FINAL_TEXT = "Зарплата за месяц ещё не сохранена окончательно"          # a sheet is there (an advance saved inside the month, a reopened one), but the month is not closed
 NO_RATE_TEXT = "Сумма появится, когда владелец задаст ставку"

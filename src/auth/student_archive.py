@@ -61,6 +61,7 @@ from .schemas import ArchivedGroupOut, StudentResponse
 logger = logging.getLogger(__name__)
 
 ARCHIVED = "archived"
+STUDENT_ALREADY_ARCHIVED, STUDENT_NOT_ARCHIVED = "STUDENT_ALREADY_ARCHIVED", "STUDENT_NOT_ARCHIVED"      # 409 of «В архив» / «Вернуть из архива»: the card is out of date
 ACTION_ARCHIVED = "student_archived"
 ACTION_RESTORED = "student_restored"
 REASON_MAX = 300
@@ -83,6 +84,17 @@ class ArchiveError(ValueError):
     """Base: a refusal with an HTTP status (``ValueError`` so that a caller that only knows 400 still works)."""
 
     http_status = 400
+    code: Optional[str] = None           # UZ-С4: a refusal the screen must tell from the others («already in the archive» / «not in the archive» = the card is out of date) has a code; the screen never reads the words
+
+    def __init__(self, message: str = "", code: Optional[str] = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+
+    @property
+    def detail(self) -> Any:
+        """The ``detail`` of the answer: ``{code, message}`` for a refusal with a code, the plain sentence for the rest (as before)."""
+        return {"code": self.code, "message": str(self)} if self.code else str(self)
 
 
 class StudentNotFound(ArchiveError):
@@ -332,7 +344,7 @@ class StudentArchiveService:
         student = self._lock_student(org_id, student_id)
         if student.status == ARCHIVED:
             self.db.rollback()
-            raise ArchiveConflict("Ученик уже в архиве")
+            raise ArchiveConflict("Ученик уже в архиве", code=STUDENT_ALREADY_ARCHIVED)
 
         memberships = (
             self.db.query(StudentGroup)
@@ -530,7 +542,7 @@ class StudentArchiveService:
         student = self._lock_student(org_id, student_id)
         if student.status != ARCHIVED:
             self.db.rollback()
-            raise ArchiveConflict("Ученик не в архиве")
+            raise ArchiveConflict("Ученик не в архиве", code=STUDENT_NOT_ARCHIVED)
         student.status = self._status_after_return(org_id, student)
         student.archived_at = None
         student.archive_reason = None
