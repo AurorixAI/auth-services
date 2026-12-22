@@ -474,10 +474,24 @@ def _single(found: List[TableRow], none: str, many: str) -> TableRow:
     return found[0]
 
 
+def cell_error_text(kind: str, title: str, value: Any = "") -> str:
+    """The refusal of one cell of the file: ``kind`` is ``formula`` / ``not_date`` / ``not_number`` / ``not_whole`` / ``too_big``, ``title`` the Russian name of the column in the sentence, ``value`` what the cell holds (plain
+    values: a twin writes the Uzbek; the title is a word that is also the header of a column, so the sentence is built here and not from a pair of the dictionary)."""
+    if kind == "formula":
+        return f"{title}: в ячейке формула без значения — сохраните файл как значения"
+    if kind == "not_date":
+        return f"{title}: «{value}» — не дата"
+    if kind == "not_number":
+        return f"{title}: «{value}» — не число"
+    if kind == "not_whole":
+        return f"{title}: «{value}» — не целое число"
+    return f"{title}: слишком большое число"
+
+
 def _date_of(cell: Optional[_Cell], title: str) -> Optional[date]:
     if _empty(cell):
         if cell is not None and cell.formula:
-            raise _RowError("FORMULA", f"{title}: в ячейке формула без значения — сохраните файл как значения")
+            raise _RowError("FORMULA", cell_error_text("formula", title))
         return None
     value = cell.value
     if isinstance(value, datetime):
@@ -487,22 +501,22 @@ def _date_of(cell: Optional[_Cell], title: str) -> Optional[date]:
     try:
         return imp._parse_date(imp._cell(value))
     except ValueError:
-        raise _RowError("BAD_DATE", f"{title}: «{imp._cell(value)[:30]}» — не дата") from None
+        raise _RowError("BAD_DATE", cell_error_text("not_date", title, imp._cell(value)[:30])) from None
 
 
 def _int_of(cell: Optional[_Cell], title: str) -> Optional[int]:
     if _empty(cell):
         if cell is not None and cell.formula:
-            raise _RowError("FORMULA", f"{title}: в ячейке формула без значения — сохраните файл как значения")
+            raise _RowError("FORMULA", cell_error_text("formula", title))
         return None
     if isinstance(cell.value, bool):
-        raise _RowError("BAD_AMOUNT", f"{title}: «{cell.value}» — не число")
+        raise _RowError("BAD_AMOUNT", cell_error_text("not_number", title, cell.value))
     try:
         value = imp._parse_money(imp._cell(cell.value))
     except ValueError:
-        raise _RowError("BAD_AMOUNT", f"{title}: «{imp._cell(cell.value)[:30]}» — не целое число") from None
+        raise _RowError("BAD_AMOUNT", cell_error_text("not_whole", title, imp._cell(cell.value)[:30])) from None
     if value is not None and abs(value) > MAX_MONEY * 10:
-        raise _RowError("BAD_AMOUNT", f"{title}: слишком большое число")
+        raise _RowError("BAD_AMOUNT", cell_error_text("too_big", title))
     return value
 
 

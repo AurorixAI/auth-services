@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date as dt_date
 
-from src.core.text import cap_first
+from src.core.text import cap_first, low_first
 from src.core.uz.phrases import _series_dates_text, MONTHS, NBSP, WEEKDAYS, cover, day_, ddmm, money, num, span, u, uz_twin, year_month  # noqa: F401  (u: the Uzbek of a text argument; the helpers are those of the money and the dates)
 
 
@@ -304,3 +304,45 @@ def _warning_message(code, pending_excused=0, unpaid_due=0, include_unpaid=False
     if code == "UNPAID_LESSONS":
         return f"Oʻquvchi toʻlamagan darslar: {unpaid_due}" + (" (oylikka qoʻshilgan)" if include_unpaid else "")
     return None
+
+
+@uz_twin("payroll_rates_service.rate_error_text", fp="7826191b08fc")
+def _rate_error_text(label, message):
+    """Row 86: the refusal stands after the kind of lesson with a small first letter («Guruh: foizda verguldan keyin …»); the table writes it so, the dictionary has the sentence with a capital."""
+    return f"{u(label)}: {low_first(u(message))}"
+
+
+# the names of the columns of the openings file inside a sentence about a cell (twins_s2 rows 58-62: the Uzbek name of the column is the one of the table)
+CELL_TITLE_UZ = {"Оплачено до": "Qaysi kungacha toʻlangan", "Долг": "Qarz", "Долг на дату": "Qarz sanasi", "Осталось уроков": "Qolgan darslar"}
+
+
+@uz_twin("openings_excel.cell_error_text", fp="8130aefac414")
+def _cell_error_text(kind, title, value=""):
+    head = CELL_TITLE_UZ.get(title)
+    if head is None:
+        raise Refuse("a column the table does not name")
+    shown = u(value, data=True) if isinstance(value, str) else value
+    if kind == "formula":
+        return f"{head}: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"
+    if kind == "not_date":
+        return f"{head}: «{shown}» — sana emas"
+    if kind == "not_number":
+        return f"{head}: «{shown}» — son emas"
+    if kind == "not_whole":
+        return f"{head}: «{shown}» — butun son emas"
+    return f"{head}: son juda katta"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check of the import (twins_s3 row 7: ``row_no`` -> «{n}-qator»)
+
+
+@uz_twin("import_review_texts.row_no", fp="fc15fc5656c4")
+def _row_no(n, word="строка"):
+    """«строка 5» / «строку 5» / «Строки 5»: the case of the Russian word does not exist in Uzbek, the number goes in front («5-qator»)."""
+    return f"{n}-qator"
+
+
+@uz_twin("start_day_common.wd", fp="def7ca0f8651")
+def _wd(day):
+    """«пн 11.01» -> «du 11.01»: the short weekday of Uzbek, then the day and the month."""
+    return f"{WEEKDAYS[day.weekday()]} {ddmm(day)}"

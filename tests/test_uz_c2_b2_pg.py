@@ -246,3 +246,212 @@ def test_row_168_new_lessons_the_window_of_the_decision_and_the_refusal_of_the_s
         assert r.status_code == 409, r.text
         assert r.json()["detail"]["message"] == "Avval yangi darslar boʻyicha qaror qiling. Qaror kutmoqda: 1"                                      # row 168
     spy.assert_clean(("Аля", "Полный", "Алия", "Иван Иванов", "Иванов", "Иван", "Улугбек Усманов", "Улугбек", "Усманов", "Пётр", "Пётр Teacher", "Группа", "Teacher", "Owner", "5А", "Математика"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the settings of the pay: divisor, rates, «what do we pay for» (rows 86, 165)
+
+
+def test_rows_86_165_the_refusals_of_the_divisor_and_of_a_rate_and_the_window_of_the_basis(pg_session, clock, uz_dictionary):
+    from tests.payroll_b1_helpers import basis_body
+
+    w, g, people, members = build(pg_session, clock, students=3)
+    c = owner_uz(w)
+    with Spy() as spy:
+        bad = c.put(f"{ORG}/payroll/settings", json={"divisor": 99})
+        assert bad.status_code == 422, bad.text
+        assert bad.json()["detail"]["message"] == "Boʻluvchi: 1 dan 31 gacha"                                                                                 # row 165
+        rate = c.put(f"{ORG}/payroll/rates/{w.A.id}", json={"valid_from": "2026-11", "percents": {"group": "50.123"}, "confirm_unusual": True})
+        assert rate.status_code in (400, 422), rate.text
+        assert (rate.json()["detail"]["message"] if isinstance(rate.json()["detail"], dict) else rate.json()["detail"]) == "Guruh: foizda verguldan keyin koʻpi bilan ikki raqam boʻlsin"                                             # row 86
+        first = c.get(f"{ORG}/payroll/basis")
+        assert first.status_code == 200
+        chosen = c.put(f"{ORG}/payroll/basis", json=basis_body(c, "held"))
+        assert chosen.status_code == 200, chosen.text
+        chosen2 = c.put(f"{ORG}/payroll/basis", json=basis_body(c, "paid"))
+        assert chosen2.status_code == 200, chosen2.text
+        c.get(f"{ORG}/payroll/basis/history")
+        c.get(f"{ORG}/payroll/rates")
+        c.get(f"{ORG}/payroll/rates/{w.A.id}/history")
+        c.get(f"{ORG}/payroll/settings")
+    # what stays Russian: the lines of the journal of the basis are written into the database as a sentence when the choice is made (``centre_policy._journal``, the file of part A) and read as they are.  Nothing else.
+    left = {r[3] for r in spy.russian(names_of(people, "Пётр Петров", "Сергей Сидоров", "Тимур Рахимов"))}
+    assert left == {"За что платим преподавателю: за все проведённые уроки → за оплаченные уроки (исправлен первый выбор)",
+                    "За что платим преподавателю: за оплаченные уроки → за все проведённые уроки (исправлен первый выбор)"}
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the closing of a month: lessons without a mark, cancellations that wait (rows 166-167)
+
+
+@pytest.mark.usefixtures("fixed_today")
+def test_row_167_the_question_of_the_lessons_without_a_mark(world, uz_dictionary):
+    from tests.test_logicA_payroll_pg import LESSONS, fp
+    from tests.test_payroll_pg import lesson as lesson_row
+
+    m, s1, s2 = g_pay_world(world)
+    for day in [d for d in range(1, 29) if d not in LESSONS][:3]:
+        lesson_row(world, m.d(day), {world.students[0]: "present"}, status="in_progress")
+    c = uz_client(pay_owner(world))
+    with Spy() as spy:
+        asked = c.post(f"{PAY_API}/org/payroll/sheets", json={"month": m.label, "teacher_id": str(world.teacher.id), "expected_fingerprint": fp(world, m), "confirm_open_lessons": False})
+        assert asked.status_code == 409, asked.text
+        assert asked.json()["detail"]["message"] == "Davomati belgilanmagan va siz hali tasdiqlamagan darslar: 3. Ular oylikka kirmaydi, oy esa yopiladi. Baribir saqlansinmi?"      # row 167
+    spy.assert_clean(names_of(world.students, "Пётр Петров"))
+
+
+def test_row_166_cancellations_that_wait_for_the_owner(pg_session, clock, uz_dictionary):
+    from tests.lesson_rules_helpers import give_rate, teacher_cancels, world as lr_world
+
+    w, g, people, members = lr_world(pg_session, clock)
+    give_rate(w)
+    teacher_cancels(w, g)
+    clock.set("2026-12-02 12:00")
+    c = uz_client(client(w, "owner"))
+    with Spy() as spy:
+        shown = c.post(f"{ORG}/payroll/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id)]}).json()["sheets"][0]
+        r = c.post(f"{ORG}/payroll/sheets", json={"month": "2026-11", "teacher_id": str(w.A.id), "expected_fingerprint": shown["source_fingerprint"]})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["message"] == ("Markaz egasi tasdigʻini kutayotgan bekor qilingan darslar: 1. Ularni «Almashtirishlar → Qaror kutayotganlar»da hal qiling, keyin oylikni saqlang")   # row 166
+    spy.assert_clean(names_of(people))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the opening balances: the table, the state, the refusals of a file (rows 56-73)
+
+from tests.test_opening_bulk_pg import BASE as OPEN, XLSX, build_file, centre, enrolled, export_xlsx, it, lst, owner as o_owner, sheet_of, to_bytes  # noqa: E402
+from tests.test_pay2_api_pg import D as OD, API as OAPI  # noqa: E402
+
+API_SETTINGS = f"{OAPI}/org/settings/payments"
+
+
+def test_rows_65_68_the_launch_of_the_openings_is_told_in_uzbek_and_the_journal_line_is_a_stored_sentence(world, fixed_today, uz_dictionary):
+    centre(world)
+    enrolled(world, OD(2026, 9, 1), world.students[0])
+    c = uz_client(o_owner(world))
+    with Spy() as spy:
+        assert c.get(OPEN).status_code == 200
+        assert c.get(f"{OPEN}/summary").status_code == 200
+        for state in ("skipped", "done", "pending", "done"):
+            assert c.post(f"{OPEN}/state", json={"state": state}).status_code == 200
+        history = c.get(f"{API_SETTINGS}/history").json()["items"]
+    lines = [i["text"] for i in history if i["action"] == "openings_state_changed"]
+    assert sorted(lines) == sorted(["Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»)", "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»)",
+                                    "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi", "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»)"]), lines          # rows 65, 66, 67
+    spy.assert_clean(names_of(world.students, "Группа", "Иван Owner"))
+
+
+def test_row_68_the_launch_closed_over_the_automatic_one(world, fixed_today, uz_dictionary):
+    from tests.test_opening_bulk_pg import apply, settings_block
+
+    centre(world)
+    a, b, c = (enrolled(world, OD(2026, 9, 1), s) for s in world.students)
+    settings_block(world, openings_state="pending", openings_pending_since="2026-10-20")
+    assert apply(world, [it(world, a, paid_until="2026-10-31"), it(world, b, paid_until="2026-11-30"), it(world, c, paid_until="2026-10-31")])["state"] == "done"      # the last row makes it «done» by itself
+    c_ = uz_client(o_owner(world))
+    with Spy() as spy:
+        assert c_.post(f"{OPEN}/state", json={"state": "done"}).status_code == 200
+        lines = [i["text"] for i in c_.get(f"{API_SETTINGS}/history").json()["items"] if i["action"] == "openings_state_changed"]
+    assert lines == ["Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi"], lines                                  # row 68
+    spy.assert_clean(names_of(world.students, "Группа", "Иван Owner"))
+
+
+def import_uz(c, data, expect=200):
+    r = c.post(f"{OPEN}/import/preview", files={"file": ("ostatki.xlsx", data, XLSX)})
+    assert r.status_code == expect, r.text[:300]
+    return r.json()
+
+
+def test_rows_56_62_the_errors_of_the_rows_of_the_file(world, fixed_today, uz_dictionary):
+    from datetime import datetime
+
+    centre(world)
+    a, b, c = (enrolled(world, OD(2026, 9, 1), s) for s in world.students)
+    cl = uz_client(o_owner(world))
+    with Spy() as spy:
+        pv = import_uz(cl, to_bytes(build_file([{"membership": str(a.id), "paid": datetime(2026, 11, 30)}, {"membership": str(a.id), "paid": datetime(2026, 12, 30)}, {"membership": str(b.id), "paid": datetime(2026, 11, 30)}])))
+        assert [r["message"] for r in pv["rows"] if r["code"] == "DUPLICATE"] == ["Oʻquvchi faylda ikki marta uchraydi (2- va 3-qatorlar): hech biri qoʻllanmadi"] * 2                      # row 56
+        pv = import_uz(cl, to_bytes(build_file([{"membership": str(a.id), "paid": datetime(2026, 11, 30)}] * 3)))
+        assert {r["message"] for r in pv["rows"] if r["code"] == "DUPLICATE"} == {"Oʻquvchi faylda bir necha marta uchraydi (2-, 3- va 4-qatorlar): hech biri qoʻllanmadi"}                  # row 57
+        wb = build_file([{"membership": str(a.id), "paid": "=1+1"}, {"membership": str(b.id), "debt_on": "abc", "debt": 5}, {"membership": str(c.id), "debt": True},
+                         {"membership": str(world.students[0] and a.id), "lessons": "2,5"}, {"membership": str(b.id), "debt": 10 ** 15}])
+        by = {r["row"]: r["message"] for r in import_uz(cl, to_bytes(wb))["rows"]}
+        assert by[2] == "Qaysi kungacha toʻlangan: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"                                                                      # row 58
+        assert by[3] == "Qarz sanasi: «abc» — sana emas"                                                                                                                                  # row 59
+        assert by[4] == "Qarz: «True» — son emas"                                                                                                                                         # row 60 (a bool cell; the text «abc» is the next case)
+        assert by[5] == "Qolgan darslar: «2,5» — butun son emas"                                                                                                                          # row 61
+        assert by[6] == "Qarz: son juda katta"                                                                                                                                            # row 62
+        text = import_uz(cl, to_bytes(build_file([{"membership": str(a.id), "debt": "abc"}])))["rows"][0]["message"]
+        assert text == "Qarz: «abc» — butun son emas"
+    spy.assert_clean(names_of(world.students, "Группа", "Иван Owner"))
+
+
+def test_rows_63_64_the_limits_of_a_file(world, fixed_today, uz_dictionary, monkeypatch):
+    from datetime import datetime
+
+    from src.auth import openings_excel
+
+    centre(world)
+    a, b, c = (enrolled(world, OD(2026, 9, 1), s) for s in world.students)
+    monkeypatch.setattr(openings_excel, "MAX_FILE_ROWS", 3)
+    monkeypatch.setattr(openings_excel, "MAX_CHANGES", 2)
+    cl = uz_client(o_owner(world))
+    with Spy() as spy:
+        big = import_uz(cl, to_bytes(build_file([{"last": f"Ф{i}", "first": "И", "group": "Г", "paid": datetime(2026, 11, 30)} for i in range(4)])), expect=422)
+        assert big["detail"]["message"] == "Faylda 3 tadan ortiq qator bor"                                                                                                                # row 63
+        monkeypatch.setattr(openings_excel, "MAX_FILE_ROWS", 5000)
+        many = import_uz(cl, to_bytes(build_file([{"membership": str(m.id), "paid": datetime(2026, 11, 30)} for m in (a, b, c)])), expect=422)
+        assert many["detail"]["message"] == "Faylda 2 tadan ortiq oʻzgarish bor — faylni guruhlar boʻyicha yuklang"                                                                         # row 64
+    spy.assert_clean(names_of(world.students))
+
+
+def test_rows_69_72_the_preview_of_a_batch_in_lessons_mode_and_the_day_before_the_start(world, fixed_today, uz_dictionary):
+    from src.models.auth import Organization  # noqa: F401
+    from tests.pg_world import give_group_price
+    from tests.test_opening_bulk_pg import settings_block
+
+    world.group.schedule = [{"id": f"d{d}", "dayOfWeek": d, "startTime": "10:00", "endTime": "11:00", "format": "offline"} for d in (1, 3, 5)]
+    world.db.commit()
+    settings_block(world, accounting_start_date="2026-11-01", period_mode="lessons", lessons_per_payment=8)
+    give_group_price(world.db, world.group, 1_200_000, valid_from=OD(2026, 1, 1))
+    a, b = enrolled(world, OD(2026, 9, 1), world.students[0]), enrolled(world, OD(2026, 9, 1), world.students[1])
+    c = uz_client(o_owner(world))
+    with Spy() as spy:
+        body = lambda items: {"items": items, "reason": None}                                                         # noqa: E731
+        pv = c.post(f"{OPEN}/batch/preview", json=body([it(world, a, lessons_left=8), it(world, b, lessons_left=0)])).json()
+        ra, rb = pv["items"]
+        assert ra["lessons"]["text"] == "8 ta dars qoldi → 18.11 gacha toʻlangan"                                      # row 71
+        assert rb["lessons"]["text"] == "0 ta dars qoldi → boshlanishda qarz yoʻq (31.10 gacha toʻlangan)"             # row 72
+        pv = c.post(f"{OPEN}/batch/preview", json=body([it(world, b, paid_until="2026-10-31")])).json()
+        assert [w["message"] for w in pv["items"][0]["warnings"]] == ["«31.10 gacha toʻlangan»: hisob boshlanishida qarz yoʻq (qator tekshirilgan deb belgilandi)"]            # row 69
+        world.group.schedule = [{"id": "d1", "dayOfWeek": 1, "startTime": "10:00", "endTime": "11:00", "format": "offline"}]
+        world.db.commit()
+        pv = c.post(f"{OPEN}/batch/preview", json=body([it(world, b, lessons_left=399)])).json()
+        assert pv["items"][0]["message"].startswith("Guruh jadvalida kelgusi bir yilda atigi ") and pv["items"][0]["message"].endswith(" ta dars bor")                       # row 70
+    spy.assert_clean(names_of(world.students, "Группа"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ «Моя зарплата» of a teacher (rows 1-50 of the table, done in the first half) through the door
+
+
+def world_names(w):
+    from tests.payroll_profile_world import NAMES, PHYSICS
+
+    out = {"Эргашев Камол", "Эргашев", "Камол", "Ли Сергей", "Ли", "Сергей", "Валиев Рустам", "Валиев", "Рустам", "Каримова Дилноза", "Каримова", "Дилноза", "Математика 7", "Азизов", "Азизов Фарход", "Фарход", "Физика 9", "Ли С.", "Отключили свет"}
+    for last, first in list(NAMES) + list(PHYSICS):
+        out.update({last, first, f"{last} {first}", f"{first} {last}"})
+    return tuple(out)
+
+
+def test_my_payroll_of_a_teacher_in_uzbek_has_no_russian_phrase_of_the_code(pg_session, clock, uz_dictionary):
+    from tests.payf_helpers import API as P_API
+    from tests.payroll_profile_world import build_world
+
+    w = build_world(pg_session, clock, unpaid_tail=True, day_off=True)
+    c = uz_client(client(w, "A"))
+    with Spy() as spy:
+        profile = c.get(f"{P_API}/org/me/payroll/profile", params={"month": "2026-11"})
+        assert profile.status_code == 200, profile.text
+        assert c.get(f"{P_API}/org/me/payroll/months").status_code == 200
+        c2 = uz_client(client(w, "owner"))
+        assert c2.get(f"{ORG}/payroll/months/2026-11").status_code == 200
+        shown = c2.post(f"{ORG}/payroll/months/2026-11/calculate", json={"teacher_ids": [str(w.A.id), str(w.B.id)]})
+        assert shown.status_code == 200, shown.text
+    spy.assert_clean(world_names(w))

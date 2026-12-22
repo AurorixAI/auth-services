@@ -6,5 +6,53 @@
    "auth/my_payroll_profile.py:<module>"
   ],
   "why": "twins_s2 row 5: RULE_TEXT_PAID is now one literal (it was RULE_TEXT[:-1] + a tail, a cut nobody translates)"
+ },
+ {
+  "ru": "Запуск учёта остатков завершён («Готово»)",
+  "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»)",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 65: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков пропущен («Не нужно»)",
+  "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»)",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 66: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков возвращён владельцем",
+  "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 67: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков завершён («Готово»): до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 68: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков пропущен («Не нужно»): до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 own, by the pattern of row 68 (a line the code cannot write today): a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков возвращён владельцем: до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi. Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 own, by the pattern of row 68 (a line the code cannot write today): a stored sentence of the journal, read in another request, so a constant of the code"
  }
 ]

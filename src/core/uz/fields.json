@@ -462,6 +462,8 @@
   "writeoff_id"
  ],
  "routes": {
+  "GET /auth/org/me/payroll/profile|note": "text",
+  "GET /auth/org/me/payroll/profile|title": "text",
   "GET /auth/org/payroll/price-base/preview|lines": "text",
   "GET /auth/org/payroll/price-base|same_reason": "text",
   "GET /auth/org/payroll/price-base|title": "text",
