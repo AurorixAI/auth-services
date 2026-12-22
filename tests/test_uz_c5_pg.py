@@ -93,6 +93,11 @@ def test_the_window_of_adding_has_a_caption_over_the_big_sum_for_every_line(worl
 
     opening_world(world, fixed_today, schedule=[slot("mon", 1, "2026-09-01"), slot("wed", 3, "2026-09-01"), slot("fri", 5, "2026-09-01")])
     OLD = re.compile(r"^(.+?): [\d\s]+\s?сум(?: \(за [^)]*\))?(.*)$")          # what the screen used to cut out of the Russian line
+    from tests.money1b_helpers import MORNING, clock_at
+
+    for lang in ("ru", "uz"):          # the sentence of the DAY of the same world, in the morning (the lesson of the day is still ahead): for the frames of the window
+        with clock_at(MORNING):
+            dump("pay_from_default_21", lang, person(world, world.owner, lang).get(f"{API}/org/groups/{world.group.id}/pay-from-default").json())
     for pay_from, ru_caption, uz_caption in (("2026-10-07", "Долг сразу · срок был 11.10", "Qoʻshilishi bilan qarz · muddati 11.10 edi"), ("2026-10-21", None, None)):
         got = {}
         for lang in ("ru", "uz"):
@@ -223,6 +228,8 @@ def test_the_block_of_the_debt_of_two_students_has_one_head_and_a_cause(world, f
         assert block["students"] == 2 and block["titleCause"]
         assert flat(block["titleHead"]) == ("Появится долг 200 000 сум у 2 учеников" if lang == "ru" else "Qarz paydo boʻladi: 200 000 soʻm (2 ta oʻquvchi)")
         assert all(line["periodText"] for line in block["lines"])
+        words = [line[key] for line in block["lines"] for key in ("periodText", "reasonText", "kindText")]
+        assert bool(CYR.search(" ".join(words))) == (lang == "ru"), words          # the words of every ROW of the block are Uzbek on this route too (they stayed Russian: found by the frame of the window)
 
 
 def test_the_journal_of_a_month_without_payments_is_empty_in_both_languages(world, fixed_today):
