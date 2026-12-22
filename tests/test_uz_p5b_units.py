@@ -20,8 +20,8 @@ def uzbek_request():
 
 
 def test_the_marks_of_a_lesson_day_and_the_tick_are_the_words_of_the_server_in_uzbek(uz_words, uzbek_request):
-    """Hand (row 97 and the dictionary): «Ув.?» - «Uzr?», «ждёт решения» - «qaror kutmoqda», «не включён» - «qoʻshilmagan», «да» in the column of the lessons put into the pay - «ha»."""
-    assert [uz_files.say(x) for x in ("Ув.?", "ждёт решения", "не включён", "да")] == ["Uzr?", "qaror kutmoqda", "qoʻshilmagan", "ha"]
+    """Hand (row 97 and the dictionary): «Ув.?» - «Uzr?», «ждёт решения» - «qaror kutmoqda», «не включён» - «qoʻshilmagan», """
+    assert [uz_files.say(x) for x in ("Ув.?", "ждёт решения", "не включён")] == ["Uzr?", "qaror kutmoqda", "qoʻshilmagan"]          # the tick «да» is told by the code's own word: the test of the column of the sheet
 
 
 def test_a_file_that_has_no_words_in_its_name_is_called_fayl(uz_words, uzbek_request):

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from src.core.uz.phrases import MONTHS, uz_twin
+from src.core.uz.phrases import MONTHS, num, uz_twin
 from src.core.uz.runtime import u
 
 
@@ -81,3 +81,11 @@ def _price_note(line):
 @uz_twin("payroll_export._word", fp="b5b00b43565d")
 def _word(text):
     return u(text)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the journal of payments
+
+
+@uz_twin("payments_journal_xlsx.kind_line", fp="5cd2b8c3e546")
+def _kind_line(kind_label, kind_sum):
+    return f"{u(kind_label)}: {num(kind_sum)}"
