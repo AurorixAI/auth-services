@@ -593,6 +593,8 @@
  "tests/test_transfer_vs_payment_deadlock_pg.py": 3.0,
  "tests/test_user_sessions_pg.py": 16.9,
  "tests/test_user_sessions_unit.py": 0.8,
+ "tests/test_uz_c2_fix5.py": 27.0,
+ "tests/test_uz_c2_fix5_pg.py": 9.0,
  "tests/test_w1_cancel_pg.py": 19.3,
  "tests/test_w1_days_off_pg.py": 6.1,
  "tests/test_w1_migration_pg.py": 5.4,
