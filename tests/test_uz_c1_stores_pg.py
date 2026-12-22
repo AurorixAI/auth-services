@@ -1,7 +1,7 @@
 """UZ-С1 tests 8 and 9: the shared calculations (the index of «Оплаты», the cached summaries) keep the Uzbek pairs with the result, whatever language counted.
 
-Needs the processed modules: runs in the suite with ALGO_UZ_TEXTS=1.  The money word of the code is replaced by a plain one for the test (the twin of the sum
-is a later step), so that the phrase «вперёд оплачено …» has a pair of its own: ``вперёд оплачено {0}`` is in the dictionary here.
+Needs the processed modules: runs in the suite with ALGO_UZ_TEXTS=1.  The phrase under test is «вперёд оплачено 312 000 сум» of a row of the list: its pair is written by the twin of
+``paid_forward_text`` INSIDE the shared calculation («oldindan toʻlangan: 312 000 soʻm»).
 """
 import os
 import threading
@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from src.auth import payments_index as pi
 from src.auth import payments_service as svc
-from src.auth import payments_texts
 from src.auth.payments_service import PaymentService
 from src.core import redis_client
 from tests.ledger_redis_helpers import shared_redis  # noqa: F401  (fixture)
@@ -23,23 +22,15 @@ from tests.test_payments_store_pg import STATUS, calls, co, shared_on  # noqa: F
 
 pytestmark = [needs_pg, pytest.mark.time_limit(300), pytest.mark.skipif(os.environ.get("ALGO_UZ_TEXTS") != "1", reason="the processed modules exist only with ALGO_UZ_TEXTS=1")]
 
-AHEAD = {"ru": "вперёд оплачено {0}", "uz": "{0} oldindan toʻlangan", "places": ["auth/payments_texts.py:paid_forward_text"]}
 PHRASE = "вперёд оплачено "
+UZ = "oldindan toʻlangan: "
 
 
 @pytest.fixture
-def uzworld(world, monkeypatch):
-    from src.core.uz import catalog, registry
-
-    saved = list(catalog.ENTRIES)
-    catalog.set_entries([AHEAD])
-    registry.rebind_all()
-    monkeypatch.setattr(payments_texts, "money", lambda amount: f"{amount}UZS")          # a sum without the words of the code: this test is about the stores
+def uzworld(world):
     setup_mwf(world)
     pay(world, amount=450000)
-    yield world
-    catalog.set_entries(saved)
-    registry.rebind_all()
+    return world
 
 
 def client(w, lang):
@@ -54,7 +45,7 @@ def client(w, lang):
 
 
 def ahead(answer):
-    return [r["state_sub"] for r in answer["items"] if (r.get("state_sub") or "").startswith(PHRASE) or (r.get("state_sub") or "").endswith(" oldindan toʻlangan")]
+    return [r["state_sub"] for r in answer["items"] if (r.get("state_sub") or "").startswith((PHRASE, UZ))]
 
 
 def status(c):
@@ -69,7 +60,7 @@ def test_8_russian_counts_then_uzbek_reads_and_back_with_one_calculation(uzworld
     assert first and all(t.startswith(PHRASE) for t in first)
     second = ahead(status(uz))
     assert len(calls) == 1 and co.served_from_store >= 1                                # one calculation, the kept one served
-    assert second and all(t.endswith(" oldindan toʻlangan") for t in second), second
+    assert second and all(t.startswith(UZ) and t.endswith("soʻm") for t in second), second
     assert ahead(status(ru)) == first and ahead(status(uz)) == second and len(calls) == 1
 
 
@@ -77,7 +68,7 @@ def test_8_uzbek_counts_then_russian_reads_and_the_Russian_answer_is_untouched(u
     ru, uz = client(uzworld, None), client(uzworld, "uz")
     uzb = ahead(status(uz))
     rus = ahead(status(ru))
-    assert uzb and all("oldindan" in t for t in uzb) and rus and all(t.startswith(PHRASE) for t in rus) and len(calls) == 1
+    assert uzb and all(t.startswith(UZ) for t in uzb) and rus and all(t.startswith(PHRASE) for t in rus) and len(calls) == 1
 
 
 def test_8_a_reader_of_another_language_who_joined_the_calculation_gets_its_pairs(uzworld, monkeypatch):
@@ -123,7 +114,7 @@ def test_8_a_reader_of_another_language_who_joined_the_calculation_gets_its_pair
     assert reg != "error", page
     assert fresh.calculations == 1
     words = [r.state_sub for r in page.items if (r.state_sub or "").startswith(PHRASE)]
-    assert words and all(reg.get(w) and reg[w].endswith(" oldindan toʻlangan") for w in words)
+    assert words and all(reg.get(w) and reg[w].startswith(UZ) for w in words)
     assert out["ru"][0] is None
 
 
@@ -140,7 +131,7 @@ def test_8_the_pairs_are_there_when_nothing_is_kept(uzworld, co, calls, monkeypa
     ru, uz = client(uzworld, None), client(uzworld, "uz")
     status(ru)
     words = ahead(status(uz))
-    assert len(calls) == 2 and co.kept_orgs == [] and words and all(w.endswith(" oldindan toʻlangan") for w in words)      # nothing kept: the second reader counted for himself
+    assert len(calls) == 2 and co.kept_orgs == [] and words and all(w.startswith(UZ) for w in words)      # nothing kept: the second reader counted for himself
 
 
 def test_8_the_pairs_are_part_of_the_size_of_a_result(uzworld):

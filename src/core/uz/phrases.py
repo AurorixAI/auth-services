@@ -52,7 +52,8 @@ def fingerprint_of(name: str) -> Optional[str]:
     if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
         node.body = node.body[1:] or [ast.Pass()]
     node.decorator_list = []
-    return hashlib.sha1(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()[:12]
+    dump = ast.dump(node, include_attributes=False).replace(", type_params=[]", "")      # 3.12 prints the empty type parameters, 3.11 has none: the same fingerprint on both
+    return hashlib.sha1(dump.encode("utf-8")).hexdigest()[:12]
 
 
 def verify_fingerprints() -> List[Tuple[str, str]]:
@@ -118,22 +119,22 @@ def ta_dars(n: int) -> str:
 # ------------------------------------------------------------------------------------------------------------------------------ payments_texts: the helpers (twins_s1b «Помощники»)
 
 
-@uz_twin("payments_texts.money", fp="3682a5058672")
+@uz_twin("payments_texts.money", fp="347c1af63d5e")
 def _money(amount):
     return money(amount)
 
 
-@uz_twin("payments_texts.day_genitive", fp="f7a10df2096b")
+@uz_twin("payments_texts.day_genitive", fp="1ce9ad7868b8")
 def _day_genitive(day):
     return day_(day)
 
 
-@uz_twin("payments_texts.span_text", fp="8085e0bdca1d")
+@uz_twin("payments_texts.span_text", fp="f58cbea8ce00")
 def _span_text(first, last):
     return span(first, last)
 
 
-@uz_twin("payments_texts.short_span_text", fp="6e15f5bc2447")
+@uz_twin("payments_texts.short_span_text", fp="5701c8ae4b98")
 def _short_span_text(first, last):
     return short_span(first, last)
 
@@ -141,22 +142,22 @@ def _short_span_text(first, last):
 # ------------------------------------------------------------------------------------------------------------------------------ coverage and purpose (rows 7-15, 39, 64-65)
 
 
-@uz_twin("payments_texts.cover_text", fp="0a9715dccd04")
+@uz_twin("payments_texts.cover_text", fp="d00dd8fc883a")
 def _cover_text(kind, day):
     return cover(day, kind) if day else None
 
 
-@uz_twin("payments_texts.paid_until_text", fp="36f2c18b8ee5")
+@uz_twin("payments_texts.paid_until_text", fp="e2e08302aef9")
 def _paid_until_text(day):
     return cover(day, None) if day else None
 
 
-@uz_twin("payments_texts.left_text", fp="66ab2554d62e")
+@uz_twin("payments_texts.left_text", fp="f85d474445de")
 def _left_text(day):
     return f"ketgan: {ddmm(day)}"
 
 
-@uz_twin("payments_texts.debt_sub", fp="f8c1f2bd7480")
+@uz_twin("payments_texts.debt_sub", fp="f9bbe9706093")
 def _debt_sub(overdue_days, paid_until, kind=None, left_on=None):
     parts = []
     if left_on:
@@ -168,32 +169,32 @@ def _debt_sub(overdue_days, paid_until, kind=None, left_on=None):
     return " · ".join(parts) or None
 
 
-@uz_twin("payments_texts.debt_text", fp="0c24053c3247")
+@uz_twin("payments_texts.debt_text", fp="f4bada359e5b")
 def _debt_text(amount, lessons=None):
     return f"Qarz {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
 
 
-@uz_twin("payments_texts.due_text", fp="d6545fbac2c3")
+@uz_twin("payments_texts.due_text", fp="3a075d823fd8")
 def _due_text(amount, lessons=None):
     return f"Toʻlanishi kerak: {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
 
 
-@uz_twin("payments_texts.advance_text", fp="85eee1b7efff")
+@uz_twin("payments_texts.advance_text", fp="ce5629f9dd25")
 def _advance_text(amount):
     return f"Oldindan toʻlov {money(amount)}"
 
 
-@uz_twin("payments_texts.paid_forward_text", fp="15ea74241577")
+@uz_twin("payments_texts.paid_forward_text", fp="0faa2d283a13")
 def _paid_forward_text(amount):
     return f"oldindan toʻlangan: {money(amount)}"
 
 
-@uz_twin("payments_texts.lessons_left_text", fp="de176699bba2")
+@uz_twin("payments_texts.lessons_left_text", fp="3041e8f5763d")
 def _lessons_left_text(left):
     return f"{left} ta dars qoldi"
 
 
-@uz_twin("payments_texts.due_until_words", fp="7f86ac78ab34")
+@uz_twin("payments_texts.due_until_words", fp="4088c0b1ed5a")
 def _due_until_words(day, today):
     if day == today:
         return "bugun oxirgi kun"
@@ -202,7 +203,7 @@ def _due_until_words(day, today):
     return f"{ddmm(day)} gacha"
 
 
-@uz_twin("payments_texts.due_until_phrase", fp="5a645cdc43df")
+@uz_twin("payments_texts.due_until_phrase", fp="df3698055f4c")
 def _due_until_phrase(day, today):
     if day == today:
         return "bugun"
@@ -214,7 +215,7 @@ def _due_until_phrase(day, today):
 # ------------------------------------------------------------------------------------------------------------------------------ the window of a payment: partial, after, summary (rows 16-47)
 
 
-@uz_twin("payments_texts.partial_cover_text", fp="ff9ccba6e9bf")
+@uz_twin("payments_texts.partial_cover_text", fp="fa43d3629f9b")
 def _partial_cover_text(paid, forgiven, charge, debt, due, due_until):
     parts = []
     if paid > 0:
@@ -228,7 +229,7 @@ def _partial_cover_text(paid, forgiven, charge, debt, due, due_until):
     return " · ".join(parts)
 
 
-@uz_twin("payments_texts.after_text", fp="eb9c66763471")
+@uz_twin("payments_texts.after_text", fp="3e31b36caa65")
 def _after_text(debt, due, paid_until, lessons_left=None, advance=0, kind=None):
     parts = [f"qarz — {money(debt)}" if debt > 0 else None, f"toʻlanishi kerak — {money(due)}" if due > 0 else None]
     if any(parts):
@@ -240,7 +241,7 @@ def _after_text(debt, due, paid_until, lessons_left=None, advance=0, kind=None):
     return f"Oldindan toʻlov {money(advance)}" if advance > 0 else "Hammasi toʻlangan"
 
 
-@uz_twin("payments_texts.summary_text", fp="ec6539108de4")
+@uz_twin("payments_texts.summary_text", fp="0d00ffcc67b0")
 def _summary_text(*, debt_paid, debt_before, due_paid, due_before, advance, debt_after, paid_until_after, advance_periods=(), lessons=None, kind=None, partial=None):
     parts = []
     if debt_paid:
@@ -280,7 +281,7 @@ def _summary_text(*, debt_paid, debt_before, due_paid, due_before, advance, debt
 # ------------------------------------------------------------------------------------------------------------------------------ the receipt (rows 56-63)
 
 
-@uz_twin("payments_texts.receipt_state_text", fp="8966e21783ed")
+@uz_twin("payments_texts.receipt_state_text", fp="4f31fb065671")
 def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, forward=None):
     if closed:
         return "hisob-kitob yopilgan"
@@ -296,7 +297,7 @@ def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, 
     return ", ".join(parts)
 
 
-@uz_twin("payments_texts.delta_text", fp="44baf76fac14")
+@uz_twin("payments_texts.delta_text", fp="bf6d5cec9c5b")
 def _delta_text(pct, previous_ref):
     return f"{u(previous_ref)} {abs(pct)}%"
 
@@ -306,18 +307,18 @@ def _delta_text(pct, previous_ref):
 WEEKDAYS = ("du", "se", "cho", "pa", "ju", "sha", "ya")
 
 
-@uz_twin("payments_texts.open_both_text", fp="485a1c45c9f7")
+@uz_twin("payments_texts.open_both_text", fp="4397974a1c47")
 def _open_both_text(debt, due):
     return f"{u(debt)} · {low_first(u(due))}"
 
 
-@uz_twin("payments_texts.debt_also_text", fp="eda08f9a6fe5")
+@uz_twin("payments_texts.debt_also_text", fp="876f65f6a2bd")
 def _debt_also_text(debt, lessons, overdue_days):
     head = "va yana qarz " + money(debt) + (f" · {ta_dars(lessons)}" if lessons else "")
     return head + (f" · {overdue_days} kun kechikkan" if overdue_days else "")
 
 
-@uz_twin("payments_texts.due_also_text", fp="e182c4932367")
+@uz_twin("payments_texts.due_also_text", fp="7158357e633d")
 def _due_also_text(amount, lessons, until, words=None):
     head = "va yana toʻlanishi kerak: " + money(amount) + (f" · {ta_dars(lessons)}" if lessons else "")
     if words:
@@ -327,7 +328,7 @@ def _due_also_text(amount, lessons, until, words=None):
     return head + f" · {ddmm(until)} gacha"
 
 
-@uz_twin("payments_texts.allocation_label", fp="a75dccdc366e")
+@uz_twin("payments_texts.allocation_label", fp="f37f48492982")
 def _allocation_label(*, bucket, closes, start, end, package_no=None):
     span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
     closed = "yopildi" if closes else "qisman yopildi"
@@ -345,18 +346,18 @@ def _allocation_label(*, bucket, closes, start, end, package_no=None):
     return f"{span_} uchun oldindan toʻlov"
 
 
-@uz_twin("payments_texts.series_dates_text", fp="64c5c7e69837")
+@uz_twin("payments_texts.series_dates_text", fp="25c90ac54c4d")
 def _series_dates_text(dates):
     names = [f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in dates]
     return ", ".join(names) if len(names) <= 3 else f"{names[0]} va yana {len(names) - 1} ta"
 
 
-@uz_twin("payments_texts.series_label", fp="34f6d54ddab6")
+@uz_twin("payments_texts.series_label", fp="3812ddaaa93d")
 def _series_label(dates, closes):
     return f"Yangi darslar uchun qarz {'yopildi' if closes else 'qisman yopildi'} ({_series_dates_text(dates)})"
 
 
-@uz_twin("payments_texts.opening_label", fp="fc6aa6213cba")
+@uz_twin("payments_texts.opening_label", fp="1328780fc01a")
 def _opening_label(day, closes):
     return f"Boshlangʻich qarz ({day.strftime('%d.%m.%Y')}) {'yopildi' if closes else 'qisman yopildi'}"
 
@@ -364,7 +365,7 @@ def _opening_label(day, closes):
 # ------------------------------------------------------------------------------------------------------------------------------ the window of a payment that went stale, the price of another period (rows 48-55)
 
 
-@uz_twin("payments_texts.stale_text", fp="e8496dbe09bc")
+@uz_twin("payments_texts.stale_text", fp="6cb409cb1b1c")
 def _stale_text(kind, was, now):
     if kind == "pay_unpaid" and now == 0:
         return f"Oyna ochiq turgan vaqtda toʻlov allaqachon kiritildi: {money(was)} toʻlanishi kerak edi, hozir toʻlanadigan summa yoʻq."
@@ -375,14 +376,14 @@ def _stale_text(kind, was, now):
     return f"{lead}: avval {money(was)} edi, hozir {money(now)}"
 
 
-@uz_twin("payments_texts.price_change_warning", fp="bcd0ab7e1767")
+@uz_twin("payments_texts.price_change_warning", fp="29de2eece073")
 def _price_change_warning(start, end, amount, current):
     more = "koʻproq" if amount < current else "kamroq"
     span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
     return f"{span_} davrining narxi — {money(amount)} (hozir {money(current)}): oldindan toʻlov bu davrda {more} kunga yetadi"
 
 
-@uz_twin("payments_texts.pay_due_changed_text", fp="9dc57549b71a")
+@uz_twin("payments_texts.pay_due_changed_text", fp="dacb380bafae")
 def _pay_due_changed_text(before, after, to_due, to_debt):
     what = []
     if before["days"] != after["days"]:
