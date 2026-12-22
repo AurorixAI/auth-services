@@ -520,7 +520,7 @@ def after_text(debt: int, due: int, paid_until: Optional[date], lessons_left: Op
 
 def open_both_text(debt: str, due: str) -> str:
     """PAY-DUE 10.11: a statement row that holds both names - ``Долг 50 000 сум · к оплате 100 000 сум``."""
-    return f"{debt} · {due[:1].lower()}{due[1:]}"
+    return f"{debt} · {low_first(due)}"
 
 
 def recalc_amount_text(amount: int) -> str:

@@ -8,6 +8,7 @@ when the page changes a sentence, change it here and in ``tests/test_payments_st
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -52,7 +53,7 @@ def month_key(day: date) -> str:
 def month_title(key: str) -> str:
     """«Сентябрь 2026»."""
     name = MONTH_NAMES[int(key[5:7]) - 1]
-    return f"{name[:1].upper()}{name[1:]} {key[:4]}"
+    return f"{cap_first(name)} {key[:4]}"
 
 
 def month_word(key: str) -> str:

@@ -182,16 +182,19 @@ def test_methods_of_things_that_are_not_text_work_as_before(uz):
 
 
 def test_the_first_letter_helper_is_in_every_place_that_changed_it_by_hand():
+    """No ``x[0].upper()`` / ``x[:1].lower()`` is left in the sources (in a sum of strings OR in an f-string): the processing knows ``cap_first`` / ``low_first``, not the hand-made cut."""
     left = []
     for path in sorted(SRC.rglob("*.py")):
-        if path.name == "text.py":
+        if path.name in ("text.py", "student_id_service.py"):          # the helper itself; a transliteration of ONE letter (no phrase)
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for n in ast.walk(tree):
-            if (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add) and isinstance(n.left, ast.Call) and isinstance(n.left.func, ast.Attribute)
-                    and n.left.func.attr in ("upper", "lower") and isinstance(n.left.func.value, ast.Subscript) and isinstance(n.right, ast.Subscript)
-                    and ast.dump(n.left.func.value.value) == ast.dump(n.right.value)):
-                left.append(f"{path.name}:{n.lineno}")
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("upper", "lower") and not n.args and isinstance(n.func.value, ast.Subscript):
+                sl = n.func.value.slice
+                if isinstance(n.func.value.value, ast.Call) and isinstance(sl, ast.Constant):
+                    continue                                              # ``x.split(":")[0].lower()``: a piece of a list, not the first letter of a phrase
+                if (isinstance(sl, ast.Constant) and sl.value == 0) or (isinstance(sl, ast.Slice) and sl.lower is None and isinstance(sl.upper, ast.Constant) and sl.upper.value == 1):
+                    left.append(f"{path.name}:{n.lineno}")
     assert left == [], "use cap_first / low_first of src/core/text.py: " + ", ".join(left)
 
 

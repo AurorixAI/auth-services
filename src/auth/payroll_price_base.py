@@ -7,6 +7,7 @@ the NEXT month (the key has a default, so there is no «first choice»: ``Policy
 The preview writes nothing and reads no saved sheet: the numbers come from the live calculation of the last whole month twice (``_collect`` with the base asked), nothing is saved."""
 from __future__ import annotations
 
+from src.core.text import cap_first
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -58,7 +59,7 @@ class PriceBaseService(PayrollService):
             "current_month": month_label(current), "change_from": month_label(start), "change_from_text": centre_policy.month_words(start), "change_immediate": False,
             "change_text": self.change_text(today), "change_button": f"Изменить с {_day_words(start)}", "modal_title": MODAL_TITLE, "current_line": f"Сейчас: {words}",
             "example_line": EXAMPLE_LINE, "same_reason": SAME_REASON,
-            "since_line": f"{words[:1].upper()}{words[1:]} · действует {since_text}", "pending_line": None, "cancel_label": None,
+            "since_line": f"{cap_first(words)} · действует {since_text}", "pending_line": None, "cancel_label": None,
             "options": [{"value": v, "words": key.words(v), "title": CARDS[v][0], "text": CARDS[v][1], "example": CARDS[v][2]} for v in key.allowed]}
         if pending is not None:
             day = _day_words(pending["from"])

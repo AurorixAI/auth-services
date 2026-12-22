@@ -31,6 +31,7 @@ PATH: "contextvars.ContextVar" = contextvars.ContextVar("uz_path", default=None)
 PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module loads (they live as long as the process)
 _BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
 DATA = object()                                   # a part with Cyrillic that nobody recorded: a text of a person, taken as it is
+NO_WHY: Optional[dict] = None                     # the shadow run sets a dict: the reason of every «no translation» by the Russian string (never on a server)
 COUNTS: Counter = Counter()                       # translated | no_entry | several_places | needs_sample | glue | infected | two_translations | numbers | failure | twin_refused ...
 LOGGER = logging.getLogger("algo.uz")
 _NOTED: Dict[tuple, float] = {}
@@ -105,6 +106,8 @@ def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None
     if uz is NO:
         COUNTS[why or "no_entry"] += 1
         note(site, why or "no_entry", ru)
+        if NO_WHY is not None:
+            NO_WHY.setdefault(ru, why or "no_entry")
         reg.setdefault(ru, NO)
         return
     old = reg.get(ru, MISSING)

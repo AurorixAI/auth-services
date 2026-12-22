@@ -12,7 +12,7 @@ import hashlib
 import pathlib
 from typing import Callable, List, Optional, Tuple
 
-from src.core.text import cap_first
+from src.core.text import cap_first, low_first
 from src.core.uz.registry import TWINS, Twin
 from src.core.uz.runtime import Refuse, u  # noqa: F401  (u is for the twins below)
 
@@ -299,3 +299,63 @@ def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, 
 @uz_twin("payments_texts.delta_text", fp="44baf76fac14")
 def _delta_text(pct, previous_ref):
     return f"{u(previous_ref)} {abs(pct)}%"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the rows of a list, the purpose of a payment (rows 64-73, 142-151)
+
+WEEKDAYS = ("du", "se", "cho", "pa", "ju", "sha", "ya")
+
+
+@uz_twin("payments_texts.open_both_text", fp="485a1c45c9f7")
+def _open_both_text(debt, due):
+    return f"{u(debt)} · {low_first(u(due))}"
+
+
+@uz_twin("payments_texts.debt_also_text", fp="eda08f9a6fe5")
+def _debt_also_text(debt, lessons, overdue_days):
+    head = "va yana qarz " + money(debt) + (f" · {ta_dars(lessons)}" if lessons else "")
+    return head + (f" · {overdue_days} kun kechikkan" if overdue_days else "")
+
+
+@uz_twin("payments_texts.due_also_text", fp="e182c4932367")
+def _due_also_text(amount, lessons, until, words=None):
+    head = "va yana toʻlanishi kerak: " + money(amount) + (f" · {ta_dars(lessons)}" if lessons else "")
+    if words:
+        return head + f" · {u(words)}"
+    if until is None:
+        return head
+    return head + f" · {ddmm(until)} gacha"
+
+
+@uz_twin("payments_texts.allocation_label", fp="a75dccdc366e")
+def _allocation_label(*, bucket, closes, start, end, package_no=None):
+    span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
+    closed = "yopildi" if closes else "qisman yopildi"
+    if package_no is not None:
+        what = f"№{package_no} ({span_})"
+        if bucket == "past_debt":
+            return f"Paket {what} uchun qarz {closed}"
+        if bucket == "current":
+            return f"Joriy paket uchun — {what}"
+        return f"Oldindan toʻlov — paket {what}"
+    if bucket == "past_debt":
+        return f"{span_} uchun qarz {closed}"
+    if bucket == "current":
+        return f"Joriy davr uchun ({span_})"
+    return f"{span_} uchun oldindan toʻlov"
+
+
+@uz_twin("payments_texts.series_dates_text", fp="64c5c7e69837")
+def _series_dates_text(dates):
+    names = [f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in dates]
+    return ", ".join(names) if len(names) <= 3 else f"{names[0]} va yana {len(names) - 1} ta"
+
+
+@uz_twin("payments_texts.series_label", fp="34f6d54ddab6")
+def _series_label(dates, closes):
+    return f"Yangi darslar uchun qarz {'yopildi' if closes else 'qisman yopildi'} ({_series_dates_text(dates)})"
+
+
+@uz_twin("payments_texts.opening_label", fp="fc6aa6213cba")
+def _opening_label(day, closes):
+    return f"Boshlangʻich qarz ({day.strftime('%d.%m.%Y')}) {'yopildi' if closes else 'qisman yopildi'}"

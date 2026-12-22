@@ -17,6 +17,7 @@ What the helpers promise (and ``tests/test_xlsx_style.py`` checks):
 """
 from __future__ import annotations
 
+from src.core.text import cap_first
 import math
 import re
 from copy import copy
@@ -387,7 +388,7 @@ def month_slug(day: date) -> str:
 def month_title(key: str) -> str:
     """``2026-10`` -> «Октябрь 2026»."""
     name = MONTH_NAMES[int(key[5:7]) - 1]
-    return f"{name[:1].upper()}{name[1:]} {key[:4]}"
+    return f"{cap_first(name)} {key[:4]}"
 
 
 def date_ru(day: date) -> str:

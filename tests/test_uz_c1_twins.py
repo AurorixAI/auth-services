@@ -254,3 +254,27 @@ def test_12_a_changed_Russian_function_makes_the_guard_red(monkeypatch, tmp_path
     node = phrases._function_node(SRC / "auth/payments_texts.py", "money")
     doc_free = ast.dump(node, include_attributes=False)
     assert phrases.fingerprint_of(name) is not None and "сум" in doc_free
+
+
+def test_the_purpose_of_a_payment_and_the_rows_of_a_list(uz, pt):
+    m = lambda n: f"{n:,}".replace(",", NB) + NB + "soʻm"          # noqa: E731
+    kw = lambda bucket, closes, **more: {"bucket": bucket, "closes": closes, "start": D(2026, 9, 15), "end": D(2026, 10, 14), **more}          # noqa: E731
+    assert both(uz, pt.allocation_label, **kw("past_debt", True)) == ("Погашено за 15.09–14.10", "15.09–14.10 uchun qarz yopildi")                     # row 142
+    assert both(uz, pt.allocation_label, **kw("past_debt", False))[1] == "15.09–14.10 uchun qarz qisman yopildi"                                       # row 143
+    assert both(uz, pt.allocation_label, **kw("past_debt", True, package_no=2, start=D(2026, 9, 25), end=D(2026, 10, 21)))[1] == "Paket №2 (25.09–21.10) uchun qarz yopildi"          # row 144
+    assert both(uz, pt.allocation_label, **kw("current", True)) == ("На текущий период 15.09–14.10", "Joriy davr uchun (15.09–14.10)")             # row 145
+    assert both(uz, pt.allocation_label, **kw("current", True, package_no=2, start=D(2026, 9, 25), end=D(2026, 10, 21)))[1] == "Joriy paket uchun — №2 (25.09–21.10)"                   # row 146
+    assert both(uz, pt.allocation_label, **kw("advance", True, package_no=3, start=D(2026, 10, 22), end=D(2026, 11, 18)))[1] == "Oldindan toʻlov — paket №3 (22.10–18.11)"          # row 147
+    assert both(uz, pt.allocation_label, **kw("advance", True, start=D(2026, 11, 15), end=D(2026, 12, 14)))[1] == "15.11–14.12 uchun oldindan toʻlov"                                  # row 148
+    days = [D(2026, 11, 18), D(2026, 11, 25)]
+    assert both(uz, pt.series_label, days, True) == ("Погашено за новые уроки (ср 18.11, ср 25.11)", "Yangi darslar uchun qarz yopildi (cho 18.11, cho 25.11)")                          # row 149
+    assert both(uz, pt.series_dates_text, days + [D(2026, 12, 2), D(2026, 12, 9)])[1] == "cho 18.11 va yana 3 ta"                                                                    # row 150
+    assert both(uz, pt.opening_label, D(2026, 9, 1), False) == ("Частично погашен долг на начало учёта на 01.09.2026", "Boshlangʻich qarz (01.09.2026) qisman yopildi")                  # row 151
+    with uz.request() as reg:
+        debt, due = pt.debt_text(50000), pt.due_text(100000)
+        both_text = pt.open_both_text(debt, due)
+        assert reg[both_text] == f"Qarz {m(50000)} · toʻlanishi kerak: {m(100000)}"                                                                                                # row 66
+    assert both(uz, pt.debt_also_text, 600000, None, 45)[1] == f"va yana qarz {m(600000)} · 45 kun kechikkan"                                                                       # row 67
+    assert both(uz, pt.debt_also_text, 150000, 3, 45)[1] == f"va yana qarz {m(150000)} · 3 ta dars · 45 kun kechikkan"                                                              # row 68
+    assert both(uz, pt.due_also_text, 231000, None, D(2026, 11, 24))[1] == f"va yana toʻlanishi kerak: {m(231000)} · 24.11 gacha"                                                   # row 70
+    assert both(uz, pt.due_also_text, 231000, None, None)[1] == f"va yana toʻlanishi kerak: {m(231000)}"                                                                             # row 73

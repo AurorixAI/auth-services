@@ -628,7 +628,7 @@ def money_rows(ledger: bl.Ledger, credit_id: str, today: date) -> List[MoneyRow]
                 label = f"Пакеты № {first.package_no}–{last.package_no}"
             elif _folding_kind(first) == "month":
                 end = period_label(last, today)
-                label = f"{period_label(first, today)} – {end[0].lower()}{end[1:]}"
+                label = f"{period_label(first, today)} – {low_first(end)}"
             else:
                 label = f"{tx.ddmm(first.period_start)}–{tx.ddmm(last.period_end)}"
             out.append(MoneyRow(label=label, amount=sum(r[1].amount for r in run), state="closed", periods=len(run)))
