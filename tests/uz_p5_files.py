@@ -47,29 +47,31 @@ def _row(n, last, first, cls, group, *, opening=None, left=False, transfer=False
         money=money, version="-", editable=not (transfer or free))
 
 
-def world_rows():
-    """Eight memberships: every kind of the grey note and every kind of an opening."""
+def world_rows(latin: bool = False):
+    """Eight memberships: every kind of the grey note and every kind of an opening. ``latin``: the same people with Latin names (a test that looks for Cyrillic in a file needs a world without it)."""
+    n = (lambda ru, lat: lat) if latin else (lambda ru, lat: ru)
+    g1, g2 = n("Алгебра-9А", "Algebra-9A"), n("Геометрия-7Б", "Geometriya-7B")
     return [
-        _row(1, "Усмонова", "Малика", 9, "Алгебра-9А", opening=_opening(date(2026, 12, 31))),
-        _row(2, "Каримов", "Азиз", 9, "Алгебра-9А", opening=_opening(None, 450_000, date(2026, 11, 30))),
-        _row(3, "Рашидова", "Дилноза", 8, "Алгебра-9А", opening=_opening(date(2026, 12, 31), 300_000, date(2026, 11, 30))),
-        _row(4, "Ахмедов", "Тимур", 7, "Геометрия-7Б"),
-        _row(5, "Султанов", "Бекзод", 7, "Геометрия-7Б", left=True, opening=_opening(None, 120_000, date(2026, 11, 30))),
-        _row(6, "Юсупова", "Нигора", 10, "Геометрия-7Б", transfer=True),
-        _row(7, "Эргашев", "Жасур", 11, "Геометрия-7Б", free=True),
-        _row(8, "Мирзаева", "Зарина", 6, "Геометрия-7Б", paused=True, money=True),
+        _row(1, n("Усмонова", "Usmonova"), n("Малика", "Malika"), 9, g1, opening=_opening(date(2026, 12, 31))),
+        _row(2, n("Каримов", "Karimov"), n("Азиз", "Aziz"), 9, g1, opening=_opening(None, 450_000, date(2026, 11, 30))),
+        _row(3, n("Рашидова", "Rashidova"), n("Дилноза", "Dilnoza"), 8, g1, opening=_opening(date(2026, 12, 31), 300_000, date(2026, 11, 30))),
+        _row(4, n("Ахмедов", "Ahmedov"), n("Тимур", "Timur"), 7, g2),
+        _row(5, n("Султанов", "Sultonov"), n("Бекзод", "Bekzod"), 7, g2, left=True, opening=_opening(None, 120_000, date(2026, 11, 30))),
+        _row(6, n("Юсупова", "Yusupova"), n("Нигора", "Nigora"), 10, g2, transfer=True),
+        _row(7, n("Эргашев", "Ergashev"), n("Жасур", "Jasur"), 11, g2, free=True),
+        _row(8, n("Мирзаева", "Mirzaeva"), n("Зарина", "Zarina"), 6, g2, paused=True, money=True),
     ]
 
 
 class FakeSvc:
     """What ``build_export`` reads from ``OpeningsService``: ``rows`` (the table), ``db.get`` (the centre) and ``db.query`` (the name of a group of the filter)."""
 
-    def __init__(self, rows, *, lessons=False, start=date(2026, 12, 1), today=DAY, group_name=None):
+    def __init__(self, rows, *, lessons=False, start=date(2026, 12, 1), today=DAY, group_name=None, org="Учебный центр «Альфа»"):
         from src.auth import payment_status as ps
 
         self._rows, self._lessons, self._start, self._today, self._group = rows, lessons, start, today, group_name
         self._ps = ps
-        self.db = SimpleNamespace(get=lambda model, org_id: SimpleNamespace(name="Учебный центр «Альфа»"), query=self._query)
+        self.db = SimpleNamespace(get=lambda model, org_id: SimpleNamespace(name=org), query=self._query)
 
     def _query(self, *args):
         outer = self
@@ -108,13 +110,20 @@ def ru_template() -> bytes:
         release_clock()
 
 
-def ru_openings(variant: str) -> bytes:
+def ru_openings(variant: str, *, latin: bool = False) -> bytes:
+    """The export of the fake world (the name is historic: with an Uzbek request it is the Uzbek file)."""
     from src.auth import openings_excel as ox
 
     spec = dict(VARIANTS[variant])
     kw = spec.pop("_kw", {})
     rows = spec.pop("_rows", None)
-    svc = FakeSvc(world_rows() if rows is None else rows, **spec)
+    if latin:
+        spec["org"] = "Alfa oʻquv markazi"
+        if spec.get("group_name"):
+            spec["group_name"] = "Algebra-9A"
+        if "q" in kw:
+            kw["q"] = " Us "
+    svc = FakeSvc(world_rows(latin) if rows is None else rows, **spec)
     stop_clock()
     try:
         data, _name = ox.build_export(svc, "org", **kw)

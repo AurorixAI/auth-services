@@ -1,0 +1,442 @@
+[
+ {
+  "ru": "Инструкция",
+  "uz": "Yoʻriqnoma",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Группы",
+  "uz": "Guruhlar",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Ученики",
+  "uz": "Oʻquvchilar",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Остатки",
+  "uz": "Qoldiqlar",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Название группы*",
+  "uz": "Guruh nomi*",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Класс (1-11)",
+  "uz": "Sinf (1-11)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Класс (1-11)*",
+  "uz": "Sinf (1-11)*",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Почта учителя",
+  "uz": "Oʻqituvchining elektron pochtasi",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Макс. учеников",
+  "uz": "Maksimal oʻquvchilar soni",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Фамилия*",
+  "uz": "Familiya*",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Имя*",
+  "uz": "Ism*",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Телефон",
+  "uz": "Telefon",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Группа*",
+  "uz": "Guruh*",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Комментарий",
+  "uz": "Izoh",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Оплачено до (дата)",
+  "uz": "Qaysi kungacha toʻlangan (sana)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Долг, сум",
+  "uz": "Qarz, soʻm",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Долг на дату",
+  "uz": "Qarz sanasi",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Без остатка (да)",
+  "uz": "Qoldiq yoʻq (ha)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Осталось уроков (пакет)",
+  "uz": "Qolgan darslar (paket)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Статус",
+  "uz": "Holat",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Пометка",
+  "uz": "Eslatma",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "ID ученика (не менять)",
+  "uz": "Oʻquvchi ID (oʻzgartirmang)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "ID членства (не менять)",
+  "uz": "Aʼzolik ID (oʻzgartirmang)",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "пример — удалите",
+  "uz": "namuna — oʻchiring",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "Итого",
+  "uz": "Jami",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "ctx": "auth/excel_names.py:<module>",
+  "why": "UZ-P5: the name of the Excel files (one table in the code = this entry)"
+ },
+ {
+  "ru": "да",
+  "keep": true,
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "reason": "the word the importer READS in the cell «Без остатка» (a word of the person's file, never shown)"
+ },
+ {
+  "ru": "ха",
+  "keep": true,
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "reason": "the word the importer READS in the cell «Без остатка» (Cyrillic Kha-a)"
+ },
+ {
+  "ru": "ҳа",
+  "keep": true,
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "reason": "the word the importer READS in the cell «Без остатка» (Uzbek Cyrillic)"
+ },
+ {
+  "ru": "Email учителя",
+  "keep": true,
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "reason": "the old header of the template: it is READ (the file is of the old template), never written"
+ },
+ {
+  "ru": "E-mail учителя",
+  "keep": true,
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "reason": "the old header of the template: it is READ, never written"
+ },
+ {
+  "ru": "В файле две вкладки с группами: «{0}» и «{1}». Оставьте одну",
+  "uz": "Faylda guruhlar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "sample": {
+   "args": [
+    "Группы",
+    "Guruhlar"
+   ],
+   "ru": "В файле две вкладки с группами: «Группы» и «Guruhlar». Оставьте одну",
+   "uz": "Faylda guruhlar uchun ikkita varaq bor: «Группы» va «Guruhlar». Bittasini qoldiring"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 3.4: two sheets of one meaning"
+ },
+ {
+  "ru": "В файле две вкладки с учениками: «{0}» и «{1}». Оставьте одну",
+  "uz": "Faylda oʻquvchilar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "sample": {
+   "args": [
+    "Ученики",
+    "Oʻquvchilar"
+   ],
+   "ru": "В файле две вкладки с учениками: «Ученики» и «Oʻquvchilar». Оставьте одну",
+   "uz": "Faylda oʻquvchilar uchun ikkita varaq bor: «Ученики» va «Oʻquvchilar». Bittasini qoldiring"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 3.4: two sheets of one meaning"
+ },
+ {
+  "ru": "В файле две вкладки с остатками: «{0}» и «{1}». Оставьте одну",
+  "uz": "Faylda qoldiqlar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+  "places": [
+   "auth/excel_names.py:<module>"
+  ],
+  "sample": {
+   "args": [
+    "Остатки",
+    "Qoldiqlar"
+   ],
+   "ru": "В файле две вкладки с остатками: «Остатки» и «Qoldiqlar». Оставьте одну",
+   "uz": "Faylda qoldiqlar uchun ikkita varaq bor: «Остатки» va «Qoldiqlar». Bittasini qoldiring"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 3.4: two sheets of one meaning"
+ },
+ {
+  "ru": "В листе «{0}» колонка «{1}» ({2}) и колонка «{3}» ({4}) — одно и то же поле. Оставьте одну из них",
+  "uz": "«{0}» varagʻida «{1}» ({2}) va «{3}» ({4}) ustunlari bir xil maydonni bildiradi. Bittasini qoldiring",
+  "places": [
+   "auth/excel_names.py:twice_column_text"
+  ],
+  "sample": {
+   "args": [
+    "Ученики",
+    "Долг, сум",
+    "H",
+    "Qarz, soʻm",
+    "K"
+   ],
+   "ru": "В листе «Ученики» колонка «Долг, сум» (H) и колонка «Qarz, soʻm» (K) — одно и то же поле. Оставьте одну из них",
+   "uz": "«Ученики» varagʻida «Долг, сум» (H) va «Qarz, soʻm» (K) ustunlari bir xil maydonni bildiradi. Bittasini qoldiring"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 3.5 / 8.9: two columns of one meaning; the headers are the file's own words, the letters are the columns"
+ },
+ {
+  "ru": "В файле нет колонки «{0}», а у учеников из файла (их {1}) она заполнена в ALGO — загрузка стёрла бы эти значения. Скачайте актуальный файл",
+  "uz": "Faylda «{0}» ustuni yoʻq, ALGOda esa fayldagi oʻquvchilarning {1} tasida u toʻldirilgan — yuklash bu qiymatlarni oʻchirib yuborgan boʻlardi. Eng soʻnggi faylni yuklab oling",
+  "places": [
+   "auth/excel_names.py:missing_column_text"
+  ],
+  "sample": {
+   "args": [
+    "Долг, сум",
+    "3"
+   ],
+   "ru": "В файле нет колонки «Долг, сум», а у учеников из файла (их 3) она заполнена в ALGO — загрузка стёрла бы эти значения. Скачайте актуальный файл",
+   "uz": "Faylda «Долг, сум» ustuni yoʻq, ALGOda esa fayldagi oʻquvchilarning 3 tasida u toʻldirilgan — yuklash bu qiymatlarni oʻchirib yuborgan boʻlardi. Eng soʻnggi faylni yuklab oling"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 8.2: a column the file lost while ALGO holds a value in it (an empty cell means «remove», a missing column says nothing)"
+ },
+ {
+  "ru": "Колонка «{0}» ({1}) не узнана — её данные не загружены",
+  "uz": "«{0}» ({1}) ustuni tanilmadi — undagi maʼlumotlar yuklanmadi",
+  "places": [
+   "auth/excel_names.py:unknown_column_text"
+  ],
+  "sample": {
+   "args": [
+    "Qarz",
+    "H"
+   ],
+   "ru": "Колонка «Qarz» (H) не узнана — её данные не загружены",
+   "uz": "«Qarz» (H) ustuni tanilmadi — undagi maʼlumotlar yuklanmadi"
+  },
+  "read_by": [
+   "executor Sonnet P5",
+   "lead (to read)"
+  ],
+  "why": "UZ-P5 п. 8.4: a column of the students' sheet with data that nobody reads (COLUMN_UNKNOWN)"
+ },
+ {
+  "ru": "Колонка",
+  "uz": "Ustun",
+  "places": [
+   "auth/import_ops.py:build_plan"
+  ],
+  "why": "UZ-P5 п. 8.4: the field of the warning COLUMN_UNKNOWN"
+ },
+ {
+  "ru": "Макс. учеников",
+  "uz": "Maksimal oʻquvchilar soni",
+  "places": [
+   "auth/import_ops.py:_group_warnings"
+  ],
+  "ctx": "auth/import_ops.py:_group_warnings",
+  "replaces": "uz.json has «Eng koʻp oʻquvchi» here; the lead decided (22.12): one word for the file, the error and the card of a group",
+  "why": "UZ-P5 п. 8 (слова)"
+ },
+ {
+  "ru": "Макс. учеников",
+  "uz": "Maksimal oʻquvchilar soni",
+  "places": [
+   "auth/import_ops.py:build_plan"
+  ],
+  "ctx": "auth/import_ops.py:build_plan",
+  "replaces": "uz.json has «Eng koʻp oʻquvchi» here; the lead decided (22.12): one word for the file, the error and the card of a group",
+  "why": "UZ-P5 п. 8 (слова)"
+ },
+ {
+  "ru": "В файле нет обязательных вкладок: {0}. Скачайте актуальный шаблон.",
+  "uz": "Faylda majburiy varaqlar yoʻq: {0}. Joriy shablonni yuklab oling.",
+  "places": [
+   "auth/import_service.py:parse_workbook"
+  ],
+  "why": "UZ-P5: the missing sheets are named by the person's language; one phrase instead of the glue of two pieces (a glue with a part that has no Cyrillic is Russian)"
+ },
+ {
+  "ru": "В файле нет обязательных вкладок: ",
+  "remove": true,
+  "places": [
+   "auth/import_service.py:parse_workbook"
+  ],
+  "reason": "the phrase is now one template (the entry above)"
+ },
+ {
+  "ru": ". Скачайте актуальный шаблон.",
+  "remove": true,
+  "places": [
+   "auth/import_service.py:parse_workbook"
+  ],
+  "reason": "the phrase is now one template (the entry above)"
+ }
+]
