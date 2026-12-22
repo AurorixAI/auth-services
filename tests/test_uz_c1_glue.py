@@ -222,7 +222,7 @@ def test_the_first_letter_changes_in_the_uzbek_text_too(uz):
 def test_4_a_state_with_a_coverage_phrase_that_has_no_twin_is_Russian_whole(uz, monkeypatch):
     from src.core.uz.registry import TWINS
 
-    monkeypatch.delitem(TWINS, "payments_texts.cover_text")                      # the coverage has no twin (as before the twins existed)
+    monkeypatch.delitem(TWINS, "payments_texts.cover_text", raising=False)       # the coverage has no twin (as before the twins existed; without the variable the list may be empty)
     m = real(uz, "auth/payments_texts.py", [entry("не оплачено {0}", "{0} toʻlanmagan", ["auth/payments_texts.py:receipt_state_text"])])
     with uz.request() as reg:
         money = m.money(100000)

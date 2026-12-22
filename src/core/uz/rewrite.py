@@ -47,7 +47,11 @@ def _live_keywords(node: ast.Call):
 
 _STR_METHODS = {"strip", "lstrip", "rstrip", "capitalize", "lower", "upper", "removeprefix", "removesuffix", "replace"}
 _NOT_TEXT_CALLS = {"len", "int", "float", "sum", "abs", "min", "max", "range", "list", "tuple", "set", "sorted", "round", "dict", "enumerate", "zip"}
+_DATE_CALLS = {"timedelta", "relativedelta", "combine", "utcnow", "toordinal", "total_seconds", "monotonic"}      # by the last name: ``timedelta(…)``, ``datetime.timedelta(…)``
+_NOT_TEXT_OPERATORS = (ast.Sub, ast.Div, ast.FloorDiv, ast.Pow)
 _NOT_TEXT_NODES = (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+# The functions that only put a name of a person together (or a key of a sort from it): never a phrase of the server, and a list of a centre calls them for every row.
+DATA_FUNCTIONS = {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys"}
 _MONEY, _DATE, _NUMBER = {"money", "_money"}, {"ddmm", "period_text", "range_text", "date_text", "month_text", "day_text"}, {"num", "len"}
 
 
@@ -69,15 +73,17 @@ def kind_of(expr: ast.AST) -> str:
 
 
 def not_text(node: ast.AST) -> bool:
-    """The code itself shows that the value is a number, a list or a tuple (a ``+`` of it is no phrase)."""
+    """The code itself shows that the value is a number, a span of time, a list or a tuple (a ``+`` of it is no phrase: the ledger adds days and sums thousands of times)."""
     if isinstance(node, ast.Constant):
         return not isinstance(node.value, str)
     if isinstance(node, _NOT_TEXT_NODES):
         return True
     if isinstance(node, ast.UnaryOp):
         return not_text(node.operand)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _NOT_TEXT_CALLS:
-        return True
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, _NOT_TEXT_OPERATORS) or (isinstance(node.op, ast.Add) and (not_text(node.left) or not_text(node.right)))
+    if isinstance(node, ast.Call):
+        return _call_name(node) in _DATE_CALLS or (isinstance(node.func, ast.Name) and node.func.id in _NOT_TEXT_CALLS)
     return False
 
 
@@ -163,7 +169,8 @@ class Rewriter(ast.NodeTransformer):
 
     def _scope(self, node, kind: str):
         self.stack.append((kind, node.name))
-        self.generic_visit(node)
+        if self.place() not in DATA_FUNCTIONS:
+            self.generic_visit(node)
         self.stack.pop()
         return node
 
@@ -250,7 +257,7 @@ class Rewriter(ast.NodeTransformer):
             sid = add_site(Site(self.place(), node.lineno, "join"))
             self.count += 1
             return self._call("_uz_join_", [ast.Constant(sid), f.value, node.args[0]], node)
-        if isinstance(f, ast.Attribute) and f.attr in _STR_METHODS:
+        if isinstance(f, ast.Attribute) and f.attr in _STR_METHODS and not node.keywords:      # a keyword (``day.replace(tzinfo=None)``) is never a method of a string: the ledger calls it thousands of times
             sid = add_site(Site(self.place(), node.lineno, "method"))
             self.count += 1
             return self._call("_uz_m_", [ast.Constant(sid), ast.Constant(f.attr), f.value] + node.args, node, node.keywords)

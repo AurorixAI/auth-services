@@ -382,6 +382,16 @@ def test_the_fields_are_told_by_the_name_of_the_key(exit_app):
     assert ("GET /phrase", "mystery") in outgoing.UNKNOWN_FIELDS
 
 
+def test_the_list_of_unknown_fields_has_an_end(monkeypatch):
+    import json
+
+    monkeypatch.setattr(outgoing, "UNKNOWN_FIELDS", type(outgoing.UNKNOWN_FIELDS)())
+    monkeypatch.setattr(outgoing, "MAX_UNKNOWN_FIELDS", 3)
+    for _ in range(2):                                                # an answer whose keys are ids of people: a new «field» for every person
+        outgoing.translate_json(json.dumps({f"id{i}": "Имя" for i in range(10)}, ensure_ascii=False).encode("utf-8"), {}, "GET /x")
+    assert dict(outgoing.UNKNOWN_FIELDS) == {("GET /x", f"id{i}"): 2 for i in range(3)}
+
+
 @pytest.mark.parametrize("status", [403, 404, 409, 413, 422, 503])
 def test_11_a_refusal_keeps_its_status_headers_and_marks(exit_app, status):
     from fastapi.testclient import TestClient

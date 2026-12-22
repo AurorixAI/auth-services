@@ -35,7 +35,9 @@ def _client_thread(engine, w_ids, fn):
     out = {}
 
     def target():
-        with Session(engine) as session:
+        # One connection for the whole request: ``SET deadlock_timeout`` lives on a CONNECTION, and a session of the pool gives it back at every commit - the probe of the
+        # main thread could take it, and the request went on with the usual 1 s of another connection (the victim was then a matter of chance).
+        with engine.connect() as connection, Session(connection) as session:
             try:
                 stand_in = SimpleNamespace(db=session, org=SimpleNamespace(id=w_ids["org"]), owner=SimpleNamespace(id=w_ids["owner"], role="owner"))
                 out["response"] = fn(make_client(stand_in, user=stand_in.owner), session)
@@ -44,7 +46,7 @@ def _client_thread(engine, w_ids, fn):
             finally:
                 try:
                     session.rollback()
-                    session.execute(text("RESET deadlock_timeout"))      # a pooled connection goes on to other tests
+                    session.execute(text("RESET deadlock_timeout"))      # the connection goes back to the pool
                     session.commit()
                 except Exception:  # noqa: BLE001
                     pass

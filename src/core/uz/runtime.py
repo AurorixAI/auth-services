@@ -7,7 +7,6 @@ all in ``try/except Exception``: whatever happens there never reaches the caller
 from __future__ import annotations
 
 import contextlib
-import contextlib
 import contextvars
 import dataclasses
 import datetime
@@ -120,8 +119,14 @@ def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None
         note(site, "two_translations", ru)
 
 
+@functools.lru_cache(maxsize=8192)
+def same_numbers(ru: str, uz: str) -> bool:
+    """The check of ``finish``; a list of a centre repeats the same phrase for hundreds of students, it is checked once."""
+    return numbers_of(ru) == numbers_of(uz)
+
+
 def finish(reg: dict, ru: str, uz: str, site, words: bool = False) -> None:
-    if not words and numbers_of(ru) != numbers_of(uz):
+    if not words and not same_numbers(ru, uz):
         put(reg, ru, NO, site, "numbers")
     else:
         put(reg, ru, uz, site)
@@ -479,8 +484,22 @@ def _uz_twin_(name: str, /):
     return decorate
 
 
+_MEMO: Dict[tuple, str] = {}                     # (function of the twin, the Russian string, arguments) -> the checked Uzbek string
+_MEMO_SIZE = 8192
+_MEMO_TYPES = (int, datetime.date, type(None), bool)      # exact types: a text argument may depend on the list of the request, such a call is never remembered
+
+
+def _memo_key(tw, ru: str, a, k) -> Optional[tuple]:
+    values = (*a, *k.values()) if k else a
+    return (tw.fn, ru, a, tuple(k.items())) if all(type(v) in _MEMO_TYPES for v in values) else None
+
+
 def _twin_pair(reg: dict, tw, ru: str, a, k) -> None:
     try:
+        key = _memo_key(tw, ru, a, k)
+        known = _MEMO.get(key) if key is not None else None
+        if known is not None:
+            return put(reg, ru, known, tw.name)
         if not (is_plain(a) and is_plain(k)):
             return put(reg, ru, NO, tw.name, "twin_refused")
         token = REG.set(reg)
@@ -491,6 +510,10 @@ def _twin_pair(reg: dict, tw, ru: str, a, k) -> None:
         if uz is None:
             return put(reg, ru, NO, tw.name, "twin_refused")
         finish(reg, ru, uz, tw.name, words=tw.numbers == "words")
+        if key is not None and reg.get(ru) == uz:             # only a pair that passed the check
+            if len(_MEMO) >= _MEMO_SIZE:
+                _MEMO.clear()
+            _MEMO[key] = uz
     except Refuse:
         put(reg, ru, NO, tw.name, "twin_refused")
     except Exception as exc:                        # noqa: BLE001

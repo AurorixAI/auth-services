@@ -1,4 +1,4 @@
-"""UZ-С1 п. 15: the cost of the list «Оплаты» (the status of a centre of N students) in CPU time, the median of 5 runs.  NOT a test of the suite (the file is not ``test_*``):
+"""UZ-С1 п. 15: the cost of the list «Оплаты» (the status of a centre of N students) in CPU time: the median and the LEAST of PERF_RUNS (5) runs (the least is what a busy machine distorts least).  NOT a test of the suite (the file is not ``test_*``):
 
     PERF_N=200 PERF_OUT=file.json [PERF_LANG=uz] [ALGO_UZ_TEXTS=1] scripts/test_fast.sh -p no:cacheprovider tests/perf_uz_c1.py
 
@@ -56,12 +56,13 @@ def test_cost_of_the_list(world, fixed_today, monkeypatch):
 
         get_settings.cache_clear()
         runs = []
-        for _ in range(6):                                                           # the first run warms the code and is dropped
+        for _ in range(int(os.environ.get("PERF_RUNS", "5")) + 1):                                                           # the first run warms the code and is dropped
             world.db.expire_all()
             start = time.process_time()
             r = c.get(f"{API}/org/payments/status", params={"bucket": "debtors", "limit": 500, "fresh": 1})
             runs.append(time.process_time() - start)
             assert r.status_code == 200, r.text[:200]
         out["index" if flag == "1" else "old_path"] = round(statistics.median(runs[1:]) * 1000, 1)
+        out["index_least" if flag == "1" else "old_path_least"] = round(min(runs[1:]) * 1000, 1)
         out["rows"] = r.json()["total"]
     open(os.environ["PERF_OUT"], "w", encoding="utf-8").write(json.dumps(out))

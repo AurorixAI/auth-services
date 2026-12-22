@@ -297,3 +297,70 @@ def test_the_change_of_the_term_of_payment(uz, pt):
     before, after = {"days": 5, "lessons": 3}, {"days": 10, "lessons": 5}
     assert both(uz, pt.pay_due_changed_text, before, after, 3, 1)[1] == "Toʻlov muddati oʻzgartirildi: 5 → 10 kun; ruxsat etilgan toʻlanmagan darslar 3 → 5. «Toʻlanishi kerak» holatiga oʻtadi: 3; qarzdor boʻladi: 1. Summalar oʻzgarmaydi"   # row 91
     assert both(uz, pt.pay_due_changed_text, before, {"days": 10, "lessons": 3}, None, None)[1] == "Toʻlov muddati oʻzgartirildi: 5 → 10 kun. Summalar oʻzgarmaydi"                                                    # row 92
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the cost (spec п. 15)
+
+
+def test_the_same_phrase_of_a_list_is_translated_once_and_only_when_nothing_in_it_depends_on_the_request(uz):
+    calls = []
+    phrases.uz_twin("synthetic.debt")(lambda n, word=None: calls.append((n, word)) or f"Qarz {n}" + (f" {phrases.u(word)}" if word else ""))
+    try:
+        m = uz.load("auth/synthetic.py", 'def debt(n, word=None):\n    return f"Долг {n}" + (" " + word if word else "")\n')
+        for _ in range(3):                                          # three requests, the same sum for many students
+            with uz.request() as reg:
+                assert m.debt(500) == "Долг 500" and reg["Долг 500"] == "Qarz 500"
+        assert calls == [(500, None)]
+        for pair in ("bir", "ikki"):                                # an argument whose Uzbek text belongs to THIS request: never remembered
+            with uz.request() as reg:
+                reg["слово"] = pair
+                assert m.debt(7, "слово") == "Долг 7 слово" and reg["Долг 7 слово"] == "Qarz 7 " + pair
+    finally:
+        TWINS.pop("synthetic.debt", None)
+
+
+def test_a_pair_that_failed_the_check_of_the_numbers_is_never_remembered(uz):
+    phrases.uz_twin("synthetic.sum")(lambda n: "Qarz 1")
+    try:
+        m = uz.load("auth/synthetic.py", 'def sum(n):\n    return f"Долг {n}"\n')
+        for _ in range(2):
+            with uz.request() as reg:
+                assert m.sum(500) == "Долг 500" and reg == {"Долг 500": None}
+    finally:
+        TWINS.pop("synthetic.sum", None)
+
+
+def test_a_date_whose_replace_has_a_keyword_is_not_a_phrase_and_is_left_alone(uz):
+    seen = []
+    m = uz.load("auth/synthetic.py", 'def first(day):\n    return day.replace(day=1)\ndef swap(s):\n    return s.replace("а", "б")\n')
+    m._uz_m_ = lambda sid, name, s, *a, **k: seen.append(name) or getattr(s, name)(*a, **k)
+    assert m.first(D(2026, 12, 22)) == D(2026, 12, 1) and seen == []
+    assert m.swap("мама") == "мбмб" and seen == ["replace"]
+
+
+def test_days_and_numbers_are_added_without_a_call_and_a_text_still_with_one(uz):
+    source = ('from datetime import timedelta\nimport datetime\ndef days(a, n):\n    return [a + timedelta(days=i) for i in range(n)] + [a + datetime.timedelta(days=1)]\n'
+              'def total(a, b, c):\n    x = (a - b) + c\n    x += a // b\n    return x + b + 1\ndef text(a, b):\n    return "Долг " + a + b\n')
+    calls = []
+    m = uz.load("auth/synthetic.py", source)
+    m._uz_add_ = m._uz_iadd_ = lambda sid, a, b: calls.append((a, b)) or a + b
+    assert m.days(D(2026, 12, 31), 2) == [D(2026, 12, 31), D(2027, 1, 1), D(2027, 1, 1)] and calls == []
+    assert m.total(9, 4, 2) == 14 and calls == [(9, 4)]              # x + b: two names, the code does not show what they are
+    calls.clear()
+    assert m.text("5", " дней") == "Долг 5 дней" and calls == [("Долг ", "5"), ("Долг 5", " дней")]
+
+
+def test_a_function_of_names_of_people_is_left_as_it_is_and_really_builds_no_phrase():
+    import ast
+
+    from src.core.uz import rewrite
+
+    for place in sorted(rewrite.DATA_FUNCTIONS):
+        rel, name = place.split(":")
+        source = (phrases.SRC / rel).read_text(encoding="utf-8")
+        sites, constants = rewrite.analyse(source, "/src/" + rel)
+        assert not [s for s in sites if s.place == place]
+        assert not [text for text, places in constants.items() if place in places], place
+        scope = ast.parse(source)
+        for part in name.split("."):
+            scope = next(n for n in scope.body if getattr(n, "name", None) == part)      # the function exists: a renamed one makes this red

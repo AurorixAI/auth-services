@@ -19,6 +19,7 @@ LOGGER = logging.getLogger("algo.uz")
 MAX_COLLECTED_BYTES = 16 * 1024 * 1024
 OUT_COUNTS: Counter = Counter()           # found | constant | no | missing | unknown_field | failure | layer_error
 UNKNOWN_FIELDS: Counter = Counter()
+MAX_UNKNOWN_FIELDS = 2000
 OBSERVER: Optional[Callable[..., None]] = None      # the shadow run: (route, key, kind, ru, outcome, uz)
 _FIELDS = {"text": frozenset(), "data": frozenset(), "routes": {}}
 _ESCAPED_CYR = b"\\u04"
@@ -78,7 +79,8 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
             out, outcome = s, ("data" if kind == "data" else "unknown_field")
             if kind is None:
                 OUT_COUNTS["unknown_field"] += 1
-                UNKNOWN_FIELDS[(route_key, key)] += 1
+                if len(UNKNOWN_FIELDS) < MAX_UNKNOWN_FIELDS or (route_key, key) in UNKNOWN_FIELDS:      # a dict whose keys are ids of people would grow it for ever
+                    UNKNOWN_FIELDS[(route_key, key)] += 1
         if OBSERVER is not None:
             OBSERVER(route_key, key, kind, s, outcome, out)
         if out != s:
