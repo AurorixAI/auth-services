@@ -358,7 +358,7 @@ def install() -> None:
     if _INSTALLED:
         return
     catalog.load()
-    from src.core.uz import phrases      # noqa: F401  (the twins register themselves: before any module is processed)
+    from src.core.uz import phrases, phrases_money, phrases_work      # noqa: F401  (the twins register themselves: before any module is processed)
     for name, fn in runtime.HELPERS.items():
         setattr(builtins, name, fn)
     finder = _Finder()

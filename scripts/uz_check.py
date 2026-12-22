@@ -102,7 +102,7 @@ def openapi_string_names() -> set:
 
 def check_twins() -> list:
     try:
-        from src.core.uz import phrases
+        from src.core.uz import phrases, phrases_money, phrases_work      # noqa: F401  (every twin registers itself)
     except ImportError:
         return []
     return [(name, msg) for name, msg in phrases.verify_fingerprints()]
