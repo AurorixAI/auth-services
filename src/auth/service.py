@@ -392,6 +392,11 @@ class AuthService:
         self, user: User
     ) -> tuple[Optional[str], Optional[str], Optional[str]]:
         """Return (org_id, org_role, org_name) for user's default org"""
+        org_id, org_role, org = self._read_user_org(user)
+        return org_id, org_role, org.name if org else None
+
+    def _read_user_org(self, user: User) -> tuple[Optional[str], Optional[str], Optional[Organization]]:
+        """(org_id, org_role, the row of the centre) of the user's default org: the row is returned, so whoever needs more of it than the name does not read it again."""
         if not user.default_org_id:
             return None, None, None
         member = (
@@ -409,20 +414,18 @@ class AuthService:
             .first()
         )
         org_role = member.org_role if member else None
-        org_name = org.name if org else None
-        return (
-            str(user.default_org_id) if user.default_org_id else None,
-            org_role,
-            org_name,
-        )
+        return str(user.default_org_id), org_role, org
 
-    def _build_user_response(self, user: User, org_info: Optional[tuple] = None) -> UserResponse:
+    def _build_user_response(self, user: User, org_info: Optional[tuple] = None, org_out: Optional[OrgResponse] = None) -> UserResponse:
+        """``org_info`` / ``org_out``: what the caller has already read of the centre (the sign-in: after its commit the row would be read once more)."""
         d = user.to_dict()
-        org_id, org_role, org_name = org_info or self._get_user_org_info(user)
-        d["org_role"] = org_role
-        d["org_name"] = org_name
-        centre = self.db.get(Organization, user.default_org_id) if user.default_org_id else None      # the row `_get_user_org_info` has read: the session has it already, no second query
-        d["org_default_language"] = centre_language(centre.settings) if centre is not None else None
+        if org_info is None:
+            _, d["org_role"], org = self._read_user_org(user)
+            d["org_name"] = org.name if org else None
+            d["org_default_language"] = centre_language(org.settings) if org else None
+        else:
+            _, d["org_role"], d["org_name"] = org_info
+            d["org_default_language"] = org_out.default_language if org_out else None
         return UserResponse(**d)
 
     def _build_org_response(self, org: Organization) -> OrgResponse:
@@ -644,7 +647,7 @@ class AuthService:
         logger.info("User logged in: user_id=%s", user.id)
 
         return AuthResponse(
-            user=self._build_user_response(user, org_info),
+            user=self._build_user_response(user, org_info, org_out),
             tokens=tokens,
             org=org_out,
         )

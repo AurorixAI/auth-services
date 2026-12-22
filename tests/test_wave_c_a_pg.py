@@ -406,6 +406,17 @@ def test_sv22_login_reads_the_centre_once_and_answers_the_same(world):
     assert answer.org.id == str(world.org.id) and answer.org.name == world.org.name
 
 
+def test_the_person_is_answered_with_the_language_of_the_centre_from_one_reading_of_it(world):
+    """UZ-C3: ``org_default_language`` came with a second reading of the centre in every ``GET /auth/me`` and in the sign-in (the run of GitHub 51135007627)."""
+    world.org.settings = {**(world.org.settings or {}), "default_language": "uz"}
+    world.admin.default_org_id = world.org.id
+    world.db.commit()
+    world.db.refresh(world.admin)
+    statements, answer = capture_queries(world, lambda: world.svc._build_user_response(world.admin))
+    assert (answer.org_name, answer.org_role, answer.org_default_language) == (world.org.name, "admin", "uz")
+    assert sum("FROM organizations" in s for s in statements) == 1 and len(statements) == 2, statements
+
+
 # ---- SV-23: the dashboard counts in one round trip ------------------------------------------------------------------------------------------------
 
 

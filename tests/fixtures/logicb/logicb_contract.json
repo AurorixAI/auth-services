@@ -3604,6 +3604,17 @@
             ],
             "title": "Created At"
           },
+          "default_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Language"
+          },
           "email": {
             "anyOf": [
               {
@@ -6344,6 +6355,17 @@
             "default": false,
             "title": "Must Change Password",
             "type": "boolean"
+          },
+          "org_default_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Default Language"
           },
           "org_name": {
             "anyOf": [
