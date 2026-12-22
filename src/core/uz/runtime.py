@@ -6,6 +6,7 @@ all in ``try/except Exception``: whatever happens there never reaches the caller
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import logging
 import operator
@@ -153,6 +154,8 @@ def _template(reg: dict, site, ru: str, vals) -> None:
             u = lookup(v, reg)
             if u is NO:
                 return put(reg, ru, NO, site, "infected")
+            if u is DATA:
+                data_seen(site)
             uv.append(v if u is DATA else u)
         else:
             uv.append(v)
@@ -184,16 +187,18 @@ def _format(reg: dict, site, tmpl: str, r: str, a, k) -> None:
         uz_tmpl, why = const_uz(c) if c is not None and c.obj is tmpl else (NO, "no_entry")
     if uz_tmpl is NO:
         return put(reg, r, NO, site, why)
-    ua = [_part(reg, v) for v in a]
-    uk = {n: _part(reg, v) for n, v in k.items()}
+    ua = [_part(reg, v, site.sid) for v in a]
+    uk = {n: _part(reg, v, site.sid) for n, v in k.items()}
     if any(x is _BAD for x in ua) or any(x is _BAD for x in uk.values()):
         return put(reg, r, NO, site, "infected")
     finish(reg, r, uz_tmpl.format(*ua, **uk), site)
 
 
-def _part(reg: dict, v):
+def _part(reg: dict, v, sid: int):
     if type(v) is str and CYR.search(v):
         u = lookup(v, reg)
+        if u is DATA:
+            data_seen(SITES[sid])
         return _BAD if u is NO else (v if u is DATA else u)
     return v
 
@@ -203,7 +208,6 @@ def _part(reg: dict, v):
 # ------------------------------------------------------------------------------------------------------------------------------ glue and methods
 
 SAFE_SEPARATORS = (" · ", "; ", ", ", ": ", " — ", "\n")
-NEVER_SAFE_STARTS = (", чем", ", сколько")           # the second half of a comparison: the Uzbek word order differs
 _TAIL = re.compile(r"[\W_]*\Z")
 _HEAD = re.compile(r"\A[\W_]*")
 _SENTENCE_END = re.compile(r"[.!?…][\"»”)]?\s*\Z")
@@ -235,25 +239,52 @@ def _part_enclosed(parts, seps, i: int) -> bool:
     return bool(before) and before[-1] in _PAIRS and after[:1] == _PAIRS[before[-1]]
 
 
+_NEVER_SAFE_WORDS = re.compile(r"(?i)(чем|сколько)(?!\w)")
+_SENTENCE_BORDER = re.compile(r"[.!?\u2026][\"\u00bb\u201d)]*\s")
+
+
+def compact(parts, seps):
+    """Without the empty parts: their separators are added to the neighbours (``("5", "", "дней")`` with ``("", " ", "", "")`` is ``5`` ``" "`` ``дней``)."""
+    out_parts, out_seps, pending = [], [], seps[0]
+    for i, p in enumerate(parts):
+        if p == "":
+            pending += seps[i + 1]
+            continue
+        out_parts.append(p)
+        out_seps.append(pending)
+        pending = seps[i + 1]
+    out_seps.append(pending)
+    return out_parts, out_seps
+
+
 def joint_is_safe(parts, seps, i: int) -> bool:
     """May the Uzbek phrases of parts ``i - 1`` and ``i`` be put together in the same order?  Only where the joint is a separator, a sentence border or a bracket
-    that holds a part whole; everything else («Оплачено до» + a date, a number + a word) is a thing for a twin."""
+    that holds a part whole; everything else («Оплачено до» + a date, a number + a word) is a thing for a twin.  ``parts`` has no empty part (``compact``)."""
     a, mid, b = parts[i - 1], seps[i], parts[i]
-    if not a or not b:
-        return True
-    if b.startswith(NEVER_SAFE_STARTS):
-        return False
+    if _NEVER_SAFE_WORDS.match(re.sub(r"^[\W_]+", "", mid + b)):
+        return False                                       # «…, чем за 18 ноября»: the second half of a comparison, the Uzbek word order differs
     seam = _TAIL.search(a).group() + mid + _HEAD.match(b).group()
-    if any(sep in seam for sep in SAFE_SEPARATORS):
+    if any(sep in seam for sep in SAFE_SEPARATORS) or _SENTENCE_BORDER.search(seam):
         return True
-    if b.startswith(".") or (_SENTENCE_END.search(a) and (mid + b)[:1].isspace()):
+    if b.startswith("."):
         return True
     return _enclosed(a) or _enclosed(b) or _part_enclosed(parts, seps, i) or _part_enclosed(parts, seps, i - 1)
 
 
+DATA_PLACES: Dict[tuple, Counter] = {}             # (place, line, kind) -> how often a part with Cyrillic that nobody recorded and that is no constant of ours (a name of a person? or a cut of our phrase?) went in as it is
+
+
+def data_seen(site) -> None:
+    DATA_PLACES.setdefault((site.place, site.line, site.kind), Counter())["data"] += 1
+
+
 def glue(reg: dict, ru: str, parts, seps, site) -> None:
     """The phrase put together from parts (``+``, ``+=``, ``join``, an f-string without words of its own): a pair only when every joint is safe."""
-    server = [p for p in parts if CYR.search(p) and lookup(p, reg) is not DATA]
+    parts, seps = compact(parts, seps)
+    known = [lookup(p, reg) if CYR.search(p) else None for p in parts]
+    server = [k for k, p in zip(known, parts) if CYR.search(p) and k is not DATA]
+    if any(k is DATA for k in known):
+        data_seen(site)
     if not server:
         return                                              # all of it is a person's text, or no text at all
     stats = GLUE.setdefault((site.place, site.line, site.kind), Counter())
@@ -262,11 +293,11 @@ def glue(reg: dict, ru: str, parts, seps, site) -> None:
         return put(reg, ru, NO, site, "glue")
     out = [seps[0]]
     for i, p in enumerate(parts):
-        u = lookup(p, reg) if CYR.search(p) else DATA
+        u = known[i]
         if u is NO:
             stats["russian: infected"] += 1
             return put(reg, ru, NO, site, "infected")
-        out.append(p if u is DATA else u)
+        out.append(p if u is None or u is DATA else u)
         out.append(seps[i + 1])
     stats["pair"] += 1
     finish(reg, ru, "".join(out), site)
@@ -367,3 +398,4 @@ def _uz_cap_(sid: int, name: str, s, /):
 
 
 HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_}
+

@@ -23,13 +23,42 @@ def real(uz, rel, entries=()):
     ("Долг", "; ", "срок", True), ("Долг", ", ", "срок", True), ("Долг", ": ", "срок", True), ("Долг", " — ", "срок", True), ("Строка", "\n", "Строка", True),
     ("Всё оплачено.", " ", "Станут", True), ("Это всё!", "", " Дальше", True), ("Фраза", "", ". Станут долгом", True),
     ("Оплачено до", " ", "14.11", False), ("5", " ", "дней", False), ("Перевод 02.12 в «Лицей-А»", "", " больше, чем положено", False),
-    ("на 30 % меньше", "", ", чем за 18 ноября", False), ("на 30 % меньше", ", ", "чем за 18 ноября", True), ("Сумма", "", ", сколько было", False),
+    ("на 30 % меньше", "", ", чем за 18 ноября", False), ("на 30 % меньше", ", ", "чем за 18 ноября", False), ("Сумма", ", ", "сколько было", False), ("Сумма", "", ", сколько было", False),
+    ("Всё оплачено. ", "", "Станут", True), ("Всё оплачено.", "", " Станут", True), ("Всё оплачено", ". ", "Станут", True),
     ("Долг", " ", "(из них 5)", True), ("слово", "", "слово", False),
 ])
 def test_a_joint_is_safe_only_where_the_order_of_whole_parts_is_kept(a, mid, b, safe):
-    if (a, mid, b) == ("на 30 % меньше", ", ", "чем за 18 ноября"):
-        pytest.skip("the comma is in the literal and the second part starts with a word: a joint of separators")
     assert runtime.joint_is_safe((a, b), ("", mid, ""), 1) is safe
+
+
+def test_an_empty_part_does_not_hide_a_bad_joint():
+    for parts, seps in ((("5", "", "дней"), ("", " ", "", "")), (("Оплачено до", "", "14.11"), ("", " ", "", ""))):
+        ps, ss = runtime.compact(parts, seps)
+        assert ps == [parts[0], parts[2]] and ss == ["", " ", ""]
+        assert runtime.joint_is_safe(ps, ss, 1) is False
+    ps, ss = runtime.compact(("Долг", "", "срок"), ("", "; ", "", ""))
+    assert runtime.joint_is_safe(ps, ss, 1) is True
+    assert runtime.compact(("", "a", ""), ("<", "", "", ">")) == (["a"], ["<", ">"])
+
+
+def test_glue_of_an_empty_middle_is_russian_and_a_sentence_border_in_the_first_part_is_kept(uz):
+    m = uz.load("auth/x.py", 'def g(a, b, c):\n    return f"{a} {b}{c}"\ndef h(a, b):\n    return a + b\n')
+    with uz.request() as reg:
+        reg["5"], reg["дней"] = "5", "kun"
+        assert m.g("Долг 5", "", "дней") == "Долг 5 дней"
+        assert reg["Долг 5 дней"] is None
+        reg["Всё оплачено. "], reg["Станут долгом"] = "Hammasi toʻlangan. ", "Qarz boʻladi"
+        assert m.h("Всё оплачено. ", "Станут долгом") == "Всё оплачено. Станут долгом"
+        assert reg["Всё оплачено. Станут долгом"] == "Hammasi toʻlangan. Qarz boʻladi"
+
+
+def test_a_part_with_Cyrillic_nobody_recorded_leaves_the_place_in_the_list_of_data(uz):
+    m = uz.load("auth/x.py", 'def g(a, b):\n    return f"{a}: {b}"\n')
+    runtime.DATA_PLACES.clear()
+    with uz.request() as reg:
+        reg["Долг"] = "Qarz"
+        m.g("Долг", "Иван Петров")
+    assert [(k[0], k[2]) for k in runtime.DATA_PLACES] == [("auth/x.py:g", "glue-fstring")]
 
 
 def test_a_part_between_two_brackets_written_next_to_it_is_enclosed():

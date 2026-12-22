@@ -98,7 +98,7 @@ PROBE = """
         pt.refund_backdated_refusal("not a date", 1, None)
     except Exception as e:
         res["exc"] = [type(e).__name__, str(e), [(f.name, f.lineno) for f in traceback.extract_tb(e.__traceback__)][-1:]]
-    uzmods = sorted(k for k in sys.modules if k.startswith("src.core.uz"))
+    uzmods = sorted(k for k in sys.modules if k == "src.core.uz" or k.startswith("src.core.uz."))
     rw = sys.modules.get("src.core.uz.rewrite")
     res["__meta"] = {"uz_modules": uzmods[:1], "helpers": hasattr(builtins, "_uz_t_"), "loader": type(pt.__spec__.loader).__name__,
                      "layers": [x.cls.__name__ for x in m.app.user_middleware], "processed": len(rw.PROCESSED) if rw else 0, "fallbacks": dict(rw.FALLBACKS) if rw else {}}
