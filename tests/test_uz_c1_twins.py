@@ -291,3 +291,9 @@ def test_the_window_that_went_stale_and_the_price_of_another_period(uz, pt):
     start, end = D(2026, 11, 15), D(2026, 12, 14)
     assert both(uz, pt.price_change_warning, start, end, 600000, 500000)[1] == f"15.11–14.12 davrining narxi — {m(600000)} (hozir {m(500000)}): oldindan toʻlov bu davrda kamroq kunga yetadi"        # row 54
     assert both(uz, pt.price_change_warning, start, end, 400000, 500000)[1].endswith("koʻproq kunga yetadi")                                                                                        # row 55
+
+
+def test_the_change_of_the_term_of_payment(uz, pt):
+    before, after = {"days": 5, "lessons": 3}, {"days": 10, "lessons": 5}
+    assert both(uz, pt.pay_due_changed_text, before, after, 3, 1)[1] == "Toʻlov muddati oʻzgartirildi: 5 → 10 kun; ruxsat etilgan toʻlanmagan darslar 3 → 5. «Toʻlanishi kerak» holatiga oʻtadi: 3; qarzdor boʻladi: 1. Summalar oʻzgarmaydi"   # row 91
+    assert both(uz, pt.pay_due_changed_text, before, {"days": 10, "lessons": 3}, None, None)[1] == "Toʻlov muddati oʻzgartirildi: 5 → 10 kun. Summalar oʻzgarmaydi"                                                    # row 92

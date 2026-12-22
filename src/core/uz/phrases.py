@@ -380,3 +380,14 @@ def _price_change_warning(start, end, amount, current):
     more = "koʻproq" if amount < current else "kamroq"
     span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
     return f"{span_} davrining narxi — {money(amount)} (hozir {money(current)}): oldindan toʻlov bu davrda {more} kunga yetadi"
+
+
+@uz_twin("payments_texts.pay_due_changed_text", fp="9dc57549b71a")
+def _pay_due_changed_text(before, after, to_due, to_debt):
+    what = []
+    if before["days"] != after["days"]:
+        what.append(f"{before['days']} → {after['days']} kun")
+    if before["lessons"] != after["lessons"]:
+        what.append(f"ruxsat etilgan toʻlanmagan darslar {before['lessons']} → {after['lessons']}")
+    counts = f". «Toʻlanishi kerak» holatiga oʻtadi: {to_due}; qarzdor boʻladi: {to_debt}" if to_due is not None and to_debt is not None else ""
+    return "Toʻlov muddati oʻzgartirildi: " + "; ".join(what) + counts + ". Summalar oʻzgarmaydi"
