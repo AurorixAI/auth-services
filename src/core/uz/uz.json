@@ -4358,14 +4358,14 @@
    ],
    "sample": {
     "args": [
-     "05.11",
-     "Litsey-A"
+     "Litsey-A",
+     "Karimov A."
     ],
-    "ru": "Выходной «05.11» отменён: Litsey-A",
-    "uz": "«05.11» dam olish kuni bekor qilindi: Litsey-A"
+    "ru": "Выходной «Litsey-A» отменён: Karimov A.",
+    "uz": "«Litsey-A» dam olish kuni bekor qilindi: Karimov A."
    },
    "read_by": [
-    "переводчик s3",
+    "переводчик new_c3a",
     "ведущий"
    ]
   },
@@ -6059,7 +6059,7 @@
     "uz": "Almashtiruvchi Litsey-A endi Karimov A.. Yangi qaror kerak."
    },
    "read_by": [
-    "переводчик s3",
+    "переводчик new_c3a",
     "ведущий"
    ]
   },
@@ -10671,7 +10671,7 @@
     "uz": "05.11 sanasiga koʻchirildi, Litsey-A–Karimov A.: Fizika 9"
    },
    "read_by": [
-    "переводчик s3",
+    "переводчик new_c3a",
     "ведущий"
    ]
   },
@@ -19444,6 +19444,13 @@
    ]
   },
   {
+   "ru": "отмена урока снова ждёт подтверждения",
+   "uz": "dars bekor qilinishi yana tasdiq kutmoqda",
+   "places": [
+    "auth/stored_texts.py:<module>"
+   ]
+  },
+  {
    "ru": "отменена",
    "uz": "bekor qilindi",
    "places": [
@@ -21200,7 +21207,7 @@
   },
   {
    "ru": "урок",
-   "uz": "ta dars",
+   "uz": "dars",
    "places": [
     "auth/router.py:create_one_off_lesson"
    ],
@@ -22063,13 +22070,6 @@
    "read_by": [
     "переводчик s1b",
     "Opus"
-   ]
-  },
-  {
-   "ru": "отмена урока снова ждёт подтверждения",
-   "uz": "dars bekor qilinishi yana tasdiq kutmoqda",
-   "places": [
-    "auth/stored_texts.py:<module>"
    ]
   }
  ]
