@@ -177,6 +177,22 @@ def header_words(basis: Optional[str], base: Optional[str]) -> str:
     return f"{basis_words(basis)} · {price_base_words(base)}"
 
 
+def since_text_of(since: Optional[date]) -> str:
+    """«с самого начала» / «с декабря 2026»: since when a setting of the centre acts (``since`` = the first day of the month, or ``None``): plain values, a twin of ``phrases_work`` writes its Uzbek."""
+    return "с самого начала" if since is None else f"с {centre_policy.month_words(since)}"
+
+
+def since_line_text(words: str, since_text: str) -> str:
+    """The row of a setting: «За оплаченные уроки · действует с самого начала»."""
+    return f"{cap_first(words)} · действует {since_text}"
+
+
+def basis_change_text(start: date, current: date) -> str:
+    """The window of a change of the basis: the first day of the next month and the current month (it and the closed months are counted by the old rule)."""
+    return (f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
+            "и закрытые месяцы считаются по прежнему правилу.")
+
+
 def _last_money_mark(line: Dict[str, Any], price_base: str) -> Optional[Dict[str, Any]]:
     """The last lesson of a line that carries money - the ONE place the quiet line under the price and its flag read (UZ-P0 С2); ``None`` when the month is not paid «от цены группы» or has no such lesson."""
     if price_base != centre_policy.PRICE_BASE_GROUP:
@@ -536,15 +552,13 @@ class PayrollService:
         immediate = value is None or self._nothing_written(org_id)         # the first choice, or a correction while nothing is written: at once
         out: Dict[str, Any] = {
             "chosen": value is not None, "basis": value, "words": None if value is None else key.words(value), "since": None if since is None else month_label(since),
-            "since_text": None if value is None else ("с самого начала" if since is None else f"с {centre_policy.month_words(since)}"), "pending": None,
+            "since_text": None if value is None else since_text_of(since), "pending": None,
             "current_month": month_label(current), "change_from": month_label(start), "change_from_text": centre_policy.month_words(start),
             "change_immediate": immediate,
-            "change_text": (IMMEDIATE_CHANGE_TEXT if immediate else
-                            f"Начнёт действовать с {centre_policy.month_words(start)} — со следующего месяца. {payments_texts.MONTHS_NOMINATIVE[current.month - 1].capitalize()} {current.year} "
-                            "и закрытые месяцы считаются по прежнему правилу."),
+            "change_text": IMMEDIATE_CHANGE_TEXT if immediate else basis_change_text(start, current),
             "options": [{"value": v, "words": key.words(v)} for v in key.allowed]}
-        row = "Не выбрано" if value is None else cap_first(key.words(value))
-        out.update(since_line=row if value is None else f"{row} · действует {out['since_text']}", pending_line=None, cancel_label=None, step_hint=BASIS_STEP_HINT)
+        row = "Не выбрано"
+        out.update(since_line=row if value is None else since_line_text(key.words(value), out["since_text"]), pending_line=None, cancel_label=None, step_hint=BASIS_STEP_HINT)
         if pending is not None:
             out["pending"] = {"basis": pending["value"], "words": key.words(pending["value"]), "from_month": month_label(pending["from"]), "from_text": centre_policy.month_words(pending["from"])}
             out["pending_line"] = f"С {centre_policy.month_words(pending['from'])}: {key.words(pending['value'])}"

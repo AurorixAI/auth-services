@@ -103,19 +103,31 @@ def _who_decided(db: Session, group: Group, row: Optional[GroupAttendance], less
             "decided_at_text": bc.utc_to_business_wall(moment).strftime("%H:%M") if moment else None, "outcome": outcome}
 
 
+def already_decided_text(kind: Optional[str], role: Optional[str], name: Optional[str], time_text: Optional[str]) -> str:
+    """The sentence of the 409 ``ALREADY_DECIDED`` from plain values (``kind`` null = the lesson was given back): a twin of ``phrases_work`` writes its Uzbek."""
+    if kind is None:
+        by_teacher = role == "teacher"
+        head = "Преподаватель отозвал отмену" if by_teacher else "Урок уже вернули на отметку"
+        return f"{head}" + (f": {name}" if name and not by_teacher else "") + (f" в {time_text}" if time_text else "") + "."
+    who_text = f"{name} ({ROLE_WORDS.get(role, 'сотрудник')})" if name else "другой сотрудник"
+    return f"Отмену подтвердил {who_text}" + (f" в {time_text}" if time_text else "") + f": {KIND_WORDS.get(kind, kind)}."
+
+
+def held_text(leader: Optional[str], teacher_can_mark: bool, window: int) -> str:
+    """«Урок был»: the lesson returns to the mark of its teacher, or - older than the window - of the administrator / the owner (``leader`` = who leads the lesson, a substitute included)."""
+    marks = f"урок отметит {leader}" if leader else "преподаватель отметит посещаемость"          # S9: the name of who leads the lesson (a substitute included)
+    return (f"Отмена снимается, {marks}{'' if marks.endswith('.') else '.'} Деньги считаются как за обычный урок." if teacher_can_mark
+            else f"Отмена снимается. Урок старше {window} дн.: отметит администратор или владелец.")
+
+
 def already_decided(db: Session, group: Group, row: Optional[GroupAttendance], lesson_id: str, day: date):
     """409 ``ALREADY_DECIDED``: the cancellation is not what the screen saw.  The row is gone = the lesson was given back (the teacher withdrew his cancellation, or an owner returned the lesson):
     ``kind`` is null and ``outcome`` says which."""
     who = _who_decided(db, group, row, lesson_id, day)
     kind = row.cancellation_kind if row is not None and row.status == "cancelled" else None
     if kind is None:
-        by_teacher = who["decided_by_role"] == "teacher"
-        who["outcome"] = "withdrawn_by_teacher" if by_teacher else "lesson_returned"
-        head = "Преподаватель отозвал отмену" if by_teacher else "Урок уже вернули на отметку"
-        text = f"{head}" + (f": {who['decided_by_name']}" if who["decided_by_name"] and not by_teacher else "") + (f" в {who['decided_at_text']}" if who["decided_at_text"] else "") + "."
-    else:
-        who_text = f"{who['decided_by_name']} ({ROLE_WORDS.get(who['decided_by_role'], 'сотрудник')})" if who["decided_by_name"] else "другой сотрудник"
-        text = f"Отмену подтвердил {who_text}" + (f" в {who['decided_at_text']}" if who["decided_at_text"] else "") + f": {KIND_WORDS.get(kind, kind)}."
+        who["outcome"] = "withdrawn_by_teacher" if who["decided_by_role"] == "teacher" else "lesson_returned"
+    text = already_decided_text(kind, who["decided_by_role"], who["decided_by_name"], who["decided_at_text"])
     return conflict("ALREADY_DECIDED", text, kind=kind, decided_by_name=who["decided_by_name"], decided_by_role=who["decided_by_role"], decided_at=who["decided_at"], outcome=who["outcome"])
 
 
@@ -311,7 +323,5 @@ def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], win
         who = f"{n} {plural(n, 'ученику', 'ученикам', 'ученикам')}"
         each = f" по {me.num(amounts[0])}{me.NBSP}сум" if len(set(amounts)) == 1 else ""
         centre = f"Перерасчёт {who}{each}, всего {me.num(sum(amounts))}{me.NBSP}сум. {TEACHER_NOT_PAID}"
-    marks = f"урок отметит {leader}" if leader else "преподаватель отметит посещаемость"          # S9: the name of who leads the lesson (a substitute included)
-    held = (f"Отмена снимается, {marks}{'' if marks.endswith('.') else '.'} Деньги считаются как за обычный урок." if teacher_can_mark
-            else f"Отмена снимается. Урок старше {window} дн.: отметит администратор или владелец.")
+    held = held_text(leader, teacher_can_mark, window)
     return {"centre_text": centre, "holiday_text": f"{removed_text(removed)}. {TEACHER_NOT_PAID}" if removed else f"Ученикам: без перерасчёта. {TEACHER_NOT_PAID}", "held_text": held}

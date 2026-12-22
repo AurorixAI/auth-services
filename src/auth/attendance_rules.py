@@ -40,6 +40,11 @@ EXAM_UNAVAILABLE = "EXAM_SERVICE_UNAVAILABLE"
 VERSION_REQUIRED = "Отметки изменились — обновите страницу"          # Money-1 G-11: a save of an existing lesson names the version it saw
 
 
+def marks_changed_text(name: Optional[str], hhmm: Optional[str]) -> str:
+    """The 409 «the marks were changed by somebody else» from plain values (a twin of ``phrases_work`` writes its Uzbek)."""
+    return f"Отметки изменены: {name}" + (f", {hhmm}" if hhmm else "") if name else "Отметки уже изменены"
+
+
 class AttendanceRules:
     def __init__(self, svc) -> None:
         self.svc = svc
@@ -103,7 +108,7 @@ class AttendanceRules:
             hhmm = bc.utc_to_business_wall(datetime.fromisoformat(when)).strftime("%H:%M")
         return conflict(
             "ATTENDANCE_CONFLICT",
-            message or (f"Отметки изменены: {name}" + (f", {hhmm}" if hhmm else "") if name else "Отметки уже изменены"),
+            message or marks_changed_text(name, hhmm),
             currentVersion=int(row.version or 1),
             updatedBy={"id": actor_id, "name": name},
             updatedAt=when,

@@ -7,7 +7,6 @@ the NEXT month (the key has a default, so there is no «first choice»: ``Policy
 The preview writes nothing and reads no saved sheet: the numbers come from the live calculation of the last whole month twice (``_collect`` with the base asked), nothing is saved."""
 from __future__ import annotations
 
-from src.core.text import cap_first
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -16,7 +15,7 @@ from src.models.auth import Group, StudentGroup
 
 from . import centre_policy, payments_texts as tx, payroll_engine as engine, payroll_rates, pricing
 from .ops_rules import conflict
-from .payroll_service import BASIS_CHANGED_TEXT, PayrollBasisRequired, PayrollService, month_label
+from .payroll_service import BASIS_CHANGED_TEXT, PayrollBasisRequired, PayrollService, month_label, since_line_text, since_text_of
 from . import payment_status as ps
 
 NBSP = tx.NBSP
@@ -41,6 +40,11 @@ def _day_words(first: date) -> str:
     return f"1{NBSP}{tx.MONTHS_GENITIVE[first.month - 1]}"
 
 
+def price_change_text(start: date, current: date) -> str:
+    """«Начнёт действовать с 1 января. Декабрь и прошлые месяцы не меняются.» from the first day of the next month and the current month (plain values: a twin writes the Uzbek)."""
+    return f"Начнёт действовать с {_day_words(start)}. {tx.MONTHS_NOMINATIVE[current.month - 1].capitalize()} и прошлые месяцы не меняются."
+
+
 class PriceBaseService(PayrollService):
     KEY = centre_policy.PAYROLL_PRICE_BASE
 
@@ -52,14 +56,14 @@ class PriceBaseService(PayrollService):
         state = centre_policy.CentrePolicy.of(self.db, org_id).month_view(self.KEY, today)
         current, start = today.replace(day=1), centre_policy.next_month_start(today)
         value, since, pending = state["value"], state["since"], state["pending"]
-        since_text = "с самого начала" if since is None else f"с {centre_policy.month_words(since)}"
+        since_text = since_text_of(since)
         words = key.words(value)
         out: Dict[str, Any] = {
             "label": LABEL, "price_base": value, "words": words, "since": None if since is None else month_label(since), "since_text": since_text, "pending": None,
             "current_month": month_label(current), "change_from": month_label(start), "change_from_text": centre_policy.month_words(start), "change_immediate": False,
             "change_text": self.change_text(today), "change_button": f"Изменить с {_day_words(start)}", "modal_title": MODAL_TITLE, "current_line": f"Сейчас: {words}",
             "example_line": EXAMPLE_LINE, "same_reason": SAME_REASON,
-            "since_line": f"{cap_first(words)} · действует {since_text}", "pending_line": None, "cancel_label": None,
+            "since_line": since_line_text(words, since_text), "pending_line": None, "cancel_label": None,
             "options": [{"value": v, "words": key.words(v), "title": CARDS[v][0], "text": CARDS[v][1], "example": CARDS[v][2]} for v in key.allowed]}
         if pending is not None:
             day = _day_words(pending["from"])
@@ -71,8 +75,7 @@ class PriceBaseService(PayrollService):
     @staticmethod
     def change_text(today: date) -> str:
         """«Начнёт действовать с 1 января. Декабрь и прошлые месяцы не меняются.»"""
-        start, current = centre_policy.next_month_start(today), today.replace(day=1)
-        return f"Начнёт действовать с {_day_words(start)}. {tx.MONTHS_NOMINATIVE[current.month - 1].capitalize()} и прошлые месяцы не меняются."
+        return price_change_text(centre_policy.next_month_start(today), today.replace(day=1))
 
     @staticmethod
     def _seen_of(view: Dict[str, Any]) -> Dict[str, Any]:
