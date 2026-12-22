@@ -22,5 +22,8 @@
  "auth/business_clock.py": "the managed clock of tests and stage: an operator's error, not shown to a person",
  "auth/name_keys.py": "comparison keys of names (transliteration tables), not phrases",
  "auth/student_identity.py": "the identity of a student: keys and tables for comparing people, not phrases for a person",
+ "auth/payments_texts.py:_part_words": "called only by a function that has a twin of its own (_kept_words): the twin writes the Uzbek of the whole sentence",
+ "auth/payments_income.py:_previous_ref": "called only by a function that has a twin of its own (_summary_text): the twin writes the Uzbek of the whole sentence",
+ "auth/payments_texts.py:income_summary_text": "called only by a function that has a twin of its own (payments_income._summary_text): the twin writes the Uzbek of the whole sentence",
  "mail/render.py:_prepare": "the letters to the team (the reconciliation digest), not to a centre"
 }

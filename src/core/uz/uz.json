@@ -11,7 +11,7 @@
    "ru": " (все группы)",
    "uz": " (barcha guruhlar)",
    "places": [
-    "auth/payments_income.py:IncomeReports._cash"
+    "auth/payments_income.py:_cash_scope_text"
    ]
   },
   {
@@ -100,7 +100,7 @@
    "ru": " (ушёл {0})",
    "uz": " (ketgan: {0})",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ]
   },
   {
@@ -211,8 +211,10 @@
    "ru": " · срок был {0}",
    "uz": " · muddati {0} edi",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
-   ]
+    "auth/payments_texts.py:_debt_only_line",
+    "auth/payments_texts.py:_debt_part_line"
+   ],
+   "same": true
   },
   {
    "ru": " · цена периода {0}",
@@ -253,7 +255,7 @@
    "ru": " С {0} все платят {1}-го числа.",
    "uz": " {0} dan boshlab hamma har oyning {1}-sanasida toʻlaydi.",
    "places": [
-    "auth/regime_preview.py:_header"
+    "auth/regime_preview.py:_header_text"
    ],
    "sample": {
     "args": [
@@ -279,7 +281,7 @@
    "ru": " без этого ученика: добавьте отметку в журнале.",
    "uz": " (bu oʻquvchisiz): jurnalga belgi qoʻshing.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_without_text"
    ]
   },
   {
@@ -308,8 +310,8 @@
    "uz": " {0} gacha",
    "places": [
     "auth/group_lifecycle.py:GroupLifecycle.open_balances",
-    "auth/leave_effects.py:_balance_rows",
-    "auth/leave_effects.py:due_text",
+    "auth/leave_effects.py:_balance_text",
+    "auth/leave_effects.py:_due_stays_text",
     "auth/payments_texts.py:_until_words",
     "auth/payments_texts.py:due_also_text",
     "auth/payments_texts.py:partial_cover_text"
@@ -363,14 +365,14 @@
    "ru": " не платят.",
    "uz": " uchun toʻlanmaydi.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._teacher_phrase"
+    "auth/pay_from_edit.py:_teacher_pay_text"
    ]
   },
   {
    "ru": " платят.",
    "uz": " uchun toʻlanadi.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._teacher_phrase"
+    "auth/pay_from_edit.py:_teacher_pay_text"
    ]
   },
   {
@@ -426,7 +428,7 @@
    "ru": " — до {0}",
    "uz": " — endi {0}",
    "places": [
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_debt_fell_text"
    ]
   },
   {
@@ -545,7 +547,7 @@
    "ru": ", с {0}",
    "uz": ", {0} dan boshlab",
    "places": [
-    "auth/regime_preview.py:_header"
+    "auth/regime_preview.py:_header_text"
    ]
   },
   {
@@ -573,7 +575,7 @@
    "ru": ", ушёл {0}",
    "uz": ", ketgan: {0}",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ]
   },
   {
@@ -936,16 +938,16 @@
    "ru": "{0} {1} {2} должниками",
    "uz": "{0} {1} qarzdor {2}",
    "places": [
-    "auth/payments_texts.py:pay_due_impact_texts"
+    "auth/payments_texts.py:_impact_to_debt_text"
    ],
    "sample": {
     "args": [
-     "Litsey-A",
-     "Karimov A.",
-     "Fizika 9"
+     "3",
+     "7",
+     "12"
     ],
-    "ru": "Litsey-A Karimov A. Fizika 9 должниками",
-    "uz": "Litsey-A Karimov A. qarzdor Fizika 9"
+    "ru": "3 7 12 должниками",
+    "uz": "3 7 qarzdor 12"
    },
    "read_by": [
     "переводчик s1b",
@@ -1018,7 +1020,7 @@
    "ru": "{0} {1} из {2} в {3}",
    "uz": "{3} {0} {1} (jami {2} ta)",
    "places": [
-    "auth/pay_upcoming.py:Upcoming.lessons_text"
+    "auth/pay_upcoming.py:_lessons_text_of"
    ],
    "sample": {
     "args": [
@@ -1039,16 +1041,16 @@
    "ru": "{0} {1} из должников {2} «К оплате»",
    "uz": "{0} {1} qarzdorlardan «Toʻlanishi kerak» holatiga {2}",
    "places": [
-    "auth/payments_texts.py:pay_due_impact_texts"
+    "auth/payments_texts.py:_impact_to_due_text"
    ],
    "sample": {
     "args": [
-     "Litsey-A",
-     "Karimov A.",
-     "Fizika 9"
+     "3",
+     "7",
+     "12"
     ],
-    "ru": "Litsey-A Karimov A. из должников Fizika 9 «К оплате»",
-    "uz": "Litsey-A Karimov A. qarzdorlardan «Toʻlanishi kerak» holatiga Fizika 9"
+    "ru": "3 7 из должников 12 «К оплате»",
+    "uz": "3 7 qarzdorlardan «Toʻlanishi kerak» holatiga 12"
    },
    "read_by": [
     "переводчик s1b",
@@ -1241,7 +1243,7 @@
    "ru": "{0} У {1} {2} изменятся начисления после смены",
    "uz": "{0} {1} {2} uchun oʻzgartirishdan keyin hisoblangan summalar oʻzgaradi",
    "places": [
-    "auth/regime_preview.py:_header"
+    "auth/regime_preview.py:_header_text"
    ],
    "sample": {
     "args": [
@@ -1396,7 +1398,7 @@
    "ru": "{0} из {1} {2}",
    "uz": "{0} / {1} {2}",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_title"
    ],
    "sample": {
     "args": [
@@ -1468,7 +1470,7 @@
    "ru": "{0} не {1}: {2} {3} авансом",
    "uz": "{0} {1}: {2} oldindan toʻlov boʻlib {3}",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ],
    "sample": {
     "args": [
@@ -1610,7 +1612,7 @@
    "ru": "{0} уже ",
    "uz": "{0} — davomat ",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_without_text"
    ]
   },
   {
@@ -1806,7 +1808,7 @@
    "ru": "{0} — неполный месяц ({1})",
    "uz": "{0} — toʻliq boʻlmagan oy ({1})",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_title"
    ],
    "sample": {
     "args": [
@@ -2849,7 +2851,7 @@
    "uz": "{0} uchun oldindan toʻlov",
    "places": [
     "auth/payments_texts.py:allocation_label",
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of"
    ],
    "same": true
   },
@@ -2857,7 +2859,7 @@
    "ru": "Аванс на новые уроки",
    "uz": "Yangi darslar uchun oldindan toʻlov",
    "places": [
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of"
    ]
   },
   {
@@ -2892,8 +2894,8 @@
    "ru": "Аванс: уроки следующего пакета",
    "uz": "Oldindan toʻlov: keyingi paket darslari",
    "places": [
-    "auth/payments_views.py:money_rows",
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of",
+    "auth/payments_views.py:money_rows"
    ],
    "same": true
   },
@@ -3132,14 +3134,14 @@
    "ru": "В группе «{0}» останется сумма к оплате, срок не меняется: оплатить или простить её можно в выписке группы",
    "uz": "«{0}» guruhida toʻlanishi kerak boʻlgan summa qoladi, muddat oʻzgarmaydi: uni guruh koʻchirmasida toʻlash yoki kechirish mumkin",
    "places": [
-    "auth/leave_effects.py:due_text"
+    "auth/leave_effects.py:_due_stays_text"
    ]
   },
   {
    "ru": "В группе «{0}»{1} {2}: смотрите её выписку",
    "uz": "«{0}» guruhi{1} — {2}. Tafsilotlar guruh koʻchirmasida",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ],
    "sample": {
     "args": [
@@ -3357,7 +3359,7 @@
    "ru": "В сумму войдут уроки: {0}. Их можно будет отметить.",
    "uz": "Summaga quyidagi darslar kiradi: {0}. Ularni belgilash mumkin boʻladi.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_added_text"
    ]
   },
   {
@@ -3861,22 +3863,24 @@
    "ru": "Всего долг",
    "uz": "Jami qarz",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
+    "auth/payments_texts.py:_debt_part_line"
    ]
   },
   {
    "ru": "Всего долг сразу",
    "uz": "Qoʻshilishi bilan jami qarz",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
+    "auth/payments_texts.py:_debt_only_line"
    ]
   },
   {
    "ru": "Всего к оплате",
    "uz": "Jami toʻlanishi kerak",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
-   ]
+    "auth/payments_texts.py:_due_only_line",
+    "auth/payments_texts.py:_due_part_line"
+   ],
+   "same": true
   },
   {
    "ru": "Всё оплачено",
@@ -5335,7 +5339,7 @@
    "uz": "Qarz",
    "places": [
     "auth/openings_excel.py:_item_of",
-    "auth/payments_texts.py:immediate_lines",
+    "auth/payments_texts.py:_debt_part_line",
     "auth/payments_views.py:rest_rows"
    ],
    "same": true
@@ -5440,7 +5444,7 @@
    "places": [
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_statement_texts.py:build_entries",
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of"
    ],
    "same": true
   },
@@ -5538,7 +5542,7 @@
    "ru": "Долг сразу",
    "uz": "Qoʻshilishi bilan qarz",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
+    "auth/payments_texts.py:_debt_only_line"
    ]
   },
   {
@@ -5987,7 +5991,7 @@
    "ru": "Запись старше {0} дней {1} владелец",
    "uz": "{0} kundan eski yozuvni faqat markaz egasi {1}",
    "places": [
-    "auth/payments_service.py:PaymentService._check_backdate"
+    "auth/payments_texts.py:backdate_owner_only_text"
    ],
    "sample": {
     "args": [
@@ -6735,8 +6739,10 @@
    "ru": "К оплате",
    "uz": "Toʻlanishi kerak",
    "places": [
-    "auth/payments_texts.py:immediate_lines"
-   ]
+    "auth/payments_texts.py:_due_only_line",
+    "auth/payments_texts.py:_due_part_line"
+   ],
+   "same": true
   },
   {
    "ru": "К оплате {0}",
@@ -6770,7 +6776,7 @@
    "ru": "К оплате {0}{1} осталось за учеником",
    "uz": "Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: {0}{1}",
    "places": [
-    "auth/leave_effects.py:due_text"
+    "auth/leave_effects.py:_due_stays_text"
    ],
    "sample": {
     "args": [
@@ -7146,16 +7152,16 @@
    "ru": "На {0} {1} до {2} стоит «был» — ",
    "uz": "{2} sanasigacha boʻlgan {0} {1}da «keldi» belgisi turibdi — ",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_marked_free_text"
    ],
    "sample": {
     "args": [
      "3",
      "Litsey-A",
-     "Karimov A."
+     "05.11"
     ],
-    "ru": "На 3 Litsey-A до Karimov A. стоит «был» — ",
-    "uz": "Karimov A. sanasigacha boʻlgan 3 Litsey-Ada «keldi» belgisi turibdi — "
+    "ru": "На 3 Litsey-A до 05.11 стоит «был» — ",
+    "uz": "05.11 sanasigacha boʻlgan 3 Litsey-Ada «keldi» belgisi turibdi — "
    },
    "read_by": [
     "переводчик s1a",
@@ -7332,7 +7338,7 @@
    "ru": "Наличные в кассе за ",
    "uz": "Kassadagi naqd pul — ",
    "places": [
-    "auth/payments_income.py:IncomeReports._cash"
+    "auth/payments_income.py:_cash_label"
    ]
   },
   {
@@ -7654,7 +7660,7 @@
    "ru": "Не оплачиваются уроки: {0}.",
    "uz": "Bu darslar uchun pul hisoblanmaydi: {0}.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_not_paid_text"
    ]
   },
   {
@@ -9360,7 +9366,7 @@
    "ru": "Останется к оплате {0}{1}",
    "uz": "Toʻlanishi kerak boʻlib qoladi: {0}{1}",
    "places": [
-    "auth/leave_effects.py:due_text"
+    "auth/leave_effects.py:_due_stays_text"
    ],
    "sample": {
     "args": [
@@ -9945,14 +9951,14 @@
    "ru": "Пакет",
    "uz": "Paket",
    "places": [
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of"
    ]
   },
   {
    "ru": "Пакет {0}",
    "uz": "Paket {0}",
    "places": [
-    "auth/payments_statement_texts.py:upcoming_line"
+    "auth/payments_statement_texts.py:_upcoming_line_of"
    ]
   },
   {
@@ -9966,7 +9972,7 @@
    "ru": "Пакет № {0}",
    "uz": "Paket № {0}",
    "places": [
-    "auth/payments_views.py:period_label"
+    "auth/payments_views.py:_period_name_of"
    ]
   },
   {
@@ -10541,7 +10547,7 @@
    "ru": "Период {0}{1}",
    "uz": "Davr {0}{1}",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_title"
    ],
    "sample": {
     "args": [
@@ -11052,7 +11058,7 @@
    "ru": "После этой даты {0}",
    "uz": "Bu sanadan keyin {0}",
    "places": [
-    "auth/payments_service.py:PaymentService._refund_refusal"
+    "auth/payments_texts.py:refund_later_refusal"
    ]
   },
   {
@@ -11316,7 +11322,7 @@
    "ru": "Преподавателю за ",
    "uz": "Oʻqituvchiga ",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._teacher_phrase"
+    "auth/pay_from_edit.py:_teacher_pay_text"
    ]
   },
   {
@@ -11787,7 +11793,7 @@
    "ru": "Прощено: {0} → {1}",
    "uz": "Kechirilgan qarz: {0} → {1}",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ],
    "sample": {
     "args": [
@@ -12209,21 +12215,21 @@
    "ru": "Сегодня ученика перевели в группу «{0}», а оттуда дальше — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
    "uz": "Bugun oʻquvchi «{0}» guruhiga, u yerdan esa yana boshqasiga oʻtkazilgan — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_transfer_gone_text"
    ]
   },
   {
    "ru": "Сегодня ученика перевели в группу «{0}». Чтобы вернуть всё как было, переведите его обратно из этой группы",
    "uz": "Bugun oʻquvchi «{0}» guruhiga oʻtkazilgan. Hammasini avvalgidek qaytarish uchun uni shu guruhdan qaytarib oʻtkazing",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_transfer_back_text"
    ]
   },
   {
    "ru": "Сегодняшний урок в группе «{0}» не оплачивается: день оплачен в группе {1}",
    "uz": "«{0}» guruhidagi bugungi dars uchun toʻlov olinmaydi: bu kun boshqa guruhda toʻlangan — {1}",
    "places": [
-    "auth/payments_texts.py:second_group_texts"
+    "auth/payments_texts.py:_second_group_text"
    ],
    "sample": {
     "args": [
@@ -12484,7 +12490,7 @@
    "ru": "Смена коснётся {0} {1}{2}.",
    "uz": "Oʻzgartirish {0} {1} uchun amal qiladi{2}.",
    "places": [
-    "auth/regime_preview.py:_header"
+    "auth/regime_preview.py:_header_text"
    ],
    "sample": {
     "args": [
@@ -13804,7 +13810,7 @@
    "ru": "Уже был в этой группе{0} — {1}",
    "uz": "Bu guruhda avval ham boʻlgan{0} — {1}",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ],
    "sample": {
     "args": [
@@ -14963,7 +14969,7 @@
    "ru": "Ученика убрали сегодня, но после этого ему {0} в группе «{1}» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
    "uz": "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «{1}» guruhida unga {0} — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_refund_blocker_text"
    ],
    "sample": {
     "args": [
@@ -14982,7 +14988,7 @@
    "ru": "Ученика убрали сегодня, но после этого ему {0} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
    "uz": "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin unga {0} — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_forgiven_blocker_text"
    ]
   },
   {
@@ -16139,7 +16145,7 @@
    "ru": "аванс",
    "uz": "oldindan toʻlov",
    "places": [
-    "auth/leave_effects.py:_balance_rows",
+    "auth/leave_effects.py:_balance_text",
     "auth/payments_views.py:_segment_word",
     "auth/payments_views.py:allocation_text"
    ],
@@ -16356,7 +16362,7 @@
    "uz": "bepul",
    "places": [
     "auth/openings_excel.py:build_export",
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_sub"
    ],
    "same": true
   },
@@ -16451,14 +16457,14 @@
    "ru": "в кассе центра за ",
    "uz": "markaz kassasi — ",
    "places": [
-    "auth/payments_income.py:IncomeReports._cash"
+    "auth/payments_income.py:_cash_scope_text"
    ]
   },
   {
    "ru": "в месяц",
    "uz": "oyiga",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_sub"
    ]
   },
   {
@@ -16532,14 +16538,14 @@
    "ru": "вернули аванс",
    "uz": "oldindan toʻlov qaytarildi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_refund_blocker_text"
    ]
   },
   {
    "ru": "вернули аванс {0}",
    "uz": "{0} oldindan toʻlov qaytarildi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_refund_blocker_text"
    ]
   },
   {
@@ -16617,7 +16623,7 @@
    "ru": "вносит",
    "uz": "kiritadi",
    "places": [
-    "auth/payments_service.py:PaymentService._check_backdate"
+    "auth/payments_texts.py:backdate_owner_only_text"
    ]
   },
   {
@@ -16645,9 +16651,9 @@
    "ru": "возврат",
    "uz": "pul qaytarish",
    "places": [
-    "auth/payments_service.py:PaymentService._refund_refusal",
+    "auth/payments_texts.py:refund_later_refusal",
     "auth/recalc_issued.py:<module>",
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ],
    "same": true
   },
@@ -16707,14 +16713,14 @@
    "ru": "возвращены",
    "uz": "qaytarildi",
    "places": [
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ]
   },
   {
    "ru": "возвращены или переведены",
    "uz": "qaytarilgan yoki oʻtkazilgan",
    "places": [
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ]
   },
   {
@@ -16859,8 +16865,8 @@
    "ru": "вырастет",
    "uz": "oshadi",
    "places": [
-    "auth/payments_texts.py:_new_debt_text",
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_advance_grew_text",
+    "auth/payments_texts.py:_new_debt_text"
    ],
    "same": true
   },
@@ -16868,7 +16874,7 @@
    "ru": "вырос",
    "uz": "oshdi",
    "places": [
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_advance_grew_text"
    ]
   },
   {
@@ -17267,7 +17273,7 @@
    "ru": "долг",
    "uz": "qarz",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ]
   },
   {
@@ -17277,7 +17283,7 @@
     "auth/import_review_texts.py:file_money",
     "auth/payments_texts.py:after_text",
     "auth/payments_texts.py:partial_cover_text",
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ],
    "same": true
   },
@@ -17313,14 +17319,14 @@
    "ru": "долга не осталось",
    "uz": "qarz qolmadi",
    "places": [
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_debt_fell_text"
    ]
   },
   {
    "ru": "долга не останется",
    "uz": "qarz qolmaydi",
    "places": [
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_debt_fell_text"
    ]
   },
   {
@@ -17526,7 +17532,7 @@
    "ru": "за пакет",
    "uz": "paket uchun",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_sub"
    ]
   },
   {
@@ -17601,7 +17607,7 @@
    "ru": "закончился",
    "uz": "tugagan",
    "places": [
-    "auth/regime_preview.py:_cancel_side"
+    "auth/regime_preview.py:_package_side_text"
    ]
   },
   {
@@ -17734,7 +17740,7 @@
    "ru": "идёт, {0} из {1}",
    "uz": "davom etmoqda, {0} / {1}",
    "places": [
-    "auth/regime_preview.py:_cancel_side"
+    "auth/regime_preview.py:_package_side_text"
    ],
    "sample": {
     "args": [
@@ -18018,9 +18024,9 @@
    "ru": "к оплате {0}",
    "uz": "toʻlanishi kerak: {0}",
    "places": [
-    "auth/payments_statement_texts.py:upcoming_line"
+    "auth/payments_statement_texts.py:_upcoming_line_of"
    ],
-   "ctx": "auth/payments_statement_texts.py:upcoming_line"
+   "ctx": "auth/payments_statement_texts.py:_upcoming_line_of"
   },
   {
    "ru": "к оплате {0}",
@@ -18205,14 +18211,14 @@
    "ru": "меняет",
    "uz": "oʻzgartiradi",
    "places": [
-    "auth/payments_service.py:PaymentService._check_backdate"
+    "auth/payments_texts.py:backdate_owner_only_text"
    ]
   },
   {
    "ru": "месяц",
    "uz": "oy",
    "places": [
-    "auth/regime_preview.py:_unit_words"
+    "auth/regime_preview.py:_unit_words_of"
    ]
   },
   {
@@ -18338,7 +18344,7 @@
    "ru": "начался",
    "uz": "boshlanmadi",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ]
   },
   {
@@ -18352,7 +18358,7 @@
    "ru": "начнётся",
    "uz": "boshlanmaydi",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ]
   },
   {
@@ -18438,7 +18444,7 @@
    "ru": "него",
    "uz": "u",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._teacher_phrase",
+    "auth/pay_from_edit.py:_teacher_pay_text",
     "auth/schedule_cancel_guard.py:_text"
    ],
    "same": true
@@ -18521,7 +18527,7 @@
    "ru": "них",
    "uz": "ular",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._teacher_phrase",
+    "auth/pay_from_edit.py:_teacher_pay_text",
     "auth/schedule_cancel_guard.py:_text"
    ],
    "same": true
@@ -18530,7 +18536,7 @@
    "ru": "ничего не начислено",
    "uz": "hech narsa hisoblanmagan",
    "places": [
-    "auth/regime_preview.py:_cancel_side"
+    "auth/regime_preview.py:_nothing_side_text"
    ]
   },
   {
@@ -18704,14 +18710,14 @@
    "ru": "он бесплатный.",
    "uz": "u bepul.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_marked_free_text"
    ]
   },
   {
    "ru": "они бесплатные.",
    "uz": "ular bepul.",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_marked_free_text"
    ]
   },
   {
@@ -18746,7 +18752,7 @@
    "ru": "оплата пакета {0} — в счёт нового способа, {1}",
    "uz": "paket uchun toʻlangan {0} yangi usulda hisobga olinadi, {1}",
    "places": [
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ],
    "sample": {
     "args": [
@@ -18795,7 +18801,7 @@
    "ru": "оплачено {0} из {1}",
    "uz": "toʻlangan: {0} / {1}",
    "places": [
-    "auth/payments_statement_texts.py:upcoming_line",
+    "auth/payments_statement_texts.py:_upcoming_line_of",
     "auth/payments_texts.py:partial_cover_text"
    ],
    "same": true,
@@ -18868,14 +18874,14 @@
    "ru": "осталась сумма к оплате",
    "uz": "toʻlanishi kerak boʻlgan summa qolgan",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ]
   },
   {
    "ru": "остались",
    "uz": "qoldi",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ]
   },
   {
@@ -18923,7 +18929,7 @@
    "ru": "осталось к оплате{0}{1}",
    "uz": "toʻlanishi kerak:{0}{1}",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ],
    "sample": {
     "args": [
@@ -18968,7 +18974,7 @@
    "ru": "остался {0}{1}",
    "uz": "{0}{1} qolgan",
    "places": [
-    "auth/leave_effects.py:_balance_rows"
+    "auth/leave_effects.py:_balance_text"
    ],
    "sample": {
     "args": [
@@ -19001,7 +19007,7 @@
    "ru": "останутся",
    "uz": "qoladi",
    "places": [
-    "auth/leave_recalc.py:wording"
+    "auth/leave_recalc.py:_wording_text"
    ]
   },
   {
@@ -19015,7 +19021,7 @@
    "ru": "остатка нет",
    "uz": "qoldiq yoʻq",
    "places": [
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ]
   },
   {
@@ -19032,7 +19038,7 @@
    "uz": "qoldiq {0}",
    "places": [
     "auth/payments_statement_texts.py:advance_line",
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ],
    "same": true
   },
@@ -19182,14 +19188,14 @@
    "ru": "отмечен",
    "uz": "belgilangan",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_without_text"
    ]
   },
   {
    "ru": "отмечены",
    "uz": "belgilangan",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_without_text"
    ]
   },
   {
@@ -19222,7 +19228,7 @@
    "ru": "пакет",
    "uz": "paket",
    "places": [
-    "auth/regime_preview.py:_unit_words"
+    "auth/regime_preview.py:_unit_words_of"
    ]
   },
   {
@@ -19274,7 +19280,7 @@
    "ru": "пакет из {0} {1} — {2}, {3}",
    "uz": "paket ({0} {1}) — {2}, {3}",
    "places": [
-    "auth/regime_preview.py:_cancel_side"
+    "auth/regime_preview.py:_package_side_text"
    ],
    "sample": {
     "args": [
@@ -19295,7 +19301,7 @@
    "ru": "пакет из {0} {1} — {2}, начнётся с первого урока",
    "uz": "paket ({0} {1}) — {2}, birinchi darsdan boshlanadi",
    "places": [
-    "auth/regime_preview.py:_cancel_side",
+    "auth/regime_preview.py:_package_side_text",
     "auth/regime_preview.py:_package_without"
    ],
    "same": true,
@@ -19397,7 +19403,7 @@
    "ru": "переведены",
    "uz": "oʻtkazilgan",
    "places": [
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ]
   },
   {
@@ -19411,7 +19417,7 @@
    "ru": "перевод",
    "uz": "oʻtkazish",
    "places": [
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ]
   },
   {
@@ -19425,8 +19431,8 @@
    "ru": "перевод в другую группу",
    "uz": "boshqa guruhga oʻtkazish",
    "places": [
-    "auth/payments_service.py:PaymentService._refund_refusal",
-    "auth/payments_service.py:PaymentService.carry_over_on_transfer"
+    "auth/payments_service.py:PaymentService.carry_over_on_transfer",
+    "auth/payments_texts.py:refund_later_refusal"
    ],
    "same": true
   },
@@ -19772,7 +19778,7 @@
    "ru": "прощена неоплаченная сумма",
    "uz": "toʻlanmagan summa kechirildi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_forgiven_blocker_text"
    ]
   },
   {
@@ -19786,9 +19792,9 @@
    "ru": "прощено {0}",
    "uz": "{0} qarz kechirildi",
    "places": [
-    "auth/leave_undo.py:_blocker"
+    "auth/leave_undo.py:_forgiven_blocker_text"
    ],
-   "ctx": "auth/leave_undo.py:_blocker"
+   "ctx": "auth/leave_undo.py:_forgiven_blocker_text"
   },
   {
    "ru": "прощено {0}",
@@ -19923,9 +19929,9 @@
    "ru": "с {0}",
    "uz": "{0} dan boshlab",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_title"
    ],
-   "ctx": "auth/payments_statement_texts.py:charge_words"
+   "ctx": "auth/payments_statement_texts.py:_charge_title"
   },
   {
    "ru": "с {0}",
@@ -19945,7 +19951,7 @@
   },
   {
    "ru": "с {0}",
-   "uz": "{0} dan boshlab",
+   "uz": "{0}dan boshlab",
    "places": [
     "auth/payroll_service.py:since_text_of"
    ],
@@ -20030,7 +20036,8 @@
    "uz": "bugun",
    "places": [
     "auth/money_reconcile_probes.py:check_probes",
-    "auth/payments_income.py:IncomeReports._cash",
+    "auth/payments_income.py:_cash_label",
+    "auth/payments_income.py:_cash_scope_text",
     "auth/payments_income.py:_label",
     "auth/payments_texts.py:due_until_phrase",
     "auth/payments_texts.py:repeated_payment_text"
@@ -20379,7 +20386,8 @@
    "uz": "boʻladi",
    "places": [
     "auth/days_off.py:plan_head_text",
-    "auth/payments_texts.py:pay_due_impact_texts"
+    "auth/payments_texts.py:_impact_to_debt_text",
+    "auth/payments_texts.py:_impact_to_due_text"
    ],
    "same": true
   },
@@ -20388,7 +20396,8 @@
    "uz": "boʻladi",
    "places": [
     "auth/days_off.py:plan_head_text",
-    "auth/payments_texts.py:pay_due_impact_texts"
+    "auth/payments_texts.py:_impact_to_debt_text",
+    "auth/payments_texts.py:_impact_to_due_text"
    ],
    "same": true
   },
@@ -20731,7 +20740,7 @@
    "ru": "уменьшилась",
    "uz": "kamaydi",
    "places": [
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_debt_fell_text"
    ]
   },
   {
@@ -20746,7 +20755,7 @@
    "uz": "kamayadi",
    "places": [
     "auth/payments_texts.py:_advance_drop_text",
-    "auth/payments_texts.py:other_gains_text"
+    "auth/payments_texts.py:_debt_fell_text"
    ],
    "same": true
   },
@@ -20834,9 +20843,9 @@
    "ru": "урок",
    "uz": "ta dars",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_title"
    ],
-   "ctx": "auth/payments_statement_texts.py:charge_words"
+   "ctx": "auth/payments_statement_texts.py:_charge_title"
   },
   {
    "ru": "урок",
@@ -20875,7 +20884,7 @@
    "uz": "{0} darsi",
    "places": [
     "auth/payments_income.py:_debt_line_text",
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ],
    "same": true
   },
@@ -21033,14 +21042,14 @@
    "ru": "уроках",
    "uz": "ta dars",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_marked_free_text"
    ]
   },
   {
    "ru": "уроке",
    "uz": "ta dars",
    "places": [
-    "auth/pay_from_edit.py:PayFromService._dates_text"
+    "auth/pay_from_edit.py:_marked_free_text"
    ]
   },
   {
@@ -21054,7 +21063,7 @@
    "ru": "уроки {0}",
    "uz": "darslar {0}",
    "places": [
-    "auth/regime_preview.py:_advance_words"
+    "auth/regime_preview.py:_advance_text"
    ]
   },
   {
@@ -21067,7 +21076,7 @@
     "auth/my_payroll_profile.py:note_text",
     "auth/my_payroll_profile.py:unit_hint_text",
     "auth/pay_from_edit.py:_dates_of",
-    "auth/payments_statement_texts.py:charge_words",
+    "auth/payments_statement_texts.py:_charge_title",
     "auth/payments_texts.py:lessons_word",
     "auth/series_decisions.py:calc_text"
    ],
@@ -21155,8 +21164,9 @@
     "auth/lessons_start.py:question_texts",
     "auth/money_effects.py:deduction_text",
     "auth/my_payroll_profile.py:waiting_item_text",
+    "auth/payments_texts.py:_impact_to_debt_text",
+    "auth/payments_texts.py:_impact_to_due_text",
     "auth/payments_texts.py:advance_card_text",
-    "auth/payments_texts.py:pay_due_impact_texts",
     "auth/series_decisions.py:students_word"
    ],
    "same": true
@@ -21235,9 +21245,10 @@
     "auth/money_effects.py:deduction_text",
     "auth/money_whatif.py:summary_text",
     "auth/my_payroll_profile.py:waiting_item_text",
+    "auth/payments_texts.py:_impact_to_debt_text",
+    "auth/payments_texts.py:_impact_to_due_text",
     "auth/payments_texts.py:advance_card_text",
     "auth/payments_texts.py:genitive_students",
-    "auth/payments_texts.py:pay_due_impact_texts",
     "auth/payroll_price_base.py:PriceBaseService.preview",
     "auth/pricing.py:PricingService._refuse_backdate",
     "auth/pricing.py:PricingService._refuse_forgiveness_to_advance",
@@ -21310,9 +21321,10 @@
     "auth/money_effects.py:deduction_text",
     "auth/money_whatif.py:summary_text",
     "auth/my_payroll_profile.py:waiting_item_text",
+    "auth/payments_texts.py:_impact_to_debt_text",
+    "auth/payments_texts.py:_impact_to_due_text",
     "auth/payments_texts.py:advance_card_text",
     "auth/payments_texts.py:genitive_students",
-    "auth/payments_texts.py:pay_due_impact_texts",
     "auth/payroll_price_base.py:PriceBaseService.preview",
     "auth/pricing.py:PricingService._refuse_backdate",
     "auth/pricing.py:PricingService._refuse_forgiveness_to_advance",
@@ -21445,7 +21457,7 @@
    "ru": "цена {0} {1} · {2}",
    "uz": "narx: {1} {0} · {2}",
    "places": [
-    "auth/payments_statement_texts.py:charge_words"
+    "auth/payments_statement_texts.py:_charge_sub"
    ],
    "sample": {
     "args": [
@@ -21502,7 +21514,7 @@
    "ru": "цена не задана",
    "uz": "narx belgilanmagan",
    "places": [
-    "auth/payments_statement_texts.py:charge_words",
+    "auth/payments_statement_texts.py:_charge_sub",
     "auth/payments_statement_texts.py:price_source_text",
     "auth/payroll_service.py:PayrollService._note_dropped_fees"
    ],
@@ -21629,9 +21641,9 @@
    "ru": "ы",
    "uz": "lar",
    "places": [
-    "auth/recalc_issued.py:outflow_clause"
+    "auth/recalc_issued.py:_outflow_words"
    ],
-   "ctx": "auth/recalc_issued.py:outflow_clause"
+   "ctx": "auth/recalc_issued.py:_outflow_words"
   },
   {
    "ru": "это он",
