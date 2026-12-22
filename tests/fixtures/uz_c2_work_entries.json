@@ -6,5 +6,104 @@
    "auth/my_payroll_profile.py:<module>"
   ],
   "why": "twins_s2 row 5: RULE_TEXT_PAID is now one literal (it was RULE_TEXT[:-1] + a tail, a cut nobody translates)"
+ },
+ {
+  "ru": "Запуск учёта остатков завершён («Готово»)",
+  "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»)",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 65: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков пропущен («Не нужно»)",
+  "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»)",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 66: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков возвращён владельцем",
+  "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 67: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков завершён («Готово»): до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: yakunlandi («Tayyor»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 row 68: a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков пропущен («Не нужно»): до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: oʻtkazib yuborildi («Kerak emas»). Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 own, by the pattern of row 68 (a line the code cannot write today): a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Запуск учёта остатков возвращён владельцем: до этого список был заполнен автоматически",
+  "uz": "Qoldiqlar hisobini ishga tushirish: markaz egasi qaytardi. Bundan oldin roʻyxat avtomatik toʻldirilgan edi",
+  "places": [
+   "auth/openings_service.py:<module>"
+  ],
+  "why": "C2b B2 own, by the pattern of row 68 (a line the code cannot write today): a stored sentence of the journal, read in another request, so a constant of the code"
+ },
+ {
+  "ru": "Группа-источник нужна только при переводе",
+  "uz": "Manba guruh faqat oʻquvchini boshqa guruhga oʻtkazishda kerak",
+  "places": [
+   "auth/import_ops.py:_enrol"
+  ],
+  "why": "C2b B2: the refusal of another file passes through the line of a row of the import (the text of the answer is the refusal itself); the Uzbek text is the one of transfer_rules.py:resolve_sources"
+ },
+ {
+  "ru": "Ученика убрали сегодня — он возвращается как был. Новую дату оплаты, остаток и цену при этом задать нельзя: цену можно изменить отдельно после возврата",
+  "uz": "Oʻquvchi bugun guruhdan chiqarilgan — u avvalgidek qaytadi. Bunda yangi toʻlov sanasi, qoldiq va narxni belgilab boʻlmaydi: narxni qaytgandan keyin alohida oʻzgartirish mumkin",
+  "places": [
+   "auth/import_ops.py:_enrol"
+  ],
+  "why": "C2b B2: same: the refusal of service.py:add_student_to_group passes through the line of a row"
+ },
+ {
+  "ru": " — оплата не считается, пока цена не задана",
+  "uz": " — narx belgilanmaguncha toʻlov hisoblanmaydi",
+  "places": [
+   "auth/import_ops.py:build_plan"
+  ],
+  "why": "C2b B2: the tail of the warning about the groups the file creates (the head has its entries, the tail was a part without a pair)"
+ },
+ {
+  "ru": "группа",
+  "uz": "ta guruh",
+  "places": [
+   "auth/lessons_start.py:open_text"
+  ],
+  "why": "C2b B2: the word after the number («1 ta guruh»)",
+  "ctx": "auth/lessons_start.py:open_text"
+ },
+ {
+  "ru": "группы",
+  "uz": "ta guruh",
+  "places": [
+   "auth/lessons_start.py:open_text"
+  ],
+  "why": "C2b B2: the word after the number",
+  "ctx": "auth/lessons_start.py:open_text"
+ },
+ {
+  "ru": "групп",
+  "uz": "ta guruh",
+  "places": [
+   "auth/lessons_start.py:open_text"
+  ],
+  "why": "C2b B2: the word after the number",
+  "ctx": "auth/lessons_start.py:open_text"
  }
 ]

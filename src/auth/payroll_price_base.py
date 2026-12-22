@@ -45,6 +45,18 @@ def price_change_text(start: date, current: date) -> str:
     return f"Начнёт действовать с {_day_words(start)}. {tx.MONTHS_NOMINATIVE[current.month - 1].capitalize()} и прошлые месяцы не меняются."
 
 
+def cancel_text(start: date) -> str:
+    """«Смена с 1 января отменится.»: the first day of the waiting change (plain value: a twin writes the Uzbek)."""
+    return f"Смена с {_day_words(start)} отменится."
+
+
+def example_text(first: date, before: int, after: int) -> str:
+    """«Пример за ноябрь по текущим данным: зарплата 4 440 000 вместо 4 125 000 сум, на 315 000 больше.»: the first day of the month and the two sums (plain values: a twin writes the Uzbek)."""
+    sum_ = f"{NBSP}сум"
+    more = "больше" if after > before else "меньше"
+    return (f"{example_lead(first)}: зарплата {tx.num(after)} вместо {tx.num(before)}{sum_}, на {tx.num(abs(after - before))} {more}.")
+
+
 class PriceBaseService(PayrollService):
     KEY = centre_policy.PAYROLL_PRICE_BASE
 
@@ -113,7 +125,7 @@ class PriceBaseService(PayrollService):
                                "students_text": None, "example_text": None, "groups_without_price": 0, "groups_text": None, "lines": []}
         if value == now:
             if pending is not None:
-                text = f"Смена с {_day_words(pending['from'])} отменится."
+                text = cancel_text(pending["from"])
                 out.update(cancels=True, button=KEEP_BUTTON, change_text=text, lines=[text])
             return out
         out["change_text"] = self.change_text(today)
@@ -173,6 +185,4 @@ class PriceBaseService(PayrollService):
             return None
         if before == after:
             return None
-        sum_ = f"{NBSP}сум"
-        more = "больше" if after > before else "меньше"
-        return (f"{example_lead(first)}: зарплата {tx.num(after)} вместо {tx.num(before)}{sum_}, на {tx.num(abs(after - before))} {more}.")
+        return example_text(first, before, after)

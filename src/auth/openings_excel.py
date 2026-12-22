@@ -405,7 +405,7 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         if len(seen[r.m.id]) > 1:
             dup = by_row[n]
             dup.status, dup.code = "error", "DUPLICATE"
-            dup.message = "Ученик встречается в файле дважды (строки " + " и ".join(str(x) for x in seen[r.m.id]) + "): ни одна не применена"
+            dup.message = duplicate_text(seen[r.m.id])
         elif item is not None:
             live.append((n, r, item))
     # ---- 4. the plan of all the rows that say something: which of them change, which are errors
@@ -452,6 +452,11 @@ def _empty_preview(start: date, items: int) -> OpeningBatchPreview:
                                summary=OpeningBatchSummary(items=0, unchanged=0), impact=OpeningBatchImpact(), needs_reason=[], items=[])
 
 
+def duplicate_text(rows: List[int]) -> str:
+    """«Ученик встречается в файле дважды (строки 5 и 9): ни одна не применена»: the numbers of the rows of one membership (plain values: a twin writes the Uzbek)."""
+    return "Ученик встречается в файле дважды (строки " + " и ".join(str(x) for x in rows) + "): ни одна не применена"
+
+
 class _RowError(Exception):
     def __init__(self, code: str, message: str) -> None:
         self.code, self.message = code, message
@@ -469,10 +474,18 @@ def _single(found: List[TableRow], none: str, many: str) -> TableRow:
     return found[0]
 
 
+def date_error_text(kind: str, title: str, value: Any = "") -> str:
+    """The refusal of a date cell: ``kind`` is ``formula`` or ``not_date``, ``title`` the Russian name of the column in the sentence, ``value`` what the cell holds (plain values: a twin writes the Uzbek;
+    the title «Долг на дату» is also the header of a column, the same object of the code, so a pair of the dictionary cannot tell it from the header: the sentence is built here)."""
+    if kind == "formula":
+        return f"{title}: в ячейке формула без значения — сохраните файл как значения"
+    return f"{title}: «{value}» — не дата"
+
+
 def _date_of(cell: Optional[_Cell], title: str) -> Optional[date]:
     if _empty(cell):
         if cell is not None and cell.formula:
-            raise _RowError("FORMULA", f"{title}: в ячейке формула без значения — сохраните файл как значения")
+            raise _RowError("FORMULA", date_error_text("formula", title))
         return None
     value = cell.value
     if isinstance(value, datetime):
@@ -482,7 +495,7 @@ def _date_of(cell: Optional[_Cell], title: str) -> Optional[date]:
     try:
         return imp._parse_date(imp._cell(value))
     except ValueError:
-        raise _RowError("BAD_DATE", f"{title}: «{imp._cell(value)[:30]}» — не дата") from None
+        raise _RowError("BAD_DATE", date_error_text("not_date", title, imp._cell(value)[:30])) from None
 
 
 def _int_of(cell: Optional[_Cell], title: str) -> Optional[int]:

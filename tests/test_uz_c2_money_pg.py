@@ -44,20 +44,20 @@ def uz_client(w):
     return c
 
 
-def russian_texts(node, path="", route=""):
+def russian_texts(node, path="", route="", parent=""):
     """The strings with Cyrillic in the fields of the kind ``text`` (and the fields without a kind: they are an error of the guard, not of this test)."""
     from src.core.uz.outgoing import kind_of
 
     found = []
     if isinstance(node, dict):
         for key, value in node.items():
-            if isinstance(value, str) and CYR.search(value) and kind_of(key, route) == "text":
+            if isinstance(value, str) and CYR.search(value) and kind_of(key, route, parent) == "text":
                 found.append(f"{path}/{key}: {value[:90]}")
             else:
-                found += russian_texts(value, f"{path}/{key}", route)
+                found += russian_texts(value, f"{path}/{key}", route, key)
     elif isinstance(node, list):
         for i, value in enumerate(node):
-            found += russian_texts(value, f"{path}[{i}]", route)
+            found += russian_texts(value, f"{path}[{i}]", route, parent)
     return found
 
 
@@ -68,7 +68,7 @@ def test_the_income_page_in_uzbek_has_no_russian_text_and_the_Russian_page_is_no
     for first, last in (("2026-10-01", "2026-10-31"), ("2026-09-01", "2026-09-30"), ("2026-10-21", "2026-10-21"), ("2026-10-20", "2026-10-20"), ("2026-10-12", "2026-10-18"), ("2026-10-15", "2026-10-21")):
         r = c.get(f"{API}/org/payments/income", params={"from": first, "to": last})
         assert r.status_code == 200, r.text
-        left = russian_texts(r.json(), route="GET /auth/org/payments/income")
+        left = russian_texts(r.json(), route="GET /org/payments/income")
         assert not left, left
     again = income(world, "2026-10-01", "2026-10-31")
     assert again == ru                                              # the Russian answer is what it was, the Uzbek request changed nothing in the data
@@ -81,9 +81,9 @@ def test_a_payment_in_uzbek_has_no_russian_text_in_the_answer_the_window_and_the
     setup_mwf(world)
     c = uz_client(world)
     answer = pay(world, client=c, amount=450000)
-    assert not russian_texts(answer, route="POST /auth/org/memberships/{membership_id}/payments"), russian_texts(answer)
+    assert not russian_texts(answer, route="POST /org/memberships/{membership_id}/payments"), russian_texts(answer)
     statement = c.get(f"{API}/org/memberships/{mid(world)}/statement")
     assert statement.status_code == 200
-    assert not russian_texts(statement.json(), route="GET /auth/org/memberships/{membership_id}/statement"), russian_texts(statement.json())
+    assert not russian_texts(statement.json(), route="GET /org/memberships/{membership_id}/statement"), russian_texts(statement.json())
     listing = c.get(f"{API}/org/memberships/{mid(world)}/payments")
-    assert listing.status_code == 200 and not russian_texts(listing.json(), route="GET /auth/org/memberships/{membership_id}/payments"), russian_texts(listing.json())
+    assert listing.status_code == 200 and not russian_texts(listing.json(), route="GET /org/memberships/{membership_id}/payments"), russian_texts(listing.json())

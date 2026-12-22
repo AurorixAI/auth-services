@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date as dt_date
 
-from src.core.text import cap_first
+from src.core.text import cap_first, low_first
 from src.core.uz.phrases import _series_dates_text, MONTHS, NBSP, WEEKDAYS, cover, day_, ddmm, money, num, span, u, uz_twin, year_month  # noqa: F401  (u: the Uzbek of a text argument; the helpers are those of the money and the dates)
 
 
@@ -265,3 +265,119 @@ def _rate_reason(lesson_type, before, now):
 @uz_twin("attendance_rules.marks_changed_text", fp="fffbb3f31742")
 def _marks_changed_text(name, hhmm):
     return f"Belgilar oʻzgartirilgan: {u(name, data=True)}" + (f", soat {hhmm}" if hhmm else "") if name else "Belgilar allaqachon oʻzgartirilgan"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the openings file and the preview of the price base (twins_s2 rows 56-57, 137, 141-142)
+
+
+@uz_twin("openings_excel.duplicate_text", fp="7257694d8d5d")
+def _duplicate_text(rows):
+    """Rows 56-57: two rows «5- va 9-qatorlar»; three and more «bir necha marta» and «5-, 9- va 12-qatorlar» (the Russian text says «дважды» for every number)."""
+    nums = [f"{r}-" for r in rows]
+    listed = f"{nums[0]} va {nums[1]}" if len(nums) == 2 else ", ".join(nums[:-1]) + f" va {nums[-1]}"
+    times = "ikki marta" if len(rows) == 2 else "bir necha marta"
+    return f"Oʻquvchi faylda {times} uchraydi ({listed}qatorlar): hech biri qoʻllanmadi"
+
+
+@uz_twin("payroll_price_base.cancel_text", fp="24464bc0ce2c")
+def _cancel_text(start):
+    return f"{day_(start)}dagi oʻzgarish bekor qilinadi."
+
+
+@uz_twin("payroll_price_base.example_text", fp="4ddc791d67d9")
+def _example_text(first, before, after):
+    more = "koʻp" if after > before else "kam"
+    return (f"Misol (joriy maʼlumotlar boʻyicha), {MONTHS[first.month - 1]}: jami oylik {money(before)} oʻrniga {money(after)} boʻlar edi — {money(abs(after - before))} {more}.")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the warnings of a line of the payroll (twins_s2 rows 81-83; the dictionary words of the same four sentences are the same)
+
+
+@uz_twin("payroll_engine.warning_message", fp="cb351b8604dd")
+def _warning_message(code, pending_excused=0, unpaid_due=0, include_unpaid=False):
+    if code == "PERCENT_REQUIRED":
+        return "Oʻqituvchining foizi koʻrsatilmagan"
+    if code == "NO_FEE":
+        return "Bir oylik narx belgilanmagan"
+    if code == "EXCUSE_PENDING":
+        return f"Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: {pending_excused}"
+    if code == "UNPAID_LESSONS":
+        return f"Oʻquvchi toʻlamagan darslar: {unpaid_due}" + (" (oylikka qoʻshilgan)" if include_unpaid else "")
+    return None
+
+
+@uz_twin("payroll_rates_service.rate_error_text", fp="86fb24ff4dd2")
+def _rate_error_text(label, message):
+    """Row 86: the refusal stands after the kind of lesson with a small first letter («Guruh: foizda verguldan keyin …»); the table writes it so, the dictionary has the sentence with a capital."""
+    return f"{u(label)}: {low_first(u(message))}"
+
+
+# the names of the date columns of the openings file inside a sentence about a cell (twins_s2 rows 58-59: the Uzbek name of the column is the one of the table)
+CELL_TITLE_UZ = {"Оплачено до": "Qaysi kungacha toʻlangan", "Долг на дату": "Qarz sanasi"}
+
+
+@uz_twin("openings_excel.date_error_text", fp="a9d4ff193135")
+def _date_error_text(kind, title, value=""):
+    head = CELL_TITLE_UZ.get(title)
+    if head is None:
+        raise Refuse("a column the table does not name")
+    if kind == "formula":
+        return f"{head}: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"
+    return f"{head}: «{u(value, data=True) if isinstance(value, str) else value}» — sana emas"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check of the import (twins_s3 row 7: ``row_no`` -> «{n}-qator»)
+
+
+@uz_twin("import_review_texts.row_no", fp="621a3e0ee0a2")
+def _row_no(n, word="строка"):
+    """«строка 5» / «строку 5» / «Строки 5»: the case of the Russian word does not exist in Uzbek, the number goes in front («5-qator»)."""
+    return f"{n}-qator"
+
+
+@uz_twin("start_day_common.wd", fp="8c62dff33d2f")
+def _wd(day):
+    """«пн 11.01» -> «du 11.01»: the short weekday of Uzbek, then the day and the month."""
+    return f"{WEEKDAYS[day.weekday()]} {ddmm(day)}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the lines of comparison of the check of the import (the class and the day go after a «·», the Uzbek word «sinf» after the number)
+
+
+@uz_twin("import_review_view.centre_line", fp="4564e15228f4")
+def _centre_line(name, where, phone, class_level, added):
+    head = f"{u(name, data=True)} · " if name is not None else ""
+    klass = f" · {class_level}-sinf" if class_level else ""
+    day = f" · {u(added)}" if added is not None else ""
+    return f"{head}{u(where, data=True)} · {u(phone)}{klass}{day}"
+
+
+@uz_twin("import_review_view.row_line", fp="d1d50b48b120")
+def _row_line(name, group, phone, class_level):
+    head = f"{u(name, data=True)} · " if name is not None else ""
+    klass = f" · {class_level}-sinf" if class_level else ""
+    return f"{head}{u(group, data=True)} · {u(phone)}{klass}"
+
+
+@uz_twin("import_review_view.file_line_text", fp="bd13912d507a")
+def _file_line_text(phone, class_level, money):
+    klass = f" · {class_level}-sinf" if class_level else ""
+    return f"{u(phone)}{klass}{f' · {u(money)}' if money is not None else ''}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the words of the check of the import where a number and a word stand together (own: the table has no row; the order of the dictionary of the lead is kept)
+
+
+@uz_twin("import_review_texts.result_same_rows", fp="aafcb7b1c8f7")
+def _result_same_rows(n):
+    return "Bu qator yuqoridagi qatorning takrori deb hisoblanadi" if n == 1 else f"Bu {n} ta qator yuqoridagi qatorlarning takrori deb hisoblanadi"
+
+
+@uz_twin("import_review_texts.opening_not_written", fp="f4308d889963")
+def _opening_not_written(n):
+    return f"Oʻquvchi allaqachon guruhda boʻlgan qatorlarda toʻlov yoki qarz koʻrsatilgan, ular yozilmaydi — {n} ta qator"
+
+
+@uz_twin("import_review_texts.same_numbered", fp="667e5c973099")
+def _same_numbered(i, detail):
+    return f"Bu oʻsha — markazdagi {i}-oʻquvchi" + (f" ({u(detail)})" if detail else "")

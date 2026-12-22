@@ -97,6 +97,11 @@ LESSONS_SEARCH_DAYS = 400
 PAID_UNTIL_FAR_DAYS = 120
 DEBT_LARGE_PRICES = 12
 STATE_KEY = "openings_state"
+# the whole sentences of the journal line of the launch: the line is stored as a sentence and read again in another request, so each is a constant of the code (an Uzbek request finds it by its text)
+STATE_TEXT = {"done": "Запуск учёта остатков завершён («Готово»)", "skipped": "Запуск учёта остатков пропущен («Не нужно»)", "pending": "Запуск учёта остатков возвращён владельцем"}
+STATE_AUTO_TEXT = {"done": "Запуск учёта остатков завершён («Готово»): до этого список был заполнен автоматически",
+                   "skipped": "Запуск учёта остатков пропущен («Не нужно»): до этого список был заполнен автоматически",
+                   "pending": "Запуск учёта остатков возвращён владельцем: до этого список был заполнен автоматически"}
 STATE_BY_KEY = "openings_state_by"      # the actor who wrote the state: a user id, or "auto" (the list got filled)
 BATCHES_KEY = "openings_batches"
 STATES = ("none", "pending", "done", "skipped")
@@ -355,10 +360,7 @@ class OpeningsService(_Base):
         flag_modified(org, "settings")
         after_by_human = launch_closed(state, str(actor_id))
         if (before, before_by_human) != (state, after_by_human):       # R3e E1: the pair, not the word alone - a human closing over the automatic ``done`` is a change too
-            words = {"done": "завершён («Готово»)", "skipped": "пропущен («Не нужно»)", "pending": "возвращён владельцем"}
-            text = f"Запуск учёта остатков {words[state]}"
-            if before == state and not before_by_human:
-                text += ": до этого список был заполнен автоматически"
+            text = (STATE_AUTO_TEXT if before == state and not before_by_human else STATE_TEXT)[state]
             self.db.add(OrgMoneyAudit(org_id=UUID(str(org_id)), actor_id=UUID(str(actor_id)), action="openings_state_changed", occurred_at=_utcnow(),
                                       details={"before": before, "after": state, "before_by_human": before_by_human, "after_by_human": after_by_human,
                                                "at": ps.business_today().isoformat(), "text": text}))

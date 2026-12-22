@@ -55,6 +55,11 @@ def _month_start(text: Any, *, what: str = "Месяц") -> date:
     return date(year, month, 1)
 
 
+def rate_error_text(label: str, message: str) -> str:
+    """«Группа: Процент — не более двух знаков после запятой»: the kind of lesson and the refusal of the percent (plain values: a twin writes the Uzbek)."""
+    return f"{label}: {message}"
+
+
 def _month_end(first: date) -> date:
     return date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
 
@@ -213,7 +218,7 @@ class RatesService:
             try:
                 parsed[lesson_type] = engine.parse_percent(value)
             except engine.PercentError as exc:
-                raise PayrollInvalid(f"{engine.LESSON_TYPE_LABELS[lesson_type]}: {exc}") from exc
+                raise PayrollInvalid(rate_error_text(engine.LESSON_TYPE_LABELS[lesson_type], str(exc))) from exc
         in_force = payroll_rates.load_book(self.db, org_id, [teacher_id]).percents_at(teacher_id, valid_from)
         for lesson_type in engine.LESSON_TYPES:
             old, new = in_force.get(lesson_type), parsed.get(lesson_type)
