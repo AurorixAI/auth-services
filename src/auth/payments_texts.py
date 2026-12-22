@@ -106,6 +106,19 @@ def recalc_note(amount: int) -> str:
 
 
 NOTHING_TO_REFUND = "Возвращать нечего: оплаченных денег сверх начисленного нет"      # PAY-TAILS Р6: an advance is money only; the refusal says what is true
+def refund_later_refusal(amount: int, is_refund: bool, on: date) -> str:
+    """Money-1 G-13: a refund dated before a later outflow does not fit: the sum that fits (if any), the outflow and the day to choose from."""
+    fact = f"уже есть {'возврат' if is_refund else 'перевод в другую группу'} от {on.strftime('%d.%m')} — выберите дату не раньше"
+    if amount:
+        return f"Вернуть на эту дату можно не больше {money(amount)}: после неё {fact}"
+    return f"После этой даты {fact}"
+
+
+def backdate_owner_only_text(days: int, changing: bool) -> str:
+    """Money-2 T17: a record older than ``days`` days is the owner's to enter / to change."""
+    return f"Запись старше {days} дней {'меняет' if changing else 'вносит'} владелец"
+
+
 def refund_backdated_refusal(day: date, allowed: int, later_payment: Optional[date]) -> str:
     """MONEY-ISSUED Д-2б 2.11: a refund DATED back is refused by the judge of its day - the words name the day and the reason (a payment entered later: «оформите возврат сегодняшним днём»)."""
     if allowed > 0:
@@ -155,12 +168,21 @@ def other_gains_text(gains: Sequence[Dict[str, Any]], *, done: bool) -> str:
     """Money-2 T7: what a restored payment does in the OTHER groups of the student (the money that came back with it): «В группе «B» аванс вырастет на 390 000 сум — до 390 000 сум», «долг уменьшится ... — до ...»."""
     out = []
     for g in gains:
-        name = g["group_name"]
         if g["debt_fell"] > 0:
-            out.append(f"В группе «{name}» неоплаченная сумма {'уменьшилась' if done else 'уменьшится'} на {money(g['debt_fell'])}" + (f" — до {money(g['debt'])}" if g["debt"] else f": {'долга не осталось' if done else 'долга не останется'}"))
+            out.append(_debt_fell_text(g, done))
         if g["advance_grew"] > 0:
-            out.append(f"В группе «{name}» аванс {'вырос' if done else 'вырастет'} на {money(g['advance_grew'])} — до {money(g['advance'])}")
+            out.append(_advance_grew_text(g, done))
     return "; ".join(out)
+
+
+def _debt_fell_text(g: Dict[str, Any], done: bool) -> str:
+    name = g["group_name"]
+    return f"В группе «{name}» неоплаченная сумма {'уменьшилась' if done else 'уменьшится'} на {money(g['debt_fell'])}" + (f" — до {money(g['debt'])}" if g["debt"] else f": {'долга не осталось' if done else 'долга не останется'}")
+
+
+def _advance_grew_text(g: Dict[str, Any], done: bool) -> str:
+    name = g["group_name"]
+    return f"В группе «{name}» аванс {'вырос' if done else 'вырастет'} на {money(g['advance_grew'])} — до {money(g['advance'])}"
 
 
 def _advance_drop_text(drop: Dict[str, Any], done: bool) -> str:
@@ -268,17 +290,39 @@ def immediate_lines(debt: int, due: int, due_until: Optional[date], *, debt_less
     """PAY-DUE 10.4: what the new stay owes on the day of adding, by the NAME the function of the term gives it (the words of the money dictionary):
     ``К оплате до 19.11: 300 000 сум (за 14 уроков)`` / ``Долг сразу: 300 000 сум · срок был 03.11``; a part of each - two lines ``Долг N сум`` and ``К оплате M сум до ДД.ММ``;
     under a bulk adding ``Всего ...``.  ``debt_lessons`` / ``due_lessons`` of 0: the lessons are not said (the part is paid in part - the server is silent on what it cannot state, LESSONS 151)."""
-    was = f" · срок был {ddmm(term_was)}" if term_was else ""
-    until = _until_words(due_until, today)
     if debt > 0 and due > 0:
-        first = "Всего долг" if total else "Долг"
-        second = "Всего к оплате" if total else "К оплате"
-        return [f"{first} {money(debt)}{was}", f"{second} {money(due)}{until}"]
+        return [_debt_part_line(total, debt, term_was), _due_part_line(total, due, due_until, today)]
     if debt > 0:
-        return [f"{'Всего долг сразу' if total else 'Долг сразу'}: {money(debt)}{_lessons_tail(debt_lessons)}{was}"]
+        return [_debt_only_line(total, debt, debt_lessons, term_was)]
     if due > 0:
-        return [f"{'Всего к оплате' if total else 'К оплате'}{until}: {money(due)}{_lessons_tail(due_lessons)}"]
+        return [_due_only_line(total, due, due_until, today, due_lessons)]
     return []
+
+
+def _debt_part_line(total: bool, debt: int, term_was: Optional[date]) -> str:
+    """``Долг 300 000 сум · срок был 03.11`` (a part of each: the debt line) - a function of its own: the Uzbek twin takes the same plain arguments."""
+    was = f" · срок был {ddmm(term_was)}" if term_was else ""
+    first = "Всего долг" if total else "Долг"
+    return f"{first} {money(debt)}{was}"
+
+
+def _due_part_line(total: bool, due: int, due_until: Optional[date], today: Optional[date]) -> str:
+    """``К оплате 231 000 сум до 24.11`` (a part of each: the line of the sum within the term)."""
+    until = _until_words(due_until, today)
+    second = "Всего к оплате" if total else "К оплате"
+    return f"{second} {money(due)}{until}"
+
+
+def _debt_only_line(total: bool, debt: int, lessons: int, term_was: Optional[date]) -> str:
+    """``Долг сразу: 300 000 сум (за 14 уроков) · срок был 03.11`` (only a debt)."""
+    was = f" · срок был {ddmm(term_was)}" if term_was else ""
+    return f"{'Всего долг сразу' if total else 'Долг сразу'}: {money(debt)}{_lessons_tail(lessons)}{was}"
+
+
+def _due_only_line(total: bool, due: int, due_until: Optional[date], today: Optional[date], lessons: int) -> str:
+    """``К оплате до 19.11: 300 000 сум (за 14 уроков)`` (only a sum within the term)."""
+    until = _until_words(due_until, today)
+    return f"{'Всего к оплате' if total else 'К оплате'}{until}: {money(due)}{_lessons_tail(lessons)}"
 
 
 def opening_line(day: date) -> str:
@@ -291,13 +335,21 @@ def immediate_text(lines: List[str]) -> str:
     return "\n".join(lines)
 
 
+def _impact_to_due_text(count: int) -> str:
+    return f"{count} {plural(count, 'ученик', 'ученика', 'учеников')} из должников {plural(count, 'станет', 'станут', 'станут')} «К оплате»"
+
+
+def _impact_to_debt_text(count: int) -> str:
+    return f"{count} {plural(count, 'ученик', 'ученика', 'учеников')} {plural(count, 'станет', 'станут', 'станут')} должниками"
+
+
 def pay_due_impact_texts(to_due: int, to_debt: int) -> List[str]:
     """PAY-DUE 10.6: the line(s) before the term is saved - who changes name by it (nothing at zero)."""
     out: List[str] = []
     if to_due:
-        out.append(f"{to_due} {plural(to_due, 'ученик', 'ученика', 'учеников')} из должников {plural(to_due, 'станет', 'станут', 'станут')} «К оплате»")
+        out.append(_impact_to_due_text(to_due))
     if to_debt:
-        out.append(f"{to_debt} {plural(to_debt, 'ученик', 'ученика', 'учеников')} {plural(to_debt, 'станет', 'станут', 'станут')} должниками")
+        out.append(_impact_to_debt_text(to_debt))
     return out
 
 
@@ -434,8 +486,12 @@ def terms_note_text(names) -> str:
 def second_group_texts(group_name: str, where: str) -> Tuple[str, str]:
     """PAY-TAILS Б5.2 / Б6.7: ``(full, free)`` - the sentence about a SECOND group of a PACKAGE that began today: today's lesson is not paid there, the day is paid in the group that is closed (the same words with and
     without the right to money: there is no sum in it).  A month has no such sentence (TRANSFER-PRORATION А3: no day is handed over)."""
-    text = f"Сегодняшний урок в группе «{group_name}» не оплачивается: день оплачен в группе {where}"
+    text = _second_group_text(group_name, where)
     return text, text
+
+
+def _second_group_text(group_name: str, where: str) -> str:
+    return f"Сегодняшний урок в группе «{group_name}» не оплачивается: день оплачен в группе {where}"
 
 
 def paid_forward_text(amount: int) -> str:

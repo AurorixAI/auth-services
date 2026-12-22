@@ -1564,7 +1564,7 @@ class PaymentService:
         """Money-2 T17 / R3 П4: the ONE rule of the age of a record - an administrator (any role but the owner) ENTERS a record dated no earlier than ``ADMIN_BACKDATE_DAYS`` days before today
         (``changing=False``) and CHANGES the money of a record not older than that (``changing=True``: the sum, the date, the cancellation); older is the owner's (403)."""
         if actor_role != "owner" and day < today - timedelta(days=ps.ADMIN_BACKDATE_DAYS):
-            raise BackdateOwnerOnly(f"Запись старше {ps.ADMIN_BACKDATE_DAYS} дней {'меняет' if changing else 'вносит'} владелец")
+            raise BackdateOwnerOnly(tx.backdate_owner_only_text(ps.ADMIN_BACKDATE_DAYS, changing))
 
     @classmethod
     def _check_backdate_days(cls, days: Iterable[Optional[date]], today: date, actor_role: str, *, changing: bool) -> None:
@@ -2306,10 +2306,7 @@ class PaymentService:
             return tx.refund_backdated_refusal(day, limit.amount, limit.later_payment)
         if later is None:
             return f"Вернуть можно не больше {_sum(limit.amount)}" if limit.amount else tx.NOTHING_TO_REFUND
-        fact = f"уже есть {'возврат' if later.kind == bl.REFUND else 'перевод в другую группу'} от {later.on.strftime('%d.%m')} — выберите дату не раньше"
-        if limit.amount:
-            return f"Вернуть на эту дату можно не больше {_sum(limit.amount)}: после неё {fact}"
-        return f"После этой даты {fact}"
+        return tx.refund_later_refusal(limit.amount, later.kind == bl.REFUND, later.on)
 
     @deadlock_guard
     def void_refund(

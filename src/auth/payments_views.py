@@ -543,14 +543,18 @@ def paid_by_name(due, raw_allocs) -> Tuple[int, int]:
 def period_label(seg: bl.Segment, today: date, *, advance: bool = False) -> str:
     """The name of a period in the words of the server (Б11.33): ``Сентябрь`` (a whole calendar month; with the year when it is not this year: ``Декабрь 2025``), ``15.10–14.11`` (any other period), ``Пакет № 3``,
     ``Долг на начало учёта``; ``advance``: ``Аванс на январь`` / ``Аванс на 15.11–14.12`` / ``Аванс: уроки следующего пакета``."""
-    if seg.kind == "opening":
+    return _period_name_of(seg.kind, seg.package_no, seg.period_start, seg.period_end, seg.by_cell, today, advance)
+
+
+def _period_name_of(kind: str, package_no: Optional[int], first: date, last: date, by_cell: bool, today: date, advance: bool) -> str:
+    """``period_label`` on plain values (the segment has a function inside it): the Uzbek twin takes the same arguments."""
+    if kind == "opening":
         return "Долг на начало учёта"
-    if seg.kind == "series":
+    if kind == "series":
         return "Аванс на новые уроки" if advance else tx.SERIES_TITLE
-    if seg.kind == "package":
-        return "Аванс: уроки следующего пакета" if advance else f"Пакет № {seg.package_no}" if seg.package_no is not None else "Пакет"
-    first, last = seg.period_start, seg.period_end
-    if seg.by_cell and first.day == 1 and (last + timedelta(days=1)).day == 1 and (first.year, first.month) == (last.year, last.month):
+    if kind == "package":
+        return "Аванс: уроки следующего пакета" if advance else f"Пакет № {package_no}" if package_no is not None else "Пакет"
+    if by_cell and first.day == 1 and (last + timedelta(days=1)).day == 1 and (first.year, first.month) == (last.year, last.month):
         name = tx.MONTHS_NOMINATIVE[first.month - 1] + (f" {first.year}" if first.year != today.year else "")
         return f"Аванс на {name}" if advance else name.capitalize()
     name = tx.period_text(first, last)

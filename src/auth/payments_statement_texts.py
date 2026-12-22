@@ -134,29 +134,39 @@ def charge_words(segment) -> Tuple[str, str]:
     if segment.kind == "series":          # LEDGER-FREEZE В: «Новые уроки» - the dates and the price of a lesson are the words of the server (``days_text``)
         return tx.SERIES_TITLE, segment.days_text or ""
     price = segment.price.amount if segment.price else None
-    unit = "за пакет" if segment.kind == "package" else "в месяц"
+    lessons = (segment.lessons.in_part, segment.lessons.in_period) if segment.lessons else None
+    return (_charge_title(segment.kind, segment.basis, segment.days_text, lessons, segment.period_from, segment.period_to),
+            _charge_sub(segment.kind, price, segment.price.source if segment.price else None))
+
+
+def _charge_sub(kind: str, price: Optional[int], source: Optional[str]) -> str:
+    """``цена 500 000 сум в месяц · индивидуальная цена`` (the quiet line of a charge): a function of its own, the Uzbek twin takes the same plain values."""
+    unit = "за пакет" if kind == "package" else "в месяц"
     if price is None:
-        sub = "цена не задана"
-    elif price == 0:
-        sub = "бесплатно"
-    else:
-        sub = f"цена {tx.money(price)} {unit} · {price_source_text(segment.price.source)}"
-    if segment.days_text:
-        part = part_words(segment.days_text)
-    elif segment.kind == "package" and segment.lessons:
-        n = segment.lessons.in_period
-        part = f"{segment.lessons.in_part} из {n} {'урок' if n % 10 == 1 and n % 100 != 11 else 'уроков'}"
+        return "цена не задана"
+    if price == 0:
+        return "бесплатно"
+    return f"цена {tx.money(price)} {unit} · {price_source_text(source)}"
+
+
+def _charge_title(kind: str, basis: str, days_text: Optional[str], lessons: Optional[Tuple[int, int]], period_from: date, period_to: date) -> str:
+    """The title of a charge (``lessons`` = ``(in_part, in_period)`` of the segment or ``None``)."""
+    if days_text:
+        part = part_words(days_text)
+    elif kind == "package" and lessons:
+        n = lessons[1]
+        part = f"{lessons[0]} из {n} {'урок' if n % 10 == 1 and n % 100 != 11 else 'уроков'}"
     else:
         part = ""
-    span = f"{tx.ddmm(segment.period_from)}–{tx.ddmm(segment.period_to)}"
-    if segment.kind == "package":
-        return f"{tx.mode_title('lessons')} {span}{f' ({part})' if part else ''}", sub
-    if is_calendar_month_period(segment.period_from, segment.period_to):
-        key = month_key(segment.period_from)
-        partial = bool(segment.days_text) or segment.basis in ("lessons", "days")
-        words = part or f"с {tx.ddmm(segment.period_from)}"
-        return (f"{month_title(key)} — неполный месяц ({words})" if partial else month_title(key)), sub
-    return f"Период {span}{f' ({part})' if part else ''}", sub
+    span = f"{tx.ddmm(period_from)}–{tx.ddmm(period_to)}"
+    if kind == "package":
+        return f"{tx.mode_title('lessons')} {span}{f' ({part})' if part else ''}"
+    if is_calendar_month_period(period_from, period_to):
+        key = month_key(period_from)
+        partial = bool(days_text) or basis in ("lessons", "days")
+        words = part or f"с {tx.ddmm(period_from)}"
+        return f"{month_title(key)} — неполный месяц ({words})" if partial else month_title(key)
+    return f"Период {span}{f' ({part})' if part else ''}"
 
 
 def period_name(start: date, end: date, kind: Optional[str] = None) -> str:
@@ -359,11 +369,14 @@ UPCOMING_TITLE = "Следующие периоды (ещё не началис�
 
 def upcoming_line(segment) -> str:
     """«01.11–30.11: оплачено 274 000 сум из 500 000 сум» / «Пакет 25.09–21.10: к оплате 500 000 сум» (``upcomingLine``)."""
-    span = f"{tx.ddmm(segment.period_from)}–{tx.ddmm(segment.period_to)}"
-    period = f"Пакет {span}" if segment.kind == "package" else span
-    paid = (f"оплачено {tx.money(int(segment.paid))} из {tx.money(int(segment.charge))}" if int(segment.paid) > 0
-            else f"к оплате {tx.money(int(segment.charge))}")
-    return f"{period}: {paid}"
+    return _upcoming_line_of(segment.kind, segment.period_from, segment.period_to, int(segment.paid), int(segment.charge))
+
+
+def _upcoming_line_of(kind: str, period_from: date, period_to: date, paid: int, charge: int) -> str:
+    span = f"{tx.ddmm(period_from)}–{tx.ddmm(period_to)}"
+    period = f"Пакет {span}" if kind == "package" else span
+    said = f"оплачено {tx.money(paid)} из {tx.money(charge)}" if paid > 0 else f"к оплате {tx.money(charge)}"
+    return f"{period}: {said}"
 
 
 def open_cell(text: Optional[str], sub: Optional[str]) -> str:

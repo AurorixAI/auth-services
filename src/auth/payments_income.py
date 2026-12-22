@@ -254,6 +254,28 @@ def _previous_ref(cur: Period, prev: Period, today: date) -> str:
     return f"за предыдущие {n} {tx.days_word(n)}"
 
 
+def _cash_label(day: date, today: date) -> str:
+    return "Наличные в кассе за " + ("сегодня" if day == today else tx.day_genitive(day))
+
+
+def _cash_text(day: date, today: date, expected: int, received: int, refunded: int, cancelled: int, corrected: int) -> str:
+    return f"{_cash_label(day, today)}: {tx.money(expected)}" + tx.cash_parts_text(received, refunded, cancelled, corrected)
+
+
+def _cash_scope_text(day: date, today: date) -> str:
+    return "в кассе центра за " + ("сегодня" if day == today else tx.day_genitive(day)) + " (все группы)"
+
+
+def _summary_text(cur: Period, prev: Period, today: date, received: int, previous_received: int, collected_pct: Optional[int]) -> str:
+    """The sentence under the cards: the Uzbek twin takes the periods themselves (the word «за сентябрь» has three Uzbek forms by its place in the sentence)."""
+    return tx.income_summary_text(lead=_lead(cur, today), received=received, previous_received=previous_received, previous_ref=_previous_ref(cur, prev, today), collected_pct=collected_pct)
+
+
+def _delta_line(cur: Period, prev: Period, today: date, pct: int) -> str:
+    """«12% к сентябрю»: a function of its own for the twin (the percent stands before the dates in brackets in Uzbek)."""
+    return tx.delta_text(pct, _previous_dative(cur, prev, today))
+
+
 def _previous_hint(cur: Period, prev: Period, today: date) -> str:
     """The comparison phrase in the dative WITHOUT the preposition, ready to follow «к» (the front appends it to the delta line): «сентябрю» / «1–21 сентября» /
     «вчерашнему дню» / «прошлой неделе» / «тем же дням прошлой недели (12–14 окт.)» / «предыдущему периоду»."""
@@ -385,9 +407,7 @@ class IncomeReports:
         if pct == 0 and direction != "same":
             direction = "same"          # rounds to 0%: shown as «0%», neither up nor down
         collected = collection.total.pct if collection and collection.total.charged > 0 else None
-        text = tx.income_summary_text(
-            lead=_lead(cur, today), received=current.received, previous_received=previous.received,
-            previous_ref=_previous_ref(cur, prev, today), collected_pct=collected)
+        text = _summary_text(cur, prev, today, current.received, previous.received, collected)
 
         shown = self._shown(entries, group_id, teacher_id)
         position = IncomePosition(
@@ -430,7 +450,7 @@ class IncomeReports:
             as_of=today, period=_period_out(cur), previous_period=_period_out(prev), previous_label=_previous_label(cur, prev, today),
             previous_hint=_previous_hint(cur, prev, today), current=current, previous=previous,
             delta_amount=current.received - previous.received, delta_pct=pct, delta_direction=direction,
-            delta_text=tx.delta_text(pct, _previous_dative(cur, prev, today)) if pct is not None else None, summary_text=text, by_method=by_method,
+            delta_text=_delta_line(cur, prev, today, pct) if pct is not None else None, summary_text=text, by_method=by_method,
             strip=strip_parts(self._strip_amounts(current), only_nonzero=False), series=series, series_by=series_by, cash=self._cash(org_id, cur, today, group_id, teacher_id), collection=collection,
             position=position, checks=checks, ok=all(c.diff == 0 for c in checks))
 
@@ -584,10 +604,10 @@ class IncomeReports:
         received = paid + refunds_cancelled - now    # a cancelled refund brings the money back to the till
         cancelled = paid_cancelled - was             # Г-17b: a cancelled payment takes it out - a correction of a record, NOT money handed out (that is ``refunded``)
         corrected = now - was
-        label = "Наличные в кассе за " + ("сегодня" if day == today else tx.day_genitive(day))
+        label = _cash_label(day, today)
         expected = received - refunded - cancelled + corrected
-        text = f"{label}: {tx.money(expected)}" + tx.cash_parts_text(received, refunded, cancelled, corrected)
-        scope_text = ("в кассе центра за " + ("сегодня" if day == today else tx.day_genitive(day)) + " (все группы)") if filtered else None
+        text = _cash_text(day, today, expected, received, refunded, cancelled, corrected)
+        scope_text = _cash_scope_text(day, today) if filtered else None
         return IncomeCash(date=day, label=label, cash_received=received, cash_refunded=refunded, cash_cancelled=cancelled, cash_corrected=corrected, expected=expected,
                           payments_count=count, text=text, scope="centre", filtered_view=filtered, scope_text=scope_text)
 
