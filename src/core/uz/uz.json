@@ -211,10 +211,8 @@
    "ru": " · срок был {0}",
    "uz": " · muddati {0} edi",
    "places": [
-    "auth/payments_texts.py:_debt_only_line",
-    "auth/payments_texts.py:_debt_part_line"
-   ],
-   "same": true
+    "auth/payments_texts.py:_was_words"
+   ]
   },
   {
    "ru": " · цена периода {0}",
@@ -3975,14 +3973,14 @@
    "ru": "Всего долг сразу",
    "uz": "Qoʻshilishi bilan jami qarz",
    "places": [
-    "auth/payments_texts.py:_debt_only_line"
+    "auth/payments_texts.py:_debt_only_head"
    ]
   },
   {
    "ru": "Всего к оплате",
    "uz": "Jami toʻlanishi kerak",
    "places": [
-    "auth/payments_texts.py:_due_only_line",
+    "auth/payments_texts.py:_due_only_caption",
     "auth/payments_texts.py:_due_part_line"
    ],
    "same": true
@@ -5655,7 +5653,7 @@
    "ru": "Долг сразу",
    "uz": "Qoʻshilishi bilan qarz",
    "places": [
-    "auth/payments_texts.py:_debt_only_line"
+    "auth/payments_texts.py:_debt_only_head"
    ]
   },
   {
@@ -5761,8 +5759,8 @@
    "same": true
   },
   {
-   "ru": "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»",
-   "uz": "Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi. Agar dars boʻlmagan boʻlsa, «Dars boʻlmadi» tugmasini bosing",
+   "ru": "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя",
+   "uz": "Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi",
    "places": [
     "auth/ops_rules.py:<module>"
    ]
@@ -5800,6 +5798,13 @@
    "uz": "Agar bunday pochta roʻyxatdan oʻtgan boʻlsa, unga havola yubordik. «Spam» papkasini va manzil kirishdagi bilan bir xil ekanini tekshiring.",
    "places": [
     "auth/password_reset.py:<module>"
+   ]
+  },
+  {
+   "ru": "Если урока не было, нажмите «Урока не было»",
+   "uz": "Agar dars boʻlmagan boʻlsa, «Dars boʻlmadi» tugmasini bosing",
+   "places": [
+    "auth/ops_rules.py:<module>"
    ]
   },
   {
@@ -6942,7 +6947,7 @@
    "ru": "К оплате",
    "uz": "Toʻlanishi kerak",
    "places": [
-    "auth/payments_texts.py:_due_only_line",
+    "auth/payments_texts.py:_due_only_caption",
     "auth/payments_texts.py:_due_part_line"
    ],
    "same": true
@@ -8794,17 +8799,10 @@
    ]
   },
   {
-   "ru": "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя",
-   "uz": "Hech kim kelmadi. Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi",
+   "ru": "Никто не пришёл. ",
+   "uz": "Hech kim kelmadi. ",
    "places": [
     "auth/ops_rules.py:<module>"
-   ]
-  },
-  {
-   "ru": "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»",
-   "uz": "Hech kim kelmadi. Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi. Agar dars boʻlmagan boʻlsa, «Dars boʻlmadi» tugmasini bosing",
-   "places": [
-    "auth/service.py:AuthService.save_group_attendance"
    ]
   },
   {
@@ -9254,20 +9252,6 @@
    ]
   },
   {
-   "ru": "Оплата с {0} — начало учёта центра",
-   "uz": "Toʻlov boshlanishi: {0} — markazda hisob boshlanadigan kun",
-   "places": [
-    "auth/billing_start.py:default_text"
-   ]
-  },
-  {
-   "ru": "Оплата с {0} — у группы нет занятий в ближайшие дни",
-   "uz": "Toʻlov boshlanishi: {0} — yaqin kunlarda guruhda dars yoʻq",
-   "places": [
-    "auth/billing_start.py:default_text"
-   ]
-  },
-  {
    "ru": "Оплата с исправлена {0}: {1} → {2}",
    "uz": "Toʻlov boshlanishi tuzatildi ({0}): {1} → {2}",
    "places": [
@@ -9288,22 +9272,15 @@
    ]
   },
   {
-   "ru": "Оплата считается с {0} — с первого занятия группы",
-   "uz": "Toʻlov boshlanishi: {0} — guruhning eng yaqin darsidan",
+   "ru": "Оплата считается с {0} — ",
+   "uz": "Toʻlov boshlanishi: {0} — ",
    "places": [
     "auth/billing_start.py:text_of"
    ]
   },
   {
-   "ru": "Оплата считается с {0}: так выбрал сотрудник",
-   "uz": "Toʻlov boshlanishi: {0} — xodim shunday tanlagan",
-   "places": [
-    "auth/billing_start.py:text_of"
-   ]
-  },
-  {
-   "ru": "Оплата считается с {0}: у группы нет занятий в ближайшие дни",
-   "uz": "Toʻlov boshlanishi: {0} — yaqin kunlarda guruhda dars yoʻq",
+   "ru": "Оплата считается с {0}: ",
+   "uz": "Toʻlov boshlanishi: {0} — ",
    "places": [
     "auth/billing_start.py:text_of"
    ]
@@ -16730,10 +16707,8 @@
    "ru": "ближайшее занятие группы",
    "uz": "guruhning eng yaqin darsi",
    "places": [
-    "auth/billing_start.py:<module>",
-    "auth/billing_start.py:default_text"
-   ],
-   "same": true
+    "auth/billing_start.py:<module>"
+   ]
   },
   {
    "ru": "больше",
@@ -20451,10 +20426,8 @@
    "ru": "сегодня у группы занятие",
    "uz": "bugun guruhda dars bor",
    "places": [
-    "auth/billing_start.py:<module>",
-    "auth/billing_start.py:default_text"
-   ],
-   "same": true
+    "auth/billing_start.py:<module>"
+   ]
   },
   {
    "ru": "сегодня ученик ещё числился в «{0}»",
