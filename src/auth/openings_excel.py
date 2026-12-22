@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from src.models.auth import Group, Organization
 
+from src.core.uz_files import say
+
+from . import excel_names as en
 from . import import_service as imp
 from . import payment_status as ps
 from .openings_schemas import (
@@ -35,34 +37,31 @@ from .payments_service import PaymentInvalid
 
 logger = logging.getLogger(__name__)
 
-SHEET = "Остатки"
-SHEET_INSTRUCTIONS = "Инструкция"
+SHEET = en.ru("sheet_openings")
+SHEET_INSTRUCTIONS = en.ru("sheet_info")
 MAX_EXPORT_ROWS = 20_000
 MAX_FILE_ROWS = 5_000
 MAX_FILE_SHEETS = 5
 MAX_CHANGES = 2_000
 HEADER_SEARCH_ROWS = 30                   # the header row is looked for among the first rows (a title block stands above it)
-YES = {"да", "yes", "y", "x", "1", "+"}
+YES = en.YES_WORDS                        # the cell «Без остатка (да)»: «да» and «ha» (UZ-P5), every other word is an error of the row
 
-# the columns of the file by their KEY (the importer reads them by the header text, never by the position); ``HEADERS`` is the full list in the order of the
-# export for a centre that pays by the month and has every optional column
-COLUMN_HEADERS = {
-    "last": "Фамилия*", "first": "Имя*", "class": "Класс (1-11)*", "group": "Группа*",
-    "paid": "Оплачено до (дата)", "debt": "Долг, сум", "debt_on": "Долг на дату", "none": "Без остатка (да)", "lessons": "Осталось уроков (пакет)",
-    "note": "Статус", "student": "ID ученика (не менять)", "membership": "ID членства (не менять)",
+# the columns of the file by their KEY (the importer reads them by the header text, never by the position); UZ-P5: the names are the table of ``excel_names`` (Russian + Uzbek);
+# ``COLUMN_HEADERS`` is the Russian side (what the Russian file carries), ``HEADERS`` the full list in the order of the export for a centre that pays by the month and has every optional column
+TABLE_KEY = {
+    "last": "last", "first": "first", "class": "class_student", "group": "group", "paid": "paid", "debt": "debt", "debt_on": "debt_on", "none": "none", "lessons": "lessons",
+    "note": "status", "student": "student_id", "membership": "membership_id",
 }
+COLUMN_HEADERS = {key: en.ru(table_key) for key, table_key in TABLE_KEY.items()}
 INPUT_KEYS = ("paid", "debt", "debt_on", "none", "lessons")           # what the owner types
 REFERENCE_KEYS = ("note",)                                            # shown in grey: ALGO does not read it back (ALGO-59: the phone, the price and the comment are not in the file any more; a file that still has them is read by the headers all the same)
 HIDDEN_KEYS = ("student", "membership")                               # the technical keys: hidden columns at the very end
 HEADERS = [COLUMN_HEADERS[k] for k in ("last", "first", "class", "group", "paid", "debt", "debt_on", "none", "lessons", "note",
                                        "student", "membership")]
-KEYS = {
-    "last": "фамилия", "first": "имя", "class": "класс (1-11)", "group": "группа", "paid": "оплачено до (дата)", "debt": "долг, сум",
-    "debt_on": "долг на дату", "student": "id ученика (не менять)", "membership": "id членства (не менять)", "none": "без остатка (да)",
-    "lessons": "осталось уроков (пакет)",
-}
-TOTAL_LABEL = "Итого"
-TOTAL_LABELS = frozenset({TOTAL_LABEL.casefold()})          # UZ-P0 С3: the words the blue row can carry in the file (one per language of the files we write); the file is the only carrier of the mark - the row names no student and no membership
+KEYS = {key: en.internal(TABLE_KEY[key]) for key in TABLE_KEY if key != "note"}      # the inner keys (the normalised Russian headers) of the columns that ALGO READS
+SHORT_KEYS = ("student", "membership", "none", "lessons")             # a header the person shortened («Qoldiq yoʻq», «Aʼzolik ID») is the same column
+TOTAL_LABEL = en.ru("total")
+TOTAL_LABELS = frozenset(en.norm_header(t) for t in en.texts("total"))      # UZ-P0 С3 / UZ-P5: the words the blue row can carry in the file (one per language of the files we write); the row also names no student, no membership and no group
 
 
 class FileError(PaymentInvalid):
@@ -73,10 +72,6 @@ def _err(code: str, message: str) -> FileError:
     e = FileError(message)
     e.code = code
     return e
-
-
-def _norm(h: Any) -> str:
-    return re.sub(r"\s+", " ", imp._norm_header(h))
 
 
 # ============================================================================================================
@@ -138,11 +133,12 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
 
     # ---- «Инструкция» comes FIRST: ordinary text, one paragraph per cell
     info = wb.active
-    info.title = SHEET_INSTRUCTIONS
+    info.title = en.name("sheet_info")
     info.column_dimensions["A"].width = 110
-    xs.put(info, 1, 1, "Остатки на начало — как заполнять", font=xs.FONT_TITLE, alignment=xs.ALIGN_LEFT)
+    xs.put(info, 1, 1, say("Остатки на начало — как заполнять"), font=xs.FONT_TITLE, alignment=xs.ALIGN_LEFT)
     info.row_dimensions[1].height = 21
     for i, text in enumerate(instruction_paragraphs(start, lessons=lessons_mode), start=3):
+        text = say(text)
         xs.put(info, i, 1, text, font=xs.FONT_BODY, alignment=xs.ALIGN_LEFT_TOP)
         lines = xs.lines_needed(text, 110)
         if lines > 1:
@@ -150,24 +146,24 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
     xs.print_setup(info, header=None)
 
     # ---- «Остатки»
-    ws = wb.create_sheet(SHEET)
+    ws = wb.create_sheet(en.name("sheet_openings"))
     keys = ["last", "first", "class", "group", "paid", "debt", "debt_on", "none"]
     if lessons_mode:
         keys.append("lessons")
-    notes = {id(r): ("ушёл: только долг" if r.left else "перевод: остаток нельзя" if r.transfer else "бесплатно" if r.free else "пауза" if r.paused
-                     else "есть оплаты" if r.money else "") for r in rows}
+    notes = {id(r): say("ушёл: только долг" if r.left else "перевод: остаток нельзя" if r.transfer else "бесплатно" if r.free else "пауза" if r.paused
+                        else "есть оплаты" if r.money else "") for r in rows}
     if any(notes.values()):
         keys.append("note")
     keys += list(HIDDEN_KEYS)
     col = {key: i for i, key in enumerate(keys, start=1)}
     last_col = len(keys)
-    headers = COLUMN_HEADERS
-    words = [f"Учёт ведётся с {xs.date_ru(start)}", f"По состоянию на {xs.date_ru(today)}",
-             "Режим: по урокам (пакеты)" if lessons_mode else "Режим: по месяцам", *_filter_words(svc, org_id, group_id, missing_only, q, include_left)]
-    row3 = [f"Учеников в списке {totals.memberships}", f"Остаток внесён {totals.with_opening}", f"Не заполнено {totals.missing}"]
+    headers = {key: en.name(TABLE_KEY[key]) for key in TABLE_KEY}
+    words = [say(f"Учёт ведётся с {xs.date_ru(start)}"), say(f"По состоянию на {xs.date_ru(today)}"),
+             say("Режим: по урокам (пакеты)" if lessons_mode else "Режим: по месяцам"), *map(say, _filter_words(svc, org_id, group_id, missing_only, q, include_left))]
+    row3 = [say(f"Учеников в списке {totals.memberships}"), say(f"Остаток внесён {totals.with_opening}"), say(f"Не заполнено {totals.missing}")]
     if totals.needs_review:
-        row3.append(f"Требуют пересмотра {totals.needs_review}")
-    header_at = xs.title_block(ws, [f"Остатки на начало — {org.name}" if org else "Остатки на начало", xs.words_join(words), xs.words_join(row3)],
+        row3.append(say(f"Требуют пересмотра {totals.needs_review}"))
+    header_at = xs.title_block(ws, [say(f"Остатки на начало — {org.name}" if org else "Остатки на начало"), xs.words_join(words), xs.words_join(row3)],
                                last_col)
     xs.header_row(ws, header_at, [headers[k] for k in keys], left=(col["last"], col["first"], col["group"]))
     ws.freeze_panes = ws.cell(row=header_at + 1, column=col["first"] + 1)
@@ -193,16 +189,16 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
                    alignment=xs.ALIGN_CENTER_TOP if key in ("class", "paid", "debt", "debt_on", "none", "lessons") else xs.ALIGN_LEFT_TOP)
     last = max(n, first_row)
     if rows:
-        total_values = {col["first"]: f"Учеников: {len(rows)}", col["debt"]: debt_total}
-        xs.total_row(ws, n + 1, TOTAL_LABEL, total_values, last_col, formats={col["debt"]: xs.MONEY})
+        total_values = {col["first"]: say(f"Учеников: {len(rows)}"), col["debt"]: debt_total}
+        xs.total_row(ws, n + 1, en.name("total"), total_values, last_col, formats={col["debt"]: xs.MONEY})
     else:
-        xs.section_row(ws, n + 1, "Учеников нет", last_col, font_=xs.FONT_NOTE)
+        xs.section_row(ws, n + 1, say("Учеников нет"), last_col, font_=xs.FONT_NOTE)
     only_date = DataValidation(type="date", operator="greaterThanOrEqual", formula1="DATE(2020,1,1)", allow_blank=True,
-                               showErrorMessage=True, errorTitle="Дата", error="Нужна дата не раньше 01.01.2020")
+                               showErrorMessage=True, errorTitle=say("Дата"), error=say("Нужна дата не раньше 01.01.2020"))
     whole = DataValidation(type="whole", operator="greaterThanOrEqual", formula1="1", allow_blank=True, showErrorMessage=True,
-                           errorTitle="Сумма", error="Целое число сум, не меньше 1")
+                           errorTitle=say("Сумма"), error=say("Целое число сум, не меньше 1"))
     lessons = DataValidation(type="whole", operator="between", formula1="0", formula2="400", allow_blank=True, showErrorMessage=True,
-                             errorTitle="Уроки", error="Целое число от 0 до 400")
+                             errorTitle=say("Уроки"), error=say("Целое число от 0 до 400"))
     for dv, names in ((only_date, ("paid", "debt_on")), (whole, ("debt",)), (lessons, ("lessons",))):
         ws.add_data_validation(dv)
         for name in names:
@@ -216,7 +212,7 @@ def build_export(svc: OpeningsService, org_id: str, *, group_id=None, missing_on
     xs.print_setup(ws, header=header_at)
     out = io.BytesIO()
     wb.save(out)
-    return out.getvalue(), xs.file_name("Остатки на начало")
+    return out.getvalue(), xs.file_name(say("Остатки на начало"))
 
 
 def _day():
@@ -237,9 +233,20 @@ class _Cell:
         self.value, self.formula = value, formula
 
 
+def _columns_of(titles) -> Tuple[Dict[str, int], list]:
+    """``({name: position}, [twins])`` of a row of cells: the columns ALGO READS by the table of the names (either language; a shortened header too, for ``SHORT_KEYS``);
+    a twin is a second column of one meaning (``en.match_columns``)."""
+    by_table = {table_key: name for name, table_key in TABLE_KEY.items() if name in KEYS}
+    found, twins = en.match_columns(titles, [TABLE_KEY[n] for n in KEYS], prefix_keys=[TABLE_KEY[n] for n in SHORT_KEYS])
+    return {by_table[key]: i for i, key in found.items()}, [(by_table[key], a, b) for key, a, b in twins]
+
+
 def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]]]]:
     """``(columns by key, [(excel row, {key: cell})])``.  Two passes over the sheet: the values (``data_only``: what the cell shows, nothing is
-    executed) and the formulas (a formula cell that has no value is an error of the row, not an empty cell)."""
+    executed) and the formulas (a formula cell that has no value is an error of the row, not an empty cell).
+
+    UZ-P5: the sheet is found ONCE by its name in either language (two sheets of one meaning refuse the file) and BOTH passes read that very sheet; a failure of the second pass is a
+    refusal (UZ-P5 п. 8.1: it used to be swallowed, and a file whose formulas were not seen was read as «the cell is empty» = «remove the opening»)."""
     from openpyxl import load_workbook
 
     if len(data) > MAX_IMPORT_BYTES:
@@ -251,10 +258,14 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
     try:
         if len(values.sheetnames) > MAX_FILE_SHEETS:
             raise _err("FILE_UNREADABLE", "В файле слишком много листов. Загрузите файл, скачанный из ALGO")
-        if SHEET not in values.sheetnames:
+        titles = en.sheets_of(values.sheetnames, "sheet_openings")
+        if len(titles) > 1:
+            raise _err("SHEET_TWICE", en.twice_sheet_text("sheet_openings", titles[0], titles[1]))
+        if not titles:
             raise _err("SHEET_MISSING", "В файле нет листа «Остатки». Скачайте актуальный файл")
+        title = titles[0]
         grid = []
-        for n, cells in enumerate(values[SHEET].iter_rows(values_only=True), start=1):
+        for n, cells in enumerate(values[title].iter_rows(values_only=True), start=1):
             grid.append((n, list(cells)))
             if n > MAX_FILE_ROWS + 1 + 200:      # blank tails are fine, but never read a sheet of a million rows
                 break
@@ -264,7 +275,7 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
     try:
         raw = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
         try:
-            for n, cells in enumerate(raw[SHEET].iter_rows(values_only=False), start=1):
+            for n, cells in enumerate(raw[title].iter_rows(values_only=False), start=1):
                 for i, cell in enumerate(cells):
                     if getattr(cell, "data_type", None) == "f":
                         formulas.add((n, i))
@@ -272,32 +283,27 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
                     break
         finally:
             raw.close()
-    except Exception:  # noqa: BLE001 - the second pass only adds a hint
-        formulas = set()
+    except Exception:  # noqa: BLE001 - the second pass is the guard against a formula without a value: when it fails the file is refused, never read without it
+        raise _err("FILE_UNREADABLE", "Не удалось прочитать файл. Загрузите .xlsx, скачанный из ALGO") from None
     if not grid:
         raise _err("SHEET_MISSING", "Лист «Остатки» пуст")
-    wanted = {v: k for k, v in KEYS.items()}
-
-    def columns_of(titles) -> Dict[str, int]:
-        found: Dict[str, int] = {}
-        for i, title in enumerate(titles):
-            key = _norm(title)
-            for known, name in wanted.items():
-                if key == known or (name in ("student", "membership", "none", "lessons") and key.startswith(known.split(" (")[0])):
-                    found.setdefault(name, i)
-        return found
 
     # the header row: the first of the first rows that names at least two of the key columns (a title block may stand above it)
-    head_at, columns = 0, columns_of(grid[0][1])
+    head_at = 0
+    columns, twins = _columns_of(grid[0][1])
     for at, (_n, cells) in enumerate(grid[:HEADER_SEARCH_ROWS]):
-        found = columns_of(cells)
+        found, found_twins = _columns_of(cells)
         if len(set(found) & {"last", "first", "group", "paid", "debt", "student", "membership"}) >= 2:
-            head_at, columns = at, found
+            head_at, columns, twins = at, found, found_twins
             break
+    if twins:      # two columns of one meaning in the header row: which of them to believe nobody can tell
+        name, first, second = twins[0]
+        head = grid[head_at][1]
+        raise _err("COLUMN_TWICE", en.twice_column_text("sheet_openings", imp._shown(head[first]), en.column_letter(first), imp._shown(head[second]), en.column_letter(second)))
     if "paid" not in columns and "debt" not in columns and "none" not in columns and "lessons" not in columns:
-        raise _err("FILE_UNREADABLE", "В файле нет колонок «Оплачено до (дата)» и «Долг, сум». Скачайте актуальный файл")
+        raise _err("COLUMN_MISSING", "В файле нет колонок «Оплачено до (дата)» и «Долг, сум». Скачайте актуальный файл")
     if "membership" not in columns and "student" not in columns and not ("last" in columns and "first" in columns and "group" in columns):
-        raise _err("FILE_UNREADABLE", "В файле нет колонок для поиска ученика (ID членства или фамилия, имя, группа)")
+        raise _err("COLUMN_MISSING", "В файле нет колонок для поиска ученика (ID членства или фамилия, имя, группа)")
     rows: List[Tuple[int, Dict[str, _Cell]]] = []
     for n, cells in grid[head_at + 1:]:
         record = {}
@@ -314,12 +320,12 @@ def _read(data: bytes) -> Tuple[Dict[str, int], List[Tuple[int, Dict[str, _Cell]
 
 
 def _is_total_row(record: Dict[str, "_Cell"]) -> bool:
-    """The blue «Итого» row at the bottom of our own file: it names no student (no id) and says «Итого» in the first column."""
+    """The blue «Итого» / «Jami» row at the bottom of our own file: it names no student (no id), no group, and says the word in the first column («Jami» can also be a surname: then the row has a group)."""
     def text(key: str) -> str:
         cell = record.get(key)
         return "" if cell is None or cell.value is None else str(cell.value).strip()
 
-    return text("last").casefold() in TOTAL_LABELS and not text("membership") and not text("student")
+    return en.norm_header(text("last")) in TOTAL_LABELS and not text("membership") and not text("student") and not text("group")
 
 
 def _text(cell: Optional[_Cell]) -> str:
@@ -342,6 +348,7 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         by_name.setdefault(((r.s.last_name or "").casefold(), (r.s.first_name or "").casefold(), (r.g.name or "").casefold()), []).append(r)
 
     rows: List[OpeningsImportRow] = []
+    in_file: Dict[UUID, TableRow] = {}                     # the memberships of the file (found by id or by name), whatever the cells of their rows say
     candidates: List[Tuple[int, TableRow, str, Optional[OpeningBatchItem]]] = []   # (excel row, table row, matched_by, item | None)
     for n, rec in file_rows:
         out = OpeningsImportRow(row=n, status="error")
@@ -386,6 +393,7 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
                 out.student_name, out.group_name = match.student_name, match.g.name
             continue
         out.membership_id, out.matched_by, out.student_name, out.group_name = str(match.m.id), matched_by, match.student_name, match.g.name
+        in_file[match.m.id] = match
         # ---- 2. what the row says
         try:
             item = _item_of(rec, match, settings.accounting_start)
@@ -395,6 +403,7 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         candidates.append((n, match, matched_by, item))
         out.status = "noop"                                  # until the plan says otherwise
 
+    _refuse_lost_columns(columns, in_file)
     # ---- 3. one membership in two rows: neither is applied
     seen: Dict[UUID, List[int]] = {}
     for n, r, _, _ in candidates:
@@ -441,6 +450,17 @@ def import_preview(svc: OpeningsService, org_id: str, data: bytes) -> OpeningsIm
         unknown=sum(1 for r in rows if r.code in ("UNKNOWN", "AMBIGUOUS")),
         missing_in_file=sum(1 for r in table if not r.left and str(r.m.id) not in mentioned))
     return OpeningsImportPreview(**preview.model_dump(), file=file, rows=rows, batch_items=final)
+
+
+def _refuse_lost_columns(columns: Dict[str, int], in_file: Dict[UUID, TableRow]) -> None:
+    """UZ-P5 п. 8.2 (LESSONS 340): a missing COLUMN is not an empty cell. An empty cell of «Оплачено до» / «Долг» means «remove the opening»; a column that is not in the file says
+    nothing, so when the file has lost it and ALGO holds a value in it for a student of the file, the whole file is refused (nothing to lose -> the file is read as before)."""
+    for name, attr in (("paid", "paid_until"), ("debt", "debt_amount")):
+        if name in columns:
+            continue
+        lost = sum(1 for r in in_file.values() if r.opening is not None and getattr(r.opening, attr))
+        if lost:
+            raise _err("COLUMN_MISSING", en.missing_column_text(TABLE_KEY[name], lost))
 
 
 def _empty_preview(start: date, items: int) -> OpeningBatchPreview:
@@ -521,9 +541,11 @@ def _item_of(rec: Dict[str, _Cell], match: TableRow, start: date) -> Optional[Op
     amount = _int_of(rec.get("debt"), "Долг")
     debt_on = _date_of(rec.get("debt_on"), "Долг на дату")
     lessons = _int_of(rec.get("lessons"), "Осталось уроков")
+    if "debt_on" not in rec and amount is not None and match.opening is not None and match.opening.debt_on is not None:
+        debt_on = match.opening.debt_on        # UZ-P5 п. 8.3: no COLUMN of the date in the file says nothing about the date: the day ALGO holds stays (an empty CELL of the column still means «the default day»)
     flag = _text(rec.get("none")).strip().casefold()
     if flag and flag not in YES:
-        raise _RowError("ROW_CONFLICT", "«Без остатка»: напишите «да» или оставьте пусто")
+        raise _RowError("NONE_NOT_YES", "«Без остатка»: напишите «да» или оставьте пусто")
     has_values = any(x is not None for x in (paid, amount, debt_on, lessons))
     if flag and has_values:
         raise _RowError("ROW_CONFLICT", "«Без остатка» вместе с «Оплачено до» / долгом: оставьте что-то одно")

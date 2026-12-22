@@ -279,7 +279,7 @@ class OpeningsErrorDetail(PayErrorDetail):
     """Error body of the opening-balance endpoints (``PayErrorDetail`` + lists).  Codes: ``STALE_ITEMS`` (409, ``membership_ids`` + ``fresh``),
     ``PREVIEW_STALE`` (409, ``preview`` = the fresh one), ``IDEMPOTENCY_MISMATCH`` (409), ``CONCURRENT_EDIT`` (409), ``BATCH_INVALID`` (422,
     ``items`` = the items that are errors), ``REASON_REQUIRED`` (422, ``membership_ids``), ``TOO_MANY_ITEMS`` / ``TOO_MANY_ROWS`` /
-    ``TOO_MANY_CHANGES`` / ``FILE_TOO_LARGE`` / ``FILE_UNREADABLE`` / ``SHEET_MISSING`` (422), ``NOT_FOUND`` (404, ``membership_ids``); 403 plain."""
+    ``TOO_MANY_CHANGES`` / ``FILE_TOO_LARGE`` / ``FILE_UNREADABLE`` / ``SHEET_MISSING`` / ``SHEET_TWICE`` / ``COLUMN_MISSING`` / ``COLUMN_TWICE`` (422), ``NOT_FOUND`` (404, ``membership_ids``); 403 plain."""
 
     membership_ids: Optional[List[str]] = None
     fresh: Optional[List[OpeningFresh]] = None
@@ -297,7 +297,7 @@ class OpeningsError(PayModel):
 class OpeningsImportRow(PayModel):
     """One data row of the file.  ``matched_by``: ``membership_id`` (column K) -> ``student_group`` (column J + the group) -> ``name`` (surname + name
     + class + group, exactly one).  Row error codes: ``UNKNOWN`` ``AMBIGUOUS`` ``ID_MISMATCH`` ``DUPLICATE`` ``BAD_DATE`` ``BAD_AMOUNT`` ``FORMULA``
-    ``ROW_CONFLICT`` and the item codes of ``OpeningItemResult``."""
+    ``ROW_CONFLICT`` ``NONE_NOT_YES`` and the item codes of ``OpeningItemResult``."""
 
     row: int
     membership_id: Optional[str] = None

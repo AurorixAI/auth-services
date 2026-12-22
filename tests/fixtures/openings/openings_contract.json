@@ -1104,7 +1104,7 @@
         "type": "object"
       },
       "OpeningsErrorDetail": {
-        "description": "Error body of the opening-balance endpoints (``PayErrorDetail`` + lists).  Codes: ``STALE_ITEMS`` (409, ``membership_ids`` + ``fresh``),\n``PREVIEW_STALE`` (409, ``preview`` = the fresh one), ``IDEMPOTENCY_MISMATCH`` (409), ``CONCURRENT_EDIT`` (409), ``BATCH_INVALID`` (422,\n``items`` = the items that are errors), ``REASON_REQUIRED`` (422, ``membership_ids``), ``TOO_MANY_ITEMS`` / ``TOO_MANY_ROWS`` /\n``TOO_MANY_CHANGES`` / ``FILE_TOO_LARGE`` / ``FILE_UNREADABLE`` / ``SHEET_MISSING`` (422), ``NOT_FOUND`` (404, ``membership_ids``); 403 plain.",
+        "description": "Error body of the opening-balance endpoints (``PayErrorDetail`` + lists).  Codes: ``STALE_ITEMS`` (409, ``membership_ids`` + ``fresh``),\n``PREVIEW_STALE`` (409, ``preview`` = the fresh one), ``IDEMPOTENCY_MISMATCH`` (409), ``CONCURRENT_EDIT`` (409), ``BATCH_INVALID`` (422,\n``items`` = the items that are errors), ``REASON_REQUIRED`` (422, ``membership_ids``), ``TOO_MANY_ITEMS`` / ``TOO_MANY_ROWS`` /\n``TOO_MANY_CHANGES`` / ``FILE_TOO_LARGE`` / ``FILE_UNREADABLE`` / ``SHEET_MISSING`` / ``SHEET_TWICE`` / ``COLUMN_MISSING`` / ``COLUMN_TWICE`` (422), ``NOT_FOUND`` (404, ``membership_ids``); 403 plain.",
         "properties": {
           "code": {
             "anyOf": [
@@ -1367,7 +1367,7 @@
         "type": "object"
       },
       "OpeningsImportRow": {
-        "description": "One data row of the file.  ``matched_by``: ``membership_id`` (column K) -> ``student_group`` (column J + the group) -> ``name`` (surname + name\n+ class + group, exactly one).  Row error codes: ``UNKNOWN`` ``AMBIGUOUS`` ``ID_MISMATCH`` ``DUPLICATE`` ``BAD_DATE`` ``BAD_AMOUNT`` ``FORMULA``\n``ROW_CONFLICT`` and the item codes of ``OpeningItemResult``.",
+        "description": "One data row of the file.  ``matched_by``: ``membership_id`` (column K) -> ``student_group`` (column J + the group) -> ``name`` (surname + name\n+ class + group, exactly one).  Row error codes: ``UNKNOWN`` ``AMBIGUOUS`` ``ID_MISMATCH`` ``DUPLICATE`` ``BAD_DATE`` ``BAD_AMOUNT`` ``FORMULA``\n``ROW_CONFLICT`` ``NONE_NOT_YES`` and the item codes of ``OpeningItemResult``.",
         "properties": {
           "code": {
             "anyOf": [
@@ -2362,6 +2362,21 @@
           {
             "code": "SHEET_MISSING",
             "message": "В файле нет листа «Остатки». Скачайте актуальный файл",
+            "status": 422
+          },
+          {
+            "code": "SHEET_TWICE",
+            "message": "В файле две вкладки с остатками: «Остатки» и «Qoldiqlar». Оставьте одну",
+            "status": 422
+          },
+          {
+            "code": "COLUMN_MISSING",
+            "message": "В файле нет колонок «Оплачено до (дата)» и «Долг, сум». Скачайте актуальный файл",
+            "status": 422
+          },
+          {
+            "code": "COLUMN_TWICE",
+            "message": "В листе «Остатки» колонка «Долг, сум» (H) и колонка «Qarz, soʻm» (K) — одно и то же поле. Оставьте одну из них",
             "status": 422
           },
           {
