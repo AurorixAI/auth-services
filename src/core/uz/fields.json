@@ -314,6 +314,7 @@
   "open_name",
   "orgRole",
   "org_city",
+  "org_default_language",
   "org_id",
   "org_name",
   "org_phone",

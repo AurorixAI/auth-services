@@ -421,6 +421,8 @@ class AuthService:
         org_id, org_role, org_name = org_info or self._get_user_org_info(user)
         d["org_role"] = org_role
         d["org_name"] = org_name
+        centre = self.db.get(Organization, user.default_org_id) if user.default_org_id else None      # the row `_get_user_org_info` has read: the session has it already, no second query
+        d["org_default_language"] = centre_language(centre.settings) if centre is not None else None
         return UserResponse(**d)
 
     def _build_org_response(self, org: Organization) -> OrgResponse:

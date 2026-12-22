@@ -162,3 +162,15 @@ def test_the_reopened_self_registration_takes_the_language_of_the_request_not_of
     r = client.post(f"{AUTH}/apply", json=body, headers={"X-Real-IP": "203.0.113.77"})
     assert r.status_code == 201, r.text
     assert cw.db.query(User).filter(User.email == email).one().language == expected
+
+
+def test_every_role_gets_the_language_of_the_centre_with_the_session_and_with_me(cw, centre):
+    owner = signed_in(cw, centre.owner)
+    assert owner.put(f"{AUTH}/org", json={"default_language": "uz"}).status_code == 200
+    for who in (centre.owner, centre.admin, centre.teacher):
+        client = cw.new_client("app.algolab.me")
+        r = client.post(f"{AUTH}/login", json={"email": who.email, "password": "correct-horse-battery-staple"})
+        assert r.status_code == 200 and r.json()["org"]["default_language"] == "uz" and r.json()["user"]["org_default_language"] == "uz", r.text
+        assert client.get(f"{AUTH}/me").json()["org_default_language"] == "uz"
+    other = cw.make_centre()
+    assert signed_in(cw, other.teacher).get(f"{AUTH}/me").json()["org_default_language"] is None      # a centre that has not chosen: null, and the other centre's choice does not leak

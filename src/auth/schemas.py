@@ -678,6 +678,7 @@ class UserResponse(BaseModel):
     default_org_id: Optional[str] = None
     org_role: Optional[str] = None
     org_name: Optional[str] = None
+    org_default_language: Optional[str] = None  # the language of the centre of this person (`ru` | `uz`) or null: not chosen; the screen builds the links for students with it (UZ-C3 fix B)
     language: Optional[str] = "ru"
     is_active: bool = True
     is_verified: bool = False
