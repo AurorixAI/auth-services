@@ -243,3 +243,27 @@ def test_5_a_change_of_a_helper_or_of_a_word_table_makes_the_guard_red_and_names
     assert red(text.replace("{head} · {lessons}", "{head} / {lessons}")) == [                      # the code of a helper (``_with_lessons``)
         "payments_texts.debt_also_text", "payments_texts.debt_text", "payments_texts.due_also_text", "payments_texts.due_text"]
     assert red(text.replace('"""PAY-DUE 9.2: the label of a debt', '"""another words of the description of a debt')) == []         # a description is no change
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 6, 7: a named sample by name, the sign and the percent in the numbers
+
+NAMED = {"ru": "Оплачено {day} на {amount}", "places": ["auth/x.py:f"]}
+NAMED_EXTRACTION = {"phrases": [{"ru": NAMED["ru"], "places": ["auth/x.py:f"]}], "constants": [], "glue": [], "untouched": []}
+
+
+def _sample_errors(uz_text, sample_uz):
+    e = {**NAMED, "uz": uz_text, "sample": {"args": ["14.11", "100 000"], "ru": "Оплачено 14.11 на 100 000", "uz": sample_uz}, "read_by": ["a", "b"]}
+    return [m for _p, m in uz_check.check_entries([e], NAMED_EXTRACTION) if "sample" in m]
+
+
+def test_6_a_named_sample_is_put_in_by_name_whatever_the_order_of_the_words_in_uzbek():
+    assert not _sample_errors("{amount} soʻm {day} da toʻlandi", "100 000 soʻm 14.11 da toʻlandi")        # the right example of another order: green
+    assert _sample_errors("{amount} soʻm {day} da toʻlandi", "14.11 soʻm 100 000 da toʻlandi")            # the example with the numbers swapped: red
+
+
+def test_7_the_minus_and_the_percent_are_part_of_the_number():
+    assert runtime.numbers_of("минус -5 000") != runtime.numbers_of("минус 5 000")
+    assert runtime.numbers_of("на 5 % меньше") != runtime.numbers_of("на 5 kun kam")
+    assert runtime.numbers_of("на 5 % меньше") == runtime.numbers_of("5% kam")
+    assert runtime.numbers_of("-5 000") == runtime.numbers_of("−5 000")                                   # the typographic minus is the same sign
+    assert runtime.numbers_of("5 дней - 3 дня") == runtime.numbers_of("5 kun - 3 kun") != runtime.numbers_of("5 kun -3 kun")      # a dash between words is no sign

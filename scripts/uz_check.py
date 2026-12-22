@@ -31,15 +31,21 @@ def fields_of(template: str) -> list:
     return sorted(name for _lit, name, _spec, _conv in string.Formatter().parse(template) if name is not None)
 
 
-def fill(template: str, args) -> str:
-    """The template with the sample args, by position (``{0}``) or, for named fields (``{day}``), in the order the names first appear."""
+def named_order(template: str) -> list:
+    """The names of the fields of a template in the order they first appear."""
     names = []
     for name in (n for _l, n, _s, _c in string.Formatter().parse(template) if n is not None):
         if name not in names:
             names.append(name)
+    return names
+
+
+def fill(template: str, args, order=None) -> str:
+    """The template with the sample args: ``{0}`` by position; named fields (``{day}``) BY NAME, the names taken in the order of the RUSSIAN template (``order``), so the Uzbek one may put them in any order."""
+    names = named_order(template)
     if all(n == "" or n.isdigit() for n in names):
         return template.format(*args)
-    return template.format(**dict(zip(names, args)))
+    return template.format(**dict(zip(order or names, args)))
 
 
 def check_entries(entries, extraction) -> list:
@@ -73,7 +79,7 @@ def check_entries(entries, extraction) -> list:
             s = e.get("sample")
             if s:
                 try:
-                    if fill(ru, s["args"]) != s["ru"] or fill(e["uz"], s["args"]) != s["uz"]:
+                    if fill(ru, s["args"]) != s["ru"] or fill(e["uz"], s["args"], named_order(ru)) != s["uz"]:
                         errors.append((where, "sample.ru / sample.uz are not the templates filled with sample.args: fix the sample"))
                 except (IndexError, KeyError, ValueError, AttributeError):
                     errors.append((where, "the sample cannot be put into the templates: fix sample.args"))
