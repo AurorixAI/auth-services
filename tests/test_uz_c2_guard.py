@@ -272,3 +272,13 @@ def test_every_rule_of_a_route_names_a_real_route_and_a_real_field_of_its_answer
 def test_the_reason_a_person_wrote_is_data_and_the_reason_of_the_server_beside_a_lesson_is_text(route, parent, kind):
     outgoing.load_fields()
     assert outgoing.kind_of("reason", route, parent) == kind
+
+
+@pytest.mark.parametrize("route, parent, key", [
+    ("GET /org/payroll/sheets/{sheet_id}/diff", "", "reasons"), ("GET /org/attendance/open-actions/by-month", "months", "title"), ("GET /org/one-off-decisions", "items", "title"),
+    ("GET /org/one-off-decisions/decided", "items", "title"), ("PUT /org/settings/payments", "", "replaces_today"),
+])
+def test_the_words_of_the_server_the_screen_puts_beside_translated_ones_are_text(route, parent, key):
+    """Opus С2 №1, 2, 4, 8: the reasons of a difference come in two fields and the screen drops the repeats by equal text: one of them in Russian is the same reason twice."""
+    outgoing.load_fields()
+    assert outgoing.kind_of(key, route, parent) == "text"

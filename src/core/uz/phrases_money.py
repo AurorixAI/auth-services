@@ -160,13 +160,13 @@ def _kept_words(e):
     return f"ushlab qolingan {num(e.kept_amount)}: " + ", ".join(items)
 
 
-@uz_twin("payments_texts.transfer_in_sub", fp="e6b011ea7f90")
+@uz_twin("payments_texts.transfer_in_sub", fp="a9d5febf1a8b")
 def _transfer_in_sub(e):
     parts = [f"toʻlangan: {num(e.paid_amount)}", _kept_words(e)]
     if e.carried_amount > 0:
         parts.append(f"kelgan pul {num(e.carried_amount)}")
     if e.debt_amount > 0:
-        parts.append(f"oldingi guruhda qoldi: qarz {num(e.debt_amount)}")          # the table says «prior group»; the Russian says «в этой группе» (a mistake of the Russian, reported)
+        parts.append(f"oldingi guruhda qoldi: qarz {num(e.debt_amount)}")
     return " · ".join(parts)
 
 
@@ -225,7 +225,7 @@ def _backdate_owner_only_text(days, changing):
     return f"{days} kundan eski yozuvni faqat markaz egasi {'oʻzgartiradi' if changing else 'kiritadi'}"
 
 
-@uz_twin("payments_texts.accounting_start_saved_text", fp="179cea5cf886")
+@uz_twin("payments_texts.accounting_start_saved_text", fp="d1d2abb4d704")
 def _accounting_start_saved_text(month, bound, *, earlier):
     return f"{month_cap(month)} uchun oylik allaqachon saqlangan — toʻlovlar hisobining boshlanishini {ddmm(bound)} dan {'oldin' if earlier else 'keyin'} qilib boʻlmaydi"
 
@@ -540,7 +540,7 @@ def _cover_word_uz(kind) -> str:
     return {"forgiven": "qaysi kungacha qarz kechirilgan", "recalc": "qaysi kungacha toʻlov kerak emas"}.get(kind or "", "qaysi kungacha toʻlangan")
 
 
-@uz_twin("money_whatif.sentence", fp="20147ad67cfa")
+@uz_twin("money_whatif.sentence", fp="8e5803409775")
 def _whatif_sentence(name, before, after, *, on=None, next_period=None):
     parts = []
     if before["debt"] != after["debt"]:

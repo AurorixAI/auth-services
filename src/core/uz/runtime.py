@@ -39,7 +39,7 @@ NOTE_EVERY_SECONDS = 3600.0
 
 _MONTH_WORDS = (      # (pattern, month): a name of a month, never the beginning of an ordinary word («markaz», «yangi», «yana», «3 marta», «Марина», «декларация»)
     r"(?:yanvar|fevral|aprel|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr|январ|феврал|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
-    r"|(?:mart|may)(?:da|dan|ga|gacha|ning|ni)?|март\w*"
+    r"|(?:mart|may)(?:da(?:n|gi(?:da|dan|ga|ni|ning|lar\w*)?)?|ga(?:cha)?|ning|ni|gi)?|март\w*"
     r"|yan|fev|mar|apr|iyn|iyl|avg|sen|sent(?=\.)|okt|noy|dek|янв|февр?|мар|апр|авг|сент?|окт|нояб?|дек"
     r"|май|мая|мае|маю|маем"
 )

@@ -961,7 +961,7 @@ def transfer_in_sub(e) -> str:
     if e.carried_amount > 0:
         parts.append(f"перешло {num(e.carried_amount)}")
     if e.debt_amount > 0:
-        parts.append(f"долг {num(e.debt_amount)} остаётся в этой группе")
+        parts.append(f"долг {num(e.debt_amount)} остаётся в прежней группе")
     return " · ".join(parts)
 
 

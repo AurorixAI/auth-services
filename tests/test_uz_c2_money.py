@@ -1,8 +1,10 @@
 """UZ-С2 part A: the twins of the student money (and the month words that the payroll shares).  Every expected Uzbek text is written by hand from
 ``artifacts/uz-translate/server/edit/twins_s1a.md`` / ``twins_s1b.md`` (the rows are named); the Russian text is what the function returned before this commit.
 The Russian functions are processed here as copies (no hook, no database), so the file runs in both suites."""
+import calendar
 import datetime as dt
 import pathlib
+import re
 
 import pytest
 
@@ -13,6 +15,7 @@ from tests.uz_c2_old_money import SOURCES
 
 pytestmark = pytest.mark.time_limit(240)
 NB = "\u00a0"
+CYR = re.compile("[А-Яа-яЁё]")
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src"
 D = dt.date
 
@@ -699,3 +702,23 @@ def test_the_month_card_and_the_cover_phrase_of_the_receipt(uz):
     from src.auth import payments_texts as tx
     assert pi._collection_month_label(D(2026, 10, 1)) == f"{tx.MONTHS_NOMINATIVE[9]} 2026"            # the old build of the card: ``f"{name} {first.year}"``
     assert pv._cover_phrase_text("recalc", D(2026, 11, 14)) == f"{tx.cover_words('recalc').lower()} {tx.ddmm(D(2026, 11, 14))}"
+
+
+def test_the_phrases_of_the_income_have_an_uzbek_text_on_every_day_of_a_year(uz, pi):
+    """Opus С2 №3: «mart» and «may» had no «-dagidan»: the check of the numbers refused and the sentence was Russian on every day of May and July.  A phrase with a month is run through the whole year."""
+    russian = []
+    for shift in range(365):
+        today = D(2026, 1, 1) + dt.timedelta(days=shift)
+        month = today.replace(day=1)
+        ended = (month - dt.timedelta(days=1)).replace(day=1)
+        week = today - dt.timedelta(days=today.weekday())
+        for kind, first, last in (("day", today, today), ("day", today - dt.timedelta(days=1), today - dt.timedelta(days=1)), ("day", today - dt.timedelta(days=5), today - dt.timedelta(days=5)),
+                                  ("week", week, week + dt.timedelta(days=6)), ("month", month, month.replace(day=calendar.monthrange(month.year, month.month)[1])), ("month", ended, month - dt.timedelta(days=1))):
+            cur, prev = periods(pi, first, last, today, kind)
+            for fn, args in ((pi._summary_text, (cur, prev, today, 1_120_000, 1_000_000, 80)), (pi._summary_text, (cur, prev, today, 0, 1_000_000, None)), (pi._delta_line, (cur, prev, today, 12)),
+                             (pi._previous_hint, (cur, prev, today)), (pi._previous_label, (cur, prev, today)), (pi._lead, (cur, today)), (pi._cash_label, (first, today))):
+                ru, got = both(uz, fn, *args)
+                if not isinstance(got, str) or CYR.search(got):
+                    russian.append((today.isoformat(), kind, fn.__name__, ru))
+    assert russian == [], (len(russian), russian[:5])
+

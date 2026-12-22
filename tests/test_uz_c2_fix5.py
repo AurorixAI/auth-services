@@ -245,6 +245,21 @@ def test_5_a_change_of_a_helper_or_of_a_word_table_makes_the_guard_red_and_names
     assert red(text.replace('"""PAY-DUE 9.2: the label of a debt', '"""another words of the description of a debt')) == []         # a description is no change
 
 
+@pytest.mark.parametrize("module, old, new, twins", [
+    ("cancellation_kind", 'UNCONFIRMED: "ждёт подтверждения"}', 'UNCONFIRMED: "ждёт"}', {"cancellation_kind.already_decided_text", "lesson_substitutions.kind_change_text"}),      # a table with a name for a key
+    ("my_payroll_profile", '"Отменён", "Оплата урока ждёт', '"Отменен", "Оплата урока ждёт', {"my_payroll_profile.cancel_kind_text", "my_payroll_profile.cancel_pending_text"}),       # several names in one assignment
+    ("closed_period", '"январь"', '"Январь"', {"payments_texts.accounting_start_saved_text"}),                                                              # an import inside the function
+])
+def test_5_the_three_shapes_of_a_word_table_opus_found_unseen_make_the_guard_red(monkeypatch, module, old, new, twins):
+    from src.core.uz import phrases, phrases_money, phrases_work  # noqa: F401
+
+    path = next(p for p in (ROOT / "src").rglob(module + ".py"))
+    text = path.read_text(encoding="utf-8")
+    assert old in text, module
+    monkeypatch.setattr(phrases, "_read", lambda p: text.replace(old, new, 1) if p == path else p.read_text(encoding="utf-8"))
+    assert twins <= {name for name, _msg in phrases.verify_fingerprints()}
+
+
 # ------------------------------------------------------------------------------------------------------------------------------ 6, 7: a named sample by name, the sign and the percent in the numbers
 
 NAMED = {"ru": "Оплачено {day} на {amount}", "places": ["auth/x.py:f"]}

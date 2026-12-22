@@ -62,12 +62,12 @@ def _day_off_text():
     return "Dars markazning dam olish kuni sababli bekor qilingan"
 
 
-@uz_twin("my_payroll_profile.cancel_pending_text", fp="ea75d1bfe147")
+@uz_twin("my_payroll_profile.cancel_pending_text", fp="4306935eb2a5")
 def _cancel_pending_text(own):
     return f"Bekor qilingan: {u(own, data=True)}" if own else "Bekor qilingan"
 
 
-@uz_twin("my_payroll_profile.cancel_kind_text", fp="34226cda9b28")
+@uz_twin("my_payroll_profile.cancel_kind_text", fp="292eaa8fe15a")
 def _cancel_kind_text(kind):
     return {"holiday": "Bekor qilingan: bayram", "centre": "Bekor qilingan: markaz aybi bilan"}[kind]
 
@@ -133,7 +133,7 @@ def _applied_summary(cancelled, converted, blocked):
 KIND_UZ = {"centre": "markaz aybi bilan", "holiday": "bayram", "unconfirmed": "tasdiq kutmoqda"}
 
 
-@uz_twin("lesson_substitutions.kind_change_text", fp="1ed48a8dc6c0")
+@uz_twin("lesson_substitutions.kind_change_text", fp="966632956265")
 def _kind_change_text(kind_from, kind_to):
     return f"{KIND_UZ[kind_from]} → {KIND_UZ[kind_to]}"          # an unknown kind: KeyError, the pair is not written (the answer stays Russian)
 
@@ -205,7 +205,7 @@ def _paid_label(unit):
 ROLE_UZ = {"owner": "markaz egasi", "admin": "administrator", "teacher": "oʻqituvchi"}
 
 
-@uz_twin("cancellation_kind.already_decided_text", fp="f0e4e3949070")
+@uz_twin("cancellation_kind.already_decided_text", fp="271c45832f76")
 def _already_decided_text(kind, role, name, time_text):
     at = f", soat {time_text}" if time_text else ""
     if kind is None:

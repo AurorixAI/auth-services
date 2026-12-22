@@ -49,43 +49,50 @@ def _module_file(dotted: str) -> Optional[pathlib.Path]:
     return None
 
 
+_LITERAL = (ast.Constant, ast.Dict, ast.List, ast.Tuple, ast.Set, ast.JoinedStr, ast.FormattedValue, ast.Name, ast.UnaryOp, ast.BinOp, ast.operator, ast.unaryop, ast.expr_context)
+
+
+def _is_table(value: ast.AST) -> bool:
+    """A value made of literals and names only: a word, a sentence, a table of words (``{UNCONFIRMED: "ждёт подтверждения"}`` too); never a call."""
+    return not isinstance(value, ast.Name) and all(isinstance(n, _LITERAL) for n in ast.walk(value))
+
+
+def _imports(node: ast.ImportFrom, package: str) -> dict:
+    """``{local name: (dotted module, name or None)}`` of one ``from … import …``."""
+    base, found = node.module or "", {}
+    if node.level:
+        parts = package.split(".")
+        parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
+        base = ".".join(parts + ([node.module] if node.module else []))
+    for a in node.names:
+        found[a.asname or a.name] = (f"{base}.{a.name}", None) if _module_file(f"{base}.{a.name}") else (base, a.name)
+    return found
+
+
 class _Module:
-    """What the fingerprint needs of one module of ``src``: its functions, its literal constants, and the names it imports from other modules of ``src``."""
+    """What the fingerprint needs of one module of ``src``: its functions, its tables of words, and the names it imports from other modules of ``src``."""
 
     def __init__(self, path: pathlib.Path) -> None:
         self.path = path
         self.functions: dict = {}
         self.constants: dict = {}
+        self.package = ""
         self.names: dict = {}                # local name -> (dotted module, name or None): ``from src.auth import payments_texts as tx`` is (src.auth.payments_texts, None)
         package = ".".join(path.relative_to(SRC.parent).with_suffix("").parts)
         if path.name == "__init__.py":
             package = package[: -len(".__init__")]
         else:
             package = package.rsplit(".", 1)[0]
+        self.package = package
         for node in ast.parse(_read(path)).body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self.functions[node.name] = node
             elif isinstance(node, (ast.Assign, ast.AnnAssign)) and getattr(node, "value", None) is not None:
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                try:
-                    ast.literal_eval(node.value)
-                except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-                    if not isinstance(node.value, ast.JoinedStr):
-                        continue
-                for t in targets:
-                    if isinstance(t, ast.Name):
-                        self.constants[t.id] = node.value
+                for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    pairs = zip(t.elts, node.value.elts) if isinstance(t, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(t.elts) == len(node.value.elts) else [(t, node.value)]
+                    self.constants.update({name.id: value for name, value in pairs if isinstance(name, ast.Name) and _is_table(value)})
             elif isinstance(node, ast.ImportFrom):
-                base = node.module or ""
-                if node.level:
-                    parts = package.split(".")
-                    parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
-                    base = ".".join(parts + ([node.module] if node.module else []))
-                for a in node.names:
-                    if _module_file(f"{base}.{a.name}"):
-                        self.names[a.asname or a.name] = (f"{base}.{a.name}", None)
-                    else:
-                        self.names[a.asname or a.name] = (base, a.name)
+                self.names.update(_imports(node, package))
             elif isinstance(node, ast.Import):
                 for a in node.names:
                     if a.asname:
@@ -120,21 +127,36 @@ def _collect(path: pathlib.Path, func: str, seen: dict) -> None:
         return
     node = mod.functions[func]
     seen[key] = _dump(node)
+    _names_of(mod, path, node, seen)
+
+
+def _names_of(mod: _Module, path: pathlib.Path, node: ast.AST, seen: dict) -> None:
+    """Follow every name a function (or a table of words) reads; an import INSIDE the function counts as the imports of its module do."""
+    names = dict(mod.names)
+    for n in ast.walk(node):
+        if isinstance(n, ast.ImportFrom):
+            names.update(_imports(n, mod.package))
     for n in ast.walk(node):
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
-            _follow(mod, path, n.id, None, seen)
+            _follow(mod, names, path, n.id, None, seen)
         elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and isinstance(n.ctx, ast.Load):
-            _follow(mod, path, n.value.id, n.attr, seen)
+            _follow(mod, names, path, n.value.id, n.attr, seen)
 
 
-def _follow(mod: _Module, path: pathlib.Path, name: str, attr: Optional[str], seen: dict) -> None:
+def _table(mod: _Module, path: pathlib.Path, name: str, seen: dict) -> None:
+    key = f"{path.relative_to(SRC.parent)}={name}"
+    if key not in seen:
+        seen[key] = _dump(mod.constants[name])
+        _names_of(mod, path, mod.constants[name], seen)
+
+
+def _follow(mod: _Module, names: dict, path: pathlib.Path, name: str, attr: Optional[str], seen: dict) -> None:
     if attr is None:
         if name in mod.functions:
             return _collect(path, name, seen)
         if name in mod.constants:
-            seen.setdefault(f"{path.relative_to(SRC.parent)}={name}", _dump(mod.constants[name]))
-            return
-    imported = mod.names.get(name)
+            return _table(mod, path, name, seen)
+    imported = names.get(name)
     if imported is None:
         return
     dotted, member = imported
@@ -150,7 +172,7 @@ def _follow(mod: _Module, path: pathlib.Path, name: str, attr: Optional[str], se
     if member in other.functions:
         _collect(target, member, seen)
     elif member in other.constants:
-        seen.setdefault(f"{target.relative_to(SRC.parent)}={member}", _dump(other.constants[member]))
+        _table(other, target, member, seen)
 
 
 def fingerprint_of(name: str) -> Optional[str]:

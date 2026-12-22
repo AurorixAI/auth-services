@@ -38,7 +38,7 @@ def test_what_the_old_group_kept_is_named_by_parts_when_it_is_more_than_the_shar
 def test_a_part_paid_account_names_the_debt_and_carries_nothing():
     # paid 400 000, kept 520 000: 120 000 are owed, 0 go
     e = explained(paid_amount=400_000, kept_amount=520_000, carried_amount=0, debt_amount=120_000, part_amount=520_000)
-    assert tx.transfer_in_sub(e) == f"оплачено 400{NB}000 · за 9 уроков из 13 начислено 520{NB}000 · долг 120{NB}000 остаётся в этой группе"
+    assert tx.transfer_in_sub(e) == f"оплачено 400{NB}000 · за 9 уроков из 13 начислено 520{NB}000 · долг 120{NB}000 остаётся в прежней группе"
 
 
 def test_the_charge_of_a_cut_period_says_the_share_once():
