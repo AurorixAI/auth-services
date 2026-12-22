@@ -35,6 +35,7 @@ def uz(monkeypatch):
         monkeypatch.setattr(builtins, name, fn, raising=False)
     saved = list(catalog.ENTRIES)
     runtime.COUNTS.clear()
+    runtime.PERMANENT.clear()
     made = []
 
     def load(rel, source, entries=(), package=None):
@@ -532,3 +533,19 @@ def test_the_text_of_a_phrase_reaches_the_journal_only_where_it_is_allowed(monke
     if log_text:
         monkeypatch.setenv("ALGO_UZ_LOG_TEXT", log_text)
     assert runtime.stage_texts() is expected
+
+
+def test_a_template_built_at_load_and_formatted_later_is_translated_by_its_pair(uz):
+    src = ('LIMIT = 5000\n'
+           'TEMPLATE = f"В листе «{{sheet}}» больше {LIMIT} строк"\n'
+           'def refusal(name):\n    return TEMPLATE.format(sheet=name)\n')
+    m = uz.load("auth/x.py", src, [entry("В листе «{{sheet}}» больше {0} строк", "«{{sheet}}» varaqda {0} dan ortiq qator bor", ["auth/x.py:<module>"])])
+    assert m.TEMPLATE == "В листе «{sheet}» больше 5000 строк"
+    assert runtime.PERMANENT[m.TEMPLATE] == "«{sheet}» varaqda 5000 dan ortiq qator bor"      # written while the module loaded
+    with uz.request() as reg:
+        assert m.refusal("Ученики") == "В листе «Ученики» больше 5000 строк"
+        assert reg == {"В листе «Ученики» больше 5000 строк": "«Ученики» varaqda 5000 dan ortiq qator bor"}      # the name of the sheet is data
+    with uz.request() as reg:
+        runtime.PERMANENT.clear()
+        m2 = uz.load("auth/x.py", src)                  # no entry: the template has the mark «no translation», so has the phrase
+        assert m2.refusal("Б") == "В листе «Б» больше 5000 строк" and reg["В листе «Б» больше 5000 строк"] is None

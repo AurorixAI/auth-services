@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm.attributes import flag_modified
 
 from src.core import ledger_generation
+from src.core import uz_pairs
 from src.models.auth import (
     Group,
     MembershipOpeningBalance,
@@ -321,11 +322,14 @@ class OpeningsService(_Base):
         if token is not None:
             hit = cache.get(str(org_id))
             if hit and hit[0] > time.monotonic() and hit[1] == token:
+                uz_pairs.adopt(hit[3])
                 return hit[2]
-        settings, tracked, left, state, closed = self._table(org_id, today)
-        result = OpeningsSummary(accounting_start=settings.accounting_start, state=state, launch_closed=closed, totals=self._totals(tracked, left, 0))
+        with uz_pairs.collecting() as pairs:      # UZ-С1 п. 9
+            settings, tracked, left, state, closed = self._table(org_id, today)
+            result = OpeningsSummary(accounting_start=settings.accounting_start, state=state, launch_closed=closed, totals=self._totals(tracked, left, 0))
+        uz_pairs.adopt(pairs)
         if token is not None:
-            cache[str(org_id)] = (time.monotonic() + ttl, token, result)
+            cache[str(org_id)] = (time.monotonic() + ttl, token, result, pairs)
         return result
 
     # ------------------------------------------------------------------------------------------------ the state

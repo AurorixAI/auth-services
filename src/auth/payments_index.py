@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from sqlalchemy.exc import OperationalError
 
 from src.core import ledger_generation as lg
+from src.core import uz_pairs
 from src.core.overload import RETRY_AFTER_SECONDS
 
 from . import payment_status as ps
@@ -129,11 +130,12 @@ class CentreResult:
     summary: PaymentsSummary
     rows: Tuple[IndexRow, ...]
     settings: Any                          # ``LedgerSettings`` (plain values): the loader of the search of the reader is built with it, no query
+    pairs: Optional[Dict[str, Optional[str]]] = None      # UZ-С1 п. 9: the Uzbek pairs of the phrases of this calculation (only with ALGO_UZ_TEXTS=1); the reader of ANY language takes them with the result
 
     @property
     def size(self) -> int:
         """What the result weighs in memory (an estimate that is never below the measure: a test traces it)."""
-        return RESULT_OVERHEAD_BYTES + sum(len(r.payload) + ROW_OVERHEAD_BYTES for r in self.rows)
+        return RESULT_OVERHEAD_BYTES + sum(len(r.payload) + ROW_OVERHEAD_BYTES for r in self.rows) + uz_pairs.pairs_size(self.pairs)
 
 
 # ------------------------------------------------------------------------------------------------------------------------------------ the page from rows

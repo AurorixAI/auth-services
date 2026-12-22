@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session, defer
 from sqlalchemy.orm.attributes import flag_modified
 
 from src.core import ledger_generation as lg
+from src.core import uz_pairs
 from src.models.auth import (
     AttendanceExcuse,
     Group,
@@ -176,10 +177,10 @@ DECISION_ACTIONS = (AUDIT_PAYMENT_VOID, AUDIT_PAYMENT_REPLACE, AUDIT_WRITEOFF, A
 # Only the GET of the summary reads it (``use_cache=True`` from the router); every other caller - and every answer of a write - is the calculation with no cache.
 LIGHT_STATUS_PAGE = True      # READY1-FIX-B 4.2: the tab «Все» (no debt sort, no age, no left_only) works out the ledger only for the participations of the page; False = the old full path (the tests' reference)
 SUMMARY_TTL_SECONDS = float(os.getenv("PAYMENTS_SUMMARY_TTL", "15"))
-_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], PaymentsSummary]] = {}      # org -> (valid until, (generation of the centre, general generation, business day), summary)
+_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], PaymentsSummary, Optional[dict]]] = {}      # org -> (valid until, (generation of the centre, general generation, business day), summary, the Uzbek pairs of its phrases: UZ-С1 п. 9)
 # wave C DM-011: the counters of «остатки» (the checklist banner; NOT money: how many openings are still to enter) - the same life as the summary above: the same generations drop it
 OPENINGS_SUMMARY_TTL_SECONDS = float(os.getenv("OPENINGS_SUMMARY_TTL", "30"))
-_OPENINGS_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], Any]] = {}      # org -> (valid until, the same token, OpeningsSummary)
+_OPENINGS_SUMMARY_CACHE: Dict[str, Tuple[float, Tuple[str, str, str], Any, Optional[dict]]] = {}      # org -> (valid until, the same token, OpeningsSummary, the Uzbek pairs)
 
 
 def invalidate_summary(org_id: Any = None) -> None:
@@ -1073,13 +1074,16 @@ class PaymentService:
         if token is not None:
             hit = _SUMMARY_CACHE.get(str(org_id))
             if hit and hit[0] > time.monotonic() and hit[1] == token:
+                uz_pairs.adopt(hit[3])
                 return hit[2]
         loader = self._loader(org_id, today)
-        # wave C MN-05: ONE select - "all" holds every tracked membership (``select``: tracked OR a stay since the start OR money), and the tracked ones are told apart by the same condition in Python
-        entries = loader.run(loader.select(scope="all"))
-        result = self._summary_of(entries, loader, org_id)
+        with uz_pairs.collecting() as pairs:      # UZ-С1 п. 9: the Uzbek pairs of a result that others may read are collected whatever the language of this reader (nothing without ALGO_UZ_TEXTS=1)
+            # wave C MN-05: ONE select - "all" holds every tracked membership (``select``: tracked OR a stay since the start OR money), and the tracked ones are told apart by the same condition in Python
+            entries = loader.run(loader.select(scope="all"))
+            result = self._summary_of(entries, loader, org_id)
+        uz_pairs.adopt(pairs)
         if token is not None:
-            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result)
+            _SUMMARY_CACHE[str(org_id)] = (time.monotonic() + SUMMARY_TTL_SECONDS, token, result, pairs)
         return result
 
     @staticmethod
@@ -1268,7 +1272,9 @@ class PaymentService:
         """The kept result of the centre when nothing was written since (never for ``fresh``), else the result of a calculation that starts after THIS call (``pi.COALESCER``: one calculation for all the
         readers who came before it started)."""
         bind = self.db.get_bind()
-        return pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at), fresh=fresh, arrived_at=arrived_at)
+        result = pi.COALESCER.get(str(org_id), lambda at: PaymentService._lead(bind, str(org_id), at), fresh=fresh, arrived_at=arrived_at)
+        uz_pairs.adopt(result.pairs)            # UZ-С1 п. 9: the phrases of a shared result come with their Uzbek pairs, from the store, from a flight, whoever counted
+        return result
 
     @staticmethod
     def _lead(bind: Any, org_id: str, at: Any) -> pi.CentreResult:
@@ -1291,9 +1297,11 @@ class PaymentService:
         loader = self._loader(org_id, today)
         if at is not None:
             at("after_snapshot")
-        entries = loader.run(loader.select(scope="all"))
-        summary = self._summary_of(entries, loader, org_id)
-        return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=self._index_rows(entries), settings=loader.settings)
+        with uz_pairs.collecting() as pairs:      # UZ-С1 п. 9 (nothing without ALGO_UZ_TEXTS=1)
+            entries = loader.run(loader.select(scope="all"))
+            summary = self._summary_of(entries, loader, org_id)
+            rows = self._index_rows(entries)
+        return pi.CentreResult(day=today, as_of=loader.today.isoformat(), summary=summary, rows=rows, settings=loader.settings, pairs=pairs)
 
     INDEX_CHUNK = 400      # rows worked into their pydantic form at once (whole groups: the forecast of a package reads the schedule of a group once per run)
 

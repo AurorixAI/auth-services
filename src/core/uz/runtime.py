@@ -7,6 +7,7 @@ all in ``try/except Exception``: whatever happens there never reaches the caller
 from __future__ import annotations
 
 import contextlib
+import contextlib
 import contextvars
 import logging
 import operator
@@ -183,8 +184,8 @@ def _format(reg: dict, site, tmpl: str, r: str, a, k) -> None:
         uz_tmpl = entry["uz"] if entry is not None else NO
         why = site.why
     else:
-        c = CONSTS.get(id(tmpl))
-        uz_tmpl, why = const_uz(c) if c is not None and c.obj is tmpl else (NO, "no_entry")
+        u = lookup(tmpl, reg)                    # a constant of the code, or a template that was BUILT (at load: ``PERMANENT``; in the request: its list)
+        uz_tmpl, why = (NO, "no_entry") if u is DATA else (u, "no_entry")
     if uz_tmpl is NO:
         return put(reg, r, NO, site, why)
     ua = [_part(reg, v, site.sid) for v in a]
@@ -399,3 +400,35 @@ def _uz_cap_(sid: int, name: str, s, /):
 
 HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_}
 
+
+# ------------------------------------------------------------------------------------------------------------------------------ the shared calculations
+
+PAIR_OVERHEAD_BYTES = 250            # a dict slot and the two string objects of a pair; the key (Cyrillic) counts 2 bytes a letter, the value 1: an estimate that is never below the measure
+
+
+@contextlib.contextmanager
+def collecting():
+    """The pairs of a calculation that others will SHARE (the index of «Оплаты», the cached summaries): collected whatever the language of the one who counts,
+    into a list of their own that goes into the result.  ``adopt`` hands them to a reader."""
+    own: dict = {}
+    token = REG.set(own)
+    try:
+        yield own
+    finally:
+        REG.reset(token)
+
+
+def adopt(pairs) -> None:
+    """The reader of a shared result takes its pairs into the list of HIS request (an Uzbek one; a Russian request has no list and needs none)."""
+    reg = REG.get()
+    if not pairs or reg is None or reg is PERMANENT or reg is pairs:
+        return
+    for ru, uz in pairs.items():
+        if uz is NO:
+            reg.setdefault(ru, NO)
+        else:
+            put(reg, ru, uz)
+
+
+def pairs_size(pairs) -> int:
+    return sum(2 * len(ru) + (len(uz) if uz else 0) + PAIR_OVERHEAD_BYTES for ru, uz in pairs.items()) if pairs else 0
