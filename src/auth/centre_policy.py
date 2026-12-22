@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import business_clock as bc
+from src.core import uz_pairs
 from .payments_texts import MONTHS_GENITIVE
 from src.models.auth import Organization, OrgMoneyAudit, User
 from .money_journal_actions import POLICY_CHANGED
@@ -319,4 +320,4 @@ def history(db: Session, org_id: Any, *, limit: int = 50, section: str = LESSONS
             .order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(max(1, min(limit, 200))).all())
     names = {u.id: " ".join(p for p in (u.last_name, u.first_name) if p) for u in db.query(User).filter(User.id.in_({r.actor_id for r in rows if r.actor_id}))} if rows else {}
     return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None, "actor_name": names.get(r.actor_id) or (r.details or {}).get("by"),
-                       "key": (r.details or {}).get("key"), "text": (r.details or {}).get("text") or "", "details": r.details or {}} for r in rows]}
+                       "key": (r.details or {}).get("key"), "text": (r.details or {}).get("text") or "", "details": uz_pairs.read(r.details or {})} for r in rows]}

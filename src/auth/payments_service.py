@@ -761,7 +761,7 @@ class PaymentService:
                 .order_by(OrgMoneyAudit.occurred_at.desc(), OrgMoneyAudit.id.desc()).limit(max(1, min(limit, 200))).all())
         names = {u.id: person_name(u.last_name, u.first_name) for u in self.db.query(User).filter(User.id.in_({r.actor_id for r in rows if r.actor_id}))} if rows else {}
         return {"items": [{"id": str(r.id), "at": r.occurred_at.isoformat() if r.occurred_at else None, "actor_id": str(r.actor_id) if r.actor_id else None,
-                           "actor_name": names.get(r.actor_id), "action": r.action, "text": (r.details or {}).get("text") or "", "details": r.details or {}} for r in rows]}
+                           "actor_name": names.get(r.actor_id), "action": r.action, "text": (r.details or {}).get("text") or "", "details": uz_pairs.read(r.details or {})} for r in rows]}
 
     def _regime_impact(self, org_id: str, before: PaymentSettings, wanted: PaymentSettings, today: date, block: Optional[Dict[str, Any]] = None) -> RegimeImpact:
         """REGIME-PREVIEW: dry run of a change of the billing mode / of the day of the shared month / of the size of a package - the periods and the sums of the NEW book against the OLD one (``regime_preview``).
@@ -2641,6 +2641,7 @@ class PaymentService:
             kept = snap.get("issue_state") if isinstance(snap, dict) else None
             extra_state, state_text = (ReceiptState.model_validate(kept["state"]), kept["text"]) if isinstance(kept, dict) else (None, None)
         if isinstance(snap, dict):
+            uz_pairs.remember(snap)          # UZ-С3 А2: the pairs frozen with the receipt (an Uzbek reader only)
             parsed = ReceiptSnapshot.model_validate(snap)
             moved = [x for x in parsed.allocations if x.segment_id != bl.ADVANCE_SEGMENT]
             extra.update(

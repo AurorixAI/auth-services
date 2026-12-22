@@ -25,6 +25,7 @@ from sqlalchemy import and_, false, or_
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from src.core import uz_pairs
 from src.models.auth import Group, MembershipTransfer, OrgMoneyAudit, StudentGroup
 
 from . import billing_ledger as bl
@@ -339,6 +340,8 @@ def confirmed_lines(db: Session, org_id: Any, *, membership_id: Any = None, memb
     parts: List[ConfirmedLine] = []
     for row in (r for r in found if r.action != DEBT_CONFIRMED_UNDONE):
         d = row.details or {}
+        if membership_id is not None:
+            uz_pairs.remember(d)          # UZ-С3 А2: the pair of ``what`` only on the road of the statement of ONE membership, never in the calculation of a centre or the reconciliation
         for st in d.get("students", []):
             if not st.get("outflowId") or (membership_id is not None and st["membershipId"] != str(membership_id)) or (memberships is not None and st["membershipId"] not in wanted):
                 continue

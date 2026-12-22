@@ -169,6 +169,7 @@
   "block_key",
   "bucket",
   "businessDate",
+  "business_now",
   "by_name",
   "cancellationKind",
   "cancellationReason",

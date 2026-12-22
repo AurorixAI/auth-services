@@ -24,6 +24,7 @@ MAX_UNKNOWN_FIELDS = 2000
 OBSERVER: Optional[Callable[..., None]] = None      # the shadow run: (route, key, kind, ru, outcome, uz)
 _FIELDS = {"text": frozenset(), "data": frozenset(), "routes": {}}
 _ESCAPED_CYR = b"\\u04"
+WRITING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 CONSOLE_PREFIX = "/api/v1/platform"                 # the console of the team is Russian only, whatever ``X-Lang`` says (UZ-С2 п. 5)
 _DATE_KEY = re.compile(r"^\d{4}-\d{2}-\d{2}_")      # a key made of a date and a lesson («2026-11-23_lesson-mon»): a code of ours, never a phrase
 
@@ -66,6 +67,10 @@ def translate_string(s: str, reg: dict) -> tuple:
     if r is MISSING:
         r, _why = registry.text_uz(s)
         outcome = "constant"
+    if r is MISSING:
+        frozen = runtime.STORED.get()
+        r = frozen.get(s, MISSING) if frozen else MISSING            # UZ-С3 А2: the pairs frozen in the database, the lowest layer; never ``NO``
+        outcome = "stored"
     if r is MISSING:
         return s, "missing"
     if r is NO:
@@ -136,11 +141,22 @@ class UzOutgoing:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or not is_uz(scope.get("headers", ())) or is_console(scope.get("path")):
+        if scope["type"] != "http" or is_console(scope.get("path")):
             await self.app(scope, receive, send)
             return
+        if not is_uz(scope.get("headers", ())):
+            if scope.get("method") in WRITING_METHODS:          # UZ-С3 А1: a request that writes keeps the list of pairs whatever its language (the phrases it stores need their Uzbek side); the answer goes out untouched
+                token, ptoken = runtime.REG.set({}), runtime.PATH.set(scope)
+                try:
+                    await self.app(scope, receive, send)
+                finally:
+                    runtime.REG.reset(token)
+                    runtime.PATH.reset(ptoken)
+            else:
+                await self.app(scope, receive, send)
+            return
         reg: dict = {}
-        token, ptoken = runtime.REG.set(reg), runtime.PATH.set(scope)
+        token, ptoken, stoken = runtime.REG.set(reg), runtime.PATH.set(scope), runtime.STORED.set({})
         state = {"start": None, "chunks": [], "size": 0, "mode": "wait"}
 
         async def flush_original() -> None:
@@ -198,6 +214,7 @@ class UzOutgoing:
         finally:
             runtime.REG.reset(token)
             runtime.PATH.reset(ptoken)
+            runtime.STORED.reset(stoken)
 
 
 def translate_response(request, response):

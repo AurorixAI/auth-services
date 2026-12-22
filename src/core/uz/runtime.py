@@ -26,6 +26,7 @@ from src.core.uz import registry
 from src.core.uz.registry import CONSTS, CYR, MISSING, NO, SITES, TWIN_REFUSED, TWINS, const_uz
 
 REG: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_reg", default=None)       # None = a Russian request: the calls return at once
+STORED: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_stored", default=None)      # UZ-С3 А2: the frozen pairs read from the database in an Uzbek request (a layer BELOW the list and the constants); None = a Russian request: nothing is read
 PATH: "contextvars.ContextVar" = contextvars.ContextVar("uz_path", default=None)      # the scope of the request: the journal writes the ROUTE (a template), never the address (codes of invitations live in it)
 PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module loads (they live as long as the process)
 _BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
@@ -97,6 +98,9 @@ def lookup(v: str, reg: dict):
             c = CONSTS.get(id(v))
             if c is not None and c.obj is v:
                 return const_uz(c)[0]
+            frozen = STORED.get()
+            if frozen is not None and v in frozen:
+                return frozen[v]
             return DATA
     return r
 
