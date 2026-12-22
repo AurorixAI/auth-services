@@ -97,7 +97,7 @@ def lookup(v: str, reg: dict):
 
 
 def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None:
-    """The first pair for a Russian string wins; the same one again is nothing; another translation of the same string makes it ``NO``."""
+    """The first translation of a Russian string wins; the same one again is nothing; another translation makes it ``NO``; ``NO`` always wins, whatever was written before."""
     if uz is not NO and uz == ru:
         if not CYR.search(ru):
             return
@@ -107,7 +107,7 @@ def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None
         note(site, why or "no_entry", ru)
         if NO_WHY is not None:
             NO_WHY.setdefault(ru, why or "no_entry")
-        reg.setdefault(ru, NO)
+        reg[ru] = NO                         # «no translation» wins over a translation written before, in any order of the places
         return
     old = reg.get(ru, MISSING)
     if old is MISSING:
@@ -136,7 +136,7 @@ def failed(reg: dict, ru: str, site, exc: BaseException) -> None:
     """The Uzbek part broke: no pair, the string is marked ``NO`` so that a phrase built from it is Russian too."""
     COUNTS["failure"] += 1
     try:
-        reg.setdefault(ru, NO)
+        reg[ru] = NO
         note(site, "failure:" + type(exc).__name__)
     except Exception:                        # noqa: BLE001 - the journal must not break a request either
         pass
@@ -547,7 +547,7 @@ def adopt(pairs) -> None:
         return
     for ru, uz in pairs.items():
         if uz is NO:
-            reg.setdefault(ru, NO)
+            reg[ru] = NO
         else:
             put(reg, ru, uz)
 
