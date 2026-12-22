@@ -63,10 +63,23 @@ STEPS = (
 TEAM_LETTERS = frozenset({"new_application", "support_new", "support_author_reply", "money_reconcile", "money_reconcile_failed"})
 RU = "ru"
 UZ = "uz"
-_UZ = json.loads((TEMPLATES / "words.uz.json").read_text(encoding="utf-8"))
-SUBJECTS_UZ: Dict[str, str] = dict(_UZ["SUBJECTS"])
-STEPS_UZ = tuple(tuple(step) for step in _UZ["STEPS"])
-MONTHS_UZ = tuple(_UZ["MONTHS"])
+_UZ_CACHE: Dict[str, Any] = {}
+
+
+def _uz() -> dict:
+    """The Uzbek words (``templates/words.uz.json``), read at the FIRST Uzbek letter and only inside the guarded place of ``render``: a broken or missing file gives the Russian letter and a line in the journal,
+    and never stops the server from starting (UZ-C3 fix B, finding 4)."""
+    if not _UZ_CACHE:
+        raw = json.loads((TEMPLATES / "words.uz.json").read_text(encoding="utf-8"))
+        _UZ_CACHE.update(words=raw, subjects=dict(raw["SUBJECTS"]), steps=tuple(tuple(step) for step in raw["STEPS"]), months=tuple(raw["MONTHS"]))
+    return _UZ_CACHE
+
+
+def __getattr__(name: str) -> Any:       # the old module names (``_UZ``, ``SUBJECTS_UZ``, ``STEPS_UZ``, ``MONTHS_UZ``) are read on demand now
+    key = {"_UZ": "words", "SUBJECTS_UZ": "subjects", "STEPS_UZ": "steps", "MONTHS_UZ": "months"}.get(name)
+    if key is None:
+        raise AttributeError(name)
+    return _uz()[key]
 LANG_QUERY = "lang_default=uz"
 LINK_KEYS = ("cta_url", "cabinet_url")      # the links to the cabinet in the letters to a person (the links of the team letters go to the console and are Russian)
 
@@ -93,7 +106,7 @@ def tashkent_text(moment: datetime | None, lang: str = RU) -> str:
         moment = moment.replace(tzinfo=timezone.utc)
     local = moment.astimezone(TASHKENT)
     if mail_language(lang) == UZ:
-        return _UZ["DATE_FORMAT"].format(day=local.day, month=MONTHS_UZ[local.month - 1], time=f"{local:%H:%M}")
+        return _uz()["words"]["DATE_FORMAT"].format(day=local.day, month=_uz()["months"][local.month - 1], time=f"{local:%H:%M}")
     return f"{local.day} {MONTHS[local.month - 1]}, {local:%H:%M}"
 
 
@@ -138,15 +151,15 @@ APPLICANT_WORDS_LETTERS = ("application_received", "welcome", "application_decli
 def _prepare(letter: str, ctx: dict, lang: str) -> dict:
     uz = mail_language(lang) == UZ and letter not in TEAM_LETTERS
     lang = UZ if uz else RU
-    role_text, role_default = (_UZ["ROLE_TEXT"], _UZ["ROLE_TEXT_DEFAULT"]) if uz else (ROLE_TEXT, "сотрудник")
-    initiator_text, initiator_default = (_UZ["INITIATOR_TEXT"], _UZ["INITIATOR_TEXT_DEFAULT"]) if uz else (INITIATOR_TEXT, "Руководитель")
+    role_text, role_default = (_uz()["words"]["ROLE_TEXT"], _uz()["words"]["ROLE_TEXT_DEFAULT"]) if uz else (ROLE_TEXT, "сотрудник")
+    initiator_text, initiator_default = (_uz()["words"]["INITIATOR_TEXT"], _uz()["words"]["INITIATOR_TEXT_DEFAULT"]) if uz else (INITIATOR_TEXT, "Руководитель")
 
     def phrase(default: str) -> str:
         """The term of a link («72 часа»): a Russian one that the caller named is said in Uzbek too."""
         given = out.get("expires_phrase")
         if given is None:
-            return _UZ["EXPIRES_PHRASE"][default] if uz else default
-        return _UZ["EXPIRES_PHRASE"].get(given, given) if uz else given
+            return _uz()["words"]["EXPIRES_PHRASE"][default] if uz else default
+        return _uz()["words"]["EXPIRES_PHRASE"].get(given, given) if uz else given
 
     out = dict(ctx)
     if uz:
@@ -159,7 +172,7 @@ def _prepare(letter: str, ctx: dict, lang: str) -> dict:
             inert = letter in APPLICANT_WORDS_LETTERS and key in ("greeting", "centre_name")
             out[key] = _inert(out[key], 500) if inert else _clean(out[key], 500)
     if letter == "application_received":
-        out.setdefault("steps", STEPS_UZ if uz else STEPS)
+        out.setdefault("steps", _uz()["steps"] if uz else STEPS)
     elif letter == "welcome":
         out["expires_text"] = tashkent_text(out.get("expires_at"), lang)
         out["expires_phrase"] = phrase("72 часа")
@@ -243,7 +256,7 @@ def _render_in(letter: str, ctx: dict, lang: str) -> Rendered:
     uz = lang == UZ
     data = _prepare(letter, ctx, lang)
     data.setdefault("site_url", "https://algolab.me")
-    pattern = (SUBJECTS_UZ if uz else SUBJECTS)[letter]
+    pattern = (_uz()["subjects"] if uz else SUBJECTS)[letter]
     subject = pattern.format(**{k: data.get(k, "") for k in ("centre_name", "city", "number", "total", "new", "failed")}) if "{" in pattern else pattern
     data["subject"] = subject
     template = TEMPLATE_OF.get(letter, letter) + (".uz" if uz else "")

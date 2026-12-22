@@ -109,6 +109,7 @@ from .schemas import (
 )
 from src.core.config import get_settings
 from src.core.exceptions import InvalidCredentialsError
+from src.core.request_lang import centre_language, request_language
 
 # LOGIC-B: the answers that grew (room may be null, validFrom, teacher of a lesson, ...) are the subclasses of ops_schemas, used under the old names.
 from .ops_schemas import (  # noqa: E402
@@ -432,6 +433,7 @@ class AuthService:
             email=org.email,
             status=org.status or "active",
             created_at=org.created_at.isoformat() if org.created_at else None,
+            default_language=centre_language(org.settings),
         )
 
     def _issue_token_pair(self, user: User, session_id, remember: bool = False, org_info: Optional[tuple] = None) -> TokenPair:
@@ -512,7 +514,7 @@ class AuthService:
             last_name=request.last_name,
             role="owner",
             default_org_id=org.id,
-            language=request.language,
+            language=request_language(),  # UZ-C3 fix B (finding 9): the one function of the language of the request, as everywhere else
             is_active=auto_approve,
             is_verified=auto_approve,
         )
@@ -3234,12 +3236,17 @@ class AuthService:
         return self._build_org_response(org)
 
     def update_organization(self, org_id: str, **kwargs) -> OrgResponse:
-        org = self.db.query(Organization).filter(Organization.id == org_id).first()
+        # the row of the centre is locked like the neighbouring settings are: two saves at once (the language and a name) never overwrite each other's keys of ``settings``
+        org = self.db.query(Organization).filter(Organization.id == org_id).with_for_update().populate_existing().first()
         if not org:
             raise ValueError("Организация не найдена")
+        language = kwargs.pop("default_language", None)       # not a column: lives in ``settings`` (UZ-C3 fix B)
         for key, value in kwargs.items():
             if value is not None and hasattr(org, key):
                 setattr(org, key, value)
+        if language is not None:
+            org.settings = {**(org.settings or {}), "default_language": language}
+            flag_modified(org, "settings")
         self.db.commit()
         return self._build_org_response(org)
 

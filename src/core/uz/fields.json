@@ -220,6 +220,7 @@
   "decisions",
   "defaultTeacherId",
   "defaultTeacherName",
+  "default_language",
   "default_org_id",
   "deliveryMode",
   "delta_direction",

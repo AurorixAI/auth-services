@@ -696,6 +696,7 @@ class OrgResponse(BaseModel):
     email: Optional[str] = None
     status: str
     created_at: Optional[str] = None
+    default_language: Optional[str] = None  # the language of the centre (`ru` | `uz`) or null: not chosen (UZ-C3 fix B)
 
 
 class OrgUpdateRequest(BaseModel):
@@ -704,6 +705,7 @@ class OrgUpdateRequest(BaseModel):
     name: Optional[str] = None
     city: Optional[str] = None
     phone: Optional[str] = None
+    default_language: Optional[Literal["ru", "uz"]] = None  # any other word is a 422
 
 
 class TokenPair(BaseModel):
