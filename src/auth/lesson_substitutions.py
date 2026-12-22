@@ -62,6 +62,8 @@ from .ops_rules import OpsError, assert_cancellation_kind_allowed, conflict, for
 from .membership_periods import periods_by_membership, present_from
 from .student_archive import student_not_archived
 from .schemas import DEFAULT_CANCELLATION_KIND
+from . import stored_texts as stx
+from src.core import uz_pairs
 from .substitution_schemas import CLOSED_REASON_TEXT, REASON_LABELS
 
 logger = logging.getLogger(__name__)
@@ -439,7 +441,7 @@ class SubstitutionsBase:
         day = f"{r.lesson_date[8:10]}.{r.lesson_date[5:7]}"
         trigger = snap.get("trigger")
         named = snap.get("dayOffName") or _legacy_day_off_name(snap.get("reason"))          # FIX5: the day off has a name (the text of the record starts with it): «выходной день «Хайит» 28.10»
-        why = (day_off_why_text(named, day, False) if trigger == "day_off" else day_off_why_text(named, day, True) if trigger == DAY_OFF_VOID_KIND else snap.get("reason"))
+        why = (day_off_why_text(named, day, False) if trigger == "day_off" else day_off_why_text(named, day, True) if trigger == DAY_OFF_VOID_KIND else uz_pairs.phrase(snap.get("reason")))
         by = self._author(ctx, r.decided_by) or {}
         who = by.get("name") or ROLE_WORDS.get(by.get("role") or "")
         return kind_changed_text(group.name if group else None, day, r.start_time, r.end_time, self._kind_change_phrase(snap), why, who)
@@ -1620,7 +1622,7 @@ class Substitutions(LessonCancelMixin, SubstitutionsBase):
         occ = next((o for o in self.svc._resolved_occurrences_for_group(group, date_from=day, date_to=day) if o["id"] == r.lesson_id), None) or {}
         room = normalize_room(body.room) if body.room is not None else normalize_room(occ.get("room"))       # W1 S11 (D5): the decision keeps the room of the lesson, like the lesson sheet
         fmt = body.format or occ.get("format") or "offline"
-        text = f"Перенесён на {new_date.strftime('%d.%m')}, {start}–{end}: {reason}"[:500]
+        text = stx.moved_text(new_date.strftime('%d.%m'), start, end, reason)[:500]
         payload = {"dayOfWeek": new_date.isoweekday(), "startTime": start, "endTime": end, "subject": "Математика", "room": room, "format": fmt,
                    "color": occ.get("color") or "blue", "topic": occ.get("topic")}
         try:
@@ -2174,7 +2176,7 @@ def on_member_removed(svc, org_id: Any, user_id: UUID, actor_id: Any, released: 
             continue                                       # the lesson was cancelled / moved meanwhile: nothing to reopen
         new = Req(org_id=org_id, group_id=group.id, lesson_id=asg.lesson_id, lesson_date=asg.lesson_date, start_time=occ["startTime"], end_time=occ["endTime"],
                   starts_at=starts_at, requester_id=old.requester_id, origin="system", batch_id=uuid4(), reason_code="other",
-                  comment=f"Заменяющий {short_name(removed_user)} больше не {'ведёт уроки' if role_changed else 'работает в центре'}. Нужно новое решение.", suggested_teacher_id=None,
+                  comment=stx.substitute_gone_text(short_name(removed_user), stx.WHY_NOT_TEACHING if role_changed else stx.WHY_LEFT_CENTRE), suggested_teacher_id=None,
                   status=PENDING, previous_request_id=old.id, created_at=now, updated_at=now)
         db.add(new)
         db.flush()
@@ -2209,7 +2211,7 @@ def reopen_requests_closed_by_day_off(svc, day_off, atts: Sequence[GroupAttendan
                 and book.default_teacher(group, att.lesson_date, hhmm_to_minutes(old.end_time)) == old.requester_id):
             new = Req(org_id=old.org_id, group_id=old.group_id, lesson_id=old.lesson_id, lesson_date=old.lesson_date, start_time=old.start_time, end_time=old.end_time, starts_at=old.starts_at,
                       requester_id=old.requester_id, origin="system", batch_id=uuid4(), reason_code=old.reason_code,
-                      comment=f"Выходной «{day_off.reason}» отменён: урок вернулся. Нужно новое решение."[:500],
+                      comment=stx.day_off_returned_text(day_off.reason)[:500],
                       suggested_teacher_id=None, status=PENDING, previous_request_id=old.id, created_at=now, updated_at=now)
             db.add(new)
             db.flush()

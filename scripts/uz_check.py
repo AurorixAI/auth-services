@@ -127,7 +127,7 @@ def check_russian_only(table, extraction) -> list:
 
 def check_fields(names) -> list:
     raw = catalog.load_fields()
-    known = set(raw.get("text", ())) | set(raw.get("data", ()))
+    known = set(raw.get("text", ())) | set(raw.get("data", ())) | set(raw.get("pair", ()))
     return [("fields.json", f"the string field «{n}» of the answers has no kind: add it to text (a sentence of the server) or data (a name, a title, a code)") for n in sorted(set(names) - known)]
 
 

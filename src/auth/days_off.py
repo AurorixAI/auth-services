@@ -40,6 +40,7 @@ from . import exam_release
 from .recalc_issued import DebtConfirm
 from .closed_period import ClosedPeriods, lesson_teacher_ids
 from . import payments_texts as tx
+from . import stored_texts as st
 from .ops_rules import conflict, hhmm_to_minutes, not_found, short_name, unprocessable
 from .schemas import LessonAttendanceStatus
 
@@ -795,7 +796,7 @@ class DaysOffService:
             attendance_id=row.id, org_id=row.org_id, group_id=row.group_id, actor_id=UUID(str(actor_id)), action="corrected", before_status="cancelled",
             after_status="cancelled", before_records={}, after_records={}, correction_reason=lesson_reason_text(reason)[:500],
             cancellation_reason=row.cancellation_reason, details={"cancellation_kind": {"from": UNCONFIRMED, "to": HOLIDAY}, "day_off_id": str(day_off_id)}))
-        self._journal_kind(group, row, actor_id, UNCONFIRMED, HOLIDAY, f"Выходной «{reason}»: отмена урока стала «праздник», подтверждать её не нужно", DAY_OFF_KIND, day_off_name=reason)      # #157 A3 (LESSONS 47): the kind moved - the journal says so
+        self._journal_kind(group, row, actor_id, UNCONFIRMED, HOLIDAY, st.day_off_converted_text(reason), DAY_OFF_KIND, day_off_name=reason)      # #157 A3 (LESSONS 47): the kind moved - the journal says so
 
     def _journal_kind(self, group: Optional[Group], att: GroupAttendance, actor_id: Any, before: str, after: str, text: str, trigger: str, day_off_name: Optional[str] = None) -> None:
         """#157 A3: a day off turned the kind of a waiting cancellation (or gave it back): one record of the journal «Замены» (``KIND_CHANGED``, author - whoever made / cancelled the day off)."""
@@ -883,7 +884,7 @@ class DaysOffService:
                 elif group is not None and not self._period_open(org_id, group, att.lesson_id, att.lesson_date, att):
                     item.reason, item.code = self.PERIOD_CLOSED_KEPT, KEPT_PERIOD_CLOSED          # the closed month of its teacher is not given a waiting cancellation back (the same check as the conversion, the dry run says what the real run does)
                     if not dry_run:
-                        self._release(att, row, actor_id, "ждущая отмена осталась «праздник»: месяц зарплаты закрыт")
+                        self._release(att, row, actor_id, st.ENDING_KEPT_HOLIDAY_PAYROLL_CLOSED)
                 else:
                     item.reason, item.code = "Ручная отмена: вернулась в «Ждут решения»", KEPT_WAITING_AGAIN
                     if not dry_run:
@@ -909,7 +910,7 @@ class DaysOffService:
                     if held is not None:
                         att.day_off_id = held.id          # another live day off holds the date: the lesson belongs to it (as a hand cancellation on that date would)
                     else:
-                        self._release(att, row, actor_id, "урок остался отменённым как «праздник»")          # DAYOFF-1: a cancelled lesson of a day off that is gone is an ordinary hand cancellation (not «Урок отменён выходным»)
+                        self._release(att, row, actor_id, st.ENDING_STAYS_HOLIDAY)          # DAYOFF-1: a cancelled lesson of a day off that is gone is an ordinary hand cancellation (not «Урок отменён выходным»)
                 kept.append(item)
                 continue
             restored.append(item)
@@ -953,7 +954,7 @@ class DaysOffService:
         att.version = int(att.version or 1) + 1
         self.db.add(GroupAttendanceAudit(
             attendance_id=att.id, org_id=att.org_id, group_id=att.group_id, actor_id=UUID(str(actor_id)), action="corrected", before_status="cancelled", after_status="cancelled",
-            before_records={}, after_records={}, correction_reason=f"Выходной «{day_off.reason}» отменён: {why}"[:500], cancellation_reason=att.cancellation_reason,
+            before_records={}, after_records={}, correction_reason=st.day_off_released_text(day_off.reason, why)[:500], cancellation_reason=att.cancellation_reason,
             details={"cancellation_kind": {"from": att.cancellation_kind, "to": att.cancellation_kind}, "day_off_released": str(day_off.id)}))
 
     def _revert_conversion(self, att: GroupAttendance, day_off: OrgDayOff, actor_id: str, group: Optional[Group] = None) -> None:
@@ -965,11 +966,11 @@ class DaysOffService:
         self.db.add(GroupAttendanceAudit(
             attendance_id=att.id, org_id=att.org_id, group_id=att.group_id, actor_id=UUID(str(actor_id)), action="corrected", before_status="cancelled", after_status="cancelled",
             before_records={}, after_records={},
-            correction_reason=(f"Выходной «{day_off.reason}» отменён: " + ("отмена снова «по вине центра»" if was_centre else "ждущая отмена снова ждёт решения"))[:500], cancellation_reason=att.cancellation_reason,
+            correction_reason=st.day_off_released_text(day_off.reason, st.ENDING_CENTRE_AGAIN if was_centre else st.ENDING_WAITS_AGAIN)[:500], cancellation_reason=att.cancellation_reason,
             details={"cancellation_kind": {"from": before, "to": att.cancellation_kind}, "day_off_voided": str(day_off.id)}))
         if was_centre:
             return          # the audit row above is the trace: the journal «Замены» has no word for this kind of return
-        self._journal_kind(group, att, actor_id, before, att.cancellation_kind, f"Выходной «{day_off.reason}» отменён: отмена урока снова ждёт подтверждения", DAY_OFF_VOID_KIND, day_off_name=day_off.reason)      # #157 A3
+        self._journal_kind(group, att, actor_id, before, att.cancellation_kind, st.day_off_released_text(day_off.reason, st.ENDING_CONFIRM_AGAIN), DAY_OFF_VOID_KIND, day_off_name=day_off.reason)      # #157 A3
 
     def _started_today(self, group: Optional[Group], att: GroupAttendance, lines: Dict[Any, Dict[str, Any]]) -> bool:
         """The lesson of the row is today and its start has passed (a lesson that is gone from the schedule is not «started»)."""

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Optional
 
-from src.core.uz import runtime
+from src.core.uz import registry, runtime
 from src.core.uz.registry import CYR
 
 KEY = "uz_pairs"
@@ -52,6 +52,7 @@ def attach(payload: Any) -> Any:
         old = payload.get(KEY)
         merged: Dict[str, str] = dict(old) if type(old) is dict else {}
         used = sum(_size(ru, uz) for ru, uz in merged.items() if type(ru) is str and type(uz) is str)
+        server_words = {v for v in (payload.get("what"), payload.get("text")) if type(v) is str}
         main = payload.get("text")
         order = ([main] if type(main) is str and main in found else []) + [s for s in dict.fromkeys(found) if s != main]
         skipped = 0
@@ -59,6 +60,8 @@ def attach(payload: Any) -> Any:
             if ru in merged:
                 continue
             uz = reg.get(ru)
+            if uz is None and ru in server_words:          # the sentence of the server that stands alone in ``what`` / ``text`` (a constant of the code): known by its text
+                uz = registry.text_uz(ru)[0]
             if type(uz) is not str or not uz or uz == ru:
                 continue
             need = _size(ru, uz)

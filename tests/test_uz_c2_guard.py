@@ -267,9 +267,10 @@ def test_every_rule_of_a_route_names_a_real_route_and_a_real_field_of_its_answer
 @pytest.mark.parametrize("route, parent, kind", [
     ("POST /org/days-off/preview", "blocked", "text"), ("POST /org/days-off", "keptWaiting", "text"), ("POST /org/days-off/{day_off_id}/apply", "blocked", "text"),
     ("POST /org/days-off/{day_off_id}/void", "kept", "text"), ("POST /org/attendance/excuses/review-bulk", "skipped", "text"),
-    ("POST /org/days-off", "dayOff", "data"), ("POST /org/days-off", "", "data"), ("GET /org/memberships/{membership_id}/statement", "details", "data"),
+    ("POST /org/days-off", "dayOff", "pair"), ("POST /org/days-off", "", "pair"), ("GET /org/memberships/{membership_id}/statement", "details", "pair"),
 ])
 def test_the_reason_a_person_wrote_is_data_and_the_reason_of_the_server_beside_a_lesson_is_text(route, parent, kind):
+    """A person's reason is never looked up among the constants: ``pair`` (С3) is found only by an exact pair of the request; the reason of the server beside a lesson is text."""
     outgoing.load_fields()
     assert outgoing.kind_of("reason", route, parent) == kind
 

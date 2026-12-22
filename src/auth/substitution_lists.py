@@ -20,6 +20,7 @@ from sqlalchemy import Boolean, Date, Integer, String, and_, case, cast, func, l
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Session, aliased
 
+from src.core import uz_pairs
 from . import business_clock as bc
 from .models import Group, GroupAttendance, GroupAttendanceAudit, GroupAudit, OrganizationMember, User
 
@@ -195,7 +196,7 @@ def entry_text(row) -> str:
         who = f"; оформление: {by['name']}" if by and by.get("name") and by.get("role") in ("owner", "admin") else ""
         return f"Урок оформлен задним числом: на {days_word(row.late_days or 0)} позже даты урока{who}"
     if row.kind == CORRECTED:
-        return "Отметки исправлены" + (f": {row.reason}" if row.reason else "")
+        return "Отметки исправлены" + (f": {uz_pairs.phrase(row.reason)}" if row.reason else "")
     if row.kind == LESSON_ADDED:
         return "Добавил урок в расписание"
     return ""

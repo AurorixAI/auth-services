@@ -11,6 +11,7 @@ KEY = "uz_pairs"
 
 if ENABLED:
     from src.core.uz.frozen import attach, remember, strip  # noqa: F401
+    from src.core.uz.stored import read as _read
     from src.core.uz.runtime import adopt, collecting, pairs_size  # noqa: F401
 else:
     @contextlib.contextmanager
@@ -33,6 +34,11 @@ else:
         if type(payload) is dict and KEY in payload:
             return {k: v for k, v in payload.items() if k != KEY}
         return payload
+
+
+def phrase(text, kind=""):
+    """The stored phrase ``text`` is about to be glued into another phrase (UZ-С3 А3): returned as it is; an Uzbek request learns its pair first."""
+    return _read(kind, text) if ENABLED else text
 
 
 def read(payload):

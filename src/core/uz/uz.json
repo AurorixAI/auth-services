@@ -4239,17 +4239,10 @@
    ]
   },
   {
-   "ru": "Выходной «{0}» отменён: ",
-   "uz": "«{0}» dam olish kuni bekor qilindi: ",
-   "places": [
-    "auth/days_off.py:DaysOffService._revert_conversion"
-   ]
-  },
-  {
    "ru": "Выходной «{0}» отменён: {1}",
    "uz": "«{0}» dam olish kuni bekor qilindi: {1}",
    "places": [
-    "auth/days_off.py:DaysOffService._release"
+    "auth/stored_texts.py:day_off_released_text"
    ],
    "sample": {
     "args": [
@@ -4265,24 +4258,17 @@
    ]
   },
   {
-   "ru": "Выходной «{0}» отменён: отмена урока снова ждёт подтверждения",
-   "uz": "«{0}» dam olish kuni bekor qilindi: dars bekor qilinishi yana tasdiq kutmoqda",
-   "places": [
-    "auth/days_off.py:DaysOffService._revert_conversion"
-   ]
-  },
-  {
    "ru": "Выходной «{0}» отменён: урок вернулся. Нужно новое решение.",
    "uz": "«{0}» dam olish kuni bekor qilindi: dars qaytdi. Yangi qaror kerak.",
    "places": [
-    "auth/lesson_substitutions.py:reopen_requests_closed_by_day_off"
+    "auth/stored_texts.py:day_off_returned_text"
    ]
   },
   {
    "ru": "Выходной «{0}»: отмена урока стала «праздник», подтверждать её не нужно",
    "uz": "«{0}» dam olish kuni: dars bekor qilinishi «bayram» boʻldi, uni tasdiqlash shart emas",
    "places": [
-    "auth/days_off.py:DaysOffService._convert_row"
+    "auth/stored_texts.py:day_off_converted_text"
    ]
   },
   {
@@ -5920,7 +5906,7 @@
    "ru": "Заменяющий {0} больше не {1}. Нужно новое решение.",
    "uz": "Almashtiruvchi {0} endi {1}. Yangi qaror kerak.",
    "places": [
-    "auth/lesson_substitutions.py:on_member_removed"
+    "auth/stored_texts.py:substitute_gone_text"
    ],
    "sample": {
     "args": [
@@ -10405,7 +10391,7 @@
    "ru": "Перенесён на {0}, {1}–{2}: {3}",
    "uz": "{0} sanasiga koʻchirildi, {1}–{2}: {3}",
    "places": [
-    "auth/lesson_substitutions.py:Substitutions._reschedule"
+    "auth/stored_texts.py:moved_text"
    ],
    "sample": {
     "args": [
@@ -16559,7 +16545,7 @@
    "ru": "ведёт уроки",
    "uz": "dars oʻtmaydi",
    "places": [
-    "auth/lesson_substitutions.py:on_member_removed"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
@@ -17425,14 +17411,14 @@
    "ru": "ждущая отмена осталась «праздник»: месяц зарплаты закрыт",
    "uz": "qaror kutayotgan bekor qilish «bayram» boʻlib qoldi: oylik oyi yopilgan",
    "places": [
-    "auth/days_off.py:DaysOffService.void"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
    "ru": "ждущая отмена снова ждёт решения",
    "uz": "qaror kutayotgan bekor qilish yana qaror kutmoqda",
    "places": [
-    "auth/days_off.py:DaysOffService._revert_conversion"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
@@ -19112,7 +19098,7 @@
    "ru": "отмена снова «по вине центра»",
    "uz": "bekor qilish yana markaz aybi bilan boʻldi",
    "places": [
-    "auth/days_off.py:DaysOffService._revert_conversion"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
@@ -19902,7 +19888,7 @@
    "ru": "работает в центре",
    "uz": "markazda ishlamaydi",
    "places": [
-    "auth/lesson_substitutions.py:on_member_removed"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
@@ -20965,7 +20951,7 @@
    "ru": "урок остался отменённым как «праздник»",
    "uz": "dars «bayram» sifatida bekor qilingan boʻlib qoldi",
    "places": [
-    "auth/days_off.py:DaysOffService.void"
+    "auth/stored_texts.py:<module>"
    ]
   },
   {
@@ -21735,6 +21721,13 @@
    "read_by": [
     "переводчик s1b",
     "Opus"
+   ]
+  },
+  {
+   "ru": "отмена урока снова ждёт подтверждения",
+   "uz": "dars bekor qilinishi yana tasdiq kutmoqda",
+   "places": [
+    "auth/stored_texts.py:<module>"
    ]
   }
  ]

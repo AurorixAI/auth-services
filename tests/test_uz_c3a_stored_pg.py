@@ -194,3 +194,49 @@ def test_cost_of_a_change_of_the_regime(world, fixed_today):
     c = russian(owner(world))
     n, made = count_queries(world.db, lambda: put(world, COMMON_1, dry=False, client=c))
     check_cost("regime", n, json.dumps(made, ensure_ascii=False))
+
+
+@needs_uz
+def test_the_nightly_reconciliation_is_the_same_with_the_key_in_the_records(world):
+    """Test 4 of the spec: records that carry ``uz_pairs`` (a receipt, a line of the settings journal) raise no finding; the key is not an input of any invariant."""
+    from src.auth import money_reconcile as mr
+    from src.models.auth import OrgMoneyAudit
+
+    setup_mwf(world)
+    c = russian(owner(world))
+    payment = pay(world, client=c, amount=450000)["payment"]["id"]
+    assert c.put(f"{API}/org/settings/payments", json={"centre_cancel_recalc": True}).status_code == 200
+    assert c.post(f"{API}/org/payments/{payment}/receipt/print").status_code == 200
+    world.db.expire_all()
+    assert snapshot_of(world, payment)["uz_pairs"] and any("uz_pairs" in (r.details or {}) for r in world.db.query(OrgMoneyAudit).filter_by(org_id=world.org.id))
+    first = mr.run(world.db, apply=False, only=[world.org.id])
+    mine = [i for i in first["items"] if i["org"] == str(world.org.id)]
+    assert mine == [], mine
+
+
+@needs_uz
+def test_the_biggest_record_of_a_change_of_the_regime_keeps_the_pair_of_its_main_text(world, fixed_today):
+    """A2: the record of a change of the way of counting in a centre of 500 students (every student with a price of his own: the special lines are many): the pair of the main ``text`` is there and the pairs are inside 32 KB."""
+    from src.core.uz import frozen
+    from src.models.auth import OrgMoneyAudit
+    from tests.money1b_helpers import fresh_student
+    from tests.test_regime_preview_pg import COMMON_1, centre, put
+
+    centre(world, fixed_today)
+    c = russian(owner(world))
+    n = int(os.environ.get("UZ_C3A_STUDENTS", "500"))
+    group_id = world.group.id
+    ids = [fresh_student(world, f"Ученик{i:04d}") for i in range(n)]
+    for start in range(0, n, 500):
+        r = owner(world).post(f"{API}/org/groups/{group_id}/students/bulk", params={"mode": "add"}, json={"student_ids": [str(s.id) for s in ids[start:start + 500]]})
+        assert r.status_code == 200, r.text[:200]
+    put(world, COMMON_1, dry=False, client=c)
+    world.db.expire_all()
+    rows = [r.details for r in world.db.query(OrgMoneyAudit).filter_by(org_id=world.org.id).all() if r.details.get("uz_pairs")]
+    assert rows
+    biggest = max(rows, key=lambda d: len(json.dumps(d, ensure_ascii=False).encode()))
+    size, pairs = len(json.dumps(biggest, ensure_ascii=False).encode()), len(json.dumps(biggest["uz_pairs"], ensure_ascii=False).encode())
+    record = os.environ.get("UZ_C3A_RECORD")
+    if record:
+        open(record, "a", encoding="utf-8").write(f"biggest record: {size} bytes, pairs {pairs} bytes, {len(biggest['uz_pairs'])} pairs, students {n}\n")
+    assert biggest["text"] in biggest["uz_pairs"] and pairs <= frozen.LIMIT_BYTES

@@ -33,3 +33,10 @@ reason is a sentence). **Fingerprints** of twins cover the Russian function, the
 then `--write`.
 Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
 `APP_ENV` is `testing` / `development` — on stage the compose file sets the variable (stage and prod are both `APP_ENV=staging`).
+
+**Phrases that lie in the database (UZ-С3 А).** A request that writes (POST/PUT/PATCH/DELETE) keeps the list of pairs in ANY language (the answer of a Russian request goes out untouched). Just before a row of `org_money_audit`
+or a receipt snapshot is written, `src/core/uz/frozen.py:attach` adds `uz_pairs = {Russian: Uzbek}` to its JSON for the strings that lie in it (32 KB at most, the pair of the main `text` first, «no translation» never written).
+`strip` takes the key out of every answer that hands such a JSON over (`uz_pairs.read`: settings history, rules history, payroll history); `remember` puts the frozen pairs into the LOWEST layer of an Uzbek request (after the list,
+the permanent pairs and the constants; the first wins). Remove a wrong frozen translation: delete the key `uz_pairs` of that record. A sentence the server wrote into a column (`reason`, `comment`, …) is recognised by `stored.read`
+(strict patterns over the functions of `src/auth/stored_texts.py`, the endings are constants of that file, the placeholders «Отмена подтверждена» … are a closed set) and gets its pair by the SAME Russian function; the fields of the
+kind `pair` of `fields.json` are looked up in nothing else (never among the constants: a person's words stay his). Without `ALGO_UZ_TEXTS` none of this reads or writes anything.

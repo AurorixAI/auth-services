@@ -22,7 +22,7 @@ OUT_COUNTS: Counter = Counter()           # found | constant | no | missing | un
 UNKNOWN_FIELDS: Counter = Counter()
 MAX_UNKNOWN_FIELDS = 2000
 OBSERVER: Optional[Callable[..., None]] = None      # the shadow run: (route, key, kind, ru, outcome, uz)
-_FIELDS = {"text": frozenset(), "data": frozenset(), "routes": {}}
+_FIELDS = {"text": frozenset(), "data": frozenset(), "pair": frozenset(), "routes": {}}
 _ESCAPED_CYR = b"\\u04"
 WRITING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 CONSOLE_PREFIX = "/api/v1/platform"                 # the console of the team is Russian only, whatever ``X-Lang`` says (UZ-С2 п. 5)
@@ -31,7 +31,7 @@ _DATE_KEY = re.compile(r"^\d{4}-\d{2}-\d{2}_")      # a key made of a date and a
 
 def load_fields(path: Optional[str] = None) -> None:
     raw = catalog.load_fields(path)
-    _FIELDS["text"], _FIELDS["data"], _FIELDS["routes"] = frozenset(raw.get("text", ())), frozenset(raw.get("data", ())), dict(raw.get("routes", {}))
+    _FIELDS["text"], _FIELDS["data"], _FIELDS["pair"], _FIELDS["routes"] = frozenset(raw.get("text", ())), frozenset(raw.get("data", ())), frozenset(raw.get("pair", ())), dict(raw.get("routes", {}))
 
 
 def kind_of(key: str, route_key: str, parent: str = "") -> Optional[str]:
@@ -44,6 +44,8 @@ def kind_of(key: str, route_key: str, parent: str = "") -> Optional[str]:
         return "data"
     if key in _FIELDS["text"]:
         return "text"
+    if key in _FIELDS["pair"]:
+        return "pair"
     return "data" if key in _FIELDS["data"] else None
 
 
@@ -78,6 +80,25 @@ def translate_string(s: str, reg: dict) -> tuple:
     return r, outcome
 
 
+def translate_pair(s: str, reg: dict) -> tuple:
+    """UZ-С3 А3: a field that holds a phrase the server WROTE into the database or a person's text (a reason, a comment): only a pair of this request, a frozen pair or a stored sentence the reader
+    recognises (``stored.read``); never a constant by its text, so a person's words that happen to be a phrase of the dictionary stay his."""
+    r = reg.get(s, MISSING)
+    if r is MISSING:
+        frozen = runtime.STORED.get()
+        r = frozen.get(s, MISSING) if frozen else MISSING
+    if r is MISSING:
+        from src.core.uz import stored
+
+        stored.read("", s)
+        r = reg.get(s, MISSING)
+    if r is MISSING:
+        return s, "missing"
+    if r is NO:
+        return s, "no"
+    return r, "stored"
+
+
 def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes]:
     """The body with the phrases in Uzbek; ``None`` when nothing changes (the original bytes go out untouched)."""
     if b"\xd0" not in raw and b"\xd1" not in raw and _ESCAPED_CYR not in raw:
@@ -88,8 +109,8 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
     def one(s: str, key: str, kind: Optional[str]):
         if not CYR.search(s):
             return s
-        if kind == "text":
-            out, outcome = translate_string(s, reg)
+        if kind in ("text", "pair"):
+            out, outcome = (translate_string if kind == "text" else translate_pair)(s, reg)
             if runtime.STATS["on"]:
                 OUT_COUNTS[outcome] += 1
         else:

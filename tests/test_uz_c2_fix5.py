@@ -437,9 +437,9 @@ def test_10_a_key_with_no_kind_of_its_own_takes_the_kind_of_the_dictionary_it_st
     outgoing.load_fields()
     monkeypatch.setitem(runtime.STATS, "on", True)
     monkeypatch.setattr(outgoing, "UNKNOWN_FIELDS", type(outgoing.UNKNOWN_FIELDS)())
-    assert "cancellationReasons" in catalog.load_fields()["data"]          # kept as data until С3
-    body = {"cancellationReasons": {"12": "Перерасчёт", "2026-11-23_lesson-mon": "Перерасчёт"}}
-    assert _translate(body, "GET /x", reg) == body                         # a dictionary of data: the numbers inside are data too, and no «unknown field» is counted for them
+    assert "cancellationReasons" in catalog.load_fields()["pair"]          # С3: a person's reason or a stored sentence: looked up only by the pair of the request
+    body = {"cancellationReasons": {"12": "Перерасчёт", "13": "Своя причина", "2026-11-23_lesson-mon": "Перерасчёт"}}
+    assert _translate(body, "GET /x", reg) == {"cancellationReasons": {"12": "Qayta hisob", "13": "Своя причина", "2026-11-23_lesson-mon": "Перерасчёт"}}      # the numbers inside take the kind of the dictionary; a date-and-lesson key is a code (data); no «unknown field» is counted
     assert not outgoing.UNKNOWN_FIELDS
     monkeypatch.setitem(outgoing._FIELDS, "text", outgoing._FIELDS["text"] | {"labelsByNumber"})
 
@@ -535,8 +535,9 @@ def test_14_a_body_that_is_not_json_for_the_python_after_the_change_goes_out_as_
 
 def test_14_the_words_of_people_are_data_by_name_and_a_comment_is_never_a_phrase(translating):
     raw = catalog.load_fields()
-    for name in ("comment", "name", "group_name", "student", "room", "topic", "title"):
+    for name in ("name", "group_name", "student", "room", "topic", "title"):
         assert name in raw["data"] and name not in raw["text"], name
+    assert "comment" in raw["pair"] and "comment" not in raw["text"] and "comment" not in raw["data"]          # С3: found only by an exact pair of the request, never among the constants
     out = outgoing.translate_json('{"comment":"Долг","name":"Долг","group_name":"Долг","detail":"Долг"}'.encode("utf-8"), {}, "GET /x")
     assert json.loads(out) == {"comment": "Долг", "name": "Долг", "group_name": "Долг", "detail": "Qarz"}
 

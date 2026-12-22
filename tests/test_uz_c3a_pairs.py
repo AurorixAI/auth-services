@@ -171,7 +171,7 @@ def test_an_uzbek_reader_translates_a_phrase_from_the_frozen_layer_and_a_russian
 def test_without_the_variable_nothing_of_the_layer_is_loaded_and_the_calls_do_nothing():
     code = ("import sys; from src.core import uz_pairs as u; "
             "p={'text':'Т','uz_pairs':{'Т':'T'}}; "
-            "assert u.attach({'text':'Т'}) == {'text':'Т'} and u.strip(p) == {'text':'Т'} and u.read(p) == {'text':'Т'} and u.remember(p) is None; "
+            "assert u.attach({'text':'Т'}) == {'text':'Т'} and u.strip(p) == {'text':'Т'} and u.read(p) == {'text':'Т'} and u.remember(p) is None and u.phrase('Т') == 'Т'; "
             "assert not any(m.startswith('src.core.uz.') or m == 'src.core.uz' for m in sys.modules), [m for m in sys.modules if 'core.uz' in m]; print('ok')")
     env = {k: v for k, v in os.environ.items() if k != "ALGO_UZ_TEXTS"}
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=50)

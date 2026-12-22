@@ -108,17 +108,17 @@ def _read_json(path: str, what: str):
 
 
 def load_fields(path: Optional[str] = None) -> dict:
-    """``{"text": [names], "data": [names], "routes": {"METHOD /path|name": kind}}``; any other shape raises (the service then stays Russian, the guard is red)."""
+    """``{"text": [names], "data": [names], "pair": [names]?, "routes": {"METHOD /path|name": kind}}``; any other shape raises (the service then stays Russian, the guard is red)."""
     raw = _read_json(path or data_path("fields.json"), "fields.json")
     if not isinstance(raw, dict):
         raise ValueError("fields.json: not an object")
-    for kind in ("text", "data"):
+    for kind in ("text", "data", "pair"):
         names = raw.get(kind, [])
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             raise ValueError(f"fields.json: «{kind}» must be a list of names")
     routes = raw.get("routes", {})
-    if not isinstance(routes, dict) or not all(isinstance(k, str) and v in ("text", "data") for k, v in routes.items()):
-        raise ValueError("fields.json: «routes» must map «METHOD /path|name» to text or data")
+    if not isinstance(routes, dict) or not all(isinstance(k, str) and v in ("text", "data", "pair") for k, v in routes.items()):
+        raise ValueError("fields.json: «routes» must map «METHOD /path|name» to text, data or pair")
     return raw
 
 

@@ -273,10 +273,9 @@ def test_rows_86_165_the_refusals_of_the_divisor_and_of_a_rate_and_the_window_of
         c.get(f"{ORG}/payroll/rates")
         c.get(f"{ORG}/payroll/rates/{w.A.id}/history")
         c.get(f"{ORG}/payroll/settings")
-    # what stays Russian: the lines of the journal of the basis are written into the database as a sentence when the choice is made (``centre_policy._journal``, the file of part A) and read as they are.  Nothing else.
+    # С3 А2: the lines of the journal of the basis are written with their Uzbek pair (``uz_pairs`` in the record) and read back in Uzbek: nothing of ours stays Russian any more (before С3 these two lines did)
     left = {r[3] for r in spy.russian(names_of(people, "Пётр Петров", "Сергей Сидоров", "Тимур Рахимов"))}
-    assert left == {"За что платим преподавателю: за все проведённые уроки → за оплаченные уроки (исправлен первый выбор)",
-                    "За что платим преподавателю: за оплаченные уроки → за все проведённые уроки (исправлен первый выбор)"}
+    assert left == set()
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the closing of a month: lessons without a mark, cancellations that wait (rows 166-167)
