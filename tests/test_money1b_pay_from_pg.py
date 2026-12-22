@@ -228,9 +228,10 @@ def test_b1_the_preview_of_a_bulk_adding_says_what_is_charged_at_once_per_studen
     word = "уроков" if lessons % 10 not in (2, 3, 4) or lessons // 10 == 1 else "урока"
     one = f"Долг сразу: 300\u00a0000\u00a0сум (за {lessons} {word}) · срок был 11.10"      # PAY-DUE: «Оплата с» 07.10, the term of 5 days (07..11.10) has passed on 21.10
     assert [x["billing"]["immediate"]["text"] for x in got["students"]] == [one, one]                      # the same phrase as the single adding
+    assert [x["billing"]["immediate"]["captions"] for x in got["students"]] == [["Долг сразу · срок был 11.10"]] * 2          # UZ-С5: the words over the big sum come from the server (the sum and the lessons are not in them)
     total_word = "уроков" if (2 * lessons) % 10 not in (2, 3, 4) or (2 * lessons) // 10 == 1 else "урока"
     total_text = f"Всего долг сразу: 600\u00a0000\u00a0сум (за {2 * lessons} {total_word})"
-    assert got["immediate_total"] == {"amount": 600_000, "debt_amount": 600_000, "due_amount": 0, "due_until": None, "lessons": 2 * lessons, "students": 2, "text": total_text, "lines": [total_text]}
+    assert got["immediate_total"] == {"amount": 600_000, "debt_amount": 600_000, "due_amount": 0, "due_until": None, "lessons": 2 * lessons, "students": 2, "text": total_text, "lines": [total_text], "captions": ["Всего долг сразу"]}
     assert w.db.query(StudentGroup).filter(StudentGroup.student_id.in_([a.id, b.id])).count() == 0          # a dry run writes nothing
     single = add(w, fresh_student(w, "Одиночный"), pay_from="2026-10-07", dry_run=True)
     assert single["billing"]["immediate"]["text"] == one                                                    # one dictionary for both windows

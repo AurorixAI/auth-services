@@ -101,20 +101,31 @@ def confirm_of(block):
     return [{"membershipId": d["membershipId"], "debt": d["debt"]} for d in block["debts"]]
 
 
+def parts_of_title(block):
+    """UZ-С5: the title is made of the two parts the screen shows apart - the head (the sum) and, when a part of the debt is held, the cause (why it appears) - joined by «: ».  Every answer that carries the block says them."""
+    head, cause = block["titleHead"], block["titleCause"]
+    assert head and head.startswith("Появится долг") and block["title"] == block["text"] == (head if cause is None else f"{head}: {cause}"), block
+    assert (cause is None) == (block["later"] == 0), ("the cause is there exactly when a part of the debt is held", block)
+    return head, cause
+
+
 def expect_block(call, total, now, later, ok, needs=NEEDS):
     """THE shape of a row: the probe (200) names the block ``total`` = ``now`` + ``later``; the write without the confirmation is 409 ISSUED_DEBTS_REQUIRED with the same block; the write with it passes with ``ok``."""
     probe = call(True)
     assert probe.status_code == 200, probe.text
     block = probe.json()["issued"]
     assert block is not None and block["total"] == total, ("the block of the probe", block)
+    parts_of_title(block)
     if SPLIT_SHIPPED:          # Д-2б 2.10: the sum, the confirmation and the books are the rule of Д-2а; the words «сейчас / позже» of the block are the pack Д-2б
         assert (block["now"], block["later"]) == (now, later), ("the split now / later", block)
         assert all(r["now"] + r["later"] == r["debt"] for r in block["lines"])
     refused = call(False)
     assert refused.status_code == 409 and code(refused) == needs and refused.json()["detail"]["issued"]["total"] == total, refused.text
+    assert parts_of_title(refused.json()["detail"]["issued"]) == parts_of_title(block)          # the 409 says the same words as the probe
     done = call(False, confirm_of(block))
     assert done.status_code == ok, done.text
     assert done.json()["issued"]["total"] == total
+    parts_of_title(done.json()["issued"])
     return block
 
 

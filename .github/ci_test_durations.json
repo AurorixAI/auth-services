@@ -610,6 +610,8 @@
  "tests/test_uz_c4_profile_pg.py": 12.0,
  "tests/test_uz_c4_routes_pg.py": 18.0,
  "tests/test_uz_c4_units.py": 4.0,
+ "tests/test_uz_c5.py": 2.0,
+ "tests/test_uz_c5_pg.py": 14.0,
  "tests/test_uz_c3_fixb_pg.py": 18.6,
  "tests/test_uz_c3_fixb_unit.py": 9.9,
  "tests/test_uz_c3_mail_pg.py": 28.3,
