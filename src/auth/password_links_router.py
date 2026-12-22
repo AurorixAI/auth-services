@@ -130,7 +130,7 @@ def set_password(
                  details={"purpose": link.purpose}, request=request)
     db.commit()
 
-    mail = dict(to=user.email, greeting=_first_name_greeting(user), changed_at=now) if link.purpose == "reset" else None
+    mail = dict(to=user.email, greeting=_first_name_greeting(user), changed_at=now, lang=user.language) if link.purpose == "reset" else None
     result = _svc(db, request).login(LoginRequest(email=user.email, password=password))
     response = _auth_response_with_cookies(result)
     if mail is not None:  # «Пароль изменён» goes to the mailbox in the background (L9)

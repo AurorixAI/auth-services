@@ -1,0 +1,16 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}ALGO platformasiga xush kelibsiz
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+«{{ centre_name }}» markazini ALGO platformasiga taklif qilishdan xursandmiz. Siz uchun markaz egasining shaxsiy kabinetini tayyorladik — parol oʻrnatish qoldi.
+
+Parol oʻrnatib, kirish:
+{{ cta_url }}
+
+Havola shaxsiy va {{ expires_phrase }} davomida amal qiladi (muddat: {{ expires_text }}, Toshkent vaqti bilan). Uni faqat bir marta ochish mumkin.
+Havola muddati tugagan boʻlsa, shu xatga javob yozing — yangisini yuboramiz.
+{% if email %}
+Kirish uchun elektron pochtangiz: {{ email }}
+{% endif %}{% endblock %}
+{% block footer_reason %}Siz bu xatni «{{ centre_name }}» markazi uchun ALGO platformasida kirish ruxsati yaratilgani sababli oldingiz.{% endblock %}

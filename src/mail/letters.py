@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from . import config as mail_config
 from . import sender
-from .render import Rendered, render
+from .render import RU, Rendered, render
 
 logger = logging.getLogger(__name__)
 
@@ -44,28 +44,31 @@ def cabinet_support_url(org_role: str, cfg: mail_config.MailConfig | None = None
     return f"{cfg.frontend_url}/{org_role if org_role in ('owner', 'admin', 'teacher') else 'teacher'}/support"
 
 
-def render_application_received(*, contact_name: str, centre_name: str) -> Rendered:
-    return render("application_received", {"greeting": contact_name, "centre_name": centre_name})
+# ``lang`` of the letters to a person is the language of the RECEIVER (UZ-C3 part B: ``users.language``, ``demo_requests.locale``, the language of the request of the
+# one who invites); it is required, so that no call forgets it. The letters to the team of ALGO have none: they are always Russian.
+def render_application_received(*, contact_name: str, centre_name: str, lang: str) -> Rendered:
+    return render("application_received", {"greeting": contact_name, "centre_name": centre_name}, lang)
 
 
-def render_welcome(*, greeting: str, centre_name: str, token: str, expires_at: datetime, email: str = "") -> Rendered:
+def render_welcome(*, greeting: str, centre_name: str, token: str, expires_at: datetime, email: str = "", lang: str) -> Rendered:
     return render(
         "welcome",
         {"greeting": greeting, "centre_name": centre_name, "cta_url": set_password_url(token), "expires_at": expires_at, "email": email},
+        lang,
     )
 
 
-def render_application_declined(*, greeting: str, centre_name: str, reason: Optional[str] = None) -> Rendered:
-    return render("application_declined", {"greeting": greeting, "centre_name": centre_name, "reason": reason or ""})
+def render_application_declined(*, greeting: str, centre_name: str, reason: Optional[str] = None, lang: str) -> Rendered:
+    return render("application_declined", {"greeting": greeting, "centre_name": centre_name, "reason": reason or ""}, lang)
 
 
 def render_new_application(request: dict) -> Rendered:
-    return render("new_application", {"request": request, "console_link": console_request_url(request["id"])})
+    return render("new_application", {"request": request, "console_link": console_request_url(request["id"])}, RU)
 
 
 def render_password_reset(
     *, greeting: str, token: str, email: str = "", kind: str = "console", expires_at: datetime | None = None, requested_at: datetime | None = None,
-    centre_name: str = "", initiator_name: str = "", initiator_role: str = "",
+    centre_name: str = "", initiator_name: str = "", initiator_role: str = "", lang: str,
 ) -> Rendered:
     """``kind``: ``console`` (the team sent it), ``self`` (the person asked on the sign-in page, ``requested_at``), ``staff`` (the owner / the administrator of
     the centre sent it: they are named, so that the letter does not read like a phishing one - K2-2, C)."""
@@ -75,12 +78,13 @@ def render_password_reset(
             "greeting": greeting, "cta_url": set_password_url(token), "email": email, "kind": kind, "expires_at": expires_at, "requested_at": requested_at,
             "centre_name": centre_name, "initiator_name": initiator_name, "initiator_role": initiator_role,
         },
+        lang,
     )
 
 
-def render_password_changed(*, greeting: str, changed_at: datetime, cfg: mail_config.MailConfig | None = None) -> Rendered:
+def render_password_changed(*, greeting: str, changed_at: datetime, cfg: mail_config.MailConfig | None = None, lang: str) -> Rendered:
     cfg = cfg or mail_config.load()
-    return render("password_changed", {"greeting": greeting, "changed_at": changed_at, "support_email": cfg.support_email})
+    return render("password_changed", {"greeting": greeting, "changed_at": changed_at, "support_email": cfg.support_email}, lang)
 
 
 def confirm_email_url(token: str, cfg: mail_config.MailConfig | None = None) -> str:
@@ -88,25 +92,27 @@ def confirm_email_url(token: str, cfg: mail_config.MailConfig | None = None) -> 
     return f"{cfg.frontend_url}/confirm-email/{quote(token, safe='')}"
 
 
-def render_email_change_confirm(*, greeting: str, centre_name: str, token: str, expires_at: datetime, cfg: mail_config.MailConfig | None = None) -> Rendered:
+def render_email_change_confirm(*, greeting: str, centre_name: str, token: str, expires_at: datetime, cfg: mail_config.MailConfig | None = None, lang: str) -> Rendered:
     cfg = cfg or mail_config.load()
     return render(
         "email_change_confirm",
         {"greeting": greeting, "centre_name": centre_name, "cta_url": confirm_email_url(token, cfg), "expires_at": expires_at, "support_email": cfg.support_email},
+        lang,
     )
 
 
-def render_email_change_notice(*, greeting: str, centre_name: str, new_email_masked: str, cfg: mail_config.MailConfig | None = None) -> Rendered:
+def render_email_change_notice(*, greeting: str, centre_name: str, new_email_masked: str, cfg: mail_config.MailConfig | None = None, lang: str) -> Rendered:
     cfg = cfg or mail_config.load()
     return render(
         "email_change_notice",
         {"greeting": greeting, "centre_name": centre_name, "new_email_masked": new_email_masked, "support_email": cfg.support_email},
+        lang,
     )
 
 
-def render_email_changed(*, greeting: str, new_email: str, cfg: mail_config.MailConfig | None = None) -> Rendered:
+def render_email_changed(*, greeting: str, new_email: str, cfg: mail_config.MailConfig | None = None, lang: str) -> Rendered:
     cfg = cfg or mail_config.load()
-    return render("email_changed", {"greeting": greeting, "new_email": new_email, "support_email": cfg.support_email})
+    return render("email_changed", {"greeting": greeting, "new_email": new_email, "support_email": cfg.support_email}, lang)
 
 
 def render_support_new(*, ticket_id: str, number: int, centre_name: str, author_role: str, text: str) -> Rendered:
@@ -114,36 +120,38 @@ def render_support_new(*, ticket_id: str, number: int, centre_name: str, author_
     return render(
         "support_new",
         {"number": number, "centre_name": centre_name, "author_role": author_role, "text": text, "console_link": console_support_url(ticket_id)},
+        RU,
     )
 
 
 def render_money_reconcile(*, total: int, new: int, rows: list, run_id: str) -> Rendered:
     """To the team: the nightly reconciliation of the money found something (Money-1 A7) - the count, the first lines, the link to the section «Сверка»."""
     cfg = mail_config.load()
-    return render("money_reconcile", {"total": total, "new": new, "rows": rows, "console_link": f"{cfg.console_url}/money-reconcile?run={run_id}"})
+    return render("money_reconcile", {"total": total, "new": new, "rows": rows, "console_link": f"{cfg.console_url}/money-reconcile?run={run_id}"}, RU)
 
 
 def render_money_reconcile_failed(*, failed: int, centres: list, run_id: str) -> Rendered:
     """To the team: the nightly reconciliation could not check some centres (R3 #3) - the count and the first ids; a night with no findings and no letter must not hide that."""
     cfg = mail_config.load()
-    return render("money_reconcile_failed", {"failed": failed, "centres": centres, "console_link": f"{cfg.console_url}/money-reconcile?run={run_id}"})
+    return render("money_reconcile_failed", {"failed": failed, "centres": centres, "console_link": f"{cfg.console_url}/money-reconcile?run={run_id}"}, RU)
 
 
 def render_support_author_reply(*, ticket_id: str, number: int, centre_name: str, author_role: str, text: str) -> Rendered:
     return render(
         "support_author_reply",
         {"number": number, "centre_name": centre_name, "author_role": author_role, "text": text, "console_link": console_support_url(ticket_id)},
+        RU,
     )
 
 
-def render_support_reply(*, greeting: str, number: int, org_role: str) -> Rendered:
+def render_support_reply(*, greeting: str, number: int, org_role: str, lang: str) -> Rendered:
     """To the author: «there is an answer», WITHOUT the text of the answer (it stays in the system) and without Reply-To (the answer is given in the cabinet)."""
-    return render("support_reply", {"greeting": greeting, "number": number, "cabinet_url": cabinet_support_url(org_role)})
+    return render("support_reply", {"greeting": greeting, "number": number, "cabinet_url": cabinet_support_url(org_role)}, lang)
 
 
-def render_staff_invite(*, centre_name: str, org_role: str, code: str, expires_at: datetime) -> Rendered:
+def render_staff_invite(*, centre_name: str, org_role: str, code: str, expires_at: datetime, lang: str) -> Rendered:
     return render(
-        "staff_invite", {"centre_name": centre_name, "org_role": org_role, "cta_url": invite_url(code), "expires_at": expires_at}
+        "staff_invite", {"centre_name": centre_name, "org_role": org_role, "cta_url": invite_url(code), "expires_at": expires_at}, lang
     )
 
 

@@ -271,8 +271,8 @@ def test_c8_the_row_of_the_moment_is_there_when_the_moment_is_and_is_not_when_it
     from src.mail import render
 
     request = {"contact_name": "Иван", "centre_name": "Центр", "city": "Ташкент"}
-    without = render._prepare("new_application", {"request": {**request, "created_at": None}})
-    with_moment = render._prepare("new_application", {"request": {**request, "created_at": datetime(2026, 10, 25, 9, 30)}})
+    without = render._prepare("new_application", {"request": {**request, "created_at": None}}, "ru")
+    with_moment = render._prepare("new_application", {"request": {**request, "created_at": datetime(2026, 10, 25, 9, 30)}}, "ru")
     assert "Получена" not in [row[0] for row in without["rows"]]
     assert ("Получена", "25 октября, 14:30 (Ташкент)", "plain") in with_moment["rows"]
 

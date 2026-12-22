@@ -1,0 +1,10 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small %}
+{% block preheader %}ALGO platformasiga kirish uchun pochta oʻzgartirildi.{% endblock %}
+{% block title %}Pochta oʻzgartirildi{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}ALGO platformasiga kirish uchun pochta oʻzgartirildi. Yangi manzil: <strong class="ink" style="color:#0f172a;">{{ new_email }}</strong>. Avvalgi barcha kirishlar yopildi — yangi pochta va avvalgi parol bilan kiring.{% endcall %}
+{% call small() %}Agar bu manzilni siz tasdiqlamagan boʻlsangiz, darhol <a class="link" href="mailto:{{ support_email }}" style="color:#2563eb;">{{ support_email }}</a> manziliga yozing.{% endcall %}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni ALGO hisobingizdagi pochta oʻzgartirilgani sababli oldingiz.{% endblock %}

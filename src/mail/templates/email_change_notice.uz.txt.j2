@@ -1,0 +1,9 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}ALGO platformasidagi pochtangiz oʻzgartirilmoqda
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+«{{ centre_name }}» markazi egasi ALGO platformasiga kirish uchun pochtangizni oʻzgartirmoqda. Yangi manzil: {{ new_email_masked }}. Yangi manzil tasdiqlanmaguncha avvalgidek shu pochta bilan kirasiz.
+
+Agar bu xato boʻlsa, markaz egasiga murojaat qiling yoki {{ support_email }} manziliga yozing.{% endblock %}
+{% block footer_reason %}Siz bu xatni markaz egasi ALGO platformasidagi pochtangizni almashtirishni soʻragani sababli oldingiz.{% endblock %}

@@ -36,16 +36,16 @@ def all_letters(**over):
     name = over.get("name", "Иван Иванович")
     centre = over.get("centre", "Учебный центр «Альфа»")
     return [
-        letters.render_application_received(contact_name=name, centre_name=centre),
-        letters.render_welcome(greeting=name, centre_name=centre, token="TOKEN_abc-123", expires_at=now + timedelta(hours=72), email="ivan@example.uz"),
-        letters.render_application_declined(greeting=name, centre_name=centre, reason=over.get("reason", "Причина отказа")),
+        letters.render_application_received(contact_name=name, centre_name=centre, lang="ru"),
+        letters.render_welcome(greeting=name, centre_name=centre, token="TOKEN_abc-123", expires_at=now + timedelta(hours=72), email="ivan@example.uz", lang="ru"),
+        letters.render_application_declined(greeting=name, centre_name=centre, reason=over.get("reason", "Причина отказа"), lang="ru"),
         letters.render_new_application(sample_request(contact_name=name, centre_name=centre, comment=over.get("comment", "Комментарий"))),
-        letters.render_password_reset(greeting=name, token="RESET_abc-123", email="ivan@example.uz"),
-        letters.render_staff_invite(centre_name=centre, org_role="teacher", code="CODE_abc123XYZ45", expires_at=now + timedelta(days=7)),
-        letters.render_password_changed(greeting=name, changed_at=now),
-        letters.render_email_change_confirm(greeting=name, centre_name=centre, token="CONFIRM_abc-123", expires_at=now + timedelta(hours=24)),
-        letters.render_email_change_notice(greeting=name, centre_name=centre, new_email_masked="n***@example.uz"),
-        letters.render_email_changed(greeting=name, new_email="new@example.uz"),
+        letters.render_password_reset(greeting=name, token="RESET_abc-123", email="ivan@example.uz", lang="ru"),
+        letters.render_staff_invite(centre_name=centre, org_role="teacher", code="CODE_abc123XYZ45", expires_at=now + timedelta(days=7), lang="ru"),
+        letters.render_password_changed(greeting=name, changed_at=now, lang="ru"),
+        letters.render_email_change_confirm(greeting=name, centre_name=centre, token="CONFIRM_abc-123", expires_at=now + timedelta(hours=24), lang="ru"),
+        letters.render_email_change_notice(greeting=name, centre_name=centre, new_email_masked="n***@example.uz", lang="ru"),
+        letters.render_email_changed(greeting=name, new_email="new@example.uz", lang="ru"),
     ]
 
 
@@ -139,8 +139,8 @@ def test_the_markup_is_email_safe_600px_mobile_and_dark():
 
 
 def test_the_decline_letter_shows_the_reason_only_when_there_is_one():
-    with_reason = letters.render_application_declined(greeting="Иван", centre_name="Альфа", reason="Пока только от 50 учеников")
-    without = letters.render_application_declined(greeting="Иван", centre_name="Альфа", reason=None)
+    with_reason = letters.render_application_declined(greeting="Иван", centre_name="Альфа", reason="Пока только от 50 учеников", lang="ru")
+    without = letters.render_application_declined(greeting="Иван", centre_name="Альфа", reason=None, lang="ru")
     assert "Пока только от 50 учеников" in with_reason.html and "Комментарий команды" in with_reason.html and "Комментарий команды" in with_reason.text
     assert "Комментарий команды" not in without.html and "Комментарий команды" not in without.text
 
@@ -154,7 +154,7 @@ def test_the_owner_notification_has_every_field_and_marks_a_repeat():
 
 
 def test_a_greeting_is_optional():
-    r = letters.render_password_reset(greeting="", token="t", email="")
+    r = letters.render_password_reset(greeting="", token="t", email="", lang="ru")
     assert "Здравствуйте!" in r.text and "Здравствуйте, " not in r.text
 
 

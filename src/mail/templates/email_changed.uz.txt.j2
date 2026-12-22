@@ -1,0 +1,9 @@
+{% extends "_layout.uz.txt.j2" %}
+{% block body %}Pochta oʻzgartirildi
+
+{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}
+
+ALGO platformasiga kirish uchun pochta oʻzgartirildi. Yangi manzil: {{ new_email }}. Avvalgi barcha kirishlar yopildi — yangi pochta va avvalgi parol bilan kiring.
+
+Agar bu manzilni siz tasdiqlamagan boʻlsangiz, darhol {{ support_email }} manziliga yozing.{% endblock %}
+{% block footer_reason %}Siz bu xatni ALGO hisobingizdagi pochta oʻzgartirilgani sababli oldingiz.{% endblock %}

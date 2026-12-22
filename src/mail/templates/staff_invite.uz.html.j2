@@ -1,0 +1,14 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small, button, url_fallback %}
+{% block preheader %}«{{ centre_name }}» markazi sizni ALGO platformasiga taklif qilmoqda.{% endblock %}
+{% block title %}ALGO platformasiga taklif{% endblock %}
+{% block content %}
+{% call p() %}Assalomu alaykum!{% endcall %}
+{% call p() %}Sizni ALGO platformasiga taklif qilishmoqda: <strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazi, rolingiz — {{ role_text }}.{% endcall %}
+{{ button(cta_url, "Taklifni qabul qilish") }}
+{% call small() %}Havola shaxsiy, {{ expires_phrase }} davomida amal qiladi (muddat: {{ expires_text }}, Toshkent vaqti bilan) va faqat bir marta ochiladi. Taklifni faqat shu xatni olgan kishi qabul qila oladi.{% endcall %}
+{% call small() %}Havola ishlamasa yoki muddati tugagan boʻlsa, markaz rahbaridan taklifni qayta yuborishni soʻrang.{% endcall %}
+{% call small() %}Agar bu taklifni kutmagan boʻlsangiz, xatga eʼtibor bermang — hech narsa oʻzgarmaydi.{% endcall %}
+{{ url_fallback(cta_url) }}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni «{{ centre_name }}» markazi rahbari sizni ALGO platformasiga taklif qilgani sababli oldingiz.{% endblock %}

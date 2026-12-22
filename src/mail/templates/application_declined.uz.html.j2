@@ -1,0 +1,19 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small %}
+{% block preheader %}ALGO platformasiga kirish arizangizni koʻrib chiqdik.{% endblock %}
+{% block title %}Ariza koʻrib chiqildi{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}ALGO platformasiga qiziqishingiz va <strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazi arizasiga ajratgan vaqtingiz uchun rahmat.{% endcall %}
+{% call p() %}Arizani diqqat bilan koʻrib chiqdik. Afsuski, hozir sizga platformaga kirish huquqini bera olmaymiz.{% endcall %}
+{% if reason %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="panel" style="margin:8px 0 20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;">
+  <tr><td style="padding:18px 22px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <div class="muted" style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Jamoa izohi</div>
+    <div class="text" style="font-size:15px;line-height:23px;color:#334155;white-space:pre-line;">{{ reason }}</div>
+  </td></tr>
+</table>
+{% endif %}
+{% call p() %}Vaziyat oʻzgarsa, <a class="link" href="{{ site_url }}" style="color:#2563eb;">algolab.me</a> saytida yangi ariza qoldirishingiz yoki shu xatga javob yozishingiz mumkin — suhbatga mamnuniyat bilan qaytamiz.{% endcall %}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni algolab.me saytida ALGO platformasiga kirish uchun ariza qoldirganingiz sababli oldingiz.{% endblock %}

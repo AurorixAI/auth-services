@@ -1,0 +1,13 @@
+{% extends "_layout.uz.html.j2" %}
+{% from "_macros.uz.html.j2" import p, small, button, url_fallback %}
+{% block preheader %}ALGO platformasiga kirish uchun yangi elektron pochta manzilini tasdiqlang.{% endblock %}
+{% block title %}Yangi elektron pochta manzilini tasdiqlang{% endblock %}
+{% block content %}
+{% call p() %}{% if greeting %}Assalomu alaykum, {{ greeting }}!{% else %}Assalomu alaykum!{% endif %}{% endcall %}
+{% call p() %}<strong class="ink" style="color:#0f172a;">«{{ centre_name }}»</strong> markazi egasi bu manzilni ALGO platformasiga kirish uchun sizning yangi pochtangiz sifatida koʻrsatdi. Xatlar sizga kelishini tasdiqlash uchun tugmani bosing.{% endcall %}
+{{ button(cta_url, "Manzilni tasdiqlash") }}
+{% call small() %}Havola muddati: {{ expires_text }} (Toshkent vaqti bilan); manzil bir marta tasdiqlanadi. Tasdiqlanmaguncha eski pochtangiz bilan kirasiz.{% endcall %}
+{% call small() %}Agar bu xatni kutmagan boʻlsangiz, eʼtibor bermang — hech narsa oʻzgarmaydi. Savollar uchun: <a class="link" href="mailto:{{ support_email }}" style="color:#2563eb;">{{ support_email }}</a>.{% endcall %}
+{{ url_fallback(cta_url) }}
+{% endblock %}
+{% block footer_reason %}Siz bu xatni manzilingiz ALGO platformasida xodimning yangi pochtasi sifatida koʻrsatilgani sababli oldingiz.{% endblock %}

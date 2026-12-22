@@ -123,7 +123,7 @@ def process_forgot(db: Session, email: str, requested_at: datetime) -> bool:
     db.commit()
     return bool(
         letters.send_password_reset(
-            user.email, greeting=greeting_of(user), token=token, email=user.email, kind="self", expires_at=link.expires_at, requested_at=requested_at,
+            user.email, greeting=greeting_of(user), token=token, email=user.email, kind="self", expires_at=link.expires_at, requested_at=requested_at, lang=user.language,
         )
     )
 
@@ -191,7 +191,7 @@ def send_to_member(db: Session, *, org_id, actor: dict, member_id, background=No
     job = dict(
         to=user.email, greeting=greeting_of(user), token=token, email=user.email, kind="staff", expires_at=link.expires_at,
         centre_name=org.name if org else "", initiator_name=" ".join(x for x in (actor_user.first_name, actor_user.last_name) if x) if actor_user else "",
-        initiator_role=actor.get("org_role") or "",
+        initiator_role=actor.get("org_role") or "", lang=user.language,
     )
     db.commit()
     if background is not None:

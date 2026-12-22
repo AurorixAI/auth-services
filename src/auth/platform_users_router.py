@@ -200,7 +200,7 @@ def resend_invite(
     db.commit()
     sent = letters.send_welcome(
         user.email, greeting=" ".join(x for x in (user.first_name, user.patronymic) if x), centre_name=org.name if org else "ALGO",
-        token=token, expires_at=link.expires_at, email=user.email,
+        token=token, expires_at=link.expires_at, email=user.email, lang=user.language,
     )
     entry.details = {**(entry.details or {}), "email_sent": bool(sent)}
     db.commit()
@@ -219,7 +219,7 @@ def send_reset(
         details={"email": user.email, "link_expires_at": iso(link.expires_at)}, request=request,
     )
     db.commit()
-    sent = letters.send_password_reset(user.email, greeting=" ".join(x for x in (user.first_name, user.patronymic) if x), token=token, email=user.email)
+    sent = letters.send_password_reset(user.email, greeting=" ".join(x for x in (user.first_name, user.patronymic) if x), token=token, email=user.email, lang=user.language)
     entry.details = {**(entry.details or {}), "email_sent": bool(sent)}
     db.commit()
     return {"expires_at": iso(link.expires_at), "email_sent": bool(sent)}

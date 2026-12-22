@@ -548,7 +548,7 @@ def change_password(
         changed = _svc(db).get_user_by_id(payload["sub"])
         if changed is not None:  # «Пароль изменён» goes to his mailbox in the background (K2-2, L9)
             background.add_task(
-                _send_password_changed_letter, changed.email, " ".join(x for x in (changed.first_name, changed.patronymic) if x) or changed.first_name
+                _send_password_changed_letter, changed.email, " ".join(x for x in (changed.first_name, changed.patronymic) if x) or changed.first_name, changed.language
             )
             resp.background = background
     except Exception as exc:  # noqa: BLE001 - the password IS changed; the notice must never break the answer
@@ -564,11 +564,11 @@ def change_password(
     return resp
 
 
-def _send_password_changed_letter(to: str, greeting: str) -> None:
+def _send_password_changed_letter(to: str, greeting: str, lang: str) -> None:
     from src.mail import letters
 
     try:
-        letters.send_password_changed(to, greeting=greeting, changed_at=datetime.now(timezone.utc))
+        letters.send_password_changed(to, greeting=greeting, changed_at=datetime.now(timezone.utc), lang=lang)
     except Exception as exc:  # noqa: BLE001 - the password is changed; a letter that did not go is only logged
         logger.error("password changed: the letter failed %s", type(exc).__name__)
 

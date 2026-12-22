@@ -29,7 +29,7 @@ def mail_env(monkeypatch):
 
 
 def staff_letter(centre="Учебный центр «Альфа»", role="teacher", code="Zk3Q9dR2mT7vB5nX8aLw"):
-    return letters.render_staff_invite(centre_name=centre, org_role=role, code=code, expires_at=datetime(2026, 11, 6, 9, 30))
+    return letters.render_staff_invite(centre_name=centre, org_role=role, code=code, expires_at=datetime(2026, 11, 6, 9, 30), lang="ru")
 
 
 # ---------------------------------------------------------------------------------------------------- G: Subject (invariant 9)
@@ -122,7 +122,7 @@ def test_reply_to_comes_from_the_environment_only(monkeypatch):
 
 
 def test_the_text_part_is_quoted_printable_never_base64():
-    for rendered in (staff_letter(), letters.render_welcome(greeting="Иван", centre_name="Центр", token="T", expires_at=datetime(2026, 11, 6), email="a@b.uz")):
+    for rendered in (staff_letter(), letters.render_welcome(greeting="Иван", centre_name="Центр", token="T", expires_at=datetime(2026, 11, 6), email="a@b.uz", lang="ru")):
         msg = sender.build_message("p@e.test", rendered)
         for part in msg.iter_parts():
             assert part["Content-Transfer-Encoding"] in ("quoted-printable", "8bit", "7bit"), part.get_content_type()
@@ -136,11 +136,11 @@ def test_the_text_part_is_quoted_printable_never_base64():
 def test_no_letter_tells_the_reader_not_to_reply():
     now = datetime(2026, 10, 25, 9, 30)
     everything = [
-        letters.render_application_received(contact_name="Иван", centre_name="Центр"),
-        letters.render_welcome(greeting="Иван", centre_name="Центр", token="T", expires_at=now, email="a@b.uz"),
-        letters.render_application_declined(greeting="Иван", centre_name="Центр", reason="x"),
+        letters.render_application_received(contact_name="Иван", centre_name="Центр", lang="ru"),
+        letters.render_welcome(greeting="Иван", centre_name="Центр", token="T", expires_at=now, email="a@b.uz", lang="ru"),
+        letters.render_application_declined(greeting="Иван", centre_name="Центр", reason="x", lang="ru"),
         letters.render_new_application({"id": "i", "contact_name": "И", "centre_name": "Ц", "city": "Т", "created_at": now}),
-        letters.render_password_reset(greeting="Иван", token="T", email="a@b.uz"),
+        letters.render_password_reset(greeting="Иван", token="T", email="a@b.uz", lang="ru"),
         staff_letter(),
     ]
     for r in everything:
@@ -263,7 +263,7 @@ def test_a_broken_template_is_a_false_not_an_exception(monkeypatch):
 
     monkeypatch.setattr(letters, "render_staff_invite", boom)
     with pytest.raises(KeyError):
-        letters.send_staff_invite("a@b.uz", centre_name="x", org_role="teacher", code="c", expires_at=datetime(2026, 11, 6))
+        letters.send_staff_invite("a@b.uz", centre_name="x", org_role="teacher", code="c", expires_at=datetime(2026, 11, 6), lang="ru")
     # the route-level guard (invites.Invites._send_letter) turns it into email_sent=false: see test_k2_1_pg.py
 
 
