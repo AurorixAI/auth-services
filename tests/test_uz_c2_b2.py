@@ -66,3 +66,99 @@ def test_rows_141_142_the_example_of_the_change(uz, first, before, after, ru, uz
     pb = load(uz, "auth/payroll_price_base.py")
     assert pb.example_text(first, before, after) == old_example(pb, first, before, after) == ru
     assert both(uz, pb.example_text, first, before, after) == (ru, uzt)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ payroll_engine: the warnings of a line (rows 81-83)
+
+
+def old_warnings(percent, fee, no_price, pending_excused, unpaid_due, include_unpaid):
+    """The OLD block of ``compute_line`` of 8e4c73bf, verbatim (codes and texts)."""
+    out = []
+    if percent is None:
+        out.append(("PERCENT_REQUIRED", "Не указан процент преподавателя"))
+    if fee is None or no_price:
+        out.append(("NO_FEE", "Не задана цена в месяц"))
+    if pending_excused:
+        out.append(("EXCUSE_PENDING", f"Уважительных пропусков ожидает подтверждения: {pending_excused}"))
+    if unpaid_due:
+        tail = " (включены в расчёт)" if include_unpaid else ""
+        out.append(("UNPAID_LESSONS", f"Не оплачено уроков: {unpaid_due}{tail}"))
+    return out
+
+
+@pytest.mark.parametrize("code, n, unpaid, include, uzt", [
+    ("PERCENT_REQUIRED", 0, 0, False, "Oʻqituvchining foizi koʻrsatilmagan"),
+    ("NO_FEE", 0, 0, False, "Bir oylik narx belgilanmagan"),
+    ("EXCUSE_PENDING", 2, 0, False, "Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: 2"),                                  # row 81
+    ("EXCUSE_PENDING", 1, 0, False, "Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: 1"),
+    ("UNPAID_LESSONS", 0, 3, False, "Oʻquvchi toʻlamagan darslar: 3"),                                                           # row 82
+    ("UNPAID_LESSONS", 0, 3, True, "Oʻquvchi toʻlamagan darslar: 3 (oylikka qoʻshilgan)"),                                       # row 83
+])
+def test_rows_81_83_the_warning_of_a_line(uz, code, n, unpaid, include, uzt):
+    pe = load(uz, "auth/payroll_engine.py")
+    ru, got = both(uz, pe.warning_message, code, n, unpaid, include)
+    assert got == uzt
+    percent = None if code == "PERCENT_REQUIRED" else 1
+    fee = None if code == "NO_FEE" else 1
+    assert [(code, ru)] == old_warnings(percent, fee, False, n, unpaid, include)[-1:]          # the old build = the new build
+    assert pe.warning_message("OTHER") is None
+
+
+def test_the_warnings_of_a_saved_line_are_the_saved_ones_and_are_built_again(uz):
+    pe = load(uz, "auth/payroll_engine.py")
+    line = {"pending_excused": 2, "unpaid_due": 3, "include_unpaid": True, "warnings": [
+        {"code": "EXCUSE_PENDING", "message": "Уважительных пропусков ожидает подтверждения: 2"}, {"code": "UNPAID_LESSONS", "message": "Не оплачено уроков: 3 (включены в расчёт)"},
+        {"code": "OLD", "message": "Старый текст"}]}
+    with uz.request() as reg:
+        assert pe.line_warnings(line) == line["warnings"]                                                                       # the answer is what was saved
+        assert reg["Уважительных пропусков ожидает подтверждения: 2"] == "Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: 2"
+        assert reg["Не оплачено уроков: 3 (включены в расчёт)"] == "Oʻquvchi toʻlamagan darslar: 3 (oylikka qoʻshilgan)"
+        assert "Старый текст" not in reg
+    assert pe.line_warnings({}) == []
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the words of a change of a sheet (rows 84-85, 170) with the real dictionary
+
+
+def real_entries(*files):
+    import json
+
+    from src.core.uz import catalog
+
+    raw = json.loads(pathlib.Path(catalog.DICTIONARY_PATH).read_text(encoding="utf-8"))["entries"]
+    extra = json.loads((SRC.parent / "tests/fixtures/uz_c2_work_entries.json").read_text(encoding="utf-8"))
+    return [e for e in raw + extra if any(pl.startswith(tuple(files)) for pl in e["places"])]
+
+
+def test_row_85_every_word_a_change_of_a_line_can_say_has_its_uzbek(uz):
+    from src.core.uz import registry
+
+    pe = load(uz, "auth/payroll_engine.py", real_entries("auth/payroll_engine.py"))
+    saved = {"membership_id": "m", "student_name": "A", "group_name": "G", "monthly_fee": 1, "percent": "50", "counted": 1, "unpaid": 1, "pending_excused": 1, "amount": 1, "price_steps": [], "marks": []}
+    fresh = {**saved, "monthly_fee": 2, "percent": "40", "counted": 2, "unpaid": 2, "pending_excused": 2, "amount": 2, "price_steps": [{"date": "2026-11-05", "amount": 3}]}
+    (row,) = pe.diff_lines([saved], [fresh])
+    assert row["changes"] == ["цена в месяц", "процент", "засчитано", "не оплачено", "уважительные ожидают", "заработано", "цена по дням изменилась"]
+    words = ["цена в месяц", "процент", "засчитано", "не оплачено", "уважительные ожидают", "заработано", "цена по дням изменилась", "отметки"]
+    uzs = ["bir oylik narx", "foiz", "hisobga olingan", "toʻlanmagan", "qaror kutayotgan uzrli sabablar", "ishlab topilgan", "narx kunlar boʻyicha oʻzgargan", "belgilar"]
+    assert [registry.text_uz(w)[0] for w in words] == uzs                                                                                  # rows 84 and 85, word by word
+    marks_only = {**saved, "marks": [{"date": "2026-11-02", "lesson_id": "l", "state": "counted", "divisor": 12}]}
+    (row2,) = pe.diff_lines([saved], [marks_only])
+    assert row2["changes"] == ["отметки"]
+
+
+@pytest.mark.parametrize("source, ru_origin, uz_origin", [
+    ("group", "цена из «Цен групп»", "«Guruh narxlari»dagi narx"),                                                                          # row 169
+    ("override", "индивидуальная цена из карточки ученика", "oʻquvchi kartochkasidagi individual narx"),                                       # row 170
+    ("none", "цена не задана", "narx belgilanmagan"),                                                                                         # row 171
+])
+def test_rows_169_171_the_price_that_replaces_a_manual_one(uz, source, ru_origin, uz_origin):
+    ps_ = load(uz, "auth/payroll_service.py", real_entries("auth/payroll_service.py", "auth/payments_texts.py"))
+    rows = [{"membership_id": "m", "status": "changed", "changes": ["цена в месяц"], "saved": {"monthly_fee": 300_000}, "fresh": {"monthly_fee": 450_000}}]
+    saved = [{"membership_id": "m", "fee_overridden": True, "monthly_fee": 300_000}]
+    fresh = [{"membership_id": "m", "price_source": source}]
+    with uz.request() as reg:
+        assert ps_.PayrollService._note_dropped_fees(rows, saved, fresh) is True
+        ru = rows[0]["changes"][-1]
+        assert ru == f"{ru_origin} вместо ручной 300{NB}000{NB}сум"
+        got = reg.get(ru)                                                          # the sum is written by the real ``money`` (a twin of the other module, not processed in this file): the whole sentence is in the request of the file test
+        assert got.startswith(f"{uz_origin} (qoʻlda kiritilgan 300{NB}000{NB}") and got.endswith(" oʻrniga)")

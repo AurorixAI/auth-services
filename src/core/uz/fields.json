@@ -461,7 +461,14 @@
   "withGroupName",
   "writeoff_id"
  ],
- "routes": {},
+ "routes": {
+  "GET /auth/org/payroll/price-base/preview|lines": "text",
+  "GET /auth/org/payroll/price-base|same_reason": "text",
+  "GET /auth/org/payroll/price-base|title": "text",
+  "GET /auth/org/payroll/sheets/{sheet_id}/diff|changes": "text",
+  "PUT /auth/org/payroll/price-base|same_reason": "text",
+  "PUT /auth/org/payroll/price-base|title": "text"
+ },
  "ambiguous": [
   "archiveReason",
   "archive_reason",

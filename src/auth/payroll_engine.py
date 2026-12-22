@@ -255,6 +255,30 @@ def _warning(code: str, message: str) -> Dict[str, str]:
     return {"code": code, "message": message}
 
 
+def warning_message(code: str, pending_excused: int = 0, unpaid_due: int = 0, include_unpaid: bool = False) -> Optional[str]:
+    """The words of one warning of a line (plain values: a twin writes the Uzbek); ``None`` for a code that has no words here."""
+    if code == PERCENT_REQUIRED:
+        return "Не указан процент преподавателя"
+    if code == NO_FEE:
+        return "Не задана цена в месяц"
+    if code == EXCUSE_PENDING:
+        return f"Уважительных пропусков ожидает подтверждения: {pending_excused}"
+    if code == UNPAID_LESSONS:
+        tail = " (включены в расчёт)" if include_unpaid else ""
+        return f"Не оплачено уроков: {unpaid_due}{tail}"
+    return None
+
+
+def line_warnings(line: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The warnings of a SAVED line as they stand in the sheet, unchanged.  Each is also built again from the numbers the line keeps, so that the words of a saved sheet are made the way the words of a
+    calculation are (a twin answers an Uzbek request for both); a saved text that differs from the rebuilt one (a sheet of an older wording) stays as it was saved."""
+    out = []
+    for item in line.get("warnings") or []:
+        warning_message(item.get("code"), int(line.get("pending_excused") or 0), int(line.get("unpaid_due") or 0), bool(line.get("include_unpaid")))
+        out.append(item)
+    return out
+
+
 def compute_line(
     identity: Mapping[str, Any],
     marks: Sequence[Mark],
@@ -298,16 +322,13 @@ def compute_line(
 
     warnings: List[Dict[str, str]] = []
     if percent is None:
-        warnings.append(_warning(PERCENT_REQUIRED, "Не указан процент преподавателя"))
+        warnings.append(_warning(PERCENT_REQUIRED, warning_message(PERCENT_REQUIRED)))
     if fee is None or no_price:
-        warnings.append(_warning(NO_FEE, "Не задана цена в месяц"))
+        warnings.append(_warning(NO_FEE, warning_message(NO_FEE)))
     if pending_excused:
-        warnings.append(
-            _warning(EXCUSE_PENDING, f"Уважительных пропусков ожидает подтверждения: {pending_excused}")
-        )
+        warnings.append(_warning(EXCUSE_PENDING, warning_message(EXCUSE_PENDING, pending_excused=pending_excused)))
     if unpaid_due:  # a free student (price 0) pays nothing, so "not paid" is no news
-        tail = " (включены в расчёт)" if include_unpaid else ""
-        warnings.append(_warning(UNPAID_LESSONS, f"Не оплачено уроков: {unpaid_due}{tail}"))
+        warnings.append(_warning(UNPAID_LESSONS, warning_message(UNPAID_LESSONS, unpaid_due=unpaid_due, include_unpaid=include_unpaid)))
 
     used = {m.divisor or default_divisor for m in in_sum}
     line = dict(identity)

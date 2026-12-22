@@ -1210,7 +1210,7 @@ class PayrollService:
             revision=revision,
             percents=percent_inputs,
             divisor_default=divisor_default,
-            lines=[LineOut(**{**line, "line_key": line.get("line_key") or line["membership_id"], "price_student_text": price_student_text(line, price_base),
+            lines=[LineOut(**{**line, "line_key": line.get("line_key") or line["membership_id"], "warnings": engine.line_warnings(line), "price_student_text": price_student_text(line, price_base),
                               "group_price_missing": group_price_missing(line, price_base)}) for line in lines],
             groups=[GroupBlockOut(**block) for block in engine.group_blocks(lines)],
             total_amount=counters["total_amount"],

@@ -288,3 +288,19 @@ def _cancel_text(start):
 def _example_text(first, before, after):
     more = "koʻp" if after > before else "kam"
     return (f"Misol (joriy maʼlumotlar boʻyicha), {MONTHS[first.month - 1]}: jami oylik {money(before)} oʻrniga {money(after)} boʻlar edi — {money(abs(after - before))} {more}.")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the warnings of a line of the payroll (twins_s2 rows 81-83; the dictionary words of the same four sentences are the same)
+
+
+@uz_twin("payroll_engine.warning_message", fp="fd5bd0eb93af")
+def _warning_message(code, pending_excused=0, unpaid_due=0, include_unpaid=False):
+    if code == "PERCENT_REQUIRED":
+        return "Oʻqituvchining foizi koʻrsatilmagan"
+    if code == "NO_FEE":
+        return "Bir oylik narx belgilanmagan"
+    if code == "EXCUSE_PENDING":
+        return f"Tasdiqlanishini kutayotgan uzrli qoldirilgan darslar: {pending_excused}"
+    if code == "UNPAID_LESSONS":
+        return f"Oʻquvchi toʻlamagan darslar: {unpaid_due}" + (" (oylikka qoʻshilgan)" if include_unpaid else "")
+    return None
