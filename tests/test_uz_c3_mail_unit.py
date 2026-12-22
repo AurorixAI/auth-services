@@ -37,6 +37,7 @@ SNAPSHOT = Path(__file__).parent / "fixtures" / "mail_ru_snapshot_ab284dd5.json"
 
 @pytest.fixture(autouse=True)
 def mail_env(monkeypatch):
+    monkeypatch.setenv("ALGO_UZ_TEXTS", "1")     # the Uzbek letters live only while the Uzbek texts are on
     for key, value in {
         "FRONTEND_URL": "https://app.test", "CONSOLE_URL": "https://console.test", "SITE_URL": "https://algolab.me", "SUPPORT_EMAIL": "support@algolab.me",
         "ADMIN_NOTIFICATION_EMAIL": "o@example.test",
@@ -163,6 +164,16 @@ def test_b1_an_unknown_empty_or_english_language_is_a_russian_letter(lang):
     r = letters.render_welcome(greeting=NAME, centre_name=CENTRE, token="tok", expires_at=D, email="a@b.test", lang=lang)
     assert (r.subject, r.html, r.text) == (ru.subject, ru.html, ru.text)
     assert render.mail_language("UZ") == "uz" and render.mail_language(" uz ") == "uz"
+
+
+@pytest.mark.parametrize("value", [None, "0"])
+def test_b1_one_switch_turns_the_letters_russian_too(monkeypatch, value):
+    """A person whose profile says «uz» on a server where the Uzbek texts are off is written to in Russian, byte for byte."""
+    monkeypatch.delenv("ALGO_UZ_TEXTS") if value is None else monkeypatch.setenv("ALGO_UZ_TEXTS", value)
+    uz, ru = cases("uz"), cases("ru")
+    assert uz.keys() == ru.keys() and uz
+    for name in uz:
+        assert (uz[name].subject, uz[name].html, uz[name].text) == (ru[name].subject, ru[name].html, ru[name].text), name
 
 
 def test_b1_the_language_of_a_letter_is_required():

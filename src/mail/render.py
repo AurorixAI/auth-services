@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -71,8 +72,9 @@ LINK_KEYS = ("cta_url", "cabinet_url")      # the links to the cabinet in the le
 
 
 def mail_language(value: Any) -> str:
-    """The language of a letter: ``uz`` only for «uz»; ``en``, empty, unknown, not a string -> ``ru``."""
-    return UZ if isinstance(value, str) and value.strip().lower() == UZ else RU
+    """The language of a letter: ``uz`` only for «uz» and only while the Uzbek texts are on (``ALGO_UZ_TEXTS=1``, read at the call: ONE switch turns the screens' texts and the
+    letters Russian, also for a person whose profile says «uz»); ``en``, empty, unknown, not a string -> ``ru``."""
+    return UZ if isinstance(value, str) and value.strip().lower() == UZ and os.environ.get("ALGO_UZ_TEXTS") == "1" else RU
 
 
 @dataclass(frozen=True)
