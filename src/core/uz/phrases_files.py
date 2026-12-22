@@ -89,3 +89,18 @@ def _word(text):
 @uz_twin("payments_journal_xlsx.kind_line", fp="5cd2b8c3e546")
 def _kind_line(kind_label, kind_sum):
     return f"{u(kind_label)}: {num(kind_sum)}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the statement
+
+
+@uz_twin("payments_statement_texts.totals_text", fp="d62165434e8c")
+def _totals_text(sums, balance_label, balance_text):
+    parts = [f"{u(label)}: {num(value)}" for label, value in sums]
+    parts.append(f"{u(balance_label)}: {u(balance_text)}")
+    return " · ".join(parts)
+
+
+@uz_twin("payments_statement_xlsx.sums_text", fp="84126ddb7f48")
+def _sums_text(pairs):
+    return " · ".join(f"{u(label)} {num(value)}" for label, value in pairs)

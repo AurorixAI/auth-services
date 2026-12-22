@@ -29,6 +29,7 @@ from .export_safety import csv_safe_row
 from . import recalc_issued as ri
 from . import payments_views as pv
 from .payments_files import person_name, staff_name
+from src.core.uz_files import say
 from .payments_statement_xlsx import build_statement_xlsx, statement_file_name
 from .payments_schemas import (
     BalanceRow,
@@ -325,31 +326,31 @@ class PaymentsReports:
             return (data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     statement_file_name(st, date_from, date_to))
         st = self.statement(org_id, membership_id, date_from=date_from, date_to=date_to, include_voided=include_voided)
-        header = ["№", "Дата", "Операция", "Стоимость", "Оплачено / прощено", "Возвращено / деньги в другие группы", "Остаток", "Подробности"]
+        header = [say(h) for h in ("№", "Дата", "Операция", "Стоимость", "Оплачено / прощено", "Возвращено / деньги в другие группы", "Остаток", "Подробности")]
 
         def detail(r: StatementRow) -> str:
             d = r.details
             parts: List[str] = []
             if r.type == "payment" and d.method:
-                parts.append(f"способ: {tx.method_label(d.method)}")
+                parts.append(say(f"способ: {tx.method_label(d.method)}"))
             if d.allocations:
-                parts.append("; ".join(f"{a.label}: {tx.num(a.amount)}" for a in d.allocations))
+                parts.append("; ".join(say(f"{a.label}: {tx.num(a.amount)}") for a in d.allocations))
             if d.reason:
-                parts.append(f"причина: {d.reason}")
+                parts.append(say(f"причина: {d.reason}"))
             if r.type == "writeoff" and d.text:                                 # PAY-TAILS А7.6: the server's words about the part that covered a charge
-                parts.append(d.text)
+                parts.append(say(d.text))
             if r.voided_at:
-                parts.append(f"ОТМЕНЕНО: {r.void_reason}")
+                parts.append(say(f"ОТМЕНЕНО: {r.void_reason}"))
             return " | ".join(parts)
 
         top = [
-            ["Выписка", f"{st.membership.student_name} · {st.membership.group_name}", f"на {st.as_of.strftime('%d.%m.%Y')}"],
-            ["Стоимость обучения", st.summary.charged, "Оплачено", st.summary.paid + st.summary.transferred_in],
-            ["Прощено", st.summary.written_off, "Возвращено / деньги в другие группы", st.summary.refunded + st.summary.transferred_out],
-            ["Остаток", st_tx.balance_summary(st.summary)],
+            [say("Выписка"), f"{st.membership.student_name} · {st.membership.group_name}", say(f"на {st.as_of.strftime('%d.%m.%Y')}")],
+            [say("Стоимость обучения"), st.summary.charged, say("Оплачено"), st.summary.paid + st.summary.transferred_in],
+            [say("Прощено"), st.summary.written_off, say("Возвращено / деньги в другие группы"), st.summary.refunded + st.summary.transferred_out],
+            [say("Остаток"), say(st_tx.balance_summary(st.summary))],
         ]
-        body = [[r.seq, r.date.strftime("%d.%m.%Y"), r.title, r.debit or "", r.credit or "", r.outflow or "",
-                 st_tx.open_cell(r.open_text, r.open_sub), detail(r)] for r in [*st.rows, *st.voided]]
+        body = [[r.seq, r.date.strftime("%d.%m.%Y"), say(r.title), r.debit or "", r.credit or "", r.outflow or "",
+                 say(st_tx.open_cell(r.open_text, r.open_sub)), detail(r)] for r in [*st.rows, *st.voided]]
         who = st.membership.display_id or str(membership_id)[:8]
         base = f"statement-{who}-{st.as_of.isoformat()}"
         buf = io.StringIO()

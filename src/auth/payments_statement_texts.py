@@ -359,6 +359,11 @@ def asof_line(as_of: date, accounting_start: date, date_from: Optional[date], da
 def totals_line(summary) -> str:
     """Row 3: «Стоимость обучения 1 103 000 · Оплачено 1 153 000 · Прощено 50 000 · Остаток: Аванс 60 000» (the non-zero extras only)."""
     *sums, (balance_label, balance_text) = total_lines(summary)          # UZ-P0 С3: the balance is the LAST tile by construction (the only one that is text), not «the tile whose name is Остаток»
+    return totals_text(sums, balance_label, balance_text)
+
+
+def totals_text(sums: List[Tuple[str, int]], balance_label: str, balance_text: str) -> str:
+    """The plain values of the line of the totals, put into words (a function of its own: a twin of ``phrases_files`` writes the Uzbek of it)."""
     parts = [f"{label} {tx.num(value)}" for label, value in sums]
     parts.append(f"{balance_label}: {balance_text}")
     return " · ".join(parts)
