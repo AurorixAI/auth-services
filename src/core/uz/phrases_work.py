@@ -18,7 +18,7 @@ def n_word(n: int, word: str) -> str:
 # ------------------------------------------------------------------------------------------------------------------------------ «Моя зарплата» (twins_s2 rows 1-16, 26-50)
 
 
-@uz_twin("my_payroll._balance_text", fp="3baf18f57a79")
+@uz_twin("my_payroll._balance_text", fp="e1640f84672e")
 def _balance_text(balance):
     if balance > 0:
         return f"Toʻlanadigan summa: {money(balance)}"
@@ -31,7 +31,7 @@ _UNIT_HINT_HEAD = {("group", False): "Guruhning bir oylik narxi", ("student", Fa
                    ("group", True): "Paket narxi", ("student", True): "Oʻquvchi paketining narxi"}
 
 
-@uz_twin("my_payroll_profile.unit_hint_text", fp="f3ad2a4e87aa")
+@uz_twin("my_payroll_profile.unit_hint_text", fp="26e12d85af58")
 def _unit_hint_text(price_base, package, divisors):
     head = _UNIT_HINT_HEAD.get((price_base, bool(package)))
     if head is None:
@@ -40,37 +40,37 @@ def _unit_hint_text(price_base, package, divisors):
     return f"{head} ÷ {divisor} × sizning foizingiz"
 
 
-@uz_twin("my_payroll_profile.waiting_item_text", fp="69022f3dd4a7")
+@uz_twin("my_payroll_profile.waiting_item_text", fp="eb5d27a60439")
 def _waiting_item_text(day, group_name, students):
     return f"{WEEKDAYS[day.weekday()]} {ddmm(day)} · {u(group_name, data=True)} · {n_word(students, 'ta oʻquvchi')}"
 
 
-@uz_twin("my_payroll_profile.waiting_head_text", fp="3c97c9306b42")
+@uz_twin("my_payroll_profile.waiting_head_text", fp="85a11cd2710c")
 def _waiting_head_text(count):
     return f"Markaz egasi qarorini kutmoqda · {count}"
 
 
-@uz_twin("my_payroll_profile.moved_text", fp="66ddb33e7561")
+@uz_twin("my_payroll_profile.moved_text", fp="562f95651ff8")
 def _moved_text(day):
     return f"Koʻchirilgan: {ddmm(day)}"
 
 
-@uz_twin("my_payroll_profile.day_off_text", fp="3c9fe8fec069")
+@uz_twin("my_payroll_profile.day_off_text", fp="d812b86acc32")
 def _day_off_text():
     return "Dars markazning dam olish kuni sababli bekor qilingan"
 
 
-@uz_twin("my_payroll_profile.cancel_pending_text", fp="6e481a490b35")
+@uz_twin("my_payroll_profile.cancel_pending_text", fp="ea75d1bfe147")
 def _cancel_pending_text(own):
     return f"Bekor qilingan: {u(own, data=True)}" if own else "Bekor qilingan"
 
 
-@uz_twin("my_payroll_profile.cancel_kind_text", fp="f07c992ea560")
+@uz_twin("my_payroll_profile.cancel_kind_text", fp="34226cda9b28")
 def _cancel_kind_text(kind):
     return {"holiday": "Bekor qilingan: bayram", "centre": "Bekor qilingan: markaz aybi bilan"}[kind]
 
 
-@uz_twin("my_payroll_profile.note_text", fp="a2d1de73b7ac")
+@uz_twin("my_payroll_profile.note_text", fp="3b297bb2ff5f")
 def _note_text(state_text, unmarked, open_, cancels, excuses, undecided, unpaid, paid_tail):
     parts = []
     if unmarked:
@@ -95,7 +95,7 @@ def _note_text(state_text, unmarked, open_, cancels, excuses, undecided, unpaid,
 # ------------------------------------------------------------------------------------------------------------------------------ days off (twins_s3 row 6; the sentences are written by the executor from the glossary: «own»)
 
 
-@uz_twin("days_off.plan_head_text", fp="824ffa7ba153")
+@uz_twin("days_off.plan_head_text", fp="f8302962bef0")
 def _plan_head_text(lessons, groups, waiting_converted, others):
     if not lessons:
         if waiting_converted:
@@ -104,13 +104,13 @@ def _plan_head_text(lessons, groups, waiting_converted, others):
     return f"{groups} ta guruhda {lessons} ta dars bekor qilinadi"
 
 
-@uz_twin("days_off.money_text", fp="698063995a00")
+@uz_twin("days_off.money_text", fp="a9d0e23923c0")
 def _money_text(kept_centre_recalculated):
     return ("Oʻquvchilarning pullari oʻzgarmaydi: dam olish kuni uchun qayta hisob-kitob yoʻq"
             + (", markaz aybi bilan bekor qilingan darslar uchun allaqachon hisoblangan qayta hisob-kitob saqlanadi" if kept_centre_recalculated else "") + ".")
 
 
-@uz_twin("days_off.void_summary", fp="9bec909e1f8e")
+@uz_twin("days_off.void_summary", fp="ccb251df06bf")
 def _void_summary(restored, waiting, kept, *, dry_run):
     labels = ("Jadvalga qaytaramiz", "yana qaror kutadi", "bekor qilingan boʻlib qoladi") if dry_run else ("Jadvalga qaytdi", "yana qaror kutmoqda", "bekor qilingan boʻlib qoldi")
     parts = [f"{label}: {count} ta dars" for label, count in zip(labels, (restored, waiting, kept)) if count > 0]
@@ -120,7 +120,7 @@ def _void_summary(restored, waiting, kept, *, dry_run):
     return "Dam olish kuni bekor qilindi." + (f" {'; '.join(parts)}." if parts else "")
 
 
-@uz_twin("days_off.applied_summary", fp="7cba0ee1d606")
+@uz_twin("days_off.applied_summary", fp="a9671bbf6d5e")
 def _applied_summary(cancelled, converted, blocked):
     return (f"Dam olish kuni belgilandi: bekor qilingan darslar {cancelled}" + (f", bekor qilish bayramga oʻtkazildi: {converted}" if converted else "")
             + (f", bekor qilinmagan darslar: {blocked}" if blocked else "") + ".")
@@ -131,18 +131,18 @@ def _applied_summary(cancelled, converted, blocked):
 KIND_UZ = {"centre": "markaz aybi bilan", "holiday": "bayram", "unconfirmed": "tasdiq kutmoqda"}
 
 
-@uz_twin("lesson_substitutions.kind_change_text", fp="faa04bedd140")
+@uz_twin("lesson_substitutions.kind_change_text", fp="1ed48a8dc6c0")
 def _kind_change_text(kind_from, kind_to):
     return f"{KIND_UZ[kind_from]} → {KIND_UZ[kind_to]}"          # an unknown kind: KeyError, the pair is not written (the answer stays Russian)
 
 
-@uz_twin("lesson_substitutions.day_off_why_text", fp="50b0a0839dde")
+@uz_twin("lesson_substitutions.day_off_why_text", fp="88471d6f1b9d")
 def _day_off_why_text(named, day, voided):
     label = f"dam olish kuni «{u(named, data=True)}» {day}" if named else f"dam olish kuni {day}"
     return f"{label} bekor qilingan" if voided else label
 
 
-@uz_twin("lesson_substitutions.kind_changed_text", fp="a2773a02b37e")
+@uz_twin("lesson_substitutions.kind_changed_text", fp="ec3decca9992")
 def _kind_changed_text(group_name, day, start, end, phrase, why, who):
     head = f"Bekor qilish turi oʻzgartirildi: {u(group_name, data=True) + ', ' if group_name is not None else ''}{day} {start}–{end}"
     parts = [head + (f": {u(phrase)}" if phrase else "")]
@@ -156,29 +156,29 @@ def _kind_changed_text(group_name, day, start, end, phrase, why, who):
 # ------------------------------------------------------------------------------------------------------------------------------ one-off lessons, series of new lessons (the sentences are the executor's, «own»)
 
 
-@uz_twin("one_off_purpose.day_label", fp="e24846fc031d")
+@uz_twin("one_off_purpose.day_label", fp="68b09c545fc9")
 def _one_off_day_label(day):
     d = dt_date.fromisoformat(day)
     return f"{WEEKDAYS[d.weekday()]} {d.strftime('%d.%m')}"
 
 
-@uz_twin("series_decisions.students_word", fp="701949cf2994")
+@uz_twin("series_decisions.students_word", fp="988f64f71bd9")
 def _students_word(count):
     return n_word(count, "ta oʻquvchi")
 
 
-@uz_twin("series_decisions.students_dative", fp="db3b56a57bd7")
+@uz_twin("series_decisions.students_dative", fp="4987c0d06efd")
 def _students_dative(count):
     return n_word(count, "ta oʻquvchiga")
 
 
-@uz_twin("series_decisions.day_line", fp="a21cbefd3f22")
+@uz_twin("series_decisions.day_line", fp="e8cea37d3c71")
 def _day_line(dates, students, same_dates):
     nb = NBSP
     return f"{_series_dates_text(dates)}{nb}— {n_word(students, 'ta oʻquvchi')}" if same_dates else f"{n_word(students, 'ta oʻquvchi')}{nb}— sanalari ularda har xil"
 
 
-@uz_twin("series_decisions.calc_text", fp="319f30913b01")
+@uz_twin("series_decisions.calc_text", fp="c9964e095801")
 def _calc_text(pieces, head, past=False):
     nb = NBSP
     lead = f"{u(head)}: " if head else ""
@@ -192,7 +192,7 @@ def _calc_text(pieces, head, past=False):
     return text + ("." + " Oʻtib ketgan darslar bepul." if past else "")
 
 
-@uz_twin("series_decisions.paid_label", fp="a01e9a63155d")
+@uz_twin("series_decisions.paid_label", fp="0cf7b30943e4")
 def _paid_label(unit):
     nb = NBSP
     return "Pullik" if unit is None else f"Pullik{nb}— bir dars uchun {num(unit)}"
@@ -203,7 +203,7 @@ def _paid_label(unit):
 ROLE_UZ = {"owner": "markaz egasi", "admin": "administrator", "teacher": "oʻqituvchi"}
 
 
-@uz_twin("cancellation_kind.already_decided_text", fp="4f26b7839a54")
+@uz_twin("cancellation_kind.already_decided_text", fp="f0e4e3949070")
 def _already_decided_text(kind, role, name, time_text):
     at = f", soat {time_text}" if time_text else ""
     if kind is None:
@@ -215,7 +215,7 @@ def _already_decided_text(kind, role, name, time_text):
     return f"Bekor qilishni {who} tasdiqladi" + at + f": {KIND_UZ[kind]}."
 
 
-@uz_twin("cancellation_kind.held_text", fp="f54db8d7b449")
+@uz_twin("cancellation_kind.held_text", fp="f778d6ecf33a")
 def _held_text(leader, teacher_can_mark, window):
     marks = f"darsni {u(leader, data=True)} belgilaydi" if leader else "oʻqituvchi davomatni belgilaydi"
     if teacher_can_mark:
@@ -226,22 +226,22 @@ def _held_text(leader, teacher_can_mark, window):
 # ------------------------------------------------------------------------------------------------------------------------------ the basis of the pay and the price base: «since when» (twins_s2 rows 130-136, 158, 172-175)
 
 
-@uz_twin("payroll_service.since_text_of", fp="bad86dd0fa44")
+@uz_twin("payroll_service.since_text_of", fp="de4f200a40e7")
 def _since_text_of(since):
     return "eng boshidan" if since is None else f"{year_month(since)} oyidan"
 
 
-@uz_twin("payroll_service.since_line_text", fp="409160699155")
+@uz_twin("payroll_service.since_line_text", fp="25b53f658052")
 def _since_line_text(words, since_text):
     return f"{cap_first(u(words))} · {u(since_text)} amal qiladi"
 
 
-@uz_twin("payroll_service.basis_change_text", fp="6ea04c2a3eea")
+@uz_twin("payroll_service.basis_change_text", fp="7b6c64aea185")
 def _basis_change_text(start, current):
     return f"{year_month(start)} oyidan, yaʼni keyingi oydan amal qiladi. {year_month(current)} va yopilgan oylar avvalgi qoida boʻyicha hisoblanadi."
 
 
-@uz_twin("payroll_price_base.price_change_text", fp="4b01e68454bc")
+@uz_twin("payroll_price_base.price_change_text", fp="adb18c2eedd7")
 def _price_change_text(start, current):
     return f"{day_(start)}dan kuchga kiradi. {MONTHS[current.month - 1].capitalize()} va oldingi oylar oʻzgarmaydi."
 
@@ -251,7 +251,7 @@ def _price_change_text(start, current):
 LESSON_TYPE_UZ = {"group": "Guruh", "mini_group": "Mini-guruh", "pair": "Juftlik", "individual": "Individual"}
 
 
-@uz_twin("payroll_rates.rate_reason", fp="fba7cbb0057c")
+@uz_twin("payroll_rates.rate_reason", fp="0d6647d56344")
 def _rate_reason(lesson_type, before, now):
     from src.auth.payroll_engine import format_percent        # the one function that writes a percent (the Russian text uses it too)
 
@@ -262,6 +262,6 @@ def _rate_reason(lesson_type, before, now):
     return f"«{LESSON_TYPE_UZ[lesson_type]}» stavkasi: {shown(before)}% → {after}"
 
 
-@uz_twin("attendance_rules.marks_changed_text", fp="9dd302aefe06")
+@uz_twin("attendance_rules.marks_changed_text", fp="fffbb3f31742")
 def _marks_changed_text(name, hhmm):
     return f"Belgilar oʻzgartirilgan: {u(name, data=True)}" + (f", soat {hhmm}" if hhmm else "") if name else "Belgilar allaqachon oʻzgartirilgan"

@@ -198,7 +198,7 @@ def test_a_whole_constant_without_an_entry_is_red_and_an_entry_a_keep_or_russian
         keep_f.write_text(json.dumps(keep), encoding="utf-8")
         assert uz_check.main(args) == 0                                                                           # kept on purpose: green
         keep_f.write_text(json.dumps({k: v for k, v in keep.items() if k != bare_ru}), encoding="utf-8")
-        good.write_text(json.dumps({"entries": [{"ru": bare_ru, "uz": "x", "places": bare_places}]}), encoding="utf-8")
+        good.write_text(json.dumps({"entries": [{"ru": bare_ru, "uz": "x", "places": bare_places, "numbers_ok": "a stand-in text of this test"}]}), encoding="utf-8")
         assert uz_check.main(args) == 0                                                                           # an entry of the dictionary: green
         keep_f.write_text(json.dumps({**keep, "Нет такого": ["auth/gone.py:f"]}), encoding="utf-8")
         assert uz_check.main(args) == 1 and "keep.json" in capsys.readouterr().out                                # a pair of the keep whose place is gone: red

@@ -221,3 +221,25 @@ def test_4_the_real_application_answers_401_403_404_413_422_500_and_an_ordinary_
             body.pop("request_id", None)
             assert (status_got, body) == (status, want), (lang, code, body)
             assert (mark == "1") == (code != "200"), (lang, code, mark)          # the mark of our own text is on every refusal and not on the ordinary answer
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 5: the fingerprint of a twin sees the helpers and the tables of its Russian function
+
+def test_5_a_change_of_a_helper_or_of_a_word_table_makes_the_guard_red_and_names_the_twin(monkeypatch):
+    from src.core.uz import phrases
+
+    assert phrases.verify_fingerprints() == []
+    path = ROOT / "src" / "auth" / "payments_texts.py"
+    text = path.read_text(encoding="utf-8")
+    old = '{"forgiven": "Прощено до", "recalc": "Оплата не нужна до"}.get(kind or "", "Оплачено до")'
+    assert old in text
+
+    def red(new):
+        monkeypatch.setattr(phrases, "_read", lambda p: new if p == path else p.read_text(encoding="utf-8"))
+        return [name for name, _msg in phrases.verify_fingerprints()]
+
+    assert red(text.replace(old, old.replace("Оплачено до", "Оплачено по"))) == [          # a word in the table of a helper (``cover_words``): every twin whose Russian function reads it
+        "money_whatif.sentence", "payments_texts.after_text", "payments_texts.cover_text", "payments_texts.debt_sub", "payments_texts.summary_text", "payments_views._cover_phrase_text"]
+    assert red(text.replace("{head} · {lessons}", "{head} / {lessons}")) == [                      # the code of a helper (``_with_lessons``)
+        "payments_texts.debt_also_text", "payments_texts.debt_text", "payments_texts.due_also_text", "payments_texts.due_text"]
+    assert red(text.replace('"""PAY-DUE 9.2: the label of a debt', '"""another words of the description of a debt')) == []         # a description is no change

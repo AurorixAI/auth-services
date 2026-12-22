@@ -249,11 +249,17 @@ def test_12_a_changed_Russian_function_makes_the_guard_red(monkeypatch, tmp_path
     errors = phrases.verify_fingerprints()
     assert errors and errors[0][0] == name and "changed" in errors[0][1] and phrases.fingerprint_of(name) in errors[0][1]
     # a change of the description is no change; a change of the code is
-    import ast
+    path = SRC / "auth/payments_texts.py"
+    text = path.read_text(encoding="utf-8")
+    before = phrases.fingerprint_of(name)
+    assert before is not None and "сум" in text
 
-    node = phrases._function_node(SRC / "auth/payments_texts.py", "money")
-    doc_free = ast.dump(node, include_attributes=False)
-    assert phrases.fingerprint_of(name) is not None and "сум" in doc_free
+    def with_text(new):
+        monkeypatch.setattr(phrases, "_read", lambda p: new if p == path else p.read_text(encoding="utf-8"))
+        return phrases.fingerprint_of(name)
+
+    assert with_text(text.replace('"""``269 000 сум`` (a non-breaking space before the unit too)."""', '"""another words of the description"""')) == before
+    assert with_text(text.replace('return num(amount) + NBSP + "сум"', 'return num(amount) + NBSP + "сумм"')) != before
 
 
 def test_the_purpose_of_a_payment_and_the_rows_of_a_list(uz, pt):

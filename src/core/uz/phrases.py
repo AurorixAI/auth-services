@@ -8,6 +8,7 @@ DEFINED (``runtime._uz_twin_``): the Russian result is computed first (the list 
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import pathlib
 from typing import Callable, List, Optional, Tuple
@@ -32,28 +33,137 @@ def uz_twin(name: str, fp: Optional[str] = None, numbers: str = "digits") -> Cal
 # ------------------------------------------------------------------------------------------------------------------------------ fingerprints
 
 
-def _function_node(path: pathlib.Path, name: str):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
-            return node
+def _read(path: pathlib.Path) -> str:
+    """The source of a module (a test puts another text here to see what the fingerprint notices)."""
+    return path.read_text(encoding="utf-8")
+
+
+def _module_file(dotted: str) -> Optional[pathlib.Path]:
+    """``src.auth.payments_texts`` -> the file of the module (or the ``__init__`` of the package); only ``src``, never the layer itself, the standard library or an installed package."""
+    if not dotted.startswith("src.") or dotted.startswith("src.core.uz"):
+        return None
+    base = SRC.parent / pathlib.Path(*dotted.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
     return None
 
 
+class _Module:
+    """What the fingerprint needs of one module of ``src``: its functions, its literal constants, and the names it imports from other modules of ``src``."""
+
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+        self.functions: dict = {}
+        self.constants: dict = {}
+        self.names: dict = {}                # local name -> (dotted module, name or None): ``from src.auth import payments_texts as tx`` is (src.auth.payments_texts, None)
+        package = ".".join(path.relative_to(SRC.parent).with_suffix("").parts)
+        if path.name == "__init__.py":
+            package = package[: -len(".__init__")]
+        else:
+            package = package.rsplit(".", 1)[0]
+        for node in ast.parse(_read(path)).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.functions[node.name] = node
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)) and getattr(node, "value", None) is not None:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                try:
+                    ast.literal_eval(node.value)
+                except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                    if not isinstance(node.value, ast.JoinedStr):
+                        continue
+                for t in targets:
+                    if isinstance(t, ast.Name):
+                        self.constants[t.id] = node.value
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    parts = package.split(".")
+                    parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
+                    base = ".".join(parts + ([node.module] if node.module else []))
+                for a in node.names:
+                    if _module_file(f"{base}.{a.name}"):
+                        self.names[a.asname or a.name] = (f"{base}.{a.name}", None)
+                    else:
+                        self.names[a.asname or a.name] = (base, a.name)
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.asname:
+                        self.names[a.asname] = (a.name, None)
+
+
+_MODULES: dict = {}
+
+
+def _module(path: pathlib.Path) -> _Module:
+    key = (str(path), _read(path))
+    m = _MODULES.get(key[0])
+    if m is None or m[0] != key[1]:
+        m = _MODULES[key[0]] = (key[1], _Module(path))
+    return m[1]
+
+
+def _dump(node: ast.AST) -> str:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        node = copy.deepcopy(node)                               # a copy: the original is shared between the calls (no ``unparse``: 3.11 and 3.12 write f-strings differently)
+        if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
+            node.body = node.body[1:] or [ast.Pass()]
+        node.decorator_list = []
+    return ast.dump(node, include_attributes=False).replace(", type_params=[]", "")      # 3.12 prints the empty type parameters, 3.11 has none: the same fingerprint on both
+
+
+def _collect(path: pathlib.Path, func: str, seen: dict) -> None:
+    """The source of the function and, transitively, of every function of ``src`` it calls and the value of every literal constant it reads (the library and the ORM are not followed)."""
+    mod = _module(path)
+    key = f"{path.relative_to(SRC.parent)}:{func}"
+    if key in seen or func not in mod.functions:
+        return
+    node = mod.functions[func]
+    seen[key] = _dump(node)
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            _follow(mod, path, n.id, None, seen)
+        elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and isinstance(n.ctx, ast.Load):
+            _follow(mod, path, n.value.id, n.attr, seen)
+
+
+def _follow(mod: _Module, path: pathlib.Path, name: str, attr: Optional[str], seen: dict) -> None:
+    if attr is None:
+        if name in mod.functions:
+            return _collect(path, name, seen)
+        if name in mod.constants:
+            seen.setdefault(f"{path.relative_to(SRC.parent)}={name}", _dump(mod.constants[name]))
+            return
+    imported = mod.names.get(name)
+    if imported is None:
+        return
+    dotted, member = imported
+    if attr is not None and member is None:                 # ``tx.cover_words``: a module alias and a name in it
+        target, member = _module_file(dotted), attr
+    elif attr is None and member is not None:                # ``from x import cover_words``
+        target = _module_file(dotted)
+    else:
+        return
+    if target is None:
+        return
+    other = _module(target)
+    if member in other.functions:
+        _collect(target, member, seen)
+    elif member in other.constants:
+        seen.setdefault(f"{target.relative_to(SRC.parent)}={member}", _dump(other.constants[member]))
+
+
 def fingerprint_of(name: str) -> Optional[str]:
-    """The fingerprint of the Russian function ``module.function``: the parse of it without comments and without its docstring (a change of words in the description does not count)."""
+    """The fingerprint of the Russian function ``module.function``: its parse without comments and docstrings, PLUS the parse of every function of ``src`` it calls (by the name in its module, or
+    through an alias of a module: ``tx.cover_words``), transitively, PLUS the value of every literal constant it reads.  A change of a helper or of a word table changes the fingerprint of the twin."""
     module, func = name.rsplit(".", 1)
     paths = [p for p in SRC.rglob(module + ".py") if "/core/uz/" not in str(p)]
-    if len(paths) != 1:
+    if len(paths) != 1 or func not in _module(paths[0]).functions:
         return None
-    node = _function_node(paths[0], func)
-    if node is None:
-        return None
-    if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
-        node.body = node.body[1:] or [ast.Pass()]
-    node.decorator_list = []
-    dump = ast.dump(node, include_attributes=False).replace(", type_params=[]", "")      # 3.12 prints the empty type parameters, 3.11 has none: the same fingerprint on both
-    return hashlib.sha1(dump.encode("utf-8")).hexdigest()[:12]
+    seen: dict = {}
+    _collect(paths[0], func, seen)
+    blob = "\n".join(f"{k}\t{v}" for k, v in sorted(seen.items()))
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:12]
 
 
 def verify_fingerprints() -> List[Tuple[str, str]]:
@@ -124,22 +234,22 @@ def year_month(day) -> str:
 # ------------------------------------------------------------------------------------------------------------------------------ payments_texts: the helpers (twins_s1b «Помощники»)
 
 
-@uz_twin("payments_texts.money", fp="347c1af63d5e")
+@uz_twin("payments_texts.money", fp="a561f2ce2865")
 def _money(amount):
     return money(amount)
 
 
-@uz_twin("payments_texts.day_genitive", fp="1ce9ad7868b8")
+@uz_twin("payments_texts.day_genitive", fp="2050376a8de3")
 def _day_genitive(day):
     return day_(day)
 
 
-@uz_twin("payments_texts.span_text", fp="f58cbea8ce00")
+@uz_twin("payments_texts.span_text", fp="c3605bb5f4ce")
 def _span_text(first, last):
     return span(first, last)
 
 
-@uz_twin("payments_texts.short_span_text", fp="5701c8ae4b98")
+@uz_twin("payments_texts.short_span_text", fp="fcb02adef43f")
 def _short_span_text(first, last):
     return short_span(first, last)
 
@@ -147,22 +257,22 @@ def _short_span_text(first, last):
 # ------------------------------------------------------------------------------------------------------------------------------ coverage and purpose (rows 7-15, 39, 64-65)
 
 
-@uz_twin("payments_texts.cover_text", fp="d00dd8fc883a")
+@uz_twin("payments_texts.cover_text", fp="f5cd3b0523bc")
 def _cover_text(kind, day):
     return cover(day, kind) if day else None
 
 
-@uz_twin("payments_texts.paid_until_text", fp="e2e08302aef9")
+@uz_twin("payments_texts.paid_until_text", fp="01da61f0b74b")
 def _paid_until_text(day):
     return cover(day, None) if day else None
 
 
-@uz_twin("payments_texts.left_text", fp="f85d474445de")
+@uz_twin("payments_texts.left_text", fp="010ca97a7b71")
 def _left_text(day):
     return f"ketgan: {ddmm(day)}"
 
 
-@uz_twin("payments_texts.debt_sub", fp="f9bbe9706093")
+@uz_twin("payments_texts.debt_sub", fp="83dc19ae31e6")
 def _debt_sub(overdue_days, paid_until, kind=None, left_on=None):
     parts = []
     if left_on:
@@ -174,32 +284,32 @@ def _debt_sub(overdue_days, paid_until, kind=None, left_on=None):
     return " · ".join(parts) or None
 
 
-@uz_twin("payments_texts.debt_text", fp="f4bada359e5b")
+@uz_twin("payments_texts.debt_text", fp="9a88c019b28f")
 def _debt_text(amount, lessons=None):
     return f"Qarz {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
 
 
-@uz_twin("payments_texts.due_text", fp="3a075d823fd8")
+@uz_twin("payments_texts.due_text", fp="d4790df36aa7")
 def _due_text(amount, lessons=None):
     return f"Toʻlanishi kerak: {money(amount)}" + (f" · {ta_dars(lessons)}" if lessons else "")
 
 
-@uz_twin("payments_texts.advance_text", fp="ce5629f9dd25")
+@uz_twin("payments_texts.advance_text", fp="5e1e634df536")
 def _advance_text(amount):
     return f"Oldindan toʻlov {money(amount)}"
 
 
-@uz_twin("payments_texts.paid_forward_text", fp="0faa2d283a13")
+@uz_twin("payments_texts.paid_forward_text", fp="0b21f7ff8778")
 def _paid_forward_text(amount):
     return f"oldindan toʻlangan: {money(amount)}"
 
 
-@uz_twin("payments_texts.lessons_left_text", fp="3041e8f5763d")
+@uz_twin("payments_texts.lessons_left_text", fp="0d0df182ed0c")
 def _lessons_left_text(left):
     return f"{left} ta dars qoldi"
 
 
-@uz_twin("payments_texts.due_until_words", fp="4088c0b1ed5a")
+@uz_twin("payments_texts.due_until_words", fp="33d39bbbcb8d")
 def _due_until_words(day, today):
     if day == today:
         return "bugun oxirgi kun"
@@ -208,7 +318,7 @@ def _due_until_words(day, today):
     return f"{ddmm(day)} gacha"
 
 
-@uz_twin("payments_texts.due_until_phrase", fp="df3698055f4c")
+@uz_twin("payments_texts.due_until_phrase", fp="28df4c53199f")
 def _due_until_phrase(day, today):
     if day == today:
         return "bugun"
@@ -220,7 +330,7 @@ def _due_until_phrase(day, today):
 # ------------------------------------------------------------------------------------------------------------------------------ the window of a payment: partial, after, summary (rows 16-47)
 
 
-@uz_twin("payments_texts.partial_cover_text", fp="fa43d3629f9b")
+@uz_twin("payments_texts.partial_cover_text", fp="9b72d0700867")
 def _partial_cover_text(paid, forgiven, charge, debt, due, due_until):
     parts = []
     if paid > 0:
@@ -234,7 +344,7 @@ def _partial_cover_text(paid, forgiven, charge, debt, due, due_until):
     return " · ".join(parts)
 
 
-@uz_twin("payments_texts.after_text", fp="3e31b36caa65")
+@uz_twin("payments_texts.after_text", fp="d1e4663732c0")
 def _after_text(debt, due, paid_until, lessons_left=None, advance=0, kind=None):
     parts = [f"qarz — {money(debt)}" if debt > 0 else None, f"toʻlanishi kerak — {money(due)}" if due > 0 else None]
     if any(parts):
@@ -246,7 +356,7 @@ def _after_text(debt, due, paid_until, lessons_left=None, advance=0, kind=None):
     return f"Oldindan toʻlov {money(advance)}" if advance > 0 else "Hammasi toʻlangan"
 
 
-@uz_twin("payments_texts.summary_text", fp="0d00ffcc67b0")
+@uz_twin("payments_texts.summary_text", fp="989aa1aa6828")
 def _summary_text(*, debt_paid, debt_before, due_paid, due_before, advance, debt_after, paid_until_after, advance_periods=(), lessons=None, kind=None, partial=None):
     parts = []
     if debt_paid:
@@ -286,7 +396,7 @@ def _summary_text(*, debt_paid, debt_before, due_paid, due_before, advance, debt
 # ------------------------------------------------------------------------------------------------------------------------------ the receipt (rows 56-63)
 
 
-@uz_twin("payments_texts.receipt_state_text", fp="4f31fb065671")
+@uz_twin("payments_texts.receipt_state_text", fp="24c0f666d074")
 def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, forward=None):
     if closed:
         return "hisob-kitob yopilgan"
@@ -302,7 +412,7 @@ def _receipt_state_text(debt, advance, cover=None, partial=False, closed=False, 
     return ", ".join(parts)
 
 
-@uz_twin("payments_texts.delta_text", fp="bf6d5cec9c5b")
+@uz_twin("payments_texts.delta_text", fp="b53077abd29b")
 def _delta_text(pct, previous_ref):
     return f"{u(previous_ref)} {abs(pct)}%"
 
@@ -312,18 +422,18 @@ def _delta_text(pct, previous_ref):
 WEEKDAYS = ("du", "se", "cho", "pa", "ju", "sha", "ya")
 
 
-@uz_twin("payments_texts.open_both_text", fp="4397974a1c47")
+@uz_twin("payments_texts.open_both_text", fp="137048fc1140")
 def _open_both_text(debt, due):
     return f"{u(debt)} · {low_first(u(due))}"
 
 
-@uz_twin("payments_texts.debt_also_text", fp="876f65f6a2bd")
+@uz_twin("payments_texts.debt_also_text", fp="1009ee27296b")
 def _debt_also_text(debt, lessons, overdue_days):
     head = "va yana qarz " + money(debt) + (f" · {ta_dars(lessons)}" if lessons else "")
     return head + (f" · {overdue_days} kun kechikkan" if overdue_days else "")
 
 
-@uz_twin("payments_texts.due_also_text", fp="7158357e633d")
+@uz_twin("payments_texts.due_also_text", fp="6dbb9982b771")
 def _due_also_text(amount, lessons, until, words=None):
     head = "va yana toʻlanishi kerak: " + money(amount) + (f" · {ta_dars(lessons)}" if lessons else "")
     if words:
@@ -333,7 +443,7 @@ def _due_also_text(amount, lessons, until, words=None):
     return head + f" · {ddmm(until)} gacha"
 
 
-@uz_twin("payments_texts.allocation_label", fp="f37f48492982")
+@uz_twin("payments_texts.allocation_label", fp="a20dad0e1743")
 def _allocation_label(*, bucket, closes, start, end, package_no=None):
     span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
     closed = "yopildi" if closes else "qisman yopildi"
@@ -351,18 +461,18 @@ def _allocation_label(*, bucket, closes, start, end, package_no=None):
     return f"{span_} uchun oldindan toʻlov"
 
 
-@uz_twin("payments_texts.series_dates_text", fp="25c90ac54c4d")
+@uz_twin("payments_texts.series_dates_text", fp="15e7dad79b21")
 def _series_dates_text(dates):
     names = [f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in dates]
     return ", ".join(names) if len(names) <= 3 else f"{names[0]} va yana {len(names) - 1} ta"
 
 
-@uz_twin("payments_texts.series_label", fp="3812ddaaa93d")
+@uz_twin("payments_texts.series_label", fp="fc5f5a05f418")
 def _series_label(dates, closes):
     return f"Yangi darslar uchun qarz {'yopildi' if closes else 'qisman yopildi'} ({_series_dates_text(dates)})"
 
 
-@uz_twin("payments_texts.opening_label", fp="1328780fc01a")
+@uz_twin("payments_texts.opening_label", fp="2247f5c963ae")
 def _opening_label(day, closes):
     return f"Boshlangʻich qarz ({day.strftime('%d.%m.%Y')}) {'yopildi' if closes else 'qisman yopildi'}"
 
@@ -370,7 +480,7 @@ def _opening_label(day, closes):
 # ------------------------------------------------------------------------------------------------------------------------------ the window of a payment that went stale, the price of another period (rows 48-55)
 
 
-@uz_twin("payments_texts.stale_text", fp="6cb409cb1b1c")
+@uz_twin("payments_texts.stale_text", fp="277a5e5d3b13")
 def _stale_text(kind, was, now):
     if kind == "pay_unpaid" and now == 0:
         return f"Oyna ochiq turgan vaqtda toʻlov allaqachon kiritildi: {money(was)} toʻlanishi kerak edi, hozir toʻlanadigan summa yoʻq."
@@ -381,14 +491,14 @@ def _stale_text(kind, was, now):
     return f"{lead}: avval {money(was)} edi, hozir {money(now)}"
 
 
-@uz_twin("payments_texts.price_change_warning", fp="29de2eece073")
+@uz_twin("payments_texts.price_change_warning", fp="170d790aa28f")
 def _price_change_warning(start, end, amount, current):
     more = "koʻproq" if amount < current else "kamroq"
     span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
     return f"{span_} davrining narxi — {money(amount)} (hozir {money(current)}): oldindan toʻlov bu davrda {more} kunga yetadi"
 
 
-@uz_twin("payments_texts.pay_due_changed_text", fp="dacb380bafae")
+@uz_twin("payments_texts.pay_due_changed_text", fp="87760ca890cf")
 def _pay_due_changed_text(before, after, to_due, to_debt):
     what = []
     if before["days"] != after["days"]:
@@ -402,23 +512,23 @@ def _pay_due_changed_text(before, after, to_due, to_debt):
 # ------------------------------------------------------------------------------------------------------------------------------ the months and the day of a change (UZ-С2: used by the money and by the payroll alike)
 
 
-@uz_twin("centre_policy.month_words", fp="8ced46498e71")
+@uz_twin("centre_policy.month_words", fp="a404b653dfd9")
 def _month_words(first):
     """«декабря 2026» -> «2026-yil dekabr oyi»: «с {0}» of the dictionary is «{0}dan boshlab» («2026-yil dekabr oyidan boshlab»), the bare field is «2026-yil dekabr oyi»."""
     return f"{year_month(first)} oyi"
 
 
-@uz_twin("closed_period.month_title", fp="db3ddfdcb431")
+@uz_twin("closed_period.month_title", fp="39fec9c96e1a")
 def _closed_period_month_title(first):
     return year_month(first)
 
 
-@uz_twin("xlsx_style.month_title", fp="d77c7dc77e72")
+@uz_twin("xlsx_style.month_title", fp="8ca34b28dc07")
 def _xlsx_month_title(key):
     return f"{key[:4]}-yil {MONTHS[int(key[5:7]) - 1]}"
 
 
-@uz_twin("payroll_price_base._day_words", fp="4ca81f95642a")
+@uz_twin("payroll_price_base._day_words", fp="3d9861987622")
 def _day_words(first):
     """«1 января» -> «1-yanvar»: the day a change acts from (always the 1st); the dictionary puts the rest («Oʻzgartirish — {0}»)."""
     return day_(first)
