@@ -149,7 +149,7 @@ def test_every_lesson_stands_in_exactly_one_place_with_a_day_off_and_an_archived
 
 
 # ================================================================================================================== the white list
-ALLOWED_KEYS = {"month", "title", "state", "preliminary", "text", "pay_basis", "rule_text", "total", "no_total_reason", "lessons_held", "lessons_in_pay", "not_counted_count", "paid", "balance",
+ALLOWED_KEYS = {"month", "title", "state", "preliminary", "text", "summary_line", "pay_basis", "rule_text", "total", "no_total_reason", "lessons_held", "lessons_in_pay", "not_counted_count", "paid", "balance",
                 "advance_taken", "note", "groups", "not_counted", "payouts",
                 "name", "kind", "kind_label", "substitution", "lessons_count", "attended", "roster", "unit", "lessons", "label", "min", "max",
                 "date", "start", "end", "lesson_id", "one_off", "present", "counted", "extra", "amount", "kind", "count",

@@ -1330,6 +1330,13 @@
             ],
             "title": "Month"
           },
+          "movedReasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Movedreasons",
+            "type": "object"
+          },
           "records": {
             "additionalProperties": {
               "additionalProperties": {
@@ -2193,6 +2200,17 @@
             ],
             "title": "Field"
           },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
           "level": {
             "title": "Level",
             "type": "string"
@@ -2208,6 +2226,17 @@
           "sheet": {
             "title": "Sheet",
             "type": "string"
+          },
+          "tail_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tail Text"
           }
         },
         "required": [
@@ -3603,6 +3632,17 @@
               }
             ],
             "title": "Created At"
+          },
+          "default_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Language"
           },
           "email": {
             "anyOf": [
@@ -6344,6 +6384,17 @@
             "default": false,
             "title": "Must Change Password",
             "type": "boolean"
+          },
+          "org_default_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Default Language"
           },
           "org_name": {
             "anyOf": [

@@ -23,10 +23,12 @@
     {
       "code": "QUESTIONS_CHANGED",
       "field": null,
+      "group": null,
       "level": "error",
       "message": "Данные в центре изменились, пока вы отвечали. Проверьте ответы и подтвердите ещё раз.",
       "row": 0,
-      "sheet": "-"
+      "sheet": "-",
+      "tail_text": null
     }
   ],
   "ok": false,

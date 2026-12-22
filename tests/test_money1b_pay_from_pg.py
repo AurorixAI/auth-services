@@ -90,7 +90,7 @@ def test_b1_a_lesson_cancelled_by_the_centre_is_not_the_first_lesson(world, fixe
     w.db.add(GroupAttendance(org_id=w.org.id, group_id=w.group.id, lesson_date="2026-11-06", lesson_id="fri", status="cancelled", cancellation_kind="centre", records={}))
     w.db.commit()
     got = owner(w).get(f"{API}/org/groups/{w.group.id}/pay-from-default").json()
-    assert got == {"today": "2026-10-21", "first_lesson": "2026-11-09", "default_pay_from": "2026-11-09", "text": "Оплата с 09.11.2026 — ближайшее занятие группы"}      # Friday 06.11 is cancelled: Monday 09.11
+    assert got == {"today": "2026-10-21", "first_lesson": "2026-11-09", "default_pay_from": "2026-11-09", "text": "Оплата с 09.11.2026 — ближайшее занятие группы", "day_reason": "ближайшее занятие группы"}      # Friday 06.11 is cancelled: Monday 09.11
 
 
 def test_b1_the_default_of_the_dialog_is_readable_by_an_administrator_and_not_across_centres(world, fixed_today):

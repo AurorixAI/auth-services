@@ -35,6 +35,7 @@
     "errors": 3,
     "matched": 5,
     "missing_in_file": 4,
+    "notes": [],
     "rows_read": 6,
     "unchanged": 0,
     "unknown": 1

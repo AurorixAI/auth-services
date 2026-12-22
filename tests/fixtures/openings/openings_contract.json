@@ -1255,6 +1255,14 @@
             "title": "Missing In File",
             "type": "integer"
           },
+          "notes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OpeningWarning"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "rows_read": {
             "default": 0,
             "title": "Rows Read",
@@ -1278,7 +1286,8 @@
           "unchanged",
           "errors",
           "unknown",
-          "missing_in_file"
+          "missing_in_file",
+          "notes"
         ],
         "title": "OpeningsImportFile",
         "type": "object"

@@ -21,10 +21,12 @@
     {
       "code": "QUESTIONS_INVALID",
       "field": null,
+      "group": null,
       "level": "error",
       "message": "Ответ на строку 2 не подходит. Выберите вариант из списка",
       "row": 0,
-      "sheet": "-"
+      "sheet": "-",
+      "tail_text": null
     }
   ],
   "ok": false,

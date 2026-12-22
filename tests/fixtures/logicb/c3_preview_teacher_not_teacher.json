@@ -34,10 +34,12 @@
     {
       "code": "TEACHER_NOT_FOUND",
       "field": "Почта учителя",
+      "group": null,
       "level": "error",
       "message": "Преподаватель nobody@algo.test не найден в центре. Добавьте его через интерфейс.",
       "row": 4,
-      "sheet": "Группы"
+      "sheet": "Группы",
+      "tail_text": null
     }
   ],
   "ok": false,

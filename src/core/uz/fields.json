@@ -142,7 +142,8 @@
   "zero_text",
   "question",
   "day_reason",
-  "summary_line"
+  "summary_line",
+  "tail_text"
  ],
  "data": [
   "accepted_by_name",

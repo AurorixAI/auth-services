@@ -674,6 +674,8 @@ class AcceptInviteRequestB(AcceptInviteRequest):
 
 class ImportIssueB(ImportIssue):
     code: Optional[str] = None
+    group: Optional[str] = None          # UZ-С4: ``GROUP_NO_PRICE`` - the group of the line (the screen folds many of them into «У N групп нет цены»; it never cuts the name out of the sentence)
+    tail_text: Optional[str] = None      # UZ-С4: ``GROUP_NO_PRICE`` - the words after the dash of the sentence («оплата не считается, пока цена не задана»)
 
 
 class ImportSkipped(BaseModel):

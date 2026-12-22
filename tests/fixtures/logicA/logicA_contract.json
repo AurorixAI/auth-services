@@ -12811,6 +12811,7 @@
             "status": 422
           },
           {
+            "code": "MONEY_ACCESS_DENIED",
             "message": "Нет доступа к оплатам",
             "status": 403
           }
@@ -15620,6 +15621,7 @@
             "status": 422
           },
           {
+            "code": "MONEY_ACCESS_DENIED",
             "message": "Нет доступа к оплатам",
             "status": 403
           }

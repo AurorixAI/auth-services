@@ -134,6 +134,7 @@ QUESTIONS_DEFAULT = {"plan_token": "", "review": [], "situations": []}   # ALGO-
 def put(name: str, model: str, content: Any) -> None:
     if model in IMPORT_MODELS:
         content = {**QUESTIONS_DEFAULT, **content}
+        content["issues"] = [{"group": None, "tail_text": None, **issue} for issue in content.get("issues", [])]      # UZ-С4: the two fields of the line GROUP_NO_PRICE (additive, null elsewhere)
         content["review"] = [{"row_key": f"{int(e['row']):020x}", **e} for e in content["review"]]      # 51.1: the fingerprint of the classification of a row (the real one is a hash; the hand-written samples carry a fixed one)
         for sit in content["situations"]:      # 62.3: a ready answer carries the ``row_key`` of its row
             for act in sit["actions"]:

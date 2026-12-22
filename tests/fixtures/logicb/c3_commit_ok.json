@@ -26,10 +26,12 @@
     {
       "code": "GROUPS_CREATED_BARE",
       "field": "Название",
+      "group": null,
       "level": "warning",
       "message": "Группа «6‑Д» создаётся без цены и расписания. Задайте их в карточке группы — оплата не считается, пока цена не задана",
       "row": 0,
-      "sheet": "Группы"
+      "sheet": "Группы",
+      "tail_text": null
     }
   ],
   "ok": true,

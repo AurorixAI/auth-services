@@ -86,8 +86,8 @@ class _Plan:
     def err(self, sheet: str, row: int, field: Optional[str], msg: str, code: Optional[str] = None) -> None:
         self.issues.append(ImportIssueB(sheet=sheet, row=row, field=field, level="error", message=msg, code=code))
 
-    def warn(self, sheet: str, row: int, field: Optional[str], msg: str, code: Optional[str] = None) -> None:
-        self.issues.append(ImportIssueB(sheet=sheet, row=row, field=field, level="warning", message=msg, code=code))
+    def warn(self, sheet: str, row: int, field: Optional[str], msg: str, code: Optional[str] = None, **extra: Any) -> None:
+        self.issues.append(ImportIssueB(sheet=sheet, row=row, field=field, level="warning", message=msg, code=code, **extra))
 
     def skip(self, row: int, code: str, message: str, student: str, group: str, **ctx: Any) -> ImportSkipped:
         item = skipped_row(row, code, message, student, group, **ctx)
@@ -204,6 +204,8 @@ def phone_unreadable(raw: Optional[str]) -> bool:
     """A phone that Excel turned into a number in the exponent form («9,98901E+11»): the digits are lost, the cell cannot be read."""
     return bool(raw) and _EXPONENT_PHONE.match(raw) is not None
 
+
+NO_PRICE_TAIL = "оплата не считается, пока цена не задана"          # UZ-С4: the words after the dash of the line GROUP_NO_PRICE, as a field of the issue
 
 OPENINGS_IGNORED_TEXT = {      # the name of the screen is the title of the openings page of the front (``OPENINGS_TITLE``, lib/openings.ts:429)
     "no_right": "Оплата и долг из файла не будут записаны: у вас нет права на деньги. Их может внести владелец или администратор с доступом к деньгам — в карточках учеников "
@@ -402,7 +404,7 @@ def _group_warnings(db: Session, plan: _Plan, added_to: Dict[Any, Group], group_
     for group_id, group in sorted(added_to.items(), key=lambda kv: kv[1].name):
         on_sheet = sheet_row.get(group_id)
         if group_has_no_price(books, group_id):
-            plan.warn(legacy.SHEET_GROUPS, row, "Название", f"{group.name}: у группы нет цены — оплата не считается, пока цена не задана", "GROUP_NO_PRICE")
+            plan.warn(legacy.SHEET_GROUPS, row, "Название", f"{group.name}: у группы нет цены — оплата не считается, пока цена не задана", "GROUP_NO_PRICE", group=group.name, tail_text=NO_PRICE_TAIL)
         given = on_sheet["max_given"] if on_sheet else None
         if given is not None and given != group.max_students:
             if group.max_students is None:

@@ -162,7 +162,7 @@ def build() -> dict:
         "IDEMPOTENCY_MISMATCH": err(409, "IDEMPOTENCY_MISMATCH", "Этот ключ уже использован для другого пакета"),
         "CONCURRENT_EDIT": err(409, "CONCURRENT_EDIT", "Другой пользователь меняет эти данные — повторите через секунду"),
         "BATCH_INVALID": err(422, "BATCH_INVALID", "В пакете есть строки с ошибкой — ничего не записано", items=[bad.model_dump(mode="json")]),
-        "REASON_REQUIRED": err(422, "REASON_REQUIRED", "У учеников уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)", membership_ids=[money_row.membership_id]),
+        "REASON_REQUIRED": err(422, "REASON_REQUIRED", "У учеников уже есть оплаты: укажите причину изменения остатка (от 3 до 500 символов)", membership_ids=[money_row.membership_id], reasonAsked=True),
         "TOO_MANY_ITEMS": err(422, "TOO_MANY_ITEMS", "Не больше 2000 строк за один раз — сохраните по группам"),
         "TOO_MANY_ROWS": err(422, "TOO_MANY_ROWS", "Слишком много учеников — выберите группу"),
         "TOO_MANY_CHANGES": err(422, "TOO_MANY_CHANGES", "В файле больше 2000 изменений — загрузите файл по группам"),
