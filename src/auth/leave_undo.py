@@ -57,20 +57,37 @@ def _blocker(db: Session, membership: StudentGroup, since: datetime, coming_from
         StudentRefund.membership_id.in_(mine), StudentRefund.voided_at.is_(None), StudentRefund.created_at >= since).first()
     if refund is not None:
         row, group_name = refund
-        what = f"вернули аванс {tx.money(int(row.amount))}" if money else "вернули аванс"
-        return f"Ученика убрали сегодня, но после этого ему {what} в группе «{group_name}» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+        return _refund_blocker_text(money, int(row.amount), group_name)
     forgiven = db.query(StudentWriteoff).filter(StudentWriteoff.membership_id == membership.id, StudentWriteoff.voided_at.is_(None), StudentWriteoff.created_at >= since).first()
     if forgiven is not None:
-        what = f"прощено {tx.money(int(forgiven.amount))}" if money else "прощена неоплаченная сумма"
-        return f"Ученика убрали сегодня, но после этого ему {what} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+        return _forgiven_blocker_text(money, int(forgiven.amount))
     link = db.query(MembershipTransfer).filter(MembershipTransfer.from_membership_id == membership.id, MembershipTransfer.voided_at.is_(None), MembershipTransfer.at >= since).first()
     if link is not None and str(link.to_membership_id) not in {str(x) for x in coming_from}:
         target = db.query(Group.name, StudentGroup.is_active).join(StudentGroup, StudentGroup.group_id == Group.id).filter(StudentGroup.id == link.to_membership_id).first()
         name, still_there = target if target is not None else ("", False)
         if not still_there:             # a chain A -> B -> C -> A in one day: he is not in B any more, there is nothing to transfer back from
-            return f"Сегодня ученика перевели в группу «{name}», а оттуда дальше — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
-        return f"Сегодня ученика перевели в группу «{name}». Чтобы вернуть всё как было, переведите его обратно из этой группы"
+            return _transfer_gone_text(name)
+        return _transfer_back_text(name)
     return None
+
+
+def _refund_blocker_text(money: bool, amount: int, group_name: str) -> str:
+    """The sentences of ``_blocker`` as functions of plain values (the Uzbek twin takes the same)."""
+    what = f"вернули аванс {tx.money(amount)}" if money else "вернули аванс"
+    return f"Ученика убрали сегодня, но после этого ему {what} в группе «{group_name}» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+
+
+def _forgiven_blocker_text(money: bool, amount: int) -> str:
+    what = f"прощено {tx.money(amount)}" if money else "прощена неоплаченная сумма"
+    return f"Ученика убрали сегодня, но после этого ему {what} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+
+
+def _transfer_gone_text(name: str) -> str:
+    return f"Сегодня ученика перевели в группу «{name}», а оттуда дальше — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+
+
+def _transfer_back_text(name: str) -> str:
+    return f"Сегодня ученика перевели в группу «{name}». Чтобы вернуть всё как было, переведите его обратно из этой группы"
 
 
 def would_undo(db: Session, membership: StudentGroup, left_at: Optional[datetime], today: date, coming_from: Sequence[Any], money: bool) -> bool:

@@ -490,3 +490,308 @@ def _period_name_of(kind, package_no, first, last, by_cell, today, advance):
         return f"{name} uchun oldindan toʻlov" if advance else cap_first(name)
     name = ddmm(first) if first == last else f"{ddmm(first)}–{ddmm(last)}"
     return f"{name} uchun oldindan toʻlov" if advance else name
+
+# ------------------------------------------------------------------------------------------------------------------------------ the sentence of the effects of an action (money_effects, money_whatif, recalc_issued)
+
+
+def _signed_uz(n) -> str:
+    return ("+" if n > 0 else "−" if n < 0 else "") + num(abs(int(n))) + NBSP + "soʻm"
+
+
+@uz_twin("money_effects.text_of", fp="276bff8abad0")
+def _effects_text_of(students, payroll, *, done, closed_blocks=False, action_month=None):
+    parts = []
+    gave = sum(1 for s in students if s["delta"] > 0)
+    took = sum(1 for s in students if s["delta"] < 0)
+    if took:
+        parts.append(f"paketdan 1 ta dars {'yechildi' if done else 'yechiladi'} ({took} ta oʻquvchida)")
+    if gave:
+        parts.append(f"paketga 1 ta dars {'qaytarildi' if done else 'qaytadi'} ({gave} ta oʻquvchida)")
+    for line in payroll:
+        y, m = int(line["month"][:4]), int(line["month"][5:7])
+        title = f"{y}-yil {MONTHS[m - 1]}"
+        closed = line["state"] == "closed"
+        note = " (oy yopilgan: avval uni qayta oching)" if closed and closed_blocks and not done else (" (oy yopilgan)" if closed else "")
+        verb = "oʻzgardi" if done else "oʻzgaradi"
+        if "changedBy" in line:
+            who = f" ({u(line['teacherName'], data=True)})" if line.get("teacherName") else ""
+            tail = f"{_signed_uz(line['changedBy'])}ga {verb}"
+            if line["driftAfter"] != line["changedBy"]:
+                tail += " (yana saqlangan summaga teng)" if line["driftAfter"] == 0 else f" (saqlangan summaga nisbatan: {_signed_uz(line['driftAfter'])})"
+            cause = ""
+            if action_month and line["month"] != action_month and line["changedBy"]:
+                cause = " — qayta hisob-kitob shu oy uchun oʻquvchilarning toʻlanmagan summasini kamaytiradi" if line["changedBy"] > 0 else " — shu oy uchun oʻquvchilarda yana toʻlanmagan summa paydo boʻladi"
+            if done and line["driftAfter"] != 0:
+                parts.append(f"{title} uchun oylik{who} {tail}{cause}{',' if cause else ' —'} " + ("oy yopilgan, " if closed else "") + "yangi summani saqlang")
+            else:
+                parts.append(f"{title} uchun oylik{who} {tail}{note}{cause}")
+        else:
+            parts.append(f"{title} uchun oylik {verb}{note}")
+    text = "; ".join(parts)
+    return cap_first(text) if text else ""
+
+
+def _cover_word_uz(kind) -> str:
+    return {"forgiven": "qaysi kungacha qarz kechirilgan", "recalc": "qaysi kungacha toʻlov kerak emas"}.get(kind or "", "qaysi kungacha toʻlangan")
+
+
+@uz_twin("money_whatif.sentence", fp="18ed910c9653")
+def _whatif_sentence(name, before, after, *, on=None, next_period=None):
+    parts = []
+    if before["debt"] != after["debt"]:
+        parts.append(f"toʻlanmagan summa {money(before['debt'])} → {money(after['debt'])}")
+    if before["advance"] != after["advance"]:
+        parts.append(f"oldindan toʻlov {money(before['advance'])} → {money(after['advance'])}")
+    if before["paid_until"] != after["paid_until"] and not after.get("package"):
+        parts.append(f"{_cover_word_uz(after.get('covered_by') or before.get('covered_by'))}: {ddmm(before['paid_until'])} → {ddmm(after['paid_until'])}")
+    lb, la = before["lessons"], after["lessons"]
+    if after.get("package") and not before.get("package") and la is not None:
+        parts.append(f"qolgan darslar: {la['left']}")
+    elif lb is not None and la is not None:
+        if lb["covered"] != la["covered"]:
+            parts.append(f"toʻlangan darslar {lb['covered']} → {la['covered']}")
+        if lb["left"] != la["left"]:
+            parts.append(f"qolgan darslar {lb['left']} → {la['left']}")
+    if next_period:
+        if next_period.get("package"):
+            parts.append(f"keyingi paket: {num(next_period['amount_before'])} → {money(next_period['amount_after'])} (≈ {ddmm(next_period['period_from'])} dan)")
+        else:
+            sign = "+" if next_period["difference"] > 0 else "−"
+            parts.append(f"keyingi davr {ddmm(next_period['period_from'])} dan: {num(next_period['amount_before'])} → {money(next_period['amount_after'])} ({sign}{num(abs(next_period['difference']))})")
+    head = f"{u(name, data=True)} ({ddmm(on)} holatiga)" if on else u(name, data=True)
+    return f"{head}: " + "; ".join(parts) if parts else f"{head}: pul oʻzgarmaydi"
+
+
+@uz_twin("money_whatif.summary_text", fp="9f28925bf609")
+def _whatif_summary_text(count, debt_delta, advance_delta, days_lost, lessons_lost=0, next_count=0, next_delta=0):
+    if not count:
+        return "Oʻquvchilarning puli oʻzgarmaydi"
+    bits = []
+    if debt_delta:
+        bits.append(f"toʻlanmagan summa {money(debt_delta)}ga oshadi")
+    if advance_delta:
+        bits.append(f"oldindan toʻlov {money(-advance_delta)}ga kamayadi")
+    if days_lost:
+        bits.append(f"toʻlangan kunlar {days_lost} taga kamayadi")
+    if lessons_lost:
+        bits.append(f"toʻlangan darslar {lessons_lost} taga kamayadi")
+    if next_count:
+        bits.append(f"keyingi davr yoki paket {money(abs(next_delta))}ga {'qimmatroq' if next_delta > 0 else 'arzonroq'} — {next_count} ta oʻquvchida")
+    return f"{count} ta oʻquvchida oʻzgaradi" + (": " + ", ".join(bits) if bits else "")
+
+
+@uz_twin("recalc_issued.issued_title", fp="a50106dbff27")
+def _issued_title(total, students):
+    return f"Qarz paydo boʻladi: {money(total)}" + (f" ({students} ta oʻquvchi)" if students > 1 else "")
+
+
+def _outflow_uz(refunds, moves) -> str:
+    r = f"qaytarilgan ({', '.join(ddmm(d) for d in refunds)})" if refunds else ""
+    m = f"boshqa guruhga oʻtkazilgan ({', '.join(ddmm(d) for d in moves)})" if moves else ""
+    return "pul allaqachon " + (f"{r} va {m}" if r and m else r or m)
+
+
+@uz_twin("recalc_issued._outflow_words", fp="7d4ef14043e9")
+def _outflow_words(refunds, moves):
+    return _outflow_uz(refunds, moves)
+
+
+@uz_twin("recalc_issued.split_words", fp="b6ef19ae061d")
+def _split_words(now, later, day):
+    first = "0" if not now else money(now)
+    return f"Hozir — {first}, pauza tugagach, {ddmm(day)} dan boshlab — {money(later)}" if day is not None else f"Hozir — {first}, keyinroq — {money(later)}"
+
+
+@uz_twin("recalc_issued._issued_full_title", fp="02fcaffdde3e")
+def _issued_full_title(total, students, total_now, total_later, common, refunds, moves):
+    title = _issued_title(total, students)
+    if total_later:
+        title += f" — {_outflow_uz(refunds, moves)}" + (f". {_split_words(total_now, total_later, common)}" if common is not None else "")
+    return title
+
+
+@uz_twin("recalc_issued.reason_text", fp="d05cd66e572e")
+def _reason_text(kind, day, to_name):
+    when = f"{day.day:02d}.{day.month:02d}"
+    if kind == "refund":
+        return f"{when} kuni qaytarilgan pul oʻzgarishdan keyin qaytarish mumkin boʻlgan summadan koʻp"
+    return f"{when} kuni «{u(to_name, data=True)}» guruhiga oʻtgan pul oʻzgarishdan keyin oʻtishi mumkin boʻlgan summadan koʻp"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ leaving: the balances, the sum «к оплате», the lines of the recalculation, the blockers of the cancel (twins_s1a)
+
+
+@uz_twin("leave_effects._balance_text", fp="224fed295f2d")
+def _balance_text(name, kind, amount, money_, due_until, left_on, same_group):
+    sum_text = f" {money(amount)}" if money_ else ""
+    if kind == "due":
+        what = f"toʻlanishi kerak:{sum_text}" + (f" {ddmm(due_until)} gacha" if money_ and due_until else "") if money_ else "toʻlanishi kerak boʻlgan summa qolgan"
+    else:
+        what = f"{'qarz' if kind == 'debt' else 'oldindan toʻlov'}{sum_text} qolgan"
+    dmy = left_on.strftime("%d.%m.%Y") if left_on else ""
+    if same_group:
+        return f"Bu guruhda avval ham boʻlgan{f', ketgan: {dmy}' if left_on else ''} — {what}"
+    return f"«{u(name, data=True)}» guruhi{f' (ketgan: {dmy})' if left_on else ''} — {what}. Tafsilotlar guruh koʻchirmasida"
+
+
+@uz_twin("leave_effects._due_stays_text", fp="405ba2ad6fb0")
+def _due_stays_text(group_name, money_, done, named_due, due_until):
+    if money_:
+        until = f" {ddmm(due_until)} gacha" if due_until else ""
+        return f"Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: {money(named_due)}{until}" if done else f"Toʻlanishi kerak boʻlib qoladi: {money(named_due)}{until}"
+    return f"«{u(group_name, data=True)}» guruhida toʻlanishi kerak boʻlgan summa qoladi, muddat oʻzgarmaydi: uni guruh koʻchirmasida toʻlash yoki kechirish mumkin"
+
+
+@uz_twin("leave_recalc._label", fp="4a4fa8e5953a")
+def _recalc_label(start, end):
+    import datetime as _dt
+    if start.day == 1 and (end + _dt.timedelta(days=1)).day == 1 and (start.year, start.month) == (end.year, end.month):
+        return cap_first(MONTHS[start.month - 1])
+    return ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
+
+
+@uz_twin("leave_recalc._wording_text", fp="c6c51292bc7d")
+def _wording_text(kind, label, before, after, done):
+    if kind == "ahead":
+        return f"{u(label)} {'boshlanmadi' if done else 'boshlanmaydi'}: {money(after or 0)} oldindan toʻlov boʻlib {'qoldi' if done else 'qoladi'}"
+    if kind == "forgiven":
+        return f"Kechirilgan qarz: {num(before or 0)} → {money(after or 0)}"
+    return f"{u(label)}: {num(before or 0)} → {money(after or 0)}"
+
+
+_BLOCK_TAIL = "shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi"
+
+
+@uz_twin("leave_undo._refund_blocker_text", fp="0921af6ddc68")
+def _refund_blocker_text(money_, amount, group_name):
+    what = f"{money(amount)} oldindan toʻlov qaytarildi" if money_ else "oldindan toʻlov qaytarildi"
+    return f"Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «{u(group_name, data=True)}» guruhida unga {what} — {_BLOCK_TAIL}"
+
+
+@uz_twin("leave_undo._forgiven_blocker_text", fp="1ba50c828752")
+def _forgiven_blocker_text(money_, amount):
+    what = f"{money(amount)} qarz kechirildi" if money_ else "toʻlanmagan summa kechirildi"
+    return f"Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin unga {what} — {_BLOCK_TAIL}"
+
+
+@uz_twin("leave_undo._transfer_gone_text", fp="78a52db5b090")
+def _transfer_gone_text(name):
+    return f"Bugun oʻquvchi «{u(name, data=True)}» guruhiga, u yerdan esa yana boshqasiga oʻtkazilgan — {_BLOCK_TAIL}"
+
+
+@uz_twin("leave_undo._transfer_back_text", fp="416683358a28")
+def _transfer_back_text(name):
+    return f"Bugun oʻquvchi «{u(name, data=True)}» guruhiga oʻtkazilgan. Hammasini avvalgidek qaytarish uchun uni shu guruhdan qaytarib oʻtkazing"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the move of «Оплата с», the forecast row, the change of the way to pay (rows 200-214)
+
+from src.core.uz.phrases import WEEKDAYS  # noqa: E402
+
+
+def _dates_uz(days) -> str:
+    if len(days) > 6:                                         # pay_from_edit.MAX_DATES_LISTED
+        return f"{ta_dars(len(days))}: {ddmm(days[0])} dan {ddmm(days[-1])} gacha"
+    return ", ".join(f"{WEEKDAYS[d.weekday()]} {ddmm(d)}" for d in days)
+
+
+def _short_dates_uz(days) -> str:
+    days = sorted(days)
+    if len(days) == 1:
+        return ddmm(days[0])
+    if len({(d.year, d.month) for d in days}) == 1:
+        return ", ".join(str(d.day) for d in days[:-1]) + " va " + ddmm(days[-1])
+    names = [ddmm(d) for d in days]
+    return ", ".join(names[:-1]) + " va " + names[-1]
+
+
+@uz_twin("pay_from_edit._added_text", fp="95fe0e325ad2")
+def _added_text(added):
+    return f"Summaga darslar kiradi: {_dates_uz(added)}. Ularga davomat belgilash mumkin."
+
+
+@uz_twin("pay_from_edit._without_text", fp="c9e7e449e51e")
+def _without_text(without):
+    return f"{_short_dates_uz(without)} — davomat bu oʻquvchisiz belgilangan: jurnalda unga belgi qoʻying."
+
+
+@uz_twin("pay_from_edit._not_paid_text", fp="e2c052c87d1d")
+def _not_paid_text(days):
+    return f"Toʻlanmaydigan darslar: {_dates_uz(days)}."
+
+
+@uz_twin("pay_from_edit._marked_free_text", fp="5d629fd0bc35")
+def _marked_free_text(n, new_day):
+    return f"{ddmm(new_day)} sanasigacha boʻlgan {n} ta darsda «keldi» belgisi turibdi — {'u' if n == 1 else 'ular'} bepul."
+
+
+@uz_twin("pay_from_edit._teacher_pay_text", fp="cd75163dff4e")
+def _teacher_pay_text(count, pays):
+    return f"Oʻqituvchiga {'u' if count == 1 else 'ular'} uchun {'toʻlanadi' if pays else 'toʻlanmaydi'}."
+
+
+@uz_twin("pay_upcoming._lessons_text_of", fp="9de7be007fae")
+def _lessons_text_of(part, total, month):
+    return f"{MONTHS[month - 1]} oyida {ta_dars(part)} (jami {total} ta)"
+
+
+@uz_twin("regime_preview._advance_text", fp="dfc98a8a7ea4")
+def _advance_text(advance_before, debt_after, advance_after, unmarked):
+    tail = f"qarz {money(debt_after)}" if debt_after else f"qoldiq {money(advance_after)}" if advance_after else "qoldiq yoʻq"
+    text = f"paket uchun toʻlangan {money(advance_before)} yangi usulda hisobga olinadi, {tail}"
+    if not unmarked:
+        return text
+    when = f"{ddmm(unmarked[0])} kungi darsda" if len(unmarked) == 1 else f"{ddmm(unmarked[0]) if unmarked[0] == unmarked[-1] else ddmm(unmarked[0]) + '–' + ddmm(unmarked[-1])} kunlaridagi darslarda"
+    return f"agar {when} davomat belgilanmasa: {text}"
+
+
+def _part_words_plain(basis, lessons_in_part, lessons_in_period, days, nominal_days) -> str:
+    if basis == "lessons" and lessons_in_part is not None and lessons_in_period is not None:
+        return share(lessons_in_part, lessons_in_period, "lessons")
+    if basis == "days":
+        return share(days, nominal_days, "days")
+    return ""
+
+
+@uz_twin("regime_preview._part_words_of", fp="f2853d237348")
+def _part_words_of(basis, lessons_in_part, lessons_in_period, days, nominal_days):
+    return _part_words_plain(basis, lessons_in_part, lessons_in_period, days, nominal_days)
+
+
+@uz_twin("regime_preview._period_side_text", fp="4c8a1201d05e")
+def _period_side_text(first, last, amount, basis, lessons_in_part, lessons_in_period, days, nominal_days):
+    part = _part_words_plain(basis, lessons_in_part, lessons_in_period, days, nominal_days)
+    period = ddmm(first) if first == last else f"{ddmm(first)}–{ddmm(last)}"
+    return f"{period}: {money(amount)}" + (f" ({part})" if part else "")
+
+
+@uz_twin("regime_preview._package_side_text", fp="752be40cdd54")
+def _package_side_text(size, price, state, days):
+    tail = "birinchi darsdan boshlanadi" if state == "not_begun" else "tugadi" if state == "full" else f"davom etmoqda, {days} / {size}"
+    return f"paket ({ta_dars(size)}) — {money(price)}, {tail}"
+
+
+@uz_twin("regime_preview._nothing_side_text", fp="5e3dd5ca3828")
+def _nothing_side_text():
+    return "hech narsa hisoblanmagan"
+
+
+@uz_twin("regime_preview._unit_words_of", fp="e6fcd2b6edf9")
+def _unit_words_of(package, lessons):
+    return f"{'paket' if package else 'oy'}, {ta_dars(lessons)}"
+
+
+@uz_twin("regime_preview._header_text", fp="99395dd5fe80")
+def _header_text(n, cancelled, empty_reason, first, last, all_pay_from, all_pay_day):
+    from src.auth import regime_preview as rp
+    if cancelled:
+        return u(rp.CANCEL_TEXT) if not n else f"Bugun saqlangan oʻzgartirish bekor qilinadi. {n} ta oʻquvchi uchun oʻzgartirishdan keyin hisoblangan summalar oʻzgaradi"
+    if empty_reason == "all_packages_running":
+        return u(rp.ALL_PACKAGES_TEXT)
+    if not n:
+        return u(rp.NOBODY_TEXT)
+    span = "" if first is None else f", {ddmm(first)} dan boshlab" if first == last else f", {ddmm(first)}–{ddmm(last)} kunlari"
+    text = f"Oʻzgartirish {n} ta oʻquvchi uchun amal qiladi{span}."
+    if all_pay_from is not None:
+        text += f" {all_pay_from.strftime('%d.%m.%Y')} dan boshlab hamma har oyning {all_pay_day}-sanasida toʻlaydi."
+    return text

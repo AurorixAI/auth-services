@@ -21,6 +21,10 @@ PROBE_DAYS = 93          # PAY-TAILS Б6.8: THE horizon of every forecast («a l
 _IN_MONTH = ("январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре")
 
 
+def _lessons_text_of(part: int, total: int, month: int) -> str:
+    return f"{part} {tx.lessons_word(part)} из {total} в {_IN_MONTH[month - 1]}"
+
+
 @dataclass(frozen=True)
 class Upcoming:
     """The forecast of the first charge that begins later: ``begin`` - its first day; ``amount`` - what the ledger will charge for the period; ``lessons`` - ``(in_part, in_period)`` of a part of a month counted by lessons."""
@@ -40,7 +44,7 @@ class Upcoming:
         if not self.lessons or self.month is None:
             return None
         part, total = self.lessons
-        return f"{part} {tx.lessons_word(part)} из {total} в {_IN_MONTH[self.month - 1]}"
+        return _lessons_text_of(part, total, self.month)
 
     @property
     def row_title(self) -> str:

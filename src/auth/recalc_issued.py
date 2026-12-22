@@ -187,14 +187,30 @@ def split_words(now: int, later: int, day: Optional[date]) -> str:
 
 def outflow_clause(lines: Sequence[IssuedLine]) -> str:
     """Д-2б 2.10: why the debt appears, in the words of the money that was handed out: «деньги уже возвращены (возврат 12.11)» / «(возвраты 12.11, 14.11)» / «(перевод 12.11)»."""
+    return _outflow_words(*_outflow_days(lines))
+
+
+def _outflow_days(lines: Sequence[IssuedLine]) -> Tuple[List[date], List[date]]:
+    """The days of the refunds and of the transfers of the lines (the Uzbek twin takes the days, not the lines)."""
+    return (sorted({line.outflow.on for line in lines if line.outflow.kind == bl.REFUND}),
+            sorted({line.outflow.on for line in lines if line.outflow.kind != bl.REFUND}))
+
+
+def _outflow_words(refunds: Sequence[date], moves: Sequence[date]) -> str:
     parts: List[str] = []
-    refunds = sorted({line.outflow.on for line in lines if line.outflow.kind == bl.REFUND})
-    moves = sorted({line.outflow.on for line in lines if line.outflow.kind != bl.REFUND})
     for word, days in (("возврат", refunds), ("перевод", moves)):
         if days:
             parts.append(f"{word if len(days) == 1 else word + 'ы'} {', '.join(_ddmm(d) for d in days)}")
     verb = "возвращены" if refunds and not moves else "переведены" if moves and not refunds else "возвращены или переведены"
     return f"деньги уже {verb} ({', '.join(parts)})"
+
+
+def _issued_full_title(total: int, students: int, total_now: int, total_later: int, common: Optional[date], refunds: Sequence[date], moves: Sequence[date]) -> str:
+    """The whole title of the block of the money handed out: the sum, the clause of the money, the sentence of the pause (a function of its own for the Uzbek twin)."""
+    title = issued_title(total, students)
+    if total_later:
+        title += f": {_outflow_words(refunds, moves)}" + (f". {split_words(total_now, total_later, common)}" if common is not None else "")
+    return title
 
 
 def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str, Any]]:
@@ -225,9 +241,7 @@ def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str,
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
-    title = issued_title(total, students)
-    if total_later:
-        title += f": {outflow_clause(lines)}" + (f". {split_words(total_now, total_later, common)}" if common is not None else "")
+    title = _issued_full_title(total, students, total_now, total_later, common, *_outflow_days(lines))
     return {"title": title, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
             "now": total_now, "later": total_later, "laterFrom": common.isoformat() if common is not None else None, "text": title}
 

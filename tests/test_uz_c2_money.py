@@ -430,3 +430,234 @@ def test_row_152_the_name_of_a_period_in_the_money_rows(uz):
     check(uz, pv.period_label, (s(by_cell=False, period_start=D(2026, 11, 15), period_end=D(2026, 12, 14)), today), dict(advance=True), "Аванс на 15.11–14.12", "15.11–14.12 uchun oldindan toʻlov")
     check(uz, pv.period_label, (s(kind="package", package_no=3), today), {}, "Пакет № 3", "Paket № 3")
     check(uz, pv.period_label, (s(kind="opening"), today), {}, "Долг на начало учёта", "Boshlangʻich qarz")
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the effects of an action, the leaving, the change of the way to pay (twins_s1a, rows 10-12, 186-214)
+
+
+def test_rows_186_to_188_the_payroll_line_of_the_effects(uz):
+    me = load(uz, "auth/money_effects.py")
+    line = lambda **k: {"month": "2026-11", "state": "open", **k}      # noqa: E731
+    t = "Rahimov T."
+    check(uz, me.text_of, ([], [line(changedBy=50000, driftAfter=50000, teacherName=t)]), dict(done=False), "Зарплата за ноябрь 2026 (Rahimov T.) изменится на +50 000 сум", "2026-yil noyabr uchun oylik (Rahimov T.) +50 000 soʻmga oʻzgaradi")   # 186
+    check(uz, me.text_of, ([], [line(state="closed", changedBy=50000, driftAfter=50000, teacherName=t)]), dict(done=True),
+          "Зарплата за ноябрь 2026 (Rahimov T.) изменилась на +50 000 сум — месяц закрыт, сохраните новую сумму", "2026-yil noyabr uchun oylik (Rahimov T.) +50 000 soʻmga oʻzgardi — oy yopilgan, yangi summani saqlang")   # s1a «зарплата изменилась, месяц закрыт»
+    check(uz, me.text_of, ([], [line(state="closed", changedBy=50000, driftAfter=50000, teacherName=t)]), dict(done=False), "Зарплата за ноябрь 2026 (Rahimov T.) изменится на +50 000 сум (месяц закрыт)", "2026-yil noyabr uchun oylik (Rahimov T.) +50 000 soʻmga oʻzgaradi (oy yopilgan)")   # s1a «изменится»
+    check(uz, me.text_of, ([], [line()]), dict(done=False), "Зарплата за ноябрь 2026 изменится", "2026-yil noyabr uchun oylik oʻzgaradi")                                                   # 188
+    check(uz, me.text_of, ([], [line()]), dict(done=True), "Зарплата за ноябрь 2026 изменилась", "2026-yil noyabr uchun oylik oʻzgardi")
+    check(uz, me.text_of, ([], [line(changedBy=50000, driftAfter=20000)]), dict(done=False, action_month="2026-10"),
+          "Зарплата за ноябрь 2026 изменится на +50 000 сум (к сохранённой сумме: +20 000 сум) — перерасчёт уменьшит неоплаченную сумму учеников за этот месяц",
+          "2026-yil noyabr uchun oylik +50 000 soʻmga oʻzgaradi (saqlangan summaga nisbatan: +20 000 soʻm) — qayta hisob-kitob shu oy uchun oʻquvchilarning toʻlanmagan summasini kamaytiradi")   # written by me
+    check(uz, me.text_of, ([{"delta": -1}, {"delta": -1}, {"delta": 1}], []), dict(done=True), "Из пакета списан 1 урок (у 2 учеников); в пакет возвращён 1 урок (у 1 ученика)", "Paketdan 1 ta dars yechildi (2 ta oʻquvchida); paketga 1 ta dars qaytarildi (1 ta oʻquvchida)")
+
+
+def test_rows_10_to_12_the_sentence_of_the_whatif_window(uz):
+    wi = load(uz, "auth/money_whatif.py")
+    base = dict(charged=0, debt=0, advance=0, paid_until=D(2026, 11, 14), covered_by=None, lessons=None, package=False)
+    for kind, ru, uzb in ((None, "оплачено до 14.11 → 30.11", "qaysi kungacha toʻlangan: 14.11 → 30.11"), ("forgiven", "прощено до 14.11 → 30.11", "qaysi kungacha qarz kechirilgan: 14.11 → 30.11"),
+                          ("recalc", "оплата не нужна до 14.11 → 30.11", "qaysi kungacha toʻlov kerak emas: 14.11 → 30.11")):
+        check(uz, wi.sentence, ("Karimov A.", {**base, "covered_by": kind}, {**base, "covered_by": kind, "paid_until": D(2026, 11, 30)}), dict(on=D(2026, 12, 1)), f"Karimov A. (на 01.12): {ru}", f"Karimov A. (01.12 holatiga): {uzb}")   # 10, 11, 12
+    check(uz, wi.sentence, ("Karimov A.", base, base), {}, "Karimov A.: деньги не изменятся", "Karimov A.: pul oʻzgarmaydi")
+    b2 = {**base, "debt": 400000, "advance": 0}
+    a2 = {**base, "debt": 500000, "advance": 21000}
+    check(uz, wi.sentence, ("Karimov A.", b2, a2), {}, "Karimov A.: неоплаченная сумма 400 000 сум → 500 000 сум; аванс 0 сум → 21 000 сум", "Karimov A.: toʻlanmagan summa 400 000 soʻm → 500 000 soʻm; oldindan toʻlov 0 soʻm → 21 000 soʻm")
+    check(uz, wi.summary_text, (3, 100000, 0, 5, 2, 1, 50000), {}, "Изменится у 3 учеников: неоплаченная сумма вырастет на 100 000 сум, оплаченных дней станет меньше на 5, оплаченных уроков станет меньше на 2, следующий период или пакет дороже на 50 000 сум у 1 ученика",
+          "3 ta oʻquvchida oʻzgaradi: toʻlanmagan summa 100 000 soʻmga oshadi, toʻlangan kunlar 5 taga kamayadi, toʻlangan darslar 2 taga kamayadi, keyingi davr yoki paket 50 000 soʻmga qimmatroq — 1 ta oʻquvchida")
+    check(uz, wi.summary_text, (0, 0, 0, 0), {}, "Деньги учеников не изменятся", "Oʻquvchilarning puli oʻzgarmaydi")
+
+
+def test_rows_189_to_199_the_block_of_the_money_handed_out(uz):
+    ri = load(uz, "auth/recalc_issued.py")
+    check(uz, ri.issued_title, (200000, 1), {}, "Появится долг 200 000 сум", "Qarz paydo boʻladi: 200 000 soʻm")                                                         # 189
+    check(uz, ri.issued_title, (500000, 3), {}, "Появится долг 500 000 сум у 3 учеников", "Qarz paydo boʻladi: 500 000 soʻm (3 ta oʻquvchi)")                                   # 190
+    d1, d2 = D(2026, 11, 12), D(2026, 11, 14)
+    check(uz, ri._outflow_words, ([d1], []), {}, "деньги уже возвращены (возврат 12.11)", "pul allaqachon qaytarilgan (12.11)")                                                  # 191
+    check(uz, ri._outflow_words, ([d1, d2], []), {}, "деньги уже возвращены (возвраты 12.11, 14.11)", "pul allaqachon qaytarilgan (12.11, 14.11)")
+    check(uz, ri._outflow_words, ([], [d1]), {}, "деньги уже переведены (перевод 12.11)", "pul allaqachon boshqa guruhga oʻtkazilgan (12.11)")                                 # 192
+    check(uz, ri._outflow_words, ([], [d1, d2]), {}, "деньги уже переведены (переводы 12.11, 14.11)", "pul allaqachon boshqa guruhga oʻtkazilgan (12.11, 14.11)")
+    check(uz, ri._outflow_words, ([d1], [d2]), {}, "деньги уже возвращены или переведены (возврат 12.11, перевод 14.11)", "pul allaqachon qaytarilgan (12.11) va boshqa guruhga oʻtkazilgan (14.11)")   # 193
+    check(uz, ri.split_words, (0, 144000, D(2026, 11, 21)), {}, "Сейчас — 0, с 21.11, когда кончится пауза, — 144 000 сум", "Hozir — 0, pauza tugagach, 21.11 dan boshlab — 144 000 soʻm")                       # 194
+    check(uz, ri.split_words, (56000, 144000, D(2026, 11, 21)), {}, "Сейчас — 56 000 сум, с 21.11, когда кончится пауза, — 144 000 сум", "Hozir — 56 000 soʻm, pauza tugagach, 21.11 dan boshlab — 144 000 soʻm")        # 195
+    check(uz, ri.split_words, (0, 144000, None), {}, "Сейчас — 0, позже, — 144 000 сум", "Hozir — 0, keyinroq — 144 000 soʻm")                                                         # 196
+    check(uz, ri._issued_full_title, (144000, 1, 0, 144000, D(2026, 11, 21), [d1], []), {},
+          "Появится долг 144 000 сум: деньги уже возвращены (возврат 12.11). Сейчас — 0, с 21.11, когда кончится пауза, — 144 000 сум",
+          "Qarz paydo boʻladi: 144 000 soʻm — pul allaqachon qaytarilgan (12.11). Hozir — 0, pauza tugagach, 21.11 dan boshlab — 144 000 soʻm")                                                # 197
+    check(uz, ri.reason_text, ("refund", D(2026, 11, 21), None), {}, "Возврат 21.11 больше, чем положено после изменения", "21.11 kuni qaytarilgan pul oʻzgarishdan keyin qaytarish mumkin boʻlgan summadan koʻp")   # 198
+    check(uz, ri.reason_text, ("transfer", D(2026, 11, 21), "6B"), {}, "Перевод 21.11 в «6B» больше, чем положено после изменения", "21.11 kuni «6B» guruhiga oʻtgan pul oʻzgarishdan keyin oʻtishi mumkin boʻlgan summadan koʻp")   # 199
+
+
+def test_the_leaving_rows_of_twins_s1a(uz):
+    le = load(uz, "auth/leave_effects.py")
+    left = D(2026, 1, 5)
+    check(uz, le._balance_text, ("Algebra-9", "due", 450000, True, D(2026, 12, 15), None, False), {}, "В группе «Algebra-9» осталось к оплате 450 000 сум до 15.12: смотрите её выписку",
+          "«Algebra-9» guruhi — toʻlanishi kerak: 450 000 soʻm 15.12 gacha. Tafsilotlar guruh koʻchirmasida")                                                                     # «к оплате 450 000 до 15.12»
+    check(uz, le._balance_text, ("Algebra-9", "debt", 100000, True, None, left, True), {}, "Уже был в этой группе, ушёл 05.01.2026 — остался долг 100 000 сум", "Bu guruhda avval ham boʻlgan, ketgan: 05.01.2026 — qarz 100 000 soʻm qolgan")
+    check(uz, le._balance_text, ("Algebra-9", "advance", 0, False, None, left, False), {}, "В группе «Algebra-9» (ушёл 05.01.2026) остался аванс: смотрите её выписку", "«Algebra-9» guruhi (ketgan: 05.01.2026) — oldindan toʻlov qolgan. Tafsilotlar guruh koʻchirmasida")
+    check(uz, le._due_stays_text, ("Algebra-9", True, True, 450000, D(2026, 12, 15)), {}, "К оплате 450 000 сум до 15.12 осталось за учеником", "Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: 450 000 soʻm 15.12 gacha")                      # s1a due_text: осталась
+    check(uz, le._due_stays_text, ("Algebra-9", True, False, 450000, D(2026, 12, 15)), {}, "Останется к оплате 450 000 сум до 15.12", "Toʻlanishi kerak boʻlib qoladi: 450 000 soʻm 15.12 gacha")                                      # останется
+    lr = load(uz, "auth/leave_recalc.py")
+    item = lambda kind, label, b, a: lr.RecalcItem(kind, label, b, a)      # noqa: E731
+    with uz.request() as reg:
+        text = lr.wording(item("ahead", lr._label(D(2026, 10, 1), D(2026, 10, 31)), None, 600000))["text"]
+        assert flat(text) == "Октябрь не начнётся: 600 000 сум останутся авансом" and flat(reg[text]) == "Oktabr boshlanmaydi: 600 000 soʻm oldindan toʻlov boʻlib qoladi"            # «не начнётся»
+        text = lr.wording(item("ahead", lr._label(D(2026, 10, 1), D(2026, 10, 31)), None, 600000), True)["text"]
+        assert flat(reg[text]) == "Oktabr boshlanmadi: 600 000 soʻm oldindan toʻlov boʻlib qoldi"                                                                                  # «не начался»
+        text = lr.wording(item("charge", lr._label(D(2026, 9, 15), D(2026, 10, 14)), 500000, 400000))["text"]
+        assert flat(text) == "15.09–14.10: 500 000 → 400 000 сум" and flat(reg[text]) == "15.09–14.10: 500 000 → 400 000 soʻm"
+    lu = load(uz, "auth/leave_undo.py")
+    check(uz, lu._refund_blocker_text, (True, 300000, "Algebra-9"), {}, "Ученика убрали сегодня, но после этого ему вернули аванс 300 000 сум в группе «Algebra-9» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
+          "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «Algebra-9» guruhida unga 300 000 soʻm oldindan toʻlov qaytarildi — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi")
+    assert flat(both(uz, lu._refund_blocker_text, False, 0, "A")[1]).endswith("unga oldindan toʻlov qaytarildi — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi")
+    assert "300 000 soʻm qarz kechirildi —" in flat(both(uz, lu._forgiven_blocker_text, True, 300000)[1])
+    assert "unga toʻlanmagan summa kechirildi —" in flat(both(uz, lu._forgiven_blocker_text, False, 0)[1])
+    assert both(uz, lu._transfer_back_text, "Algebra-9")[1] == "Bugun oʻquvchi «Algebra-9» guruhiga oʻtkazilgan. Hammasini avvalgidek qaytarish uchun uni shu guruhdan qaytarib oʻtkazing"
+    assert both(uz, lu._transfer_gone_text, "Algebra-9")[1].startswith("Bugun oʻquvchi «Algebra-9» guruhiga, u yerdan esa yana boshqasiga oʻtkazilgan — shuning uchun")
+
+
+def test_no_two_twins_of_the_money_file_share_a_name():
+    """A second ``def`` of the same name in ``phrases_money.py`` would silently replace the first (it happened once while writing: a helper of the transfer)."""
+    import ast
+    tree = ast.parse((SRC / "core/uz/phrases_money.py").read_text(encoding="utf-8"))
+    names = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
+    assert len(names) == len(set(names))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the Russian text did not change (the old build = the new one): the leaving, the move of the day, the change of the way to pay
+
+
+def test_the_leaving_functions_taken_out_give_the_old_text():
+    from src.auth import leave_effects as le, leave_recalc as lr, leave_undo as lu, recalc_issued as ri
+    from src.auth import payments_texts as tx
+    was_due, _ = old("leave_effects", "due_text")
+    for money in (True, False):
+        for done in (True, False):
+            for until in (None, D(2026, 12, 15)):
+                snap = Seg(group_name="Алгебра-9", named_due=450000, due_until=until)
+                assert le.due_text(snap, money, done) == was_due(snap, money, done)
+    was_w, _ = old("leave_recalc", "wording")
+    for kind in ("ahead", "forgiven", "charge"):
+        for done in (True, False):
+            for before, after in ((None, 600000), (500000, 400000), (0, 0)):
+                item = lr.RecalcItem(kind, "Октябрь", before, after)
+                assert lr.wording(item, done) == was_w(item, done)
+    was_out, _ = old("recalc_issued", "outflow_clause")
+    ev = lambda kind, d: Seg(outflow=Seg(kind=kind, on=d))      # noqa: E731
+    from src.auth import billing_ledger as bl
+    d1, d2 = D(2026, 11, 12), D(2026, 11, 14)
+    for lines in ([ev(bl.REFUND, d1)], [ev(bl.REFUND, d1), ev(bl.REFUND, d2)], [ev("transfer", d1)], [ev("transfer", d1), ev("transfer", d2)], [ev(bl.REFUND, d1), ev("transfer", d2)]):
+        assert ri.outflow_clause(lines) == was_out(lines)
+    # _balance_text and the blockers: the old text was built in place (written here by hand from the old code, ``_ddmm`` / ``_dmy`` of the module)
+    for kind, amount, money, until, left_on, same in (("due", 450000, True, D(2026, 12, 15), None, False), ("due", 0, False, None, D(2026, 1, 5), True), ("debt", 100000, True, None, D(2026, 1, 5), False), ("advance", 5, False, None, None, True), ("due", 1, True, None, None, True)):
+        u_ = f" до {le._ddmm(until)}" if kind == "due" and money and until else ""
+        s_ = f" {tx.money(amount)}" if money else ""
+        l_ = f", ушёл {le._dmy(left_on)}" if left_on else ""
+        what = (f"осталось к оплате{s_}{u_}" if money else "осталась сумма к оплате") if kind == "due" else f"остался {'долг' if kind == 'debt' else 'аванс'}{s_}"
+        want = f"Уже был в этой группе{l_} — {what}" if same else f"В группе «Алгебра»{f' (ушёл {le._dmy(left_on)})' if left_on else ''} {what}: смотрите её выписку"
+        assert le._balance_text("Алгебра", kind, amount, money, until, left_on, same) == want
+    for money in (True, False):
+        assert lu._refund_blocker_text(money, 300000, "А") == f"Ученика убрали сегодня, но после этого ему {'вернули аванс ' + tx.money(300000) if money else 'вернули аванс'} в группе «А» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+        assert lu._forgiven_blocker_text(money, 300000) == f"Ученика убрали сегодня, но после этого ему {'прощено ' + tx.money(300000) if money else 'прощена неоплаченная сумма'} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+    assert lu._transfer_gone_text("А") == "Сегодня ученика перевели в группу «А», а оттуда дальше — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся"
+    assert lu._transfer_back_text("А") == "Сегодня ученика перевели в группу «А». Чтобы вернуть всё как было, переведите его обратно из этой группы"
+
+
+def test_the_title_of_the_issued_block_is_the_old_one():
+    from src.auth import recalc_issued as ri
+    d1 = D(2026, 11, 12)
+    for total, students, now, later, common, refunds, moves in ((200000, 1, 200000, 0, None, [d1], []), (144000, 1, 0, 144000, D(2026, 11, 21), [d1], []), (500000, 3, 100000, 400000, None, [], [d1]), (5, 2, 0, 5, D(2026, 11, 21), [d1], [d1])):
+        want = ri.issued_title(total, students)
+        if later:
+            want += f": {ri._outflow_words(refunds, moves)}" + (f". {ri.split_words(now, later, common)}" if common is not None else "")      # the lines of ``issued_block`` before the move
+        assert ri._issued_full_title(total, students, now, later, common, refunds, moves) == want
+
+
+def test_the_move_of_the_day_and_the_forecast_taken_out_give_the_old_text():
+    from src.auth import pay_from_edit as pf, pay_upcoming as pu, payments_texts as tx
+    days = [D(2026, 1, 11), D(2026, 1, 13), D(2026, 1, 15)]
+    assert pf._added_text(days) == f"В сумму войдут уроки: {pf._dates_of(days)}. Их можно будет отметить."
+    for w in (days[:1], days):
+        assert pf._without_text(w) == f"{pf._short_dates(w)} уже " + ("отмечен" if len(w) == 1 else "отмечены") + " без этого ученика: добавьте отметку в журнале."
+    assert pf._not_paid_text(days) == f"Не оплачиваются уроки: {pf._dates_of(days)}."
+    for n in (1, 2, 5, 11, 21):
+        assert pf._marked_free_text(n, D(2026, 2, 5)) == f"На {n} {tx.plural(n, 'уроке', 'уроках', 'уроках')} до 05.02 стоит «был» — " + ("он бесплатный." if n % 10 == 1 and n % 100 != 11 else "они бесплатные.")
+    assert pf._teacher_pay_text(1, True) == "Преподавателю за него платят." and pf._teacher_pay_text(3, False) == "Преподавателю за них не платят."
+    up = pu.Upcoming(begin=D(2026, 11, 24), amount=1, lessons=(2, 8), month=11, due_until=None, debt_from_first_day=False)
+    assert up.lessons_text == f"2 {tx.lessons_word(2)} из 8 в ноябре" == "2 урока из 8 в ноябре"
+
+
+def test_the_regime_preview_functions_taken_out_give_the_old_text():
+    from src.auth import billing_ledger as bl, regime_preview as rp
+    was_adv, _ = old("regime_preview", "_advance_words")
+    for debt, adv in ((0, 100000), (50000, 0), (0, 0)):
+        for depends, unmarked in ((False, ()), (True, ()), (True, (D(2026, 12, 4),)), (True, (D(2026, 12, 4), D(2026, 12, 6)))):
+            fact = Seg(advance_before=500000, debt_after=debt, advance_after=adv, depends_on_marks=depends, unmarked=unmarked)
+            assert rp._advance_words(fact) == was_adv(fact)
+    was_part, _ = old("regime_preview", "_part_text")
+    was_cancel, _ = old("regime_preview", "_cancel_side")
+    was_unit, _ = old("regime_preview", "_unit_words")
+    was_header, _ = old("regime_preview", "_header")
+    days = tuple(D(2026, 9, d) for d in range(20, 29))
+    for basis in ("lessons", "days", "full"):
+        for kind in ("period", "package"):
+            for full in (True, False):
+                seg = Seg(kind=kind, basis=basis, lessons_in_part=9, lessons_in_period=13, days=days, nominal_days=30, amount=485000, period_start=D(2026, 9, 15), period_end=D(2026, 10, 14),
+                          price=Seg(amount=700000), complete_package=full, by_cell=False)
+                assert rp._part_text(seg) == was_part(seg)
+                for mode in (bl.LESSONS, "calendar"):
+                    reg = Seg(mode=mode, package_size=12)
+                    for price in (None, 700000):
+                        assert rp._cancel_side(seg, reg, price) == was_cancel(seg, reg, price)
+    for mode in (bl.LESSONS, "calendar"):
+        for price in (None, 700000):
+            assert rp._cancel_side(None, Seg(mode=mode, package_size=12), price) == was_cancel(None, Seg(mode=mode, package_size=12), price)
+    for mode in (bl.LESSONS, "calendar"):
+        for anchor, day in ((None, 1), ("fixed_day", 1)):
+            reg = Seg(mode=mode, package_size=12, anchor=anchor, billing_day=day)
+            assert rp._unit_words(reg, 13) == was_unit(reg, 13)
+    d1, d2 = D(2026, 12, 3), D(2026, 12, 10)
+    for cancelled in (True, False):
+        for n in (0, 1, 3, 21):
+            for reason in (None, "all_packages_running"):
+                for first, last in ((None, None), (d1, d1), (d1, d2)):
+                    for pay_from, pay_day in ((None, None), (D(2026, 12, 15), 5)):
+                        s = {"students_affected": n, "empty_reason": reason, "first_switch": first, "latest_switch": last, "all_pay_from": pay_from, "all_pay_day": pay_day}
+                        assert rp._header(s, cancelled) == was_header(s, cancelled)
+
+
+def test_rows_200_to_214_the_change_of_the_way_to_pay(uz):
+    rp = load(uz, "auth/regime_preview.py")
+    base = "paket uchun toʻlangan 500 000 soʻm yangi usulda hisobga olinadi"
+    for debt, adv, ru, uzb in ((0, 100000, "остаток 100 000 сум", "qoldiq 100 000 soʻm"), (50000, 0, "долг 50 000 сум", "qarz 50 000 soʻm"), (0, 0, "остатка нет", "qoldiq yoʻq")):      # 200-202
+        check(uz, rp._advance_text, (500000, debt, adv, None), {}, f"оплата пакета 500 000 сум — в счёт нового способа, {ru}", f"{base}, {uzb}")
+    check(uz, rp._advance_text, (500000, 0, 100000, (D(2026, 12, 4),)), {}, "если урок 04.12 не отметят: оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум",
+          f"agar 04.12 kungi darsda davomat belgilanmasa: {base}, qoldiq 100 000 soʻm")                                                                                       # 203
+    check(uz, rp._advance_text, (500000, 0, 100000, (D(2026, 12, 4), D(2026, 12, 6))), {}, "если уроки 04.12–06.12 не отметят: оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум",
+          f"agar 04.12–06.12 kunlaridagi darslarda davomat belgilanmasa: {base}, qoldiq 100 000 soʻm")                                                                         # 204
+    check(uz, rp._period_side_text, (D(2026, 9, 15), D(2026, 10, 14), 485000, "lessons", 9, 13, 9, 30), {}, "15.09–14.10: 485 000 сум (9 уроков из 13)", "15.09–14.10: 485 000 soʻm (13 ta darsdan 9 tasi)")   # 205
+    check(uz, rp._package_side_text, (12, 700000, "running", 9), {}, "пакет из 12 уроков — 700 000 сум, идёт, 9 из 12", "paket (12 ta dars) — 700 000 soʻm, davom etmoqda, 9 / 12")                             # 206
+    check(uz, rp._package_side_text, (12, 700000, "full", 12), {}, "пакет из 12 уроков — 700 000 сум, закончился", "paket (12 ta dars) — 700 000 soʻm, tugadi")                                                  # 207
+    check(uz, rp._package_side_text, (12, 700000, "not_begun", 0), {}, "пакет из 12 уроков — 700 000 сум, начнётся с первого урока", "paket (12 ta dars) — 700 000 soʻm, birinchi darsdan boshlanadi")           # 208
+    check(uz, rp._nothing_side_text, (), {}, "ничего не начислено", "hech narsa hisoblanmagan")                                                                                                        # 209
+    def head(n=3, cancelled=False, first=None, last=None, pay_from=None, pay_day=None):
+        return (n, cancelled, None, first, last, pay_from, pay_day)
+    check(uz, rp._header_text, head(first=D(2026, 12, 3), last=D(2026, 12, 3)), {}, "Смена коснётся 3 учеников, с 03.12.", "Oʻzgartirish 3 ta oʻquvchi uchun amal qiladi, 03.12 dan boshlab.")           # 210
+    check(uz, rp._header_text, head(first=D(2026, 12, 3), last=D(2026, 12, 10)), {}, "Смена коснётся 3 учеников, 03.12–10.12.", "Oʻzgartirish 3 ta oʻquvchi uchun amal qiladi, 03.12–10.12 kunlari.")  # 211
+    check(uz, rp._header_text, head(), {}, "Смена коснётся 3 учеников.", "Oʻzgartirish 3 ta oʻquvchi uchun amal qiladi.")                                                                  # 212
+    check(uz, rp._header_text, head(pay_from=D(2026, 12, 15), pay_day=5), {}, "Смена коснётся 3 учеников. С 15.12.2026 все платят 5-го числа.", "Oʻzgartirish 3 ta oʻquvchi uchun amal qiladi. 15.12.2026 dan boshlab hamma har oyning 5-sanasida toʻlaydi.")   # 213
+    ru, got = both(uz, rp._header_text, *head(cancelled=True))
+    assert flat(ru) == "Смена, сохранённая сегодня, отменяется. У 3 учеников изменятся начисления после смены" and got == "Bugun saqlangan oʻzgartirish bekor qilinadi. 3 ta oʻquvchi uchun oʻzgartirishdan keyin hisoblangan summalar oʻzgaradi"   # 214 (the Russian of the table differs a little: «Сохранённая сегодня смена будет отменена.»)
+    check(uz, rp._unit_words_of, (False, 13), {}, "месяц, 13 уроков", "oy, 13 ta dars")
+    check(uz, rp._unit_words_of, (True, 12), {}, "пакет, 12 уроков", "paket, 12 ta dars")
+    check(uz, rp._part_words_of, ("days", 0, 0, 11, 31), {}, "11 дней из 31", "31 kundan 11 kuni")
+
+
+def test_the_move_of_the_day_and_the_forecast_rows_of_twins_s1a(uz):
+    pf = load(uz, "auth/pay_from_edit.py")
+    d = [D(2026, 1, 11), D(2026, 1, 13)]
+    check(uz, pf._without_text, (d,), {}, "11 и 13.01 уже отмечены без этого ученика: добавьте отметку в журнале.", "11 va 13.01 — davomat bu oʻquvchisiz belgilangan: jurnalda unga belgi qoʻying.")        # s1a: _dates_text
+    check(uz, pf._marked_free_text, (3, D(2026, 2, 5)), {}, "На 3 уроках до 05.02 стоит «был» — они бесплатные.", "05.02 sanasigacha boʻlgan 3 ta darsda «keldi» belgisi turibdi — ular bepul.")
+    check(uz, pf._teacher_pay_text, (3, True), {}, "Преподавателю за них платят.", "Oʻqituvchiga ular uchun toʻlanadi.")                                                                    # s1a: _teacher_phrase
+    check(uz, pf._teacher_pay_text, (3, False), {}, "Преподавателю за них не платят.", "Oʻqituvchiga ular uchun toʻlanmaydi.")
+    check(uz, pf._added_text, ([D(2026, 1, 13), D(2026, 1, 15)],), {}, "В сумму войдут уроки: вт 13.01, чт 15.01. Их можно будет отметить.", "Summaga darslar kiradi: se 13.01, pa 15.01. Ularga davomat belgilash mumkin.")        # written by me
+    pu = load(uz, "auth/pay_upcoming.py")
+    check(uz, pu._lessons_text_of, (2, 8, 11), {}, "2 урока из 8 в ноябре", "noyabr oyida 2 ta dars (jami 8 ta)")                                                                             # s1a: pay_upcoming.lessons_text

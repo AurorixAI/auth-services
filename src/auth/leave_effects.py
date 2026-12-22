@@ -248,18 +248,9 @@ def _balance_rows(db: Session, org_id: Any, ids: Sequence[Any], money: bool, *, 
         left_on = ps.business_date(entry.membership.left_at) if entry.membership.left_at else None
         name = entry.group.name
         row: Dict[str, Any] = {"group_id": str(entry.group.id), "group_name": name, "membership_id": str(entry.membership.id), "left_on": left_on.isoformat() if left_on else None, "kind": kind}
-        until = f" до {_ddmm(due.due_until)}" if kind == "due" and money and due.due_until else ""
-        sum_text = f" {tx.money(amount)}" if money else ""
-        left = f", ушёл {_dmy(left_on)}" if left_on else ""
-        if kind == "due":
-            what = f"осталось к оплате{sum_text}{until}" if money else "осталась сумма к оплате"
-        else:
-            what = f"остался {'долг' if kind == 'debt' else 'аванс'}{sum_text}"
         if same_group:
             row["same_group"] = True      # stage 7 М4: the row of THIS group (the window may say «в этой группе»); the rows of other groups have no such field
-            row["text"] = f"Уже был в этой группе{left} — {what}"
-        else:
-            row["text"] = f"В группе «{name}»{f' (ушёл {_dmy(left_on)})' if left_on else ''} {what}: смотрите её выписку"
+        row["text"] = _balance_text(name, kind, amount, money, due.due_until if kind == "due" else None, left_on, same_group)
         if money:
             row["amount"] = amount
             if kind == "due":
@@ -267,6 +258,20 @@ def _balance_rows(db: Session, org_id: Any, ids: Sequence[Any], money: bool, *, 
         out.append(row)
     out.sort(key=lambda r: (r["left_on"] or "", r["group_name"], r["kind"]))
     return out
+
+
+def _balance_text(name: str, kind: str, amount: int, money: bool, due_until: Optional[date], left_on: Optional[date], same_group: bool) -> str:
+    """The sentence of one row of the balances the student has in a group (the window of adding): a function of plain values, the Uzbek twin takes the same."""
+    until = f" до {_ddmm(due_until)}" if kind == "due" and money and due_until else ""
+    sum_text = f" {tx.money(amount)}" if money else ""
+    left = f", ушёл {_dmy(left_on)}" if left_on else ""
+    if kind == "due":
+        what = f"осталось к оплате{sum_text}{until}" if money else "осталась сумма к оплате"
+    else:
+        what = f"остался {'долг' if kind == 'debt' else 'аванс'}{sum_text}"
+    if same_group:
+        return f"Уже был в этой группе{left} — {what}"
+    return f"В группе «{name}»{f' (ушёл {_dmy(left_on)})' if left_on else ''} {what}: смотрите её выписку"
 
 
 def _ddmm(day: date) -> str:
@@ -338,11 +343,14 @@ def debt_text(snap: Snap, money: bool, kind: str = "leave", done: bool = False) 
 
 def due_text(snap: Snap, money: bool, done: bool = False) -> str:
     """The sum that stays «к оплате» after the action (the student is still in the centre; the term of the part goes on)."""
-    g = snap.group_name
+    return _due_stays_text(snap.group_name, money, done, snap.named_due, snap.due_until)
+
+
+def _due_stays_text(group_name: str, money: bool, done: bool, named_due: int, due_until: Optional[date]) -> str:
     if money:
-        until = f" до {_ddmm(snap.due_until)}" if snap.due_until else ""
-        return f"К оплате {tx.money(snap.named_due)}{until} осталось за учеником" if done else f"Останется к оплате {tx.money(snap.named_due)}{until}"
-    return f"В группе «{g}» останется сумма к оплате, срок не меняется: оплатить или простить её можно в выписке группы"
+        until = f" до {_ddmm(due_until)}" if due_until else ""
+        return f"К оплате {tx.money(named_due)}{until} осталось за учеником" if done else f"Останется к оплате {tx.money(named_due)}{until}"
+    return f"В группе «{group_name}» останется сумма к оплате, срок не меняется: оплатить или простить её можно в выписке группы"
 
 
 def unpaid_stays(base: Dict[str, Any], s: Snap, money: bool, kind: str, done: bool = False) -> List[Dict[str, Any]]:

@@ -179,6 +179,26 @@ def statement_lines(db: Any, org_id: Any, membership_id: Any) -> List[Any]:
 
 
 # ================================================================================================ the words
+def _added_text(added: Sequence[date]) -> str:
+    return f"В сумму войдут уроки: {_dates_of(added)}. Их можно будет отметить."
+
+
+def _without_text(without: Sequence[date]) -> str:
+    return f"{_short_dates(without)} уже " + ("отмечен" if len(without) == 1 else "отмечены") + " без этого ученика: добавьте отметку в журнале."
+
+
+def _not_paid_text(days: Sequence[date]) -> str:
+    return f"Не оплачиваются уроки: {_dates_of(days)}."
+
+
+def _marked_free_text(n: int, new_day: date) -> str:
+    return f"На {n} {tx.plural(n, 'уроке', 'уроках', 'уроках')} до {dm(new_day)} стоит «был» — " + ("он бесплатный." if n % 10 == 1 and n % 100 != 11 else "они бесплатные.")
+
+
+def _teacher_pay_text(count: int, pays: bool) -> str:
+    return "Преподавателю за " + ("него" if count == 1 else "них") + (" платят." if pays else " не платят.")
+
+
 def _dates_of(days: Sequence[date]) -> str:
     """``ср 13.01, пт 15.01``; more than six - ``12 уроков с 11.01 по 05.02``."""
     if len(days) > MAX_DATES_LISTED:
@@ -428,15 +448,14 @@ class PayFromService:
             without = [d for d, lesson in lessons if (d, lesson) in frozen and frozen[(d, lesson)] is not None and sid not in frozen[(d, lesson)]]
             added = [d for d, _ in lessons if d not in without]
             if added:
-                parts.append(f"В сумму войдут уроки: {_dates_of(added)}. Их можно будет отметить.")
+                parts.append(_added_text(added))
             if without:
-                parts.append(f"{_short_dates(without)} уже " + ("отмечен" if len(without) == 1 else "отмечены") + " без этого ученика: добавьте отметку в журнале.")
+                parts.append(_without_text(without))
         else:
             if lessons:
-                parts.append(f"Не оплачиваются уроки: {_dates_of([d for d, _ in lessons])}.")
+                parts.append(_not_paid_text([d for d, _ in lessons]))
             if marked:
-                n = len(marked)
-                parts.append(f"На {n} {tx.plural(n, 'уроке', 'уроках', 'уроках')} до {dm(plan.new)} стоит «был» — " + ("он бесплатный." if n % 10 == 1 and n % 100 != 11 else "они бесплатные."))
+                parts.append(_marked_free_text(len(marked), plan.new))
         teacher = self._teacher_phrase(group, lessons, world, actor_role) if (marked if plan.forward else frozen) else None          # the payroll counts HELD lessons: no mark «был» (forward) / no held lesson (back) - nothing to say about the teacher
         if teacher and lessons:
             parts.append(teacher)
@@ -456,7 +475,7 @@ class PayFromService:
             info = world.ledger.lesson_cover(day, lesson)
             counts.add(centre_policy.lesson_counts(basis, info.paid))
         if counts == {True}:
-            return "Преподавателю за " + ("него" if len(lessons) == 1 else "них") + " платят."
+            return _teacher_pay_text(len(lessons), True)
         if counts == {False}:
-            return "Преподавателю за " + ("него" if len(lessons) == 1 else "них") + " не платят."
+            return _teacher_pay_text(len(lessons), False)
         return None

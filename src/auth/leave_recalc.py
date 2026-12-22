@@ -77,14 +77,18 @@ def items(before: Optional[bl.Ledger], after: Optional[bl.Ledger], transfer: boo
     return out
 
 
+def _wording_text(kind: str, label: str, before: Optional[int], after: Optional[int], done: bool) -> str:
+    """The sentence of a line of the recalculation (plain values: the Uzbek twin takes the same)."""
+    if kind == "ahead":
+        return f"{label} не {'начался' if done else 'начнётся'}: {tx.money(after or 0)} {'остались' if done else 'останутся'} авансом"
+    if kind == "forgiven":
+        return f"Прощено: {tx.num(before or 0)} → {tx.money(after or 0)}"
+    return f"{label}: {tx.num(before or 0)} → {tx.money(after or 0)}"
+
+
 def wording(item: RecalcItem, done: bool = False) -> Dict[str, Any]:
     """The line of the answer: ``{label, before, after, basis_text, text, done}``; ``done`` puts the sentence in the past tense (the message after the action)."""
-    if item.kind == "ahead":
-        text = f"{item.label} не {'начался' if done else 'начнётся'}: {tx.money(item.after or 0)} {'остались' if done else 'останутся'} авансом"
-    elif item.kind == "forgiven":
-        text = f"Прощено: {tx.num(item.before or 0)} → {tx.money(item.after or 0)}"
-    else:
-        text = f"{item.label}: {tx.num(item.before or 0)} → {tx.money(item.after or 0)}"
+    text = _wording_text(item.kind, item.label, item.before, item.after, done)
     return {"label": item.label, "before": item.before, "after": item.after, "basis_text": item.basis_text, "text": text, "done": done, "kind": item.kind}
 
 

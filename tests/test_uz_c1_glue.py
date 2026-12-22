@@ -245,11 +245,20 @@ def test_4_a_comparison_whose_second_half_starts_with_chem_is_Russian_even_when_
         assert reg[out] is None and not any(v and "kam" in v and "uchun" in v and "30%" in v for v in reg.values() if v)
 
 
-def test_4_a_transfer_in_a_named_group_is_Russian_whole(uz):
-    m = real(uz, "auth/recalc_issued.py")
+def test_4_a_transfer_in_a_named_group_is_Russian_whole_without_a_twin_and_Uzbek_with_it(uz, monkeypatch):
+    """UZ-С2 gave ``reason_text`` a twin (twins_s1b row 199): the glue ``…» + « больше, чем…»`` itself is still unsafe, so WITHOUT the twin the phrase stays Russian whole (the C1 proof), WITH it - Uzbek."""
     import datetime
 
+    from src.core.uz import phrases_money  # noqa: F401  (the twins register themselves)
+    from src.core.uz.registry import TWINS
+    with monkeypatch.context() as mp:
+        mp.delitem(TWINS, "recalc_issued.reason_text")
+        m = real(uz, "auth/recalc_issued.py")
+        with uz.request() as reg:
+            text = m.reason_text("transfer", datetime.date(2026, 12, 2), "Лицей-А")
+            assert text == "Перевод 02.12 в «Лицей-А» больше, чем положено после изменения"
+            assert reg.get(text) is None and text in reg
+    m = real(uz, "auth/recalc_issued.py")
     with uz.request() as reg:
         text = m.reason_text("transfer", datetime.date(2026, 12, 2), "Лицей-А")
-        assert text == "Перевод 02.12 в «Лицей-А» больше, чем положено после изменения"
-        assert reg.get(text) is None and text in reg
+        assert reg[text] == "02.12 kuni «Лицей-А» guruhiga oʻtgan pul oʻzgarishdan keyin oʻtishi mumkin boʻlgan summadan koʻp"

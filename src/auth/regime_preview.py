@@ -66,15 +66,23 @@ def unit_text(regime: bl.Regime) -> str:
 
 def _unit_words(regime: bl.Regime, lessons: int) -> str:
     """The unit of a price for the columns «Было / Станет»: «месяц, 13 уроков» / «пакет, 12 уроков» (the lessons of the month are those the price of a lesson is counted by)."""
-    return f"{'пакет' if regime.mode == bl.LESSONS else 'месяц'}, {lessons} {tx.lessons_word(lessons)}"
+    return _unit_words_of(regime.mode == bl.LESSONS, lessons)
+
+
+def _unit_words_of(package: bool, lessons: int) -> str:
+    return f"{'пакет' if package else 'месяц'}, {lessons} {tx.lessons_word(lessons)}"
 
 
 def _part_text(seg: bl.Segment) -> str:
     """The words of the book for an incomplete period; empty for a full one."""
-    if seg.basis == "lessons" and seg.lessons_in_part is not None and seg.lessons_in_period is not None:
-        return f"{seg.lessons_in_part} {tx.lessons_word(seg.lessons_in_part)} из {seg.lessons_in_period}"
-    if seg.basis == "days":
-        return f"{len(seg.days)} {tx.days_word(len(seg.days))} из {seg.nominal_days}"
+    return _part_words_of(seg.basis, seg.lessons_in_part, seg.lessons_in_period, len(seg.days), seg.nominal_days)
+
+
+def _part_words_of(basis: str, lessons_in_part: Optional[int], lessons_in_period: Optional[int], days: int, nominal_days: int) -> str:
+    if basis == "lessons" and lessons_in_part is not None and lessons_in_period is not None:
+        return f"{lessons_in_part} {tx.lessons_word(lessons_in_part)} из {lessons_in_period}"
+    if basis == "days":
+        return f"{days} {tx.days_word(days)} из {nominal_days}"
     return ""
 
 
@@ -405,11 +413,16 @@ def _joined_today(inp: bl.LedgerInput, replaced: Optional[Any], today: date) -> 
 def _advance_words(fact: _Fact) -> str:
     """А6: «оплата пакета 500 000 сум — в счёт нового способа, остаток 100 000 сум / долг 50 000 сум».  A line that depends on a mark (А5) is told WITH its condition - «если урок 04.12 не отметят: …» (the numbers are those of the case
     «not marked»; a mark that comes begins the package and the book is another) - the window does not promise what an ordinary mark changes."""
-    tail = f"долг {tx.money(fact.debt_after)}" if fact.debt_after else f"остаток {tx.money(fact.advance_after)}" if fact.advance_after else "остатка нет"
-    text = f"оплата пакета {tx.money(fact.advance_before or 0)} — в счёт нового способа, {tail}"
-    if not (fact.depends_on_marks and fact.unmarked):
+    return _advance_text(fact.advance_before or 0, fact.debt_after, fact.advance_after, fact.unmarked if fact.depends_on_marks else None)
+
+
+def _advance_text(advance_before: int, debt_after: int, advance_after: int, unmarked: Optional[Sequence[date]]) -> str:
+    """``_advance_words`` on plain values (``unmarked``: the days of the lessons that wait for a mark when the line depends on it, else ``None``)."""
+    tail = f"долг {tx.money(debt_after)}" if debt_after else f"остаток {tx.money(advance_after)}" if advance_after else "остатка нет"
+    text = f"оплата пакета {tx.money(advance_before)} — в счёт нового способа, {tail}"
+    if not unmarked:
         return text
-    lessons = f"урок {tx.ddmm(fact.unmarked[0])}" if len(fact.unmarked) == 1 else f"уроки {tx.period_text(fact.unmarked[0], fact.unmarked[-1])}"
+    lessons = f"урок {tx.ddmm(unmarked[0])}" if len(unmarked) == 1 else f"уроки {tx.period_text(unmarked[0], unmarked[-1])}"
     return f"если {lessons} не отметят: {text}"
 
 
@@ -564,19 +577,35 @@ def _cancel_side(seg: Optional[bl.Segment], regime: bl.Regime, price: Optional[i
         first, last = _charge_key(seg)[1:3]
         part = _part_text(seg)
         return {"kind": "period", "from": first, "to": last, "amount": seg.amount, "price": None, "part_text": part, "package_size": None, "state": None,
-                "text": f"{tx.period_text(first, last)}: {tx.money(seg.amount)}" + (f" ({part})" if part else "")}
+                "text": _period_side_text(first, last, seg.amount, seg.basis, seg.lessons_in_part, seg.lessons_in_period, len(seg.days), seg.nominal_days)}
     if seg is not None:                                                   # a package that has begun
         size = regime.package_size
         full = bool(seg.complete_package)
         state = "full" if full else "running"
-        tail = "закончился" if full else f"идёт, {len(seg.days)} из {size}"
         return {"kind": "package", "from": None, "to": None, "amount": seg.amount, "price": seg.price.amount, "part_text": "", "package_size": size, "state": state,
-                "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(seg.price.amount or 0)}, {tail}"}
+                "text": _package_side_text(size, seg.price.amount or 0, state, len(seg.days))}
     if regime.mode == bl.LESSONS and price:
         size = regime.package_size
         return {"kind": "package", "from": None, "to": None, "amount": None, "price": price, "part_text": "", "package_size": size, "state": "not_begun",
-                "text": f"пакет из {size} {tx.lessons_word(size)} — {tx.money(price)}, начнётся с первого урока"}
-    return {"kind": "nothing", "from": None, "to": None, "amount": None, "price": None, "part_text": "", "package_size": None, "state": None, "text": "ничего не начислено"}
+                "text": _package_side_text(size, price, "not_begun", 0)}
+    return {"kind": "nothing", "from": None, "to": None, "amount": None, "price": None, "part_text": "", "package_size": None, "state": None, "text": _nothing_side_text()}
+
+
+def _period_side_text(first: date, last: date, amount: int, basis: str, lessons_in_part: Optional[int], lessons_in_period: Optional[int], days: int, nominal_days: int) -> str:
+    part = _part_words_of(basis, lessons_in_part, lessons_in_period, days, nominal_days)
+    return f"{tx.period_text(first, last)}: {tx.money(amount)}" + (f" ({part})" if part else "")
+
+
+def _package_side_text(size: int, price: int, state: str, days: int) -> str:
+    """``state``: ``full`` (the package ended) | ``running`` (``days`` of ``size`` held) | ``not_begun``."""
+    if state == "not_begun":
+        return f"пакет из {size} {tx.lessons_word(size)} — {tx.money(price)}, начнётся с первого урока"
+    tail = "закончился" if state == "full" else f"идёт, {days} из {size}"
+    return f"пакет из {size} {tx.lessons_word(size)} — {tx.money(price)}, {tail}"
+
+
+def _nothing_side_text() -> str:
+    return "ничего не начислено"
 
 
 def _cancel_answer(loader: ls.LedgerLoader, ids: List[Any], new_regimes: Sequence[bl.Regime], today: date, summary: Dict[str, Any]) -> Dict[str, Any]:
@@ -699,18 +728,21 @@ def build_preview(loader: ls.LedgerLoader, *, today: date, history: List[Dict[st
 
 def _header(s: Dict[str, Any], cancelled: bool) -> str:
     """The sentence over the window: who, when, and from which day everybody pays on the same day (no sums, no «полная цена»)."""
-    n = s["students_affected"]
+    return _header_text(s["students_affected"], cancelled, s["empty_reason"], s["first_switch"], s["latest_switch"], s["all_pay_from"], s["all_pay_day"])
+
+
+def _header_text(n: int, cancelled: bool, empty_reason: Optional[str], first: Optional[date], last: Optional[date], all_pay_from: Optional[date], all_pay_day: Any) -> str:
+    """``_header`` on plain values (the Uzbek twin takes the same)."""
     if cancelled:
         return CANCEL_TEXT if not n else f"{CANCEL_CHANGES_TEXT} У {n} {_students_after_touch(n)} изменятся начисления после смены"
-    if s["empty_reason"] == "all_packages_running":
+    if empty_reason == "all_packages_running":
         return ALL_PACKAGES_TEXT
     if not n:
         return NOBODY_TEXT
-    first, last = s["first_switch"], s["latest_switch"]
     span = "" if first is None else f", с {tx.ddmm(first)}" if first == last else f", {tx.ddmm(first)}–{tx.ddmm(last)}"
     text = f"Смена коснётся {n} {_students_after_touch(n)}{span}."
-    if s["all_pay_from"] is not None:
-        text += f" С {s['all_pay_from'].strftime('%d.%m.%Y')} все платят {s['all_pay_day']}-го числа."
+    if all_pay_from is not None:
+        text += f" С {all_pay_from.strftime('%d.%m.%Y')} все платят {all_pay_day}-го числа."
     return text
 
 
