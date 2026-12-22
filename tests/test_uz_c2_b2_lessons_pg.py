@@ -7,7 +7,7 @@ from tests.lesson_rules_helpers import MON, PAST_MON, give_rate, set_kind, teach
 from tests.uz_e2e import Spy, needs_uz, uz_client, uz_dictionary  # noqa: F401
 
 pytestmark = [needs_pg, needs_uz, pytest.mark.time_limit(300)]
-NAMES = ("Иван", "Иван Иванов", "Иванов", "Улугбек", "Усманов", "Улугбек Усманов", "Пётр", "Пётр Teacher", "Группа", "Г", "Тест", "Owner", "Teacher", "Урока не было", "Праздник", "Хайит", "Ремонт здания", "Иванов И.", "9-А")
+NAMES = ("Иван", "Иван Иванов", "Иванов", "Улугбек", "Усманов", "Улугбек Усманов", "Пётр", "Пётр Teacher", "Группа", "Г", "Тест", "Owner", "Teacher", "Урока не было", "Праздник", "Хайит", "Ремонт здания", "Иванов И.", "9-А", "Болезнь у основного преподавателя", "Каримова Н.", "Рахимов Т.")
 
 
 def test_the_cancellation_of_a_lesson_and_the_decision_about_its_kind_in_uzbek(pg_session, clock, uz_dictionary):
@@ -32,9 +32,12 @@ def test_the_cancellation_of_a_lesson_and_the_decision_about_its_kind_in_uzbek(p
     assert left <= {"Перерасчёт "}, left
 
 
-def test_the_day_off_of_the_centre_and_the_substitution_in_uzbek(pg_session, clock, uz_dictionary):
+def test_the_day_off_of_the_centre_and_the_substitution_in_uzbek(pg_session, clock, uz_dictionary, monkeypatch):
     from tests.b2_helpers import build_d2
+    from tests.test_ops_b2_decide_pg import Sync
     from tests.test_w1_days_off_pg import DAYS
+
+    Sync(monkeypatch)
 
     clock.set("2026-10-21 14:00")
     w = build_d2(pg_session)
@@ -48,6 +51,8 @@ def test_the_day_off_of_the_centre_and_the_substitution_in_uzbek(pg_session, clo
         assert owner.get(DAYS).status_code == 200
         voided = owner.post(f"{DAYS}/{made.json()['dayOff']['id'] if 'dayOff' in made.json() else made.json()['id']}/void", json={"reason": "Ошибка"})
         assert voided.status_code == 200, voided.text
+        put = uz_client(client(w, "admin")).put(f"{API}/org/groups/{w.G1.id}/lesson-teacher", json={"lessonDate": "2026-10-26", "lessonId": "lesson-l1", "teacherId": str(w.D.id), "reason": "Болезнь у основного преподавателя"})
+        assert put.status_code == 200, put.text
         listed = owner.get(f"{API}/org/substitutions", params={"status": "decided", "dateFrom": "2026-09-01", "dateTo": "2026-12-31"})
         assert listed.status_code == 200
         assert owner.get(f"{API}/org/substitutions/summary").status_code == 200

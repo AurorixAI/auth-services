@@ -312,25 +312,18 @@ def _rate_error_text(label, message):
     return f"{u(label)}: {low_first(u(message))}"
 
 
-# the names of the columns of the openings file inside a sentence about a cell (twins_s2 rows 58-62: the Uzbek name of the column is the one of the table)
-CELL_TITLE_UZ = {"Оплачено до": "Qaysi kungacha toʻlangan", "Долг": "Qarz", "Долг на дату": "Qarz sanasi", "Осталось уроков": "Qolgan darslar"}
+# the names of the date columns of the openings file inside a sentence about a cell (twins_s2 rows 58-59: the Uzbek name of the column is the one of the table)
+CELL_TITLE_UZ = {"Оплачено до": "Qaysi kungacha toʻlangan", "Долг на дату": "Qarz sanasi"}
 
 
-@uz_twin("openings_excel.cell_error_text", fp="8130aefac414")
-def _cell_error_text(kind, title, value=""):
+@uz_twin("openings_excel.date_error_text", fp="54ffc24dcbc0")
+def _date_error_text(kind, title, value=""):
     head = CELL_TITLE_UZ.get(title)
     if head is None:
         raise Refuse("a column the table does not name")
-    shown = u(value, data=True) if isinstance(value, str) else value
     if kind == "formula":
         return f"{head}: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"
-    if kind == "not_date":
-        return f"{head}: «{shown}» — sana emas"
-    if kind == "not_number":
-        return f"{head}: «{shown}» — son emas"
-    if kind == "not_whole":
-        return f"{head}: «{shown}» — butun son emas"
-    return f"{head}: son juda katta"
+    return f"{head}: «{u(value, data=True) if isinstance(value, str) else value}» — sana emas"
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the check of the import (twins_s3 row 7: ``row_no`` -> «{n}-qator»)

@@ -480,3 +480,29 @@ def test_the_check_of_the_matches_of_the_import_in_uzbek(w, monkeypatch, uz_dict
     assert [o["label"] for o in e["options"]][-1] == "Yangi oʻquvchi"
     assert e["options"][0]["label"].startswith("Bu oʻsha — ") and f["options"][0]["label"].startswith("Bu oʻsha — markazdagi 1-oʻquvchi (") and f["options"][1]["label"].startswith("Bu oʻsha — markazdagi 2-oʻquvchi (")
     spy.assert_clean(("Орлов", "Тимур", "Орлов Тимур", "Юсупов", "Алим", "Юсупов Алим", "Ахмедов Тимур", "Ахмедов", "7‑Б", "9‑А", "8‑В", "7-Б", "8-В", "9-А", "Иван Owner"))
+
+
+def test_the_openings_one_row_the_batch_and_the_refusals_of_a_file_in_uzbek(world, fixed_today, uz_dictionary):
+    from openpyxl import Workbook
+
+    centre(world)
+    a, b, c = (enrolled(world, OD(2026, 9, 1), s) for s in world.students)
+    cl = uz_client(o_owner(world))
+    with Spy() as spy:
+        one = cl.put(f"{PAY_API}/org/memberships/{a.id}/opening-balance", json={"paid_until": "2026-10-31"})
+        assert one.status_code == 200, one.text
+        bad = cl.put(f"{PAY_API}/org/memberships/{b.id}/opening-balance", json={"paid_until": "2026-10-01"})
+        assert bad.status_code in (409, 422), bad.text
+        listed = cl.get(OPEN)
+        assert listed.status_code == 200
+        prev = cl.post(f"{OPEN}/batch/preview", json={"items": [it(world, b, paid_until="2026-10-01"), it(world, c, debt_amount=100_000)], "reason": None})
+        assert prev.status_code == 200
+        r1 = cl.post(f"{OPEN}/import/preview", files={"file": ("x.xlsx", b"not a workbook", XLSX)})
+        other = Workbook()
+        other.active.title = "Ученики"
+        r2 = cl.post(f"{OPEN}/import/preview", files={"file": ("x.xlsx", to_bytes(other), XLSX)})
+        r3 = cl.post(f"{OPEN}/import/preview", files={"file": ("x.xlsx", b"\0" * (5 * 1024 * 1024 + 10), XLSX)})
+        assert [r.status_code for r in (r1, r2, r3)] == [422, 422, 422]
+        texts = [r.json()["detail"]["message"] for r in (r1, r2, r3)]
+        assert texts == ["Faylni oʻqib boʻlmadi. ALGO tizimidan yuklab olingan .xlsx faylni yuklang", "Faylda «Qoldiqlar» varagʻi yoʻq. Eng soʻnggi faylni yuklab oling", "Fayl juda katta (eng koʻpi 5 MB)"], texts
+    spy.assert_clean(names_of(world.students, "Группа", "Иван Owner"))

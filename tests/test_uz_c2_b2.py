@@ -174,27 +174,23 @@ def test_row_86_the_refusal_of_a_percent_stands_after_the_kind_of_lesson_with_a_
     assert both_with(uz, pairs, prs.rate_error_text, "Группа", "Укажите процент")[1] is None                                         # a refusal without a pair: the whole line stays Russian
 
 
-def old_cell_error(kind, title, value):
-    """The OLD f-strings of ``_date_of`` / ``_int_of`` of 8e4c73bf, verbatim."""
-    return {"formula": f"{title}: в ячейке формула без значения — сохраните файл как значения", "not_date": f"{title}: «{value}» — не дата", "not_number": f"{title}: «{value}» — не число",
-            "not_whole": f"{title}: «{value}» — не целое число", "too_big": f"{title}: слишком большое число"}[kind]
+def old_date_error(kind, title, value):
+    """The OLD f-strings of ``_date_of`` of 8e4c73bf, verbatim."""
+    return {"formula": f"{title}: в ячейке формула без значения — сохраните файл как значения", "not_date": f"{title}: «{value}» — не дата"}[kind]
 
 
 @pytest.mark.parametrize("kind, title, value, uzt", [
     ("formula", "Оплачено до", "", "Qaysi kungacha toʻlangan: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"),                    # row 58
-    ("formula", "Долг", "", "Qarz: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"),
+    ("formula", "Долг на дату", "", "Qarz sanasi: katakda qiymatsiz formula bor — faylni qiymatlar sifatida saqlang"),
     ("not_date", "Долг на дату", "abc", "Qarz sanasi: «abc» — sana emas"),                                                                         # row 59
-    ("not_number", "Долг", True, "Qarz: «True» — son emas"),                                                                                        # row 60 (a bool cell)
-    ("not_whole", "Осталось уроков", "2,5", "Qolgan darslar: «2,5» — butun son emas"),                                                              # row 61
-    ("not_whole", "Долг", "abc", "Qarz: «abc» — butun son emas"),
-    ("too_big", "Долг", "", "Qarz: son juda katta"),                                                                                                # row 62
+    ("not_date", "Оплачено до", "31.13.2026", "Qaysi kungacha toʻlangan: «31.13.2026» — sana emas"),
     ("not_date", "Оплачено до", "Долг 5", "Qaysi kungacha toʻlangan: «Долг 5» — sana emas"),                                                          # the text of a person stays as typed
 ])
-def test_rows_58_62_the_refusal_of_a_cell(uz, kind, title, value, uzt):
+def test_rows_58_59_the_refusal_of_a_date_cell(uz, kind, title, value, uzt):
     ox = load(uz, "auth/openings_excel.py")
-    ru, got = both(uz, ox.cell_error_text, kind, title, value)
-    assert ru == old_cell_error(kind, title, value) and got == uzt
-    assert both(uz, ox.cell_error_text, "formula", "Другая колонка")[1] is None                                                                    # a column the table does not name: the line stays Russian
+    ru, got = both(uz, ox.date_error_text, kind, title, value)
+    assert ru == old_date_error(kind, title, value) and got == uzt
+    assert both(uz, ox.date_error_text, "formula", "Другая колонка")[1] is None                                                                    # a column the table does not name: the line stays Russian
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the check of the import (twins_s3 row 7; the Uzbek words are the executor's, «own»)
