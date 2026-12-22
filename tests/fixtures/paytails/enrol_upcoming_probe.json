@@ -1,6 +1,7 @@
 {
  "as_of": "2026-11-21",
  "billing": {
+  "day_reason": "с первого занятия группы",
   "default_pay_from": "2026-11-24",
   "explicit": false,
   "first_lesson": "2026-11-24",
