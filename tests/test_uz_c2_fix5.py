@@ -190,3 +190,34 @@ def test_3_numbers_ok_also_lets_the_running_request_keep_the_pair(uz):
     with uz.request() as reg:
         m.f("5")
         assert reg == {"За 5 сум за 60 минут": "5 soʻm bir soat uchun"}
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 4: the real application, the real layers, ALGO_UZ_TEXTS=1
+
+REAL_APP_PROBE = 'import json\nimport src.api.main_v2 as m\nfrom fastapi import HTTPException\nfrom pydantic import BaseModel\nfrom starlette.testclient import TestClient\n\nORIGIN = "Запрос должен приходить с сайта ALGO"\n\nclass Body(BaseModel):\n    n: int\n\n@m.app.get("/uz-fix5/missing")\ndef missing():\n    raise HTTPException(404, ORIGIN)\n\n@m.app.get("/uz-fix5/boom")\ndef boom():\n    raise RuntimeError("boom")\n\n@m.app.get("/uz-fix5/ok")\ndef ok():\n    return {"message": ORIGIN, "name": "Математика"}\n\n@m.app.post("/api/v1/auth/support/uz-fix5")\ndef new(body: Body):\n    return {}\n\nc = TestClient(m.app, raise_server_exceptions=False)\nout = {}\nfor lang in ("ru", "uz"):\n    h = {"X-Lang": lang}\n    for name, r in {\n        "401": c.get("/api/v1/auth/me", headers=h),\n        "403": c.post("/api/v1/auth/login", json={"email": "a@b.c", "password": "x"}, headers={**h, "Origin": "https://evil.example"}),\n        "404": c.get("/uz-fix5/missing", headers=h),\n        "413": c.post("/api/v1/org/import/preview", content=b"x" * (6 * 1024 * 1024), headers=h),\n        "422": c.post("/api/v1/auth/support/uz-fix5", json={}, headers=h),\n        "500": c.get("/uz-fix5/boom", headers=h),\n        "200": c.get("/uz-fix5/ok", headers=h),\n    }.items():\n        out[lang + " " + name] = [r.status_code, r.text[:300], r.headers.get("x-algo-message")]\nprint("RESULT" + json.dumps(out, ensure_ascii=False))\n'
+
+ORIGIN = "Запрос должен приходить с сайта ALGO"
+ORIGIN_UZ = "Soʻrov ALGO saytidan kelishi kerak"
+EXPECTED = {
+    "401": (401, {"detail": "Требуется аутентификация"}, {"detail": "Davom etish uchun tizimga qayta kiring"}),
+    "403": (403, {"detail": ORIGIN, "code": "bad_origin"}, {"detail": ORIGIN_UZ, "code": "bad_origin"}),
+    "404": (404, {"detail": ORIGIN}, {"detail": ORIGIN_UZ}),
+    "413": (413, {"detail": "Файл слишком большой (макс. 5 МБ)."}, {"detail": "Fayl juda katta (eng koʻpi 5 MB)."}),
+    "422": (422, {"detail": "Проверьте заполнение формы", "code": "validation_error", "fields": {"n": "Обязательное поле"}},
+            {"detail": "Formani toʻldirishni tekshiring", "code": "validation_error", "fields": {"n": "Majburiy maydon"}}),
+    "500": (500, {"detail": "Внутренняя ошибка сервера"}, {"detail": "Serverda ichki xatolik yuz berdi"}),
+    "200": (200, {"message": ORIGIN, "name": "Математика"}, {"message": ORIGIN_UZ, "name": "Математика"}),      # a name stays as it is
+}
+
+
+def test_4_the_real_application_answers_401_403_404_413_422_500_and_an_ordinary_answer_in_both_languages():
+    done = _run(["-c", REAL_APP_PROBE], UZ_DIR, extra_env={"APP_ENV": "testing"}, timeout=300)
+    assert done.returncode == 0, done.stderr[-1500:]
+    got = json.loads(next(line for line in done.stdout.splitlines() if line.startswith("RESULT"))[6:])
+    for code, (status, ru, uzb) in EXPECTED.items():
+        for lang, want in (("ru", ru), ("uz", uzb)):
+            status_got, body, mark = got[f"{lang} {code}"]
+            body = json.loads(body)
+            body.pop("request_id", None)
+            assert (status_got, body) == (status, want), (lang, code, body)
+            assert (mark == "1") == (code != "200"), (lang, code, mark)          # the mark of our own text is on every refusal and not on the ordinary answer

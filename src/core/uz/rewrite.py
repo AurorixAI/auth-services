@@ -371,8 +371,8 @@ def install() -> bool:
         return True
     try:
         catalog.load()
-        from src.core.uz import outgoing, phrases, phrases_money, phrases_work      # noqa: F401  (the twins register themselves: before any module is processed)
-        outgoing.load_fields()
+        from src.core.uz import phrases, phrases_money, phrases_work      # noqa: F401  (the twins register themselves: before any module is processed)
+        catalog.load_fields()                       # only checked here; the layer at the exit loads it (main_v2)
         catalog.load_keep()
         catalog.load_russian_only()
     except Exception as exc:                        # noqa: BLE001 - Uzbek is the decoration: payments are accepted whatever is wrong with it
