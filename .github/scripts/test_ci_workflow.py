@@ -66,12 +66,25 @@ class GateWiring(unittest.TestCase):
 
     def test_the_deploy_waits_for_the_verdict_which_knows_the_gate(self):
         ok = job("tests-ok")
-        self.assertRegex(ok, rf"needs: \[gate, guards, {TEST_JOB}\]")
+        self.assertRegex(ok, rf"needs: \[gate, guards, {TEST_JOB}, test-uz\]")
         self.assertRegex(ok, r"if: \$\{\{ always\(\) \}\}")
         self.assertIn("ci_gate.py verdict", ok)
         for part in ("needs.gate.result", "needs.gate.outputs.skip_tests", f"needs.{TEST_JOB}.result", "needs.guards.result"):
             self.assertIn(part, ok)
         self.assertRegex(job("deploy"), r"needs: tests-ok")
+
+    def test_the_second_set_with_the_uzbek_processing_is_16_parts_and_red_in_any_of_them_stops_the_deploy(self):
+        """UZ-C1 (spec 12): the same 16 parts with ALGO_UZ_TEXTS=1; named so that the gate (which counts «test (…)») does not see them; the verdict fails when they do."""
+        uz = job("test-uz")
+        self.assertIn("ALGO_UZ_TEXTS: \"1\"", uz)
+        self.assertIn(f"/{SHARDS})", uz)
+        self.assertIn(f"ci_shard.py ${{{{ matrix.shard }}}} {SHARDS}", uz)
+        self.assertIn("scripts/uz_check.py", uz)
+        self.assertIn("scripts/uz_extract.py", uz)
+        self.assertNotIn("ALGO_UZ_TEXTS", job(TEST_JOB))                                   # the main set runs as the production does
+        self.assertNotRegex("test-uz (shard 1/16)", r"^test( \(.*\))?$")
+        ok = job("tests-ok")
+        self.assertIn("needs.test-uz.result != 'success' && 'failure' || needs.test.result", ok)
 
     def test_the_deploy_guard_tests_run_in_their_own_job_whatever_the_gate_says(self):
         guards = job("guards")
@@ -125,7 +138,7 @@ class HangGuard(unittest.TestCase):
         "tests/test_algo72_b6_first_price_window_load.py", "tests/test_import_load300_pg.py", "tests/test_import_load_paid_pg.py", "tests/test_import_names_load_pg.py",      # `load`: not in the general run (rule 206)
         "tests/test_ledger_freeze_b_timing_pg.py", "tests/test_money_issued_d2b_timing_pg.py", "tests/test_money_issued_d3_timing_pg.py",
         "tests/test_uz_p0_diag_pg.py", "tests/test_uz_p0_money_pg.py", "tests/test_uz_p0_server.py",
-        "tests/test_uz_c1_core.py", "tests/test_uz_c1_glue.py", "tests/test_uz_c1_payment_pg.py",
+        "tests/test_uz_c1_core.py", "tests/test_uz_c1_glue.py", "tests/test_uz_c1_guard.py", "tests/test_uz_c1_payment_pg.py", "tests/test_uz_c1_stores_pg.py",
     )
 
     def test_every_test_file_has_a_measured_weight_or_is_named_in_the_short_list_of_the_unmeasured(self):

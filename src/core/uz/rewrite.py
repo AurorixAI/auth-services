@@ -25,6 +25,26 @@ FALLBACKS: Dict[str, str] = {}        # file -> why it was loaded as it is
 _SKIP_FILES = ("/src/core/config.py",)
 _LOG_NAMES = {"logger", "log", "_logger", "LOGGER", "LOG", "logging"}
 _LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
+_RE_NAMES = {"re", "regex", "_re"}
+_RE_FUNCS = {"compile", "sub", "subn", "match", "search", "fullmatch", "findall", "finditer", "split", "escape"}
+_DESCRIPTION_KEYWORDS = {"description", "summary", "response_description"}       # the descriptions of the schemas and routes are not answers
+
+
+def is_skipped_call(node: ast.Call) -> bool:
+    """The calls whose arguments are not phrases of an answer: the journal (``logger.info``) and the regular expressions (``re.compile``)."""
+    f = node.func
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+        if f.attr in _LOG_METHODS and f.value.id in _LOG_NAMES:
+            return True
+        if f.attr in _RE_FUNCS and f.value.id in _RE_NAMES:
+            return True
+    return False
+
+
+def _live_keywords(node: ast.Call):
+    return [k for k in node.keywords if k.arg not in _DESCRIPTION_KEYWORDS]
+
+
 _STR_METHODS = {"strip", "lstrip", "rstrip", "capitalize", "lower", "upper", "removeprefix", "removesuffix", "replace"}
 _NOT_TEXT_CALLS = {"len", "int", "float", "sum", "abs", "min", "max", "range", "list", "tuple", "set", "sorted", "round", "dict", "enumerate", "zip"}
 _NOT_TEXT_NODES = (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -103,13 +123,19 @@ class _Places(ast.NodeVisitor):
 
     def visit_Call(self, node):
         f = node.func
+        if is_skipped_call(node):
+            return
         if isinstance(f, ast.Attribute) and f.attr == "format" and isinstance(f.value, ast.Constant):
             for a in node.args:
                 self.visit(a)
-            for k in node.keywords:
+            for k in _live_keywords(node):
                 self.visit(k.value)
             return
-        self.generic_visit(node)
+        self.visit(f)
+        for a in node.args:
+            self.visit(a)
+        for k in _live_keywords(node):
+            self.visit(k.value)
 
     def visit_Constant(self, node):
         if isinstance(node.value, str) and CYR.search(node.value):
@@ -200,9 +226,12 @@ class Rewriter(ast.NodeTransformer):
 
     def visit_Call(self, node):
         f = node.func
-        if isinstance(f, ast.Attribute) and f.attr in _LOG_METHODS and isinstance(f.value, ast.Name) and f.value.id in _LOG_NAMES:
-            return node                          # the journal of the server is not an answer
-        self.generic_visit(node)
+        if is_skipped_call(node):
+            return node                          # the journal of the server and the regular expressions are not answers
+        node.func = self.visit(f)
+        node.args = [self.visit(a) for a in node.args]
+        for k in _live_keywords(node):           # a description of a schema or of a route stays as it is
+            k.value = self.visit(k.value)
         if isinstance(f, ast.Attribute) and f.attr == "format":
             literal = isinstance(f.value, ast.Constant) and isinstance(f.value.value, str)
             if literal and not CYR.search(f.value.value):
@@ -247,6 +276,17 @@ def _register_consts(code, found: Dict[str, Set[str]]) -> None:
 
 def relname(path: str) -> str:
     return path.replace("\\", "/").split("/src/")[-1]
+
+
+def analyse(source: str, path: str):
+    """What the processing finds in a module, without compiling it: ``(sites made, constants {text: {places}})``.  ``scripts/uz_extract.py`` reads THIS, so what is extracted is what is replaced."""
+    rel = relname(path)
+    tree = ast.parse(source, path)
+    places = _Places(rel)
+    places.visit(tree)
+    before = len(registry.SITES)
+    Rewriter(rel).visit(tree)
+    return registry.SITES[before:], places.found
 
 
 def process(source: str, path: str):

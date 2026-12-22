@@ -1,0 +1,24 @@
+# Uzbek phrases of the server (UZ-С1) — one page
+
+**What it does.** With `ALGO_UZ_TEXTS=1` the modules of `src/` that have Cyrillic are processed when they load (like `assert` in pytest): every f-string, `.format`, `+`, `+=` on a
+name, `join`, string method and `cap_first` returns THE SAME Russian string as before and, in a request with `X-Lang: uz`, also writes «Russian string → Uzbek string» (or
+«→ no translation») into the list of that request. At the exit (`outgoing.py`) the fields of kind `text` are looked up in that list EXACTLY. Nothing is guessed. Not found → Russian.
+**Russian is the work, Uzbek is the decoration:** the Uzbek side never changes a calculation, a record, a status or the Russian answer; doubt → the whole Russian text.
+No variable → nothing runs and `src/core/uz` is not even imported.
+
+**Add a phrase.** Find it with `PYTHONPATH=. python scripts/uz_extract.py -v` (or `scripts/uz_check.py -v`: «no entry for …»). Add to `uz.json`:
+`{"ru": "Долг {0}", "uz": "{0} qarz", "places": ["auth/payments_texts.py:debt_text"]}` — `{0}`, `{1}` in the order of the f-string; a phrase built in two or more functions needs `ctx`
+(= the place; one entry per place) or `same: true`; a template with two or more substitutions needs `sample` {args (different), ru, uz} and `read_by` (two or more different names).
+A person's text (a name, a group, a comment) is never in the dictionary: it goes in as it is. Words of the glossary: `artifacts/analysis/UZ_GLOSSARY.md`.
+
+**Add a twin** (a phrase whose Uzbek word order differs: sums, dates, «Оплачено до …»). In `phrases.py`: `@uz_twin("payments_texts.money", fp="…")` over a function with the SAME arguments that
+returns the Uzbek string; `fp` is the fingerprint of the Russian function (`python scripts/uz_check.py` prints the right one when it differs). The Russian function changed → the guard is red
+until the twin is looked at. A twin takes plain values only (numbers, strings, dates, lists of them); a session, an iterator, an ORM object → no pair.
+
+**Guard red.** `PYTHONPATH=. python scripts/uz_check.py` names the place and what to do (a place not in the code, a missing `sample` / `ctx`, different `{n}`, Cyrillic in `uz`, a field of the
+answers without a kind in `fields.json`, a twin that went stale). A warning is a number (phrases without an entry; `%`, `*`, cuts of a text that nobody replaces).
+The shadow run: `pytest -p tests.uz_shadow <files>` (Uzbek for every request, a fake translation; the answers do not change) prints what is not recognised, by field.
+
+**Switch it off on a server.** (1) nginx stops passing `X-Lang` to the service + reload: every answer is Russian within seconds. (2) Remove `ALGO_UZ_TEXTS` and recreate the container:
+the source code runs as it is. Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
+`APP_ENV` is `testing` / `development` — on stage the compose file sets the variable (stage and prod are both `APP_ENV=staging`).

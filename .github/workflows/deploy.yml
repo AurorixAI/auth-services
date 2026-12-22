@@ -163,9 +163,108 @@ jobs:
           path: junit-${{ matrix.shard }}.xml
           retention-days: 7
 
+  # UZ-C1 (spec 12): the SAME 16 parts a second time with the Uzbek processing of the modules; red in any of them = no deploy (tests-ok below).
+  # Named test-uz, so that the gate (which counts the 16 jobs named «test (…)») does not see it; the guard and the extraction of the Uzbek texts run once, in part 1.
+  test-uz:
+    name: test-uz (shard ${{ matrix.shard }}/16)
+    needs: gate
+    # Skipped only when the gate proved it. A failed or silent gate leaves skip_tests empty: the tests run.
+    if: ${{ !cancelled() && needs.gate.outputs.skip_tests != 'true' }}
+    runs-on: ubuntu-latest
+    # 19.12: the suite grew to 8 783 tests and 5 of 8 shards were stopped at 60 minutes, unfinished (run 50472768656: 432+ minutes of shards in all). 16 shards: about 30 minutes on average.
+    # A job that is still running at 90 is hung: it is stopped (not left for the 6 hours of the default) and the log names the test (faulthandler below). 28.11: a shard ran 45+ minutes with no word.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: algo
+          POSTGRES_PASSWORD: ci-tests-only
+          POSTGRES_DB: a2_auth
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U algo -d a2_auth"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      APP_ENV: testing
+      SECRET_KEY: ci-tests-only-secret-at-least-32-characters
+      DATABASE_URL: postgresql+psycopg2://algo:ci-tests-only@localhost:5432/a2_auth
+      A2_AUTH_TEST_DATABASE_URL: postgresql+psycopg2://algo:ci-tests-only@localhost:5432/a2_auth
+      A5_AUTH_MIGRATION_TEST_DATABASE_URL: postgresql+psycopg2://algo:ci-tests-only@localhost:5432/a5_auth_migrations
+      REDIS_URL: redis://localhost:6379/0
+      INTERNAL_SERVICE_TOKEN: ci-tests-only-internal-token
+      GEMINI_API_KEY: ""
+      ALGO_UZ_TEXTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            constraints.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -c constraints.txt pytest==8.4.2
+
+      - name: Create isolated migration database
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg2
+          from urllib.parse import urlsplit
+          u = urlsplit(os.environ["DATABASE_URL"].replace("postgresql+psycopg2://", "postgresql://", 1))
+          db = psycopg2.connect(host=u.hostname, port=u.port, user=u.username, password=u.password, dbname="postgres")
+          db.autocommit = True
+          try:
+              with db.cursor() as cursor:
+                  cursor.execute("CREATE DATABASE a5_auth_migrations")
+          finally:
+              db.close()
+          PY
+
+      - name: Compile check
+        run: python -m py_compile $(find src -name "*.py")
+
+      - name: Check the shards cover every test file exactly once
+        run: python .github/scripts/ci_shard.py --check 16
+
+      - name: Guard and extraction of the Uzbek texts (part 1 only)
+        if: ${{ matrix.shard == 1 }}
+        run: |
+          python scripts/uz_check.py
+          python scripts/uz_extract.py
+
+      - name: Run tests with the Uzbek processing (shard ${{ matrix.shard }}/16)
+        run: |
+          FILES=$(python .github/scripts/ci_shard.py ${{ matrix.shard }} 16)
+          set +e
+          pytest $FILES -q --tb=short -rfE -o faulthandler_timeout=1800 --junitxml=junit-uz-${{ matrix.shard }}.xml 2>&1 | tee pytest-uz-${{ matrix.shard }}.log
+          code=${PIPESTATUS[0]}
+          # the failed tests as annotations: the log needs a login, the check marks do not (LESSONS 106 / the shard 2 of 10.11 had only "exit code 1")
+          grep -E '^(FAILED|ERROR) ' pytest-uz-${{ matrix.shard }}.log | head -50 | sed -E 's/^(FAILED|ERROR) ([^ ]+)( - (.{0,160}))?.*/::error title=pytest::\1 \2 \4/'
+          exit $code
+
+      - name: Upload junit report (feeds .github/ci_test_durations.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-uz-shard-${{ matrix.shard }}
+          path: junit-uz-${{ matrix.shard }}.xml
+          retention-days: 7
+
   tests-ok:
     if: ${{ always() }}
-    needs: [gate, guards, test]
+    needs: [gate, guards, test, test-uz]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -174,10 +273,10 @@ jobs:
         env:
           GATE_REASON: ${{ needs.gate.outputs.reason }}
         run: |
-          echo "gate: ${{ needs.gate.result }}, skip_tests=${{ needs.gate.outputs.skip_tests }}, shards: ${{ needs.test.result }}"
+          echo "gate: ${{ needs.gate.result }}, skip_tests=${{ needs.gate.outputs.skip_tests }}, shards: ${{ needs.test.result }}, shards with the Uzbek processing: ${{ needs.test-uz.result }}"
           echo "gate reason: $GATE_REASON"
           python3 .github/scripts/ci_gate.py verdict --gate "${{ needs.gate.result }}" \
-            --skip "${{ needs.gate.outputs.skip_tests }}" --tests "${{ needs.test.result }}" --guards "${{ needs.guards.result }}"
+            --skip "${{ needs.gate.outputs.skip_tests }}" --tests "${{ needs.test.result == 'success' && needs.test-uz.result != 'success' && 'failure' || needs.test.result }}" --guards "${{ needs.guards.result }}"
 
   deploy:
     # The test jobs may be SKIPPED by the gate (the same sha passed them on develop). GitHub skips every job downstream of a skipped one
