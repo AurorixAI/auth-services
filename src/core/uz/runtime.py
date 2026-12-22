@@ -56,9 +56,13 @@ def _month_no(word: str) -> int:
 _DIGITS = re.compile(r"(?:(?<![\w.])[-\u2212](?=\d))?\d+(?:[ \u00a0]?%)?")      # a number with its sign (a dash between words or in a date is no sign) and its percent: «-5 000», «5 %»
 
 
+_SIGNED = re.compile(r"[ \u00a0]")
+
+
 def numbers_of(text: str) -> list:
     """The numbers and the months of a phrase, with repeats: ``100 000`` is two groups, ``18 ноября`` and ``18-noyabr`` are the same day."""
-    return sorted([re.sub(r"[ \u00a0]", "", d).replace("\u2212", "-") for d in _DIGITS.findall(text)] + ["m%d" % _month_no(m.group(1)) for m in _MONTHS.finditer(text)])
+    found = [d if d.isdigit() else _SIGNED.sub("", d).replace("\u2212", "-") for d in _DIGITS.findall(text)]          # a plain number is the common case: no second pass
+    return sorted(found + ["m%d" % _month_no(m.group(1)) for m in _MONTHS.finditer(text)])
 
 
 def stage_texts() -> bool:
