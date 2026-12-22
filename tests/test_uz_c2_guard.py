@@ -5,12 +5,14 @@ The strict guard runs on a synthetic code (an extraction made by hand), the exit
 import importlib
 import json
 import pathlib
+import re
 import sys
 
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 
 from src.core.uz import catalog, outgoing
 from tests.test_uz_c1_core import child
@@ -209,3 +211,64 @@ def test_a_whole_constant_without_an_entry_is_red_and_an_entry_a_keep_or_russian
         assert uz_check.main(args) == 0
     finally:
         catalog.set_entries(saved)
+
+
+def _routes(routes):
+    """Every route object of the application, those of the included routers too (FastAPI includes lazily; the object is the one the layer meets in ``scope["route"]``)."""
+    for route in routes:
+        if hasattr(route, "original_router"):
+            yield from _routes(route.original_router.routes)
+        else:
+            yield route
+
+
+def _inner_fields(spec, defs):
+    """The names of the fields of every model a field of an answer holds."""
+    return {key for ref in re.findall(r'"#/\$defs/([^"]+)"', json.dumps(spec)) for key in defs[ref].get("properties") or {}}
+
+
+def _route_answers():
+    """``{"METHOD /path" as the layer builds it: {name of a field: names of the fields of what it holds}}`` of the real application; ``None`` for a route that declares no model of its answer."""
+    from src.api import main_v2
+
+    found = {}
+    for route in _routes(main_v2.app.routes):
+        model, fields = getattr(route, "response_model", None), None
+        if model is not None:
+            schema, fields = TypeAdapter(model).json_schema(mode="serialization"), {}
+            defs = schema.get("$defs", {})
+            for node in (schema, *defs.values()):
+                for name, spec in (node.get("properties") or {}).items():
+                    fields.setdefault(name, set()).update(_inner_fields(spec, defs))
+        for method in getattr(route, "methods", None) or ():
+            found[outgoing._route_key({"method": method, "route": route})] = fields
+    return found
+
+
+def test_every_rule_of_a_route_names_a_real_route_and_a_real_field_of_its_answer():
+    """LESSONS 348: a rule under a key nobody builds (``GET /auth/org/...``) changes nothing and says nothing.  A field of a free dictionary (the money of a void) is in no model: its name is then a key the code of the server writes."""
+    routes, bad = _route_answers(), []
+    code = "".join(f.read_text(encoding="utf-8") for f in (pathlib.Path(outgoing.__file__).parents[2] / "auth").glob("*.py"))
+    rules = json.loads((pathlib.Path(outgoing.__file__).parent / "fields.json").read_text(encoding="utf-8"))["routes"]
+    for rule in rules:
+        route, _, field = rule.partition("|")
+        parent, _, key = field.rpartition(".")
+        if route not in routes:
+            bad.append(f"no route: {rule}")
+        elif routes[route] is None:
+            continue
+        elif parent and key not in routes[route].get(parent, ()):
+            bad.append(f"no such field inside {parent}: {rule}")
+        elif not parent and key not in routes[route] and f'"{key}":' not in code:
+            bad.append(f"no field: {rule}")
+    assert rules and bad == []
+
+
+@pytest.mark.parametrize("route, parent, kind", [
+    ("POST /org/days-off/preview", "blocked", "text"), ("POST /org/days-off", "keptWaiting", "text"), ("POST /org/days-off/{day_off_id}/apply", "blocked", "text"),
+    ("POST /org/days-off/{day_off_id}/void", "kept", "text"), ("POST /org/attendance/excuses/review-bulk", "skipped", "text"),
+    ("POST /org/days-off", "dayOff", "data"), ("POST /org/days-off", "", "data"), ("GET /org/memberships/{membership_id}/statement", "details", "data"),
+])
+def test_the_reason_a_person_wrote_is_data_and_the_reason_of_the_server_beside_a_lesson_is_text(route, parent, kind):
+    outgoing.load_fields()
+    assert outgoing.kind_of("reason", route, parent) == kind
