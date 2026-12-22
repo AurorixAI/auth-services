@@ -5,6 +5,8 @@
 В3: a column with data that nobody reads («Долг» instead of «Долг, сум») is a note of the file, the same code and words as in the import of students."""
 import pytest
 
+from tests.uz_e2e import needs_uz
+
 from tests.test_uz_p5_openings_pg import (  # noqa: F401
     BASE, XLSX, D, apply, centre, enrolled, export, fixed_today, give_group_price, live_openings, person, pg_session, row_of, saved, settings_block, sheet, three, upload, world,
 )
@@ -88,6 +90,7 @@ def test_b2_the_centre_with_a_date_and_a_debt_loses_nothing_when_the_columns_are
     assert len(live_openings(world)) == 2
 
 
+@needs_uz
 def test_b3_a_column_with_data_that_nobody_reads_is_a_note_of_the_file_with_the_code_of_the_import(world, fixed_today):
     centre(world)
     a, b, c = (enrolled(world, D(2026, 9, 1), s) for s in world.students)         # a centre without debts: nothing to lose, so the file is accepted - and the sums in «Долг» would be lost silently
@@ -105,6 +108,7 @@ def test_b3_a_column_with_data_that_nobody_reads_is_a_note_of_the_file_with_the_
     assert notes[0]["message"] == en.unknown_column_text("Долг", notes[0]["message"].split("(")[1].split(")")[0])
 
 
+@needs_uz
 def test_the_refusal_that_asks_for_a_reason_says_so_itself_in_both_languages(world, fixed_today):
     """UZ-С4: `reasonAsked` on 422 REASON_REQUIRED of the batch: its words ask for the reason, the screen does not add «Укажите причину ниже» and does not read the words to know it."""
     import os
