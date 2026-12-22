@@ -316,5 +316,13 @@
    "auth/openings_router.py:export_openings"
   ],
   "why": "C2b п.5: the same"
+ },
+ {
+  "ru": "В расчёт идут все ученики группы на дату урока, кроме пропусков по уважительной причине, подтверждённых центром, и кроме уроков, которые ученик ещё не оплатил.",
+  "uz": "Hisobga dars kuni guruh roʻyxatida boʻlgan barcha oʻquvchilar kiradi. Markaz tasdiqlagan uzrli sabab bilan qoldirilgan darslar kirmaydi, oʻquvchi hali toʻlamagan darslar ham kirmaydi.",
+  "places": [
+   "auth/my_payroll_profile.py:<module>"
+  ],
+  "why": "twins_s2 row 5: RULE_TEXT_PAID is now one literal (it was RULE_TEXT[:-1] + a tail, a cut nobody translates)"
  }
 ]
