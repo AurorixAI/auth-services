@@ -61,6 +61,7 @@ def test_3_a_broken_uzbek_side_gives_a_good_payment_with_a_russian_answer(world,
     for name in (TWIN, "payments_texts.cover_text", "payments_texts.paid_forward_text"):
         monkeypatch.setattr(TWINS[name], "fn", broken if name == TWIN else (lambda *a, **k: "{nomi}".format(x=1)))
     setup_mwf(world)
+    monkeypatch.setitem(runtime.STATS, "on", True)
     runtime.COUNTS.clear()
     answer = pay(world, client=uz_client(world), amount=450000)         # 201, one payment
     assert all(label.startswith(("На текущий период", "Аванс на")) for label in labels(answer)), labels(answer)

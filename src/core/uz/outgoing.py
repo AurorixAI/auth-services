@@ -33,8 +33,10 @@ def load_fields(path: Optional[str] = None) -> None:
     _FIELDS["text"], _FIELDS["data"], _FIELDS["routes"] = frozenset(raw.get("text", ())), frozenset(raw.get("data", ())), dict(raw.get("routes", {}))
 
 
-def kind_of(key: str, route_key: str) -> Optional[str]:
-    kind = _FIELDS["routes"].get(route_key + "|" + key)
+def kind_of(key: str, route_key: str, parent: str = "") -> Optional[str]:
+    """The kind of a field by its NAME: a rule of the route by ``parent.key`` first (``remarks.text``: the text of a person inside a list of the answer), then by ``key``, then the common table."""
+    routes = _FIELDS["routes"]
+    kind = (parent and routes.get(f"{route_key}|{parent}.{key}")) or routes.get(route_key + "|" + key)
     if kind:
         return kind
     if _DATE_KEY.match(key):
@@ -83,10 +85,11 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
             return s
         if kind == "text":
             out, outcome = translate_string(s, reg)
-            OUT_COUNTS[outcome] += 1
+            if runtime.STATS["on"]:
+                OUT_COUNTS[outcome] += 1
         else:
             out, outcome = s, ("data" if kind == "data" else "unknown_field")
-            if kind is None:
+            if kind is None and runtime.STATS["on"]:
                 OUT_COUNTS["unknown_field"] += 1
                 if len(UNKNOWN_FIELDS) < MAX_UNKNOWN_FIELDS or (route_key, key) in UNKNOWN_FIELDS:      # a dict whose keys are ids of people would grow it for ever
                     UNKNOWN_FIELDS[(route_key, key)] += 1
@@ -103,7 +106,7 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
         if t is dict:
             if key == "fields":                 # ``{"fields": {field: sentence}}`` of the 422 of the new routes: the names are ours, the values are phrases of the server
                 return {k: walk(v, k, "text" if type(v) is str else kind_of(k, route_key)) for k, v in x.items()}
-            return {k: walk(v, k, kind_of(k, route_key)) for k, v in x.items()}
+            return {k: walk(v, k, kind_of(k, route_key, key) or kind) for k, v in x.items()}          # a key with no kind of its own (a number of a lesson, an id) takes the kind of the dictionary it stands in, when that has one
         if t is list:
             return [walk(v, key, kind) for v in x]
         return x
@@ -115,9 +118,15 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
 
 
 def _route_key(scope) -> str:
+    """``METHOD /path`` of the route template without ``/api/v1`` and ``/auth`` in front (the same key in the application and in a test that mounts a router alone)."""
     route = scope.get("route")
     path = getattr(route, "path", None)
-    return f"{scope.get('method', '')} {path}" if path else ""
+    if not path:
+        return ""
+    for prefix in ("/api/v1", "/auth"):
+        if path.startswith(prefix + "/"):
+            path = path[len(prefix):]
+    return f"{scope.get('method', '')} {path}"
 
 
 class UzOutgoing:
@@ -154,16 +163,23 @@ class UzOutgoing:
                 body = message.get("body", b"")
                 state["chunks"].append(body)
                 state["size"] += len(body)
-                if message.get("more_body"):
-                    if state["size"] > MAX_COLLECTED_BYTES:
+                if state["size"] > MAX_COLLECTED_BYTES:          # too big to parse, in one piece or in many: the original goes out untouched
+                    if message.get("more_body"):
                         await flush_original()
+                    else:
+                        state["chunks"].pop()
+                        await flush_original()
+                        await send(message)
+                    return
+                if message.get("more_body"):
                     return
                 raw = b"".join(state["chunks"])
                 start = state["start"]
                 try:
                     new = translate_json(raw, reg, _route_key(scope))
                 except Exception as exc:                # noqa: BLE001 - the layer never breaks an answer
-                    OUT_COUNTS["layer_error"] += 1
+                    if runtime.STATS["on"]:
+                        OUT_COUNTS["layer_error"] += 1
                     runtime.note("outgoing", "layer_error:" + type(exc).__name__)
                     new = None
                 if new is not None:
@@ -195,5 +211,6 @@ def translate_response(request, response):
         response.body = new
         response.headers["content-length"] = str(len(new))
     except Exception:                                   # noqa: BLE001
-        OUT_COUNTS["layer_error"] += 1
+        if runtime.STATS["on"]:
+            OUT_COUNTS["layer_error"] += 1
     return response

@@ -34,6 +34,7 @@ def uz(monkeypatch):
     for name, fn in runtime.HELPERS.items():
         monkeypatch.setattr(builtins, name, fn, raising=False)
     saved = list(catalog.ENTRIES)
+    monkeypatch.setitem(runtime.STATS, "on", True)                  # the counters are read here
     runtime.COUNTS.clear()
     runtime.PERMANENT.clear()
     made = []
@@ -385,6 +386,7 @@ def test_the_fields_are_told_by_the_name_of_the_key(exit_app):
 def test_the_list_of_unknown_fields_has_an_end(monkeypatch):
     import json
 
+    monkeypatch.setitem(runtime.STATS, "on", True)
     monkeypatch.setattr(outgoing, "UNKNOWN_FIELDS", type(outgoing.UNKNOWN_FIELDS)())
     monkeypatch.setattr(outgoing, "MAX_UNKNOWN_FIELDS", 3)
     for _ in range(2):                                                # an answer whose keys are ids of people: a new «field» for every person

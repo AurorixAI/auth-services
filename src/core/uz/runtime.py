@@ -31,6 +31,7 @@ PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module
 _BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
 DATA = object()                                   # a part with Cyrillic that nobody recorded: a text of a person, taken as it is
 NO_WHY: Optional[dict] = None                     # the shadow run sets a dict: the reason of every «no translation» by the Russian string (never on a server)
+STATS = {"on": False}                                 # the counters and lists below are kept only where somebody reads them (the shadow run, the tests); on a server this is False and the hot path only writes the journal of skips
 COUNTS: Counter = Counter()                       # translated | no_entry | several_places | needs_sample | glue | infected | two_translations | numbers | failure | twin_refused ...
 LOGGER = logging.getLogger("algo.uz")
 _NOTED: Dict[tuple, float] = {}
@@ -103,7 +104,8 @@ def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None
             return
         uz, why = NO, "no_entry"             # a phrase of the server that came out unchanged was not translated
     if uz is NO:
-        COUNTS[why or "no_entry"] += 1
+        if STATS["on"]:
+            COUNTS[why or "no_entry"] += 1
         note(site, why or "no_entry", ru)
         if NO_WHY is not None:
             NO_WHY.setdefault(ru, why or "no_entry")
@@ -112,10 +114,12 @@ def put(reg: dict, ru: str, uz: Optional[str], site=None, why: str = "") -> None
     old = reg.get(ru, MISSING)
     if old is MISSING:
         reg[ru] = uz
-        COUNTS["translated"] += 1
+        if STATS["on"]:
+            COUNTS["translated"] += 1
     elif old is not NO and old != uz:
         reg[ru] = NO
-        COUNTS["two_translations"] += 1
+        if STATS["on"]:
+            COUNTS["two_translations"] += 1
         note(site, "two_translations", ru)
 
 
@@ -134,7 +138,8 @@ def finish(reg: dict, ru: str, uz: str, site, words: bool = False) -> None:
 
 def failed(reg: dict, ru: str, site, exc: BaseException) -> None:
     """The Uzbek part broke: no pair, the string is marked ``NO`` so that a phrase built from it is Russian too."""
-    COUNTS["failure"] += 1
+    if STATS["on"]:
+        COUNTS["failure"] += 1
     try:
         reg[ru] = NO
         note(site, "failure:" + type(exc).__name__)
@@ -231,6 +236,19 @@ _PAIRS = {"(": ")", "«": "»", "“": "”", '"': '"', "[": "]"}
 GLUE: Dict[tuple, Counter] = {}                    # (place, line, kind) -> outcomes: the list of every glue of the code with what came of it (the shadow run prints it)
 
 
+class _NoCount:
+    """Stands where a counter would be when nobody reads the counters."""
+
+    def __getitem__(self, key):
+        return 0
+
+    def __setitem__(self, key, value) -> None:
+        pass
+
+
+_NOCOUNT = _NoCount()
+
+
 def _enclosed(text: str) -> bool:
     """The whole text sits in one pair of brackets or quotes: ``(из них 5)``, ``«Лицей-А»``."""
     t = text.strip()
@@ -291,6 +309,8 @@ DATA_PLACES: Dict[tuple, Counter] = {}             # (place, line, kind) -> how 
 
 
 def data_seen(site) -> None:
+    if not STATS["on"]:
+        return
     DATA_PLACES.setdefault((site.place, site.line, site.kind), Counter())["data"] += 1
 
 
@@ -303,7 +323,7 @@ def glue(reg: dict, ru: str, parts, seps, site) -> None:
         data_seen(site)
     if not server:
         return                                              # all of it is a person's text, or no text at all
-    stats = GLUE.setdefault((site.place, site.line, site.kind), Counter())
+    stats = GLUE.setdefault((site.place, site.line, site.kind), Counter()) if STATS["on"] else _NOCOUNT
     if any(CYR.search(sep) for sep in seps) or not all(joint_is_safe(parts, seps, i) for i in range(1, len(parts))):
         stats["russian: joint"] += 1
         return put(reg, ru, NO, site, "glue")

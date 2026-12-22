@@ -226,7 +226,7 @@ def test_4_the_real_application_answers_401_403_404_413_422_500_and_an_ordinary_
 # ------------------------------------------------------------------------------------------------------------------------------ 5: the fingerprint of a twin sees the helpers and the tables of its Russian function
 
 def test_5_a_change_of_a_helper_or_of_a_word_table_makes_the_guard_red_and_names_the_twin(monkeypatch):
-    from src.core.uz import phrases
+    from src.core.uz import phrases, phrases_money, phrases_work  # noqa: F401  (every twin registers itself)
 
     assert phrases.verify_fingerprints() == []
     path = ROOT / "src" / "auth" / "payments_texts.py"
@@ -267,3 +267,296 @@ def test_7_the_minus_and_the_percent_are_part_of_the_number():
     assert runtime.numbers_of("на 5 % меньше") == runtime.numbers_of("5% kam")
     assert runtime.numbers_of("-5 000") == runtime.numbers_of("−5 000")                                   # the typographic minus is the same sign
     assert runtime.numbers_of("5 дней - 3 дня") == runtime.numbers_of("5 kun - 3 kun") != runtime.numbers_of("5 kun -3 kun")      # a dash between words is no sign
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 9: the shadow run reports a data field that holds a phrase the mechanism knows
+
+SHADOW_CASE = '''
+from fastapi import FastAPI
+from starlette.testclient import TestClient
+from src.auth import payments_texts as pt
+
+app = FastAPI()
+
+
+@app.get("/x")
+def x():
+    return {"name": pt.money(5000), "title": "Математика", "message": pt.money(7000)}
+
+
+def test_it():
+    assert TestClient(app).get("/x").status_code == 200
+'''
+
+
+def test_9_the_shadow_report_names_the_data_field_that_holds_a_phrase_of_the_server(tmp_path):
+    case = tmp_path / "case" / "test_shadow_case.py"
+    case.parent.mkdir()
+    case.write_text(SHADOW_CASE, encoding="utf-8")
+    out = tmp_path / "out"
+    env = {**os.environ, "ALGO_UZ_TEXTS": "1", "UZ_SHADOW_OUT": str(out), "PYTHONPATH": str(ROOT)}
+    env.pop("ALGO_UZ_DIR", None)
+    done = subprocess.run([sys.executable, "-W", "ignore", "-m", "pytest", "-p", "tests.uz_shadow", "-p", "no:cacheprovider", "-q", str(case)], cwd=str(ROOT), env=env,
+                          capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-500:]
+    report = tmp_path / "report.md"
+    done = subprocess.run([sys.executable, str(ROOT / "tests" / "uz_shadow.py"), "merge", str(out), str(report)], cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-800:]
+    text = report.read_text(encoding="utf-8")
+    section = text.split("## A field of the kind «data» that holds a string the mechanism knows", 1)[1].split("\n## ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("| GET /x |")]
+    assert len(rows) == 1 and rows[0].startswith("| GET /x | name | 1 / 0 |") and "сум" in rows[0], section      # `name` is data and holds the sum; `title` (a name of a group) is unknown; `message` is text
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 11: the limit of 16 MB holds for an answer in one piece too
+
+
+def _asgi(app, headers=(), path="/x"):
+    """Call an ASGI app by hand: ``(messages sent)``."""
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "method": "GET", "path": path, "headers": list(headers), "query_string": b""}
+    asyncio.run(app(scope, receive, send))
+    return sent
+
+
+def _json_app(chunks):
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+        for i, chunk in enumerate(chunks):
+            await send({"type": "http.response.body", "body": chunk, "more_body": i < len(chunks) - 1})
+
+    return app
+
+
+def test_11_a_big_answer_in_one_piece_is_not_parsed_and_goes_out_as_it_was(monkeypatch):
+    parsed = []
+    monkeypatch.setattr(outgoing, "translate_json", lambda raw, reg, route_key="": parsed.append(len(raw)))          # the layer swallows an exception: a record shows the call
+    big = b'{"detail":"' + "Я".encode("utf-8") * (outgoing.MAX_COLLECTED_BYTES // 2 + 10) + b'"}'
+    assert len(big) > outgoing.MAX_COLLECTED_BYTES
+    sent = _asgi(outgoing.UzOutgoing(_json_app([big])), headers=[(b"x-lang", b"uz")])
+    assert [m["type"] for m in sent] == ["http.response.start", "http.response.body"]
+    assert sent[1]["body"] == big and sent[1].get("more_body") is False and parsed == []
+    chunks = [big[: len(big) // 2], big[len(big) // 2:]]                                                   # in two pieces: the same
+    sent = _asgi(outgoing.UzOutgoing(_json_app(chunks)), headers=[(b"x-lang", b"uz")])
+    assert b"".join(m["body"] for m in sent[1:]) == big and sent[-1].get("more_body") is False and parsed == []
+
+
+def test_11_an_answer_under_the_limit_is_still_handed_to_the_translation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(outgoing, "translate_json", lambda raw, reg, route_key="": calls.append(raw) or b'{"detail":"x"}')
+    sent = _asgi(outgoing.UzOutgoing(_json_app([b'{"detail":"\xd0\xaf"}'])), headers=[(b"x-lang", b"uz")])
+    assert calls == [b'{"detail":"\xd0\xaf"}'] and sent[1]["body"] == b'{"detail":"x"}'
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 8, 10: the words of a person are not translated; a dictionary by a number takes the kind of its parent
+
+from types import SimpleNamespace  # noqa: E402
+
+
+def _translate(body, route_key, reg):
+    outgoing.load_fields()
+    raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    out = outgoing.translate_json(raw, reg, route_key)
+    return json.loads(out) if out is not None else body
+
+
+def test_8_the_text_of_a_remark_of_a_teacher_stays_as_he_wrote_it_and_the_phrase_of_the_server_next_to_it_is_translated():
+    reg = {"Перерасчёт": "Qayta hisob", "Долг": "Qarz"}
+    body = {"text": "Перерасчёт", "remarks": [{"text": "Перерасчёт", "reply": "Долг", "group_name": "Долг"}]}
+    got = _translate(body, "GET /org/me/payroll/profile", reg)
+    assert got["text"] == "Qayta hisob"                                    # the line of the server of the month
+    assert got["remarks"][0]["text"] == "Перерасчёт"                       # the words of the teacher: as they are, even when they equal a phrase of ours
+    assert got["remarks"][0]["reply"] == "Долг" and got["remarks"][0]["group_name"] == "Долг"
+    owner = {"items": [{"text": "Долг", "now_in_pay": {"in_pay": True, "text": "Долг"}}]}
+    got = _translate(owner, "GET /org/payroll/remarks", reg)
+    assert got["items"][0]["text"] == "Долг" and got["items"][0]["now_in_pay"]["text"] == "Qarz"
+    resolved = _translate({"text": "Долг", "now_in_pay": {"text": "Долг"}}, "POST /org/payroll/remarks/{remark_id}/resolve", reg)
+    assert resolved == {"text": "Долг", "now_in_pay": {"text": "Qarz"}}
+    assert _translate({"text": "Долг"}, "POST /org/me/payroll/remarks", reg) == {"text": "Долг"}
+
+
+def test_8_a_ticket_of_support_and_its_messages_are_the_words_of_people():
+    reg = {"Долг": "Qarz"}
+    body = {"text": "Долг", "status": "Долг", "messages": [{"text": "Долг", "from": "me"}, {"text": "Долг", "from": "team"}]}
+    for route in ("GET /support/tickets/{ticket_id}", "POST /support/tickets/{ticket_id}/messages"):
+        got = _translate(body, route, reg)
+        assert got["text"] == "Долг" and [m["text"] for m in got["messages"]] == ["Долг", "Долг"], route
+
+
+def test_8_a_phrase_of_the_server_in_a_data_field_becomes_text_by_the_rule_of_the_route():
+    reg = {"Новых отмен не будет": "Yangi bekor qilish yoʻq", "Ноябрь 2026": "2026-yil noyabr"}
+    assert _translate({"title": "Новых отмен не будет"}, "POST /org/days-off/preview", reg) == {"title": "Yangi bekor qilish yoʻq"}
+    assert _translate({"title": "Новых отмен не будет"}, "GET /x", reg) == {"title": "Новых отмен не будет"}            # another route: `title` is still data
+    assert _translate({"title": "Ноябрь 2026", "note": "Ноябрь 2026"}, "GET /org/me/payroll/profile", reg) == {"title": "2026-yil noyabr", "note": "2026-yil noyabr"}
+    assert _translate({"kindChange": "Ноябрь 2026"}, "GET /anything", reg) == {"kindChange": "2026-yil noyabr"}
+
+
+def test_8_the_route_key_has_no_api_prefix_and_no_auth_prefix():
+    key = lambda path: outgoing._route_key({"method": "GET", "route": SimpleNamespace(path=path)})          # noqa: E731
+    assert key("/api/v1/auth/org/me/payroll/profile") == key("/org/me/payroll/profile") == key("/auth/org/me/payroll/profile") == "GET /org/me/payroll/profile"
+    assert key("/api/v1/platform/x") == "GET /platform/x" and outgoing._route_key({"method": "GET"}) == ""
+
+
+def test_8_every_rule_of_a_route_names_a_route_of_the_real_application():
+    from src.api import main_v2
+
+    real = set()
+    for path, methods in main_v2.app.openapi()["paths"].items():
+        for method in methods:
+            real.add(outgoing._route_key({"method": method.upper(), "route": SimpleNamespace(path=path)}))
+    raw = catalog.load_fields()
+    missing = sorted({k.split("|")[0] for k in raw["routes"]} - real)
+    assert missing == [], missing
+    assert all(v in ("text", "data") for v in raw["routes"].values())
+
+
+def test_10_a_key_with_no_kind_of_its_own_takes_the_kind_of_the_dictionary_it_stands_in(monkeypatch):
+    reg = {"Перерасчёт": "Qayta hisob"}
+    outgoing.load_fields()
+    monkeypatch.setitem(runtime.STATS, "on", True)
+    monkeypatch.setattr(outgoing, "UNKNOWN_FIELDS", type(outgoing.UNKNOWN_FIELDS)())
+    assert "cancellationReasons" in catalog.load_fields()["data"]          # kept as data until С3
+    body = {"cancellationReasons": {"12": "Перерасчёт", "2026-11-23_lesson-mon": "Перерасчёт"}}
+    assert _translate(body, "GET /x", reg) == body                         # a dictionary of data: the numbers inside are data too, and no «unknown field» is counted for them
+    assert not outgoing.UNKNOWN_FIELDS
+    monkeypatch.setitem(outgoing._FIELDS, "text", outgoing._FIELDS["text"] | {"labelsByNumber"})
+
+    def run(body):
+        return json.loads(outgoing.translate_json(json.dumps(body, ensure_ascii=False).encode("utf-8"), reg, "GET /x") or json.dumps(body, ensure_ascii=False))
+
+    assert run({"labelsByNumber": {"12": "Перерасчёт"}}) == {"labelsByNumber": {"12": "Qayta hisob"}}              # a dictionary of sentences: the same
+    assert run({"mystery": {"12": "Перерасчёт"}}) == {"mystery": {"12": "Перерасчёт"}} and ("GET /x", "12") in outgoing.UNKNOWN_FIELDS      # a parent with no kind: still unknown, still counted
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 14: the breakages the first checks did not notice (each fails when its breakage is put into the code)
+
+import gzip  # noqa: E402
+
+from src.core.uz import rewrite  # noqa: E402
+from src.core.uz.registry import SITES  # noqa: E402
+
+
+def test_14_the_functions_that_only_put_a_name_together_are_not_processed(uz):
+    """Breakage: ``DATA_FUNCTIONS`` empty: the list of a centre would call the glue for every name of every row."""
+    assert rewrite.DATA_FUNCTIONS == {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys"}
+    for rel in ("auth/payments_files.py", "auth/payments_service.py"):
+        before = len(SITES)
+        rewrite.process((ROOT / "src" / rel).read_text(encoding="utf-8"), str(ROOT / "src" / rel))
+        assert not [s for s in SITES[before:] if s.place in rewrite.DATA_FUNCTIONS], rel
+
+
+def test_14_a_phrase_built_while_a_module_loads_is_kept_for_the_life_of_the_process(uz, tmp_path):
+    """Breakage: the loader does not put the list of the process in place while a module runs."""
+    import importlib.util
+
+    path = tmp_path / "src" / "auth" / "permx.py"
+    path.parent.mkdir(parents=True)
+    path.write_text('PHRASE = f"Долг {5} сум"\n', encoding="utf-8")
+    catalog.set_entries([entry("Долг {0} сум", "{0} soʻm qarz", ["auth/permx.py:<module>"])])
+    spec = importlib.util.spec_from_file_location("uz_permx", path, loader=rewrite._Loader("uz_permx", str(path)))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.PHRASE == "Долг 5 сум" and runtime.PERMANENT.get("Долг 5 сум") == "5 soʻm qarz"
+
+
+HEADERS = [(b"x-lang", b"uz")]
+
+
+def _answer(body, headers=None, status=200, more=None):
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": status, "headers": headers or [(b"content-type", b"application/json")]})
+        parts = more or [body]
+        for i, part in enumerate(parts):
+            await send({"type": "http.response.body", "body": part, "more_body": i < len(parts) - 1})
+
+    return app
+
+
+@pytest.fixture
+def translating(monkeypatch):
+    """Every Cyrillic string of a text field is «translated» to ``Qarz``: any change of a body shows."""
+    outgoing.load_fields()
+    monkeypatch.setattr(outgoing, "translate_string", lambda s, reg: ("Qarz", "found"))
+
+
+def test_14_an_answer_that_says_it_is_encoded_is_never_opened(translating):
+    """The body here is plain JSON with a name of an encoding on it: whatever its bytes are, an encoded answer is not touched."""
+    body = '{"detail":"Долг"}'.encode("utf-8")
+    sent = _asgi(outgoing.UzOutgoing(_answer(body, headers=[(b"content-type", b"application/json"), (b"content-encoding", b"gzip")])), headers=HEADERS)
+    assert sent[1]["body"] == body and (b"content-encoding", b"gzip") in sent[0]["headers"]
+    packed = gzip.compress(body)
+    sent = _asgi(outgoing.UzOutgoing(_answer(packed, headers=[(b"content-type", b"application/json"), (b"content-encoding", b"gzip")])), headers=HEADERS)
+    assert sent[1]["body"] == packed
+
+
+@pytest.mark.parametrize("status", [204, 304])
+def test_14_an_answer_without_a_body_goes_out_as_it_is(translating, status):
+    body = '{"detail":"Долг"}'.encode("utf-8")                # a body that a 204 / 304 must not have: it is not read, not changed, no length is written
+    sent = _asgi(outgoing.UzOutgoing(_answer(body, status=status)), headers=HEADERS)
+    assert sent[0] == {"type": "http.response.start", "status": status, "headers": [(b"content-type", b"application/json")]} and sent[1]["body"] == body
+
+
+def test_14_a_stream_over_the_limit_is_handed_on_whole_and_in_order(translating, monkeypatch):
+    monkeypatch.setattr(outgoing, "MAX_COLLECTED_BYTES", 10)
+    parts = [b'{"detail":', b'"\xd0\x94\xd0\xbe\xd0\xbb\xd0\xb3', b'","more":"', b'xxxxxxxxxxxxxxxx', b'"}']
+    sent = _asgi(outgoing.UzOutgoing(_answer(b"", more=parts)), headers=HEADERS)
+    assert sent[0]["type"] == "http.response.start" and [m["body"] for m in sent[1:]] == parts and sent[-1].get("more_body") is False
+    assert [m.get("more_body") for m in sent[1:-1]] == [True] * (len(parts) - 1)
+
+
+def test_14_a_body_that_is_not_json_for_the_python_after_the_change_goes_out_as_it_was(translating):
+    """``NaN`` is read by ``json.loads`` but cannot be written back (``allow_nan=False``): the layer gives the original."""
+    body = '{"detail":"Долг","x":NaN}'.encode("utf-8")
+    sent = _asgi(outgoing.UzOutgoing(_answer(body)), headers=HEADERS)
+    assert sent[1]["body"] == body and not any(k == b"content-length" for k, _v in sent[0]["headers"])
+
+
+def test_14_the_words_of_people_are_data_by_name_and_a_comment_is_never_a_phrase(translating):
+    raw = catalog.load_fields()
+    for name in ("comment", "name", "group_name", "student", "room", "topic", "title"):
+        assert name in raw["data"] and name not in raw["text"], name
+    out = outgoing.translate_json('{"comment":"Долг","name":"Долг","group_name":"Долг","detail":"Долг"}'.encode("utf-8"), {}, "GET /x")
+    assert json.loads(out) == {"comment": "Долг", "name": "Долг", "group_name": "Долг", "detail": "Qarz"}
+
+
+def test_14_the_list_of_a_request_is_given_back_when_the_request_ends_even_with_an_error():
+    """In ONE task (what a server does for a request): a list left in the context would be the list of the next request."""
+    async def failing(scope, receive, send):
+        assert runtime.REG.get() is not None and runtime.PATH.get() is scope          # inside: the list and the scope of the request
+        raise RuntimeError("the application broke")
+
+    async def main():
+        scope = {"type": "http", "method": "GET", "path": "/x", "headers": HEADERS}
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            pass
+
+        assert runtime.REG.get() is None and runtime.PATH.get() is None
+        with pytest.raises(RuntimeError):
+            await outgoing.UzOutgoing(failing)(scope, receive, send)
+        assert runtime.REG.get() is None and runtime.PATH.get() is None
+        await outgoing.UzOutgoing(_answer(b"{}"))(scope, receive, send)
+        assert runtime.REG.get() is None and runtime.PATH.get() is None
+
+    asyncio.run(main())
+
+
+def test_14_a_russian_request_never_gets_a_list(translating):
+    seen = []
+
+    async def app(scope, receive, send):
+        seen.append(runtime.REG.get())
+        await _answer(b'{"detail":"\xd0\x94\xd0\xbe\xd0\xbb\xd0\xb3"}')(scope, receive, send)
+
+    sent = _asgi(outgoing.UzOutgoing(app), headers=[(b"x-lang", b"ru")])
+    assert seen == [None] and sent[1]["body"] == b'{"detail":"\xd0\x94\xd0\xbe\xd0\xbb\xd0\xb3"}'

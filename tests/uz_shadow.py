@@ -14,7 +14,8 @@ from collections import Counter, defaultdict
 import pytest
 
 CYR = re.compile("[\u0400-\u04ff]")
-STATE = {"fields": defaultdict(Counter), "examples": defaultdict(list), "notes": defaultdict(Counter), "note_text": {}, "off": False}
+STATE = {"fields": defaultdict(Counter), "examples": defaultdict(list), "notes": defaultdict(Counter), "note_text": {}, "off": False,
+         "data_known": defaultdict(Counter), "data_known_ex": {}}
 
 
 def fake(text: str) -> str:
@@ -27,6 +28,7 @@ def pytest_configure(config):
     from src.core.uz import catalog, outgoing, registry, runtime
 
     outgoing.load_fields()
+    runtime.STATS["on"] = True                                  # the shadow run reads the counters
     runtime.NO_WHY = {}
     put_real = runtime.put
 
@@ -62,6 +64,11 @@ def pytest_configure(config):
                 outcome = "found_with_cyrillic"
             elif outcome == "missing":
                 STATE["examples"][(route, key)].append(re.sub(r"\d+", "N", ru)[:120]) if len(STATE["examples"][(route, key)]) < 3 else None
+            elif outcome == "data":                                    # a field of the kind «data» that holds a string the mechanism KNOWS (a pair of this request or a constant): a phrase of the server in a data field?
+                known = outgoing.translate_string(ru, reg)[1]
+                if known in ("found", "constant"):
+                    STATE["data_known"][(route, key)][known] += 1
+                    STATE["data_known_ex"].setdefault((route, key), re.sub(r"\d+", "N", ru)[:110])
             STATE["fields"][(route, key, kind or "?")][outcome + (":" + why if why else "")] += 1
 
         outgoing.OBSERVER = one
@@ -144,6 +151,7 @@ def pytest_unconfigure(config):
         "examples": [[*k, v] for k, v in STATE["examples"].items()],
         "glue": [[*k, dict(v)] for k, v in runtime.GLUE.items()],
         "data_places": [[*k, dict(v)] for k, v in runtime.DATA_PLACES.items()],
+        "data_known": [[*k, dict(v), STATE["data_known_ex"].get(k, "")] for k, v in STATE["data_known"].items()],
         "counts": dict(runtime.COUNTS), "unknown_fields": [[*k, n] for k, n in outgoing.UNKNOWN_FIELDS.items()],
         "fallbacks": dict(rewrite.FALLBACKS), "processed": len(rewrite.PROCESSED),
         "notes": [[why, where, dict(c), STATE["note_text"].get((why, where), "")] for (why, where), c in STATE["notes"].items()],
@@ -159,6 +167,7 @@ def merge(folder: str, out_path: str) -> None:
     fields, glue, data_places, counts, unknown, examples = defaultdict(Counter), defaultdict(Counter), defaultdict(int), Counter(), Counter(), defaultdict(set)
     fallbacks, processed = {}, 0
     notes, note_text = defaultdict(int), {}
+    data_known, data_known_ex = defaultdict(Counter), {}
     for name in sorted(os.listdir(folder)):
         if not (name.startswith("shadow.") and name.endswith(".json")):
             continue
@@ -174,6 +183,9 @@ def merge(folder: str, out_path: str) -> None:
         for why, where, c, text in d.get("notes", []):
             notes[(why, where)] += c.get("n", 0)
             note_text.setdefault((why, where), text)
+        for r, k, c, ex in d.get("data_known", []):
+            data_known[(r, k)].update(c)
+            data_known_ex.setdefault((r, k), ex)
         counts.update(d["counts"])
         for r, k, n in d["unknown_fields"]:
             unknown[(r, k)] += n
@@ -201,6 +213,9 @@ def merge(folder: str, out_path: str) -> None:
     if notes:
         lines += ["", "## Skips by reason and place (one example, the digits masked)", "", "| times | reason | place | example |", "|---|---|---|---|"]
         lines += [f"| {n} | {why} | {where} | {note_text.get((why, where), '')} |" for (why, where), n in sorted(notes.items(), key=lambda kv: -kv[1])[:60]]
+    lines += ["", "## A field of the kind «data» that holds a string the mechanism knows (a phrase of the server in a data field? or a person's text equal to a constant)", "",
+              "| route | field | found / constant | example (digits masked) |", "|---|---|---|---|"]
+    lines += [f"| {r} | {k} | {c.get('found', 0)} / {c.get('constant', 0)} | {data_known_ex.get((r, k), '')} |" for (r, k), c in sorted(data_known.items(), key=lambda kv: -sum(kv[1].values()))]
     lines += ["", "## Every glue site and what came of it", "", "| place:line | kind | outcomes |", "|---|---|---|"]
     for (p, line, kind), c in sorted(glue.items(), key=lambda kv: -sum(kv[1].values())):
         lines.append(f"| {p}:{line} | {kind} | " + ", ".join(f"{o}: {n}" for o, n in c.most_common()) + " |")
