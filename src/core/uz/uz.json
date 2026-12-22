@@ -17317,8 +17317,8 @@
    "same": true
   },
   {
-   "ru": "долг {0} остаётся в этой группе",
-   "uz": "qarz {0} shu guruhda qoladi",
+   "ru": "долг {0} остаётся в прежней группе",
+   "uz": "qarz {0} oldingi guruhda qoladi",
    "places": [
     "auth/payments_texts.py:transfer_in_sub"
    ]
