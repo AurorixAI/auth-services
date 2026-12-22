@@ -150,3 +150,43 @@ def test_2_a_module_the_processing_cannot_handle_runs_as_its_source_with_one_err
     off = [r.getMessage() for r in caplog.records if "uz_off why=" in r.getMessage()]
     assert len(off) == 1 and "auth/plain.py" in off[0] and "handler of the module is broken" in off[0]
     rewrite.FALLBACKS.pop("auth/plain.py", None)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 3: the numbers of the constants and the templates are checked by the guard
+
+import importlib  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts"))
+uz_check = importlib.import_module("uz_check")
+EXTRACTION = {"phrases": [], "constants": [{"ru": "за 60 минут", "places": ["auth/x.py:f"]}, {"ru": "Долг {0} за 30 дней", "places": ["auth/x.py:g"]}], "glue": [], "untouched": []}
+
+
+def _errors(entry_):
+    return [m for _p, m in uz_check.check_entries([entry_], EXTRACTION) if "numbers" in m]
+
+
+def test_3_the_guard_is_red_when_the_numbers_of_a_constant_differ():
+    assert _errors(entry("за 60 минут", "90 daqiqa uchun", ["auth/x.py:f"]))
+    assert not _errors(entry("за 60 минут", "60 daqiqa uchun", ["auth/x.py:f"]))
+
+
+def test_3_the_guard_is_red_when_the_numbers_of_a_template_differ():
+    assert _errors(entry("Долг {0} за 30 дней", "{0} qarz 31 kun uchun", ["auth/x.py:g"]))
+    assert not _errors(entry("Долг {0} за 30 дней", "30 kun uchun {0} qarz", ["auth/x.py:g"]))
+
+
+def test_3_the_months_count_as_numbers_and_the_same_day_written_two_ways_is_the_same():
+    assert not _errors(entry("за 18 ноября", "18-noyabr uchun", ["auth/x.py:f"]))
+    assert _errors(entry("за 18 ноября", "18-dekabr uchun", ["auth/x.py:f"]))
+
+
+def test_3_numbers_ok_with_a_reason_lets_a_right_difference_pass_and_without_a_reason_it_does_not():
+    assert not _errors(entry("за 60 минут", "bir soat uchun", ["auth/x.py:f"], numbers_ok="an hour is said by a word in Uzbek"))
+    assert [m for _p, m in uz_check.check_entries([entry("за 60 минут", "bir soat uchun", ["auth/x.py:f"], numbers_ok="")], EXTRACTION) if "numbers_ok" in m]
+
+
+def test_3_numbers_ok_also_lets_the_running_request_keep_the_pair(uz):
+    m = uz.load("auth/x.py", 'def f(a):\n    return f"За {a} сум за 60 минут"\n', [entry("За {0} сум за 60 минут", "{0} soʻm bir soat uchun", ["auth/x.py:f"], numbers_ok="a word")])
+    with uz.request() as reg:
+        m.f("5")
+        assert reg == {"За 5 сум за 60 минут": "5 soʻm bir soat uchun"}

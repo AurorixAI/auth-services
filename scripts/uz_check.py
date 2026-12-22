@@ -5,7 +5,7 @@
 
 Errors: an entry whose place is not in the code · a phrase built in two or more functions with an entry that says neither ``ctx`` nor ``same`` · a template with two or more
 substitutions without ``sample`` {args, ru, uz} (different args, and ``ru`` / ``uz`` really are the templates with the args) and ``read_by`` (two or more different names) ·
-different ``{n}`` in ``ru`` and ``uz`` · Cyrillic in ``uz`` · a string field of the answers without a kind in ``fields.json`` · a twin whose Russian function changed.
+different ``{n}`` in ``ru`` and ``uz`` · different numbers (digits, months) in ``ru`` and ``uz`` unless the entry has ``numbers_ok: "reason"`` · Cyrillic in ``uz`` · a string field of the answers without a kind in ``fields.json`` · a twin whose Russian function changed.
 · a phrase or a whole constant of the code without an entry (С2: strict) that is neither in ``russian_only.json`` nor built by a function that has a twin · an item of ``russian_only.json`` or a pair of ``keep.json`` whose place is no longer in the code (or an item without a reason).
 Warnings: ``%`` / ``*`` on a Russian literal and the cuts of a text (``x[:-1]``): nobody replaces them.
 Every message names the file (the place), the line when it is known, and what to do.
@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from src.core.uz import catalog  # noqa: E402
 from src.core.uz.registry import CYR  # noqa: E402
+from src.core.uz.runtime import numbers_of  # noqa: E402
 
 import uz_extract  # noqa: E402
 
@@ -56,6 +57,10 @@ def check_entries(entries, extraction) -> list:
             errors.append((where, "the Uzbek text has Cyrillic: write it in the Latin script (a person's name is never in the dictionary)"))
         if fields_of(ru) != fields_of(e.get("uz", "")):
             errors.append((where, f"the substitutions of ru {fields_of(ru)} and uz {fields_of(e.get('uz', ''))} differ: the same {{n}} on both sides"))
+        if not e.get("numbers_ok") and numbers_of(ru) != numbers_of(e.get("uz", "")):
+            errors.append((where, f"the numbers of ru {numbers_of(ru)} and uz {numbers_of(e.get('uz', ''))} differ: fix the text, or, if the difference is right, write numbers_ok: «the reason» in the entry"))
+        elif "numbers_ok" in e and not (isinstance(e["numbers_ok"], str) and e["numbers_ok"].strip()):
+            errors.append((where, "numbers_ok must be the reason, a sentence"))
         known = code.get(ru, set())
         for place in e.get("places", []):
             if place not in known:

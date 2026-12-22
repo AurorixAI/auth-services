@@ -173,7 +173,7 @@ def _template(reg: dict, site, ru: str, vals) -> None:
             uv.append(v if u is DATA else u)
         else:
             uv.append(v)
-    finish(reg, ru, entry["uz"].format(*uv), site)
+    finish(reg, ru, entry["uz"].format(*uv), site, words=bool(entry.get("numbers_ok")))
 
 
 def _uz_fmt_(sid: int, tmpl, /, *a, **k):
@@ -196,7 +196,9 @@ def _format(reg: dict, site, tmpl: str, r: str, a, k) -> None:
         entry = site.entry
         uz_tmpl = entry["uz"] if entry is not None else NO
         why = site.why
+        words = bool(entry is not None and entry.get("numbers_ok"))
     else:
+        words = False
         u = lookup(tmpl, reg)                    # a constant of the code, or a template that was BUILT (at load: ``PERMANENT``; in the request: its list)
         uz_tmpl, why = (NO, "no_entry") if u is DATA else (u, "no_entry")
     if uz_tmpl is NO:
@@ -205,7 +207,7 @@ def _format(reg: dict, site, tmpl: str, r: str, a, k) -> None:
     uk = {n: _part(reg, v, site.sid) for n, v in k.items()}
     if any(x is _BAD for x in ua) or any(x is _BAD for x in uk.values()):
         return put(reg, r, NO, site, "infected")
-    finish(reg, r, uz_tmpl.format(*ua, **uk), site)
+    finish(reg, r, uz_tmpl.format(*ua, **uk), site, words=words)
 
 
 def _part(reg: dict, v, sid: int):
