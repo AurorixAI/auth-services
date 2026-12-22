@@ -277,7 +277,7 @@ def approve(
     org = Organization(
         name=org_name or row.centre_name, org_type=row.org_type or "center", city=row.city, address=row.address, phone=row.phone,
         email=owner_email, status="active", approved_at=now, approved_by=p.user.id,  # the type and the address of the request (A7)
-        settings=payment_status.new_centre_settings(),      # Money-2 T16: the common month, written
+        settings={**payment_status.new_centre_settings(), **({"default_language": "uz"} if row.locale == "uz" else {})},      # Money-2 T16: the common month, written; UZ-C3 fix B: a centre that applied in Uzbek speaks Uzbek to its new people (no other language is written: «no value» means the language of the request)
     )
     db.add(org)
     db.flush()
