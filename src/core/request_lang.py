@@ -44,3 +44,10 @@ def request_language() -> str:
     if os.environ.get("ALGO_UZ_TEXTS") != "1":
         return RU
     return _LANG.get()
+
+
+def centre_language(settings) -> "str | None":
+    """The language of a CENTRE (``organizations.settings.default_language``, ``ru`` | ``uz``) - the language it speaks to a person the system does not know yet; ``None`` when the centre has not chosen
+    (then the language of the request counts, as before). Anything but those two words (a damaged value) is «not chosen»."""
+    value = settings.get("default_language") if isinstance(settings, dict) else None
+    return value if value in (RU, UZ) else None

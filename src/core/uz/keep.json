@@ -5,11 +5,11 @@
  "CRITICAL: {0} задан при APP_ENV={1}: управляемые часы допустимы только на сквозном стенде (APP_ENV=development И {2}=1). Уберите {3} (и {4}) из окружения этого сервера.": [
   "core/startup_guard.py:check_test_clock_allowed"
  ],
- "ID ученика (не менять)": [
-  "auth/openings_excel.py:<module>"
+ "E-mail учителя": [
+  "auth/excel_names.py:<module>"
  ],
- "ID членства (не менять)": [
-  "auth/openings_excel.py:<module>"
+ "Email учителя": [
+  "auth/excel_names.py:<module>"
  ],
  "[ALGO] Новая заявка: {centre_name}, {city}": [
   "mail/render.py:<module>"
@@ -26,18 +26,6 @@
  "[ALGO] Сверка денег: сбой проверки, центров не проверено {failed}": [
   "mail/render.py:<module>"
  ],
- "e-mail учителя": [
-  "auth/import_service.py:<module>"
- ],
- "email учителя": [
-  "auth/import_service.py:<module>"
- ],
- "id ученика (не менять)": [
-  "auth/openings_excel.py:<module>"
- ],
- "id членства (не менять)": [
-  "auth/openings_excel.py:<module>"
- ],
  "month должен иметь формат YYYY-MM": [
   "auth/business_clock.py:<module>"
  ],
@@ -51,9 +39,6 @@
   "auth/demo_requests.py:validate",
   "mail/render.py:_prepare"
  ],
- "Без остатка (да)": [
-  "auth/openings_excel.py:<module>"
- ],
  "В-{0}": [
   "auth/pay_tails_report.py:_refunds_over_limit",
   "auth/payments_service.py:PaymentService.refund_receipt"
@@ -61,24 +46,8 @@
  "Всего": [
   "mail/render.py:_prepare"
  ],
- "Группа*": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
- "Группы": [
-  "auth/import_service.py:<module>"
- ],
  "Диагностика": [
   "auth/demo_request_choices.py:<module>"
- ],
- "Долг на дату": [
-  "auth/import_service.py:<module>",
-  "auth/import_service.py:build_template_xlsx",
-  "auth/openings_excel.py:<module>"
- ],
- "Долг, сум": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
  ],
  "Должность": [
   "auth/demo_requests.py:validate",
@@ -93,10 +62,6 @@
  "Запрос отклонён": [
   "auth/platform_security.py:console_guard"
  ],
- "Имя*": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
  "Источник": [
   "auth/platform_demo_router.py:list_requests",
   "mail/render.py:_prepare"
@@ -106,19 +71,8 @@
   "auth/schemas.py:CreateOneOffLessonRequest",
   "auth/schemas.py:ScheduleLessonResponse"
  ],
- "Класс (1-11)": [
-  "auth/import_service.py:<module>"
- ],
- "Класс (1-11)*": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
  "Комментарий": [
-  "auth/import_service.py:<module>",
   "mail/render.py:_prepare"
- ],
- "Макс. учеников": [
-  "auth/import_service.py:<module>"
  ],
  "Математика": [
   "auth/lesson_substitutions.py:Substitutions._reschedule",
@@ -127,9 +81,6 @@
   "auth/schemas.py:CreateLessonRequest",
   "auth/schemas.py:ScheduleLessonResponse",
   "auth/service.py:AuthService._slot_payload"
- ],
- "Название группы*": [
-  "auth/import_service.py:<module>"
  ],
  "Не проверено центров": [
   "auth/money_reconcile.py:_mail",
@@ -149,17 +100,6 @@
  ],
  "Обращение №{0}": [
   "auth/platform_audit.py:_target_labels"
- ],
- "Оплачено до (дата)": [
-  "auth/import_service.py:<module>",
-  "auth/import_service.py:build_template_xlsx",
-  "auth/openings_excel.py:<module>"
- ],
- "Осталось уроков (пакет)": [
-  "auth/openings_excel.py:<module>"
- ],
- "Остатки": [
-  "auth/openings_excel.py:<module>"
  ],
  "Ответ автора": [
   "mail/render.py:_prepare"
@@ -186,9 +126,6 @@
  ],
  "Посещаемость": [
   "auth/demo_request_choices.py:<module>"
- ],
- "Почта учителя": [
-  "auth/import_service.py:<module>"
  ],
  "Причина": [
   "auth/platform_demo_router.py:decline",
@@ -225,8 +162,6 @@
   "auth/platform_team_router.py:update_staff"
  ],
  "Телефон": [
-  "auth/import_service.py:<module>",
-  "auth/import_service.py:build_template_xlsx",
   "mail/render.py:_prepare"
  ],
  "Тип центра": [
@@ -245,19 +180,12 @@
  "Учебный центр": [
   "auth/demo_request_choices.py:<module>"
  ],
- "Ученики": [
-  "auth/import_service.py:<module>"
- ],
  "Учеников": [
   "mail/render.py:_prepare"
  ],
  "Фамилия": [
   "auth/platform_team_router.py:create_staff",
   "auth/platform_team_router.py:update_staff"
- ],
- "Фамилия*": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
  ],
  "Филиалов": [
   "mail/render.py:_prepare"
@@ -285,9 +213,6 @@
   "auth/student_id_service.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "без остатка (да)": [
-  "auth/openings_excel.py:<module>"
- ],
  "в": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
@@ -300,28 +225,18 @@
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "группа": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
  "д": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
  "да": [
-  "auth/openings_excel.py:<module>"
+  "auth/centre_policy.py:PolicyKey.words",
+  "auth/excel_names.py:<module>",
+  "auth/payroll_export.py:write_sheet"
  ],
  "дано ": [
   "mail/render.py:_prepare"
- ],
- "долг на дату": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
- "долг, сум": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
  ],
  "е": [
   "auth/import_ops.py:match_key",
@@ -354,10 +269,6 @@
   "auth/student_id_service.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "имя": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
  "й": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
@@ -368,13 +279,6 @@
   "auth/student_id_service.py:<module>",
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
- ],
- "класс (1-11)": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
- "комментарий": [
-  "auth/import_service.py:<module>"
  ],
  "л": [
   "auth/name_keys.py:<module>",
@@ -387,17 +291,11 @@
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "макс. учеников": [
-  "auth/import_service.py:<module>"
- ],
  "н": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
- ],
- "название группы": [
-  "auth/import_service.py:<module>"
  ],
  "найдено {0}": [
   "mail/render.py:_prepare"
@@ -415,23 +313,9 @@
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "оплачено до (дата)": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
- "осталось уроков (пакет)": [
-  "auth/openings_excel.py:<module>"
- ],
  "п": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
-  "auth/xlsx_style.py:<module>"
- ],
- "почта учителя": [
-  "auth/import_service.py:<module>"
- ],
- "пример — удалите": [
-  "auth/import_service.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
  "р": [
@@ -455,9 +339,6 @@
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "телефон": [
-  "auth/import_service.py:<module>"
- ],
  "у": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
@@ -479,15 +360,14 @@
   "auth/student_id_service.py:<module>",
   "auth/xlsx_style.py:<module>"
  ],
- "фамилия": [
-  "auth/import_service.py:<module>",
-  "auth/openings_excel.py:<module>"
- ],
  "х": [
   "auth/name_keys.py:<module>",
   "auth/student_id_service.py:<module>",
   "auth/student_identity.py:<module>",
   "auth/xlsx_style.py:<module>"
+ ],
+ "ха": [
+  "auth/excel_names.py:<module>"
  ],
  "ц": [
   "auth/name_keys.py:<module>",
@@ -549,5 +429,8 @@
   "auth/student_id_service.py:<module>",
   "auth/student_identity.py:normalize_name",
   "auth/xlsx_style.py:<module>"
+ ],
+ "ҳа": [
+  "auth/excel_names.py:<module>"
  ]
 }

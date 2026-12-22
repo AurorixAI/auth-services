@@ -30,6 +30,7 @@ STORED: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("uz_st
 PATH: "contextvars.ContextVar" = contextvars.ContextVar("uz_path", default=None)      # the scope of the request: the journal writes the ROUTE (a template), never the address (codes of invitations live in it)
 PERMANENT: Dict[str, Optional[str]] = {}          # phrases built while a module loads (they live as long as the process)
 _BAD = object()                                    # a part marked «no translation» (it makes the whole phrase ``NO``)
+PLAIN = object()                                  # a part of a glue that has no Cyrillic: it goes in as it is
 DATA = object()                                   # a part with Cyrillic that nobody recorded: a text of a person, taken as it is
 NO_WHY: Optional[dict] = None                     # the shadow run sets a dict: the reason of every «no translation» by the Russian string (never on a server)
 STATS = {"on": False}                                 # the counters and lists below are kept only where somebody reads them (the shadow run, the tests); on a server this is False and the hot path only writes the journal of skips
@@ -325,7 +326,7 @@ def data_seen(site) -> None:
 def glue(reg: dict, ru: str, parts, seps, site) -> None:
     """The phrase put together from parts (``+``, ``+=``, ``join``, an f-string without words of its own): a pair only when every joint is safe."""
     parts, seps = compact(parts, seps)
-    known = [lookup(p, reg) if CYR.search(p) else None for p in parts]
+    known = [lookup(p, reg) if CYR.search(p) else PLAIN for p in parts]          # a part without letters of ours (a brand, a number) is PLAIN: ``None`` is the mark «no translation»
     server = [k for k, p in zip(known, parts) if CYR.search(p) and k is not DATA]
     if any(k is DATA for k in known):
         data_seen(site)
@@ -341,7 +342,7 @@ def glue(reg: dict, ru: str, parts, seps, site) -> None:
         if u is NO:
             stats["russian: infected"] += 1
             return put(reg, ru, NO, site, "infected")
-        out.append(p if u is None or u is DATA else u)
+        out.append(p if u is PLAIN or u is DATA else u)
         out.append(seps[i + 1])
     stats["pair"] += 1
     finish(reg, ru, "".join(out), site)

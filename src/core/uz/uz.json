@@ -600,13 +600,6 @@
    ]
   },
   {
-   "ru": ". Скачайте актуальный шаблон.",
-   "uz": ". Joriy shablonni yuklab oling.",
-   "places": [
-    "auth/import_service.py:parse_workbook"
-   ]
-  },
-  {
    "ru": ". Станут «К оплате»: {0}; станут должниками: {1}",
    "uz": ". «Toʻlanishi kerak» holatiga oʻtadi: {0}; qarzdor boʻladi: {1}",
    "places": [
@@ -766,6 +759,13 @@
    ]
   },
   {
+   "ru": "ID ученика (не менять)",
+   "uz": "Oʻquvchi ID (oʻzgartirmang)",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "ID ученика не распознан: не меняйте колонки ID",
    "uz": "Oʻquvchi ID aniqlanmadi: ID ustunlarini oʻzgartirmang",
    "places": [
@@ -777,6 +777,13 @@
    "uz": "Oʻquvchi ID aʼzolik ID ga mos kelmaydi: ustunlar siljib ketmaganini tekshiring",
    "places": [
     "auth/openings_excel.py:import_preview"
+   ]
+  },
+  {
+   "ru": "ID членства (не менять)",
+   "uz": "Aʼzolik ID (oʻzgartirmang)",
+   "places": [
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -2966,6 +2973,13 @@
    ]
   },
   {
+   "ru": "Без остатка (да)",
+   "uz": "Qoldiq yoʻq (ha)",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Без отметки",
    "uz": "Davomat belgilanmagan",
    "places": [
@@ -3253,6 +3267,28 @@
    ]
   },
   {
+   "ru": "В листе «{0}» колонка «{1}» ({2}) и колонка «{3}» ({4}) — одно и то же поле. Оставьте одну из них",
+   "uz": "«{0}» varagʻida «{1}» ({2}) va «{3}» ({4}) ustunlari bir xil maydonni bildiradi. Bittasini qoldiring",
+   "places": [
+    "auth/excel_names.py:twice_column_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A.",
+     "Fizika 9",
+     "Aliyeva M.",
+     "Nur"
+    ],
+    "ru": "В листе «Litsey-A» колонка «Karimov A.» (Fizika 9) и колонка «Aliyeva M.» (Nur) — одно и то же поле. Оставьте одну из них",
+    "uz": "«Litsey-A» varagʻida «Karimov A.» (Fizika 9) va «Aliyeva M.» (Nur) ustunlari bir xil maydonni bildiradi. Bittasini qoldiring"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
+   ]
+  },
+  {
    "ru": "В листе «{{sheet}}» больше {0} строк. Разбейте файл на несколько и загрузите по очереди.",
    "uz": "«{{sheet}}» varagʻida {0} tadan ortiq qator bor. Faylni bir nechta qismga boʻlib, ketma-ket yuklang.",
    "places": [
@@ -3377,10 +3413,86 @@
    ]
   },
   {
+   "ru": "В файле две вкладки с группами: «{0}» и «{1}». Оставьте одну",
+   "uz": "Faylda guruhlar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "В файле две вкладки с группами: «Litsey-A» и «Karimov A.». Оставьте одну",
+    "uz": "Faylda guruhlar uchun ikkita varaq bor: «Litsey-A» va «Karimov A.». Bittasini qoldiring"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
+   ]
+  },
+  {
+   "ru": "В файле две вкладки с остатками: «{0}» и «{1}». Оставьте одну",
+   "uz": "Faylda qoldiqlar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "В файле две вкладки с остатками: «Litsey-A» и «Karimov A.». Оставьте одну",
+    "uz": "Faylda qoldiqlar uchun ikkita varaq bor: «Litsey-A» va «Karimov A.». Bittasini qoldiring"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
+   ]
+  },
+  {
+   "ru": "В файле две вкладки с учениками: «{0}» и «{1}». Оставьте одну",
+   "uz": "Faylda oʻquvchilar uchun ikkita varaq bor: «{0}» va «{1}». Bittasini qoldiring",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "В файле две вкладки с учениками: «Litsey-A» и «Karimov A.». Оставьте одну",
+    "uz": "Faylda oʻquvchilar uchun ikkita varaq bor: «Litsey-A» va «Karimov A.». Bittasini qoldiring"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
+   ]
+  },
+  {
    "ru": "В файле несколько строк с похожими именами в одной группе. Если это один человек — удалите лишнюю строку из файла",
    "uz": "Faylda bir guruhda oʻxshash ismli bir nechta qator bor. Agar bu bitta odam boʻlsa — ortiqcha qatorni fayldan olib tashlang",
    "places": [
     "auth/import_review_texts.py:<module>"
+   ]
+  },
+  {
+   "ru": "В файле нет колонки «{0}», а у учеников из файла (их {1}) она заполнена в ALGO — загрузка стёрла бы эти значения. Скачайте актуальный файл",
+   "uz": "Faylda «{0}» ustuni yoʻq, ALGOda esa fayldagi oʻquvchilarning {1} tasida u toʻldirilgan — yuklash bu qiymatlarni oʻchirib yuborgan boʻlardi. Eng soʻnggi faylni yuklab oling",
+   "places": [
+    "auth/excel_names.py:missing_column_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "3"
+    ],
+    "ru": "В файле нет колонки «Litsey-A», а у учеников из файла (их 3) она заполнена в ALGO — загрузка стёрла бы эти значения. Скачайте актуальный файл",
+    "uz": "Faylda «Litsey-A» ustuni yoʻq, ALGOda esa fayldagi oʻquvchilarning 3 tasida u toʻldirilgan — yuklash bu qiymatlarni oʻchirib yuborgan boʻlardi. Eng soʻnggi faylni yuklab oling"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
    ]
   },
   {
@@ -3405,8 +3517,8 @@
    ]
   },
   {
-   "ru": "В файле нет обязательных вкладок: ",
-   "uz": "Faylda majburiy varaqlar yoʻq: ",
+   "ru": "В файле нет обязательных вкладок: {0}. Скачайте актуальный шаблон.",
+   "uz": "Faylda majburiy varaqlar yoʻq: {0}. Joriy shablonni yuklab oling.",
    "places": [
     "auth/import_service.py:parse_workbook"
    ]
@@ -4542,6 +4654,13 @@
    ]
   },
   {
+   "ru": "Группа*",
+   "uz": "Guruh*",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Группа-источник нужна только при переводе",
    "uz": "Manba guruh faqat oʻquvchini boshqa guruhga oʻtkazishda kerak",
    "places": [
@@ -4576,6 +4695,13 @@
    "uz": "Guruh topshirildi: {0}",
    "places": [
     "auth/lesson_substitutions.py:SubstitutionsBase.item"
+   ]
+  },
+  {
+   "ru": "Группы",
+   "uz": "Guruhlar",
+   "places": [
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -5398,6 +5524,14 @@
    "ru": "Долг на дату",
    "uz": "Qarz sanasi",
    "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
+  },
+  {
+   "ru": "Долг на дату",
+   "uz": "Qarz sanasi",
+   "places": [
     "auth/import_service.py:parse_opening"
    ],
    "ctx": "auth/import_service.py:parse_opening"
@@ -5523,6 +5657,14 @@
    "places": [
     "auth/payments_texts.py:_debt_only_line"
    ]
+  },
+  {
+   "ru": "Долг, сум",
+   "uz": "Qarz, soʻm",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
   },
   {
    "ru": "Долг, сум",
@@ -6546,6 +6688,13 @@
    ]
   },
   {
+   "ru": "Имя*",
+   "uz": "Ism*",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Индивидуальная цена",
    "uz": "Individual narx",
    "places": [
@@ -6617,10 +6766,8 @@
    "ru": "Инструкция",
    "uz": "Yoʻriqnoma",
    "places": [
-    "auth/import_service.py:<module>",
-    "auth/openings_excel.py:<module>"
-   ],
-   "same": true
+    "auth/excel_names.py:<module>"
+   ]
   },
   {
    "ru": "Используйте «В архив» / «Вернуть из архива»",
@@ -6689,14 +6836,49 @@
    "ru": "Итого",
    "uz": "Jami",
    "places": [
-    "auth/openings_excel.py:<module>",
-    "auth/payments_journal_xlsx.py:<module>",
-    "auth/payments_statement_xlsx.py:<module>",
-    "auth/payroll_export.py:<module>",
-    "auth/payroll_export.py:write_month_summary",
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
+  },
+  {
+   "ru": "Итого",
+   "uz": "Jami",
+   "places": [
+    "auth/payments_journal_xlsx.py:<module>"
+   ],
+   "ctx": "auth/payments_journal_xlsx.py:<module>"
+  },
+  {
+   "ru": "Итого",
+   "uz": "Jami",
+   "places": [
+    "auth/payments_statement_xlsx.py:<module>"
+   ],
+   "ctx": "auth/payments_statement_xlsx.py:<module>"
+  },
+  {
+   "ru": "Итого",
+   "uz": "Jami",
+   "places": [
+    "auth/payroll_export.py:<module>"
+   ],
+   "ctx": "auth/payroll_export.py:<module>"
+  },
+  {
+   "ru": "Итого",
+   "uz": "Jami",
+   "places": [
+    "auth/payroll_export.py:write_month_summary"
+   ],
+   "ctx": "auth/payroll_export.py:write_month_summary"
+  },
+  {
+   "ru": "Итого",
+   "uz": "Jami",
+   "places": [
     "auth/payroll_export.py:write_sheet"
    ],
-   "same": true
+   "ctx": "auth/payroll_export.py:write_sheet"
   },
   {
    "ru": "Итого по способам",
@@ -6864,6 +7046,20 @@
    "same": true
   },
   {
+   "ru": "Класс (1-11)",
+   "uz": "Sinf (1-11)",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
+   "ru": "Класс (1-11)*",
+   "uz": "Sinf (1-11)*",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Класс вне диапазона 1–11: {0}",
    "uz": "Sinf 1–11 oraligʻidan tashqarida: {0}",
    "places": [
@@ -6925,6 +7121,32 @@
    ]
   },
   {
+   "ru": "Колонка",
+   "uz": "Ustun",
+   "places": [
+    "auth/import_ops.py:build_plan"
+   ]
+  },
+  {
+   "ru": "Колонка «{0}» ({1}) не узнана — её данные не загружены",
+   "uz": "«{0}» ({1}) ustuni tanilmadi — undagi maʼlumotlar yuklanmadi",
+   "places": [
+    "auth/excel_names.py:unknown_column_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "Колонка «Litsey-A» (Karimov A.) не узнана — её данные не загружены",
+    "uz": "«Litsey-A» (Karimov A.) ustuni tanilmadi — undagi maʼlumotlar yuklanmadi"
+   },
+   "read_by": [
+    "переводчик new_p5_io",
+    "ведущий"
+   ]
+  },
+  {
    "ru": "Колонки с кодами «ID ученика» и «ID членства» скрыты в конце таблицы: не удаляйте их и не сортируйте отдельно от строки — по ним ALGO находит ученика.",
    "uz": "«Oʻquvchi ID» va «Aʼzolik ID» kodli ustunlar jadval oxirida yashirilgan: ularni oʻchirmang va qatordan alohida saralamang — ALGO oʻquvchini shular orqali topadi.",
    "places": [
@@ -6938,6 +7160,14 @@
     "auth/demo_requests.py:_step3"
    ],
    "ctx": "auth/demo_requests.py:_step3"
+  },
+  {
+   "ru": "Комментарий",
+   "uz": "Izoh",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
   },
   {
    "ru": "Комментарий не длиннее 500 символов",
@@ -7046,7 +7276,15 @@
   },
   {
    "ru": "Макс. учеников",
-   "uz": "Eng koʻp oʻquvchi",
+   "uz": "Maksimal oʻquvchilar soni",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
+  },
+  {
+   "ru": "Макс. учеников",
+   "uz": "Maksimal oʻquvchilar soni",
    "places": [
     "auth/import_ops.py:_group_warnings"
    ],
@@ -7054,7 +7292,7 @@
   },
   {
    "ru": "Макс. учеников",
-   "uz": "Eng koʻp oʻquvchi",
+   "uz": "Maksimal oʻquvchilar soni",
    "places": [
     "auth/import_ops.py:build_plan"
    ],
@@ -7327,6 +7565,13 @@
    "uz": "Guruh nomi {0} belgidan oshmasligi kerak.",
    "places": [
     "auth/import_ops.py:build_plan"
+   ]
+  },
+  {
+   "ru": "Название группы*",
+   "uz": "Guruh nomi*",
+   "places": [
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -9204,6 +9449,14 @@
    "ru": "Оплачено до (дата)",
    "uz": "Qaysi kungacha toʻlangan (sana)",
    "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
+  },
+  {
+   "ru": "Оплачено до (дата)",
+   "uz": "Qaysi kungacha toʻlangan (sana)",
+   "places": [
     "auth/import_service.py:parse_opening"
    ],
    "ctx": "auth/import_service.py:parse_opening"
@@ -9349,6 +9602,13 @@
    ]
   },
   {
+   "ru": "Осталось уроков (пакет)",
+   "uz": "Qolgan darslar (paket)",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Осталось уроков: от 0 до {0}",
    "uz": "Qolgan darslar: 0 dan {0} gacha",
    "places": [
@@ -9400,6 +9660,13 @@
    "uz": "Qoladi: ",
    "places": [
     "auth/payments_texts.py:after_text"
+   ]
+  },
+  {
+   "ru": "Остатки",
+   "uz": "Qoldiqlar",
+   "places": [
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -11032,7 +11299,7 @@
    "ru": "Пометка",
    "uz": "Eslatma",
    "places": [
-    "auth/import_service.py:<module>"
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -11141,6 +11408,14 @@
    "places": [
     "mail/render.py:<module>"
    ]
+  },
+  {
+   "ru": "Почта учителя",
+   "uz": "Oʻqituvchining elektron pochtasi",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
   },
   {
    "ru": "Почта учителя",
@@ -12910,14 +13185,49 @@
    "ru": "Статус",
    "uz": "Holat",
    "places": [
-    "auth/openings_excel.py:<module>",
-    "auth/payments_journal_xlsx.py:<module>",
-    "auth/platform_demo_router.py:set_status",
-    "auth/platform_orgs_router.py:list_orgs",
-    "auth/platform_users_router.py:list_users",
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
+  },
+  {
+   "ru": "Статус",
+   "uz": "Holat",
+   "places": [
+    "auth/payments_journal_xlsx.py:<module>"
+   ],
+   "ctx": "auth/payments_journal_xlsx.py:<module>"
+  },
+  {
+   "ru": "Статус",
+   "uz": "Holat",
+   "places": [
+    "auth/platform_demo_router.py:set_status"
+   ],
+   "ctx": "auth/platform_demo_router.py:set_status"
+  },
+  {
+   "ru": "Статус",
+   "uz": "Holat",
+   "places": [
+    "auth/platform_orgs_router.py:list_orgs"
+   ],
+   "ctx": "auth/platform_orgs_router.py:list_orgs"
+  },
+  {
+   "ru": "Статус",
+   "uz": "Holat",
+   "places": [
+    "auth/platform_users_router.py:list_users"
+   ],
+   "ctx": "auth/platform_users_router.py:list_users"
+  },
+  {
+   "ru": "Статус",
+   "uz": "Holat",
+   "places": [
     "auth/support_console_router.py:set_status"
    ],
-   "same": true
+   "ctx": "auth/support_console_router.py:set_status"
   },
   {
    "ru": "Стоимость",
@@ -13251,6 +13561,14 @@
     "auth/demo_requests.py:validate"
    ],
    "ctx": "auth/demo_requests.py:validate"
+  },
+  {
+   "ru": "Телефон",
+   "uz": "Telefon",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ],
+   "ctx": "auth/excel_names.py:<module>"
   },
   {
    "ru": "Телефон",
@@ -15124,6 +15442,13 @@
    ]
   },
   {
+   "ru": "Ученики",
+   "uz": "Oʻquvchilar",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "Учеников в двух группах: {n} — платить будут за каждую группу",
    "uz": "Ikki guruhda oʻqiydigan oʻquvchilar: {n} — har bir guruh uchun alohida toʻlaydi",
    "places": [
@@ -15344,6 +15669,13 @@
    "uz": "Familiya va ism — har biri {0} belgidan oshmasligi kerak.",
    "places": [
     "auth/import_ops.py:build_plan"
+   ]
+  },
+  {
+   "ru": "Фамилия*",
+   "uz": "Familiya*",
+   "places": [
+    "auth/excel_names.py:<module>"
    ]
   },
   {
@@ -16959,8 +17291,7 @@
    "uz": "ta guruh",
    "places": [
     "auth/lessons_start.py:open_text"
-   ],
-   "ctx": "auth/lessons_start.py:open_text"
+   ]
   },
   {
    "ru": "группа в архиве",
@@ -17053,22 +17384,6 @@
    "places": [
     "auth/import_review_texts.py:_file_groups"
    ]
-  },
-  {
-   "ru": "да",
-   "uz": "ha",
-   "places": [
-    "auth/centre_policy.py:PolicyKey.words"
-   ],
-   "ctx": "auth/centre_policy.py:PolicyKey.words"
-  },
-  {
-   "ru": "да",
-   "uz": "ha",
-   "places": [
-    "auth/payroll_export.py:write_sheet"
-   ],
-   "ctx": "auth/payroll_export.py:write_sheet"
   },
   {
    "ru": "два",
@@ -17902,14 +18217,34 @@
    "sample": {
     "args": [
      "Litsey-A",
-     "100 000"
+     "Karimov A."
     ],
-    "ru": "исправлена Litsey-A: было 100 000",
-    "uz": "tuzatilgan Litsey-A: avval 100 000"
+    "ru": "исправлена Litsey-A: было Karimov A.",
+    "uz": "tuzatilgan Litsey-A: avval Karimov A."
    },
    "read_by": [
     "переводчик s1a",
     "Opus"
+   ]
+  },
+  {
+   "ru": "исправлена {0}: было {1} (№ {2})",
+   "uz": "tuzatilgan {0}: avval {1} (№ {2})",
+   "places": [
+    "auth/payments_journal_xlsx.py:details_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A.",
+     "Fizika 9"
+    ],
+    "ru": "исправлена Litsey-A: было Karimov A. (№ Fizika 9)",
+    "uz": "tuzatilgan Litsey-A: avval Karimov A. (№ Fizika 9)"
+   },
+   "read_by": [
+    "переводчик new_p5_export",
+    "ведущий"
    ]
   },
   {
@@ -19656,6 +19991,13 @@
    ]
   },
   {
+   "ru": "пример — удалите",
+   "uz": "namuna — oʻchiring",
+   "places": [
+    "auth/excel_names.py:<module>"
+   ]
+  },
+  {
    "ru": "принято",
    "uz": "qabul qilindi",
    "places": [
@@ -20159,14 +20501,14 @@
   },
   {
    "ru": "серая 1 — засчитан, но ученик не заплатил (в «Заработано» входит только с «да» в колонке «Включено в расчёт»)",
-   "uz": "kulrang 1 — hisobga olingan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga faqat «Oylikka qoʻshilgan» ustunida «ha» boʻlsa kiradi)",
+   "uz": "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga faqat «Oylikka qoʻshilgan» ustunida «ha» boʻlsa kiradi)",
    "places": [
     "auth/payroll_export.py:<module>"
    ]
   },
   {
    "ru": "серая 1 — засчитан, но ученик не заплатил (в «Заработано» не входит)",
-   "uz": "kulrang 1 — hisobga olingan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga kirmaydi)",
+   "uz": "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga kirmaydi)",
    "places": [
     "auth/payroll_export.py:<module>"
    ]

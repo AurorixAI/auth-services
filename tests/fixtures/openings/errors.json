@@ -27,6 +27,24 @@
     },
     "status": 422
   },
+  "COLUMN_MISSING": {
+    "body": {
+      "detail": {
+        "code": "COLUMN_MISSING",
+        "message": "В файле нет колонок «Оплачено до (дата)» и «Долг, сум». Скачайте актуальный файл"
+      }
+    },
+    "status": 422
+  },
+  "COLUMN_TWICE": {
+    "body": {
+      "detail": {
+        "code": "COLUMN_TWICE",
+        "message": "В листе «Остатки» колонка «Долг, сум» (H) и колонка «Qarz, soʻm» (K) — одно и то же поле. Оставьте одну из них"
+      }
+    },
+    "status": 422
+  },
   "CONCURRENT_EDIT": {
     "body": {
       "detail": {
@@ -255,6 +273,15 @@
       "detail": {
         "code": "SHEET_MISSING",
         "message": "В файле нет листа «Остатки». Скачайте актуальный файл"
+      }
+    },
+    "status": 422
+  },
+  "SHEET_TWICE": {
+    "body": {
+      "detail": {
+        "code": "SHEET_TWICE",
+        "message": "В файле две вкладки с остатками: «Остатки» и «Qoldiqlar». Оставьте одну"
       }
     },
     "status": 422

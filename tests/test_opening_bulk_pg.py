@@ -1018,7 +1018,8 @@ def test_excel_limits_and_unreadable_files(world, fixed_today, monkeypatch):
     assert_same_shape(r.json(), fixture("errors")["SHEET_MISSING"]["body"])
     bare = build_file([], header=["Колонка", "Другая"])
     r = owner(world).post(f"{BASE}/import/preview", files={"file": ("x.xlsx", to_bytes(bare), XLSX)})
-    assert r.status_code == 422 and r.json()["detail"]["code"] == "FILE_UNREADABLE"
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "COLUMN_MISSING"          # UZ-P5 п. 10: «no columns» is a missing column (it was FILE_UNREADABLE)
+    assert "Оплачено до (дата)" in r.json()["detail"]["message"] and "Долг, сум" in r.json()["detail"]["message"]
     # 5 001 rows: refused; 5 000 rows (none of them a student of the centre) are read in seconds
     many = build_file([{"last": f"Ф{i}", "first": "И", "group": "Г", "paid": datetime(2026, 11, 30)} for i in range(5001)])
     r = owner(world).post(f"{BASE}/import/preview", files={"file": ("x.xlsx", to_bytes(many), XLSX)})

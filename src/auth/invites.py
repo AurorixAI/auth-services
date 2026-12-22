@@ -31,7 +31,7 @@ from . import password_rules, user_sessions
 from .models import Invitation, MemberAudit, Organization, OrganizationMember, User
 from .ops_rules import ERROR_CATALOGUE, OpsError, conflict, forbidden, unprocessable
 from .platform_errors import PlatformError
-from src.core.request_lang import request_language
+from src.core.request_lang import centre_language, request_language
 from src.core.startup_guard import is_dev_env
 
 logger = logging.getLogger(__name__)
@@ -214,14 +214,14 @@ class Invites:
 
     def _letter_args(self, invite: Invitation, code: str, lang: str) -> dict:
         """What the letter needs, as plain values (read inside a short transaction that is closed BEFORE the mail server is called).
-        UZ-C3 B: a person the system already knows is written to in HIS language (``users.language``); a new one in the language of the request of the one who invited."""
+        UZ-C3 B: a person the system already knows is written to in HIS language (``users.language``); a new one in the LANGUAGE OF THE CENTRE (``settings.default_language``), and a centre without one in the language of the request of the one who invited."""
         from src.mail.render import mail_language  # late: the mail package imports src.auth modules
 
         org = self.db.query(Organization).filter(Organization.id == invite.org_id).first()
         known = self.db.query(User.language).filter(func.lower(User.email) == normalize_email(invite.email)).first()
         return {
             "to": invite.email, "centre_name": org.name if org else "", "org_role": invite.org_role, "code": code, "expires_at": invite.expires_at,
-            "lang": mail_language(known[0] if known is not None else lang),
+            "lang": mail_language(known[0] if known is not None and known[0] else (centre_language(org.settings if org else None) or lang)),
         }
 
     @staticmethod

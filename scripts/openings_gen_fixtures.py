@@ -169,6 +169,9 @@ def build() -> dict:
         "FILE_TOO_LARGE": err(422, "FILE_TOO_LARGE", "Файл слишком большой (макс. 5 МБ)"),
         "FILE_UNREADABLE": err(422, "FILE_UNREADABLE", "Не удалось прочитать файл. Загрузите .xlsx, скачанный из ALGO"),
         "SHEET_MISSING": err(422, "SHEET_MISSING", "В файле нет листа «Остатки». Скачайте актуальный файл"),
+        "SHEET_TWICE": err(422, "SHEET_TWICE", "В файле две вкладки с остатками: «Остатки» и «Qoldiqlar». Оставьте одну"),
+        "COLUMN_MISSING": err(422, "COLUMN_MISSING", "В файле нет колонок «Оплачено до (дата)» и «Долг, сум». Скачайте актуальный файл"),
+        "COLUMN_TWICE": err(422, "COLUMN_TWICE", "В листе «Остатки» колонка «Долг, сум» (H) и колонка «Qarz, soʻm» (K) — одно и то же поле. Оставьте одну из них"),
         "NOT_FOUND": err(404, "NOT_FOUND", "Членство не найдено", membership_ids=["00000000-0000-4000-8000-0000000001ff"]),
     }
     dump = lambda m: m.model_dump(mode="json")

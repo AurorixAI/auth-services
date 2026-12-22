@@ -18,6 +18,8 @@ import io
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.core.uz_files import say, uzbek_file
+
 from . import payments_statement_texts as st_tx
 from .payments_texts import num as tx_num
 from . import xlsx_style as xs
@@ -45,6 +47,11 @@ def columns_of(kinds) -> List[Tuple[str, str]]:
     return out + [("balance", "Остаток"), ("details", "Подробности")]
 
 
+def sums_text(pairs) -> str:
+    """«Стоимость обучения 500 000 · Оплачено 300 000»: the sums of the columns of a range (a function of its own: a twin of ``phrases_files`` writes the Uzbek of it)."""
+    return " · ".join(f"{label} {tx_num(value)}" for label, value in pairs)
+
+
 def build_statement_xlsx(
     statement, *, date_from: Optional[date] = None, date_to: Optional[date] = None, include_voided: bool = False,
 ) -> bytes:
@@ -54,7 +61,7 @@ def build_statement_xlsx(
 
     wb = Workbook()
     ws = wb.active
-    ws.title = SHEET_TITLE
+    ws.title = say(SHEET_TITLE)
     m = statement.membership
     month = st_tx.single_month(date_from, date_to)
 
@@ -76,8 +83,8 @@ def build_statement_xlsx(
     totals = st_tx.totals_line(statement.summary)
     if (date_from or date_to) and entries:
         labels = {pos["charged"]: "Стоимость обучения", pos["paid"]: "Оплачено", **{pos[k]: label for k, label in OPTIONAL if k in pos}}
-        shown = [f"{labels[col]} {tx_num(value)}" for col, value in sums.items() if col in labels and (value or col == pos["charged"] or col == pos["paid"])]
-        totals = "За период: " + " · ".join(shown) + f". Весь счёт: {totals}"
+        shown = sums_text([(labels[col], value) for col, value in sums.items() if col in labels and (value or col == pos["charged"] or col == pos["paid"])])
+        totals = "За период: " + shown + f". Весь счёт: {totals}"
 
     # ---- title block: three lines (the frozen area stays small), an empty row, then the header
     header_at = xs.title_block(ws, [
@@ -99,18 +106,18 @@ def build_statement_xlsx(
         body = xs.FONT_CANCELLED if cancelled else xs.FONT_BODY
         note = xs.FONT_CANCELLED_NOTE if cancelled else xs.FONT_BODY
         xs.put(ws, r, pos["date"], entry_date, number_format=xs.DATE, font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-        xs.put(ws, r, pos["title"], title, font=body, border=xs.BORDER, alignment=xs.ALIGN_LEFT_TOP)
+        xs.put(ws, r, pos["title"], say(title), font=body, border=xs.BORDER, alignment=xs.ALIGN_LEFT_TOP)
         for key in ("charged", "paid", *[k for k, _ in OPTIONAL]):
             if key not in pos:
                 continue
             value = charged if key == "charged" else money.get(key)
             xs.put(ws, r, pos[key], int(value) if value is not None else None, number_format=xs.MONEY if value is not None else None, font=body,
                    border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-        xs.put(ws, r, pos["balance"], balance or None, font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-        xs.put(ws, r, pos["details"], details or None, font=note, border=xs.BORDER, alignment=xs.ALIGN_LEFT_TOP)
+        xs.put(ws, r, pos["balance"], say(balance) or None, font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
+        xs.put(ws, r, pos["details"], say(details) or None, font=note, border=xs.BORDER, alignment=xs.ALIGN_LEFT_TOP)
 
     def band(text: str, *, font=None, fill_rgb: str = xs.SECTION_FILL):
-        xs.section_row(ws, next_row(), text, last_col, fill_rgb=fill_rgb, font_=font)
+        xs.section_row(ws, next_row(), say(text), last_col, fill_rgb=fill_rgb, font_=font)
 
     shown = st_tx.group_by_month(entries, statement.rows, month)
     if not shown:
@@ -171,9 +178,12 @@ def statement_file_name(statement, date_from: Optional[date] = None, date_to: Op
     """«Выписка_Алиев_Анвар_октябрь-2026.xlsx» / «…_с-01.10.2026_по-15.11.2026» / «…_на-21.10.2026» (all months): no technical ids."""
     key = st_tx.single_month(date_from, date_to)
     if key:
-        when = f"{xs.MONTH_NAMES[int(key[5:7]) - 1]}-{key[:4]}"
+        when = say(xs.month_slug(date(int(key[:4]), int(key[5:7]), 1)))
     elif date_from or date_to:
-        when = "_".join(x for x in (f"с-{xs.date_ru(date_from)}" if date_from else "", f"по-{xs.date_ru(date_to)}" if date_to else "") if x)
+        if date_from and date_to and uzbek_file():                      # the Uzbek name says the period by its two days, «01.10.2026-15.11.2026»
+            when = f"{xs.date_ru(date_from)}-{xs.date_ru(date_to)}"
+        else:
+            when = "_".join(say(x) for x in (f"с-{xs.date_ru(date_from)}" if date_from else "", f"по-{xs.date_ru(date_to)}" if date_to else "") if x)
     else:
-        when = f"на-{xs.date_ru(statement.as_of)}"
-    return xs.file_name("Выписка", statement.membership.student_name, when)
+        when = xs.date_ru(statement.as_of) if uzbek_file() else f"на-{xs.date_ru(statement.as_of)}"        # the Uzbek name says the day alone, «21.10.2026»
+    return xs.file_name(say("Выписка"), statement.membership.student_name, when)
