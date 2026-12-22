@@ -109,3 +109,12 @@ def is_russian_only(place: str, table: Dict[str, str]) -> bool:
     if file in table:
         return True
     return any(key == place or (key.startswith(file + ":") and func.split(".")[-1] == key.split(":", 1)[1]) for key in table)
+
+
+KEEP_PATH = os.path.join(os.path.dirname(__file__), "keep.json")
+
+
+def load_keep(path: Optional[str] = None) -> Dict[str, List[str]]:
+    """``{"Russian text": ["file:function", ...]}``: words that stay Russian ON PURPOSE at these places (letters of the tables of names, headers of the import template, letters to the team)."""
+    with open(path or KEEP_PATH, encoding="utf-8") as fh:
+        return json.load(fh)

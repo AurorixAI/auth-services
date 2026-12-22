@@ -1500,6 +1500,15 @@
    ]
   },
   {
+   "ru": "{0} не найден",
+   "uz": "{0} topilmadi",
+   "places": [
+    "auth/platform_common.py:not_found",
+    "auth/platform_validation.py:parse_uuid_or_404"
+   ],
+   "same": true
+  },
+  {
    "ru": "{0} неоплаченный урок или {1}-й день после урока — уже долг",
    "uz": "{0} toʻlanmagan dars yoki darsdan keyingi {1}-kun — allaqachon qarz",
    "places": [
@@ -2195,6 +2204,45 @@
    ]
   },
   {
+   "ru": "{0}: допустимо {1}",
+   "uz": "{0}: ruxsat etilgani: {1}",
+   "places": [
+    "auth/platform_validation.py:Form.choice"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "Litsey-A: допустимо Karimov A.",
+    "uz": "Litsey-A: ruxsat etilgani: Karimov A."
+   },
+   "read_by": [
+    "переводчик new_c2_work",
+    "ведущий"
+   ]
+  },
+  {
+   "ru": "{0}: допустимо от {1} до {2}",
+   "uz": "{0}: {1} dan {2} gacha boʻlishi mumkin",
+   "places": [
+    "auth/platform_validation.py:Form.integer"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "3",
+     "7"
+    ],
+    "ru": "Litsey-A: допустимо от 3 до 7",
+    "uz": "Litsey-A: 3 dan 7 gacha boʻlishi mumkin"
+   },
+   "read_by": [
+    "переводчик new_c2_work",
+    "ведущий"
+   ]
+  },
+  {
    "ru": "{0}: есть аванс — вернуть его может владелец или администратор с доступом к деньгам",
    "uz": "{0}: oldindan toʻlov bor — pulni qaytarishni markaz egasi yoki toʻlovlarga ruxsati bor administrator bajara oladi",
    "places": [
@@ -2259,6 +2307,20 @@
    ]
   },
   {
+   "ru": "{0}: недопустимые символы",
+   "uz": "{0}: ruxsat etilmagan belgilar bor",
+   "places": [
+    "auth/platform_validation.py:Form.text"
+   ]
+  },
+  {
+   "ru": "{0}: некорректный идентификатор",
+   "uz": "{0}: identifikator notoʻgʻri",
+   "places": [
+    "auth/platform_validation.py:Form.uuid"
+   ]
+  },
+  {
    "ru": "{0}: некорректный месяц",
    "uz": "{0}: oy notoʻgʻri koʻrsatilgan",
    "places": [
@@ -2266,10 +2328,81 @@
    ]
   },
   {
+   "ru": "{0}: нужен список",
+   "uz": "{0}: roʻyxat kerak",
+   "places": [
+    "auth/platform_validation.py:Form.str_list"
+   ]
+  },
+  {
+   "ru": "{0}: нужен текст",
+   "uz": "{0}: matn kerak",
+   "places": [
+    "auth/platform_validation.py:Form.text"
+   ]
+  },
+  {
+   "ru": "{0}: нужно целое число",
+   "uz": "{0}: butun son kerak",
+   "places": [
+    "auth/platform_validation.py:Form.integer"
+   ]
+  },
+  {
+   "ru": "{0}: обязательное поле",
+   "uz": "{0}: majburiy maydon",
+   "places": [
+    "auth/platform_validation.py:Form.choice",
+    "auth/platform_validation.py:Form.integer",
+    "auth/platform_validation.py:Form.str_list",
+    "auth/platform_validation.py:Form.text",
+    "auth/platform_validation.py:Form.uuid"
+   ],
+   "same": true
+  },
+  {
    "ru": "{0}: слишком большое число",
    "uz": "{0}: son juda katta",
    "places": [
     "auth/openings_excel.py:_int_of"
+   ]
+  },
+  {
+   "ru": "{0}: слишком длинно (максимум {1})",
+   "uz": "{0}: juda uzun (koʻpi bilan {1})",
+   "places": [
+    "auth/platform_validation.py:Form.text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "3"
+    ],
+    "ru": "Litsey-A: слишком длинно (максимум 3)",
+    "uz": "Litsey-A: juda uzun (koʻpi bilan 3)"
+   },
+   "read_by": [
+    "переводчик new_c2_work",
+    "ведущий"
+   ]
+  },
+  {
+   "ru": "{0}: слишком коротко (минимум {1})",
+   "uz": "{0}: juda qisqa (kamida {1})",
+   "places": [
+    "auth/platform_validation.py:Form.text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "3"
+    ],
+    "ru": "Litsey-A: слишком коротко (минимум 3)",
+    "uz": "Litsey-A: juda qisqa (kamida 3)"
+   },
+   "read_by": [
+    "переводчик new_c2_work",
+    "ведущий"
    ]
   },
   {
@@ -2814,6 +2947,13 @@
    "uz": "Manzil tasdiqlandi. Yangi elektron pochta va avvalgi parol bilan kiring.",
    "places": [
     "auth/email_change.py:confirm"
+   ]
+  },
+  {
+   "ru": "Аккаунт заблокирован. Свяжитесь с руководством вашего центра или с ALGO",
+   "uz": "Hisobingiz bloklangan. Markaz rahbariyati yoki ALGO bilan bogʻlaning",
+   "places": [
+    "auth/platform_blocks.py:<module>"
    ]
   },
   {
@@ -3375,6 +3515,13 @@
    "uz": "Katakda bir nechta raqam bor — birinchisi olindi: {0}",
    "places": [
     "auth/import_ops.py:build_plan"
+   ]
+  },
+  {
+   "ru": "Ваш аккаунт не привязан к центру. Обратитесь к руководству центра или в ALGO",
+   "uz": "Hisobingiz hech bir markazga biriktirilmagan. Markaz rahbariyatiga yoki ALGO ga murojaat qiling",
+   "places": [
+    "auth/platform_blocks.py:<module>"
    ]
   },
   {
@@ -4566,6 +4713,13 @@
    ]
   },
   {
+   "ru": "Дата в формате ГГГГ-ММ-ДД",
+   "uz": "Sana YYYY-MM-DD koʻrinishida boʻlsin",
+   "places": [
+    "auth/platform_common.py:date_range"
+   ]
+  },
+  {
    "ru": "Дата возврата",
    "uz": "Pul qaytarish sanasi",
    "places": [
@@ -5430,6 +5584,13 @@
    "uz": "Kirish",
    "places": [
     "mail/render.py:<module>"
+   ]
+  },
+  {
+   "ru": "Доступ закрыт центром. Обратитесь к руководству центра",
+   "uz": "Markaz sizga kirishni yopgan. Markaz rahbariyatiga murojaat qiling",
+   "places": [
+    "auth/platform_blocks.py:<module>"
    ]
   },
   {
@@ -7457,6 +7618,13 @@
    ]
   },
   {
+   "ru": "Не найдено",
+   "uz": "Topilmadi",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
    "ru": "Не оплачено уроков",
    "uz": "Oʻquvchi toʻlamagan darslar",
    "places": [
@@ -7833,6 +8001,13 @@
    ]
   },
   {
+   "ru": "Недопустимое значение",
+   "uz": "Qiymat ruxsat etilmagan",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
    "ru": "Недопустимые символы в тексте",
    "uz": "Matnda ruxsat etilmagan belgilar bor",
    "places": [
@@ -7900,6 +8075,15 @@
    ]
   },
   {
+   "ru": "Некорректное значение",
+   "uz": "Qiymat notoʻgʻri",
+   "places": [
+    "auth/platform_errors.py:<module>",
+    "auth/platform_errors.py:validation_handler"
+   ],
+   "same": true
+  },
+  {
    "ru": "Некорректный запрос",
    "uz": "Soʻrov notoʻgʻri",
    "places": [
@@ -7908,6 +8092,13 @@
     "auth/platform_validation.py:Form.__init__"
    ],
    "same": true
+  },
+  {
+   "ru": "Некорректный идентификатор",
+   "uz": "Identifikator notoʻgʻri",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
   },
   {
    "ru": "Некорректный идентификатор завершённой сессии",
@@ -8447,6 +8638,13 @@
    ]
   },
   {
+   "ru": "Нужен текст",
+   "uz": "Matn kerak",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
    "ru": "Нужна дата в формате ДД.ММ.ГГГГ",
    "uz": "Sana KK.OO.YYYY formatida boʻlishi kerak",
    "places": [
@@ -8458,6 +8656,22 @@
    "uz": "Sana 01.01.2020 dan oldin boʻlmasligi kerak",
    "places": [
     "auth/openings_excel.py:build_export"
+   ]
+  },
+  {
+   "ru": "Нужно значение да/нет",
+   "uz": "«Ha» yoki «yoʻq» qiymati kerak",
+   "places": [
+    "auth/platform_errors.py:<module>",
+    "auth/platform_validation.py:Form.boolean"
+   ],
+   "same": true
+  },
+  {
+   "ru": "Нужно целое число",
+   "uz": "Butun son kerak",
+   "places": [
+    "auth/platform_errors.py:<module>"
    ]
   },
   {
@@ -8534,6 +8748,23 @@
    "uz": "Hamma uchun umumiy oy",
    "places": [
     "auth/payments_texts.py:<module>"
+   ]
+  },
+  {
+   "ru": "Объект",
+   "uz": "Obyekt",
+   "places": [
+    "auth/platform_audit_router.py:list_audit",
+    "auth/platform_common.py:not_found",
+    "auth/platform_validation.py:parse_uuid_or_404"
+   ],
+   "same": true
+  },
+  {
+   "ru": "Обязательное поле",
+   "uz": "Majburiy maydon",
+   "places": [
+    "auth/platform_errors.py:<module>"
    ]
   },
   {
@@ -11357,6 +11588,13 @@
    ]
   },
   {
+   "ru": "Проверьте заполнение формы",
+   "uz": "Formani toʻldirishni tekshiring",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
    "ru": "Провести урок за другого преподавателя в журнале может владелец или администратор с доступом к деньгам: от этого зависит, чья это зарплата",
    "uz": "Darsni jurnalda boshqa oʻqituvchi nomidan oʻtkazishni markaz egasi yoki toʻlovlarga ruxsati bor administrator bajara oladi: bundan oylik kimga hisoblanishi bogʻliq",
    "places": [
@@ -12112,6 +12350,34 @@
    "uz": "Keyingi davrlar (hali boshlanmagan)",
    "places": [
     "auth/payments_statement_texts.py:<module>"
+   ]
+  },
+  {
+   "ru": "Слишком большое значение",
+   "uz": "Qiymat juda katta",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
+   "ru": "Слишком длинное значение",
+   "uz": "Qiymat juda uzun",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
+   "ru": "Слишком короткое значение",
+   "uz": "Qiymat juda qisqa",
+   "places": [
+    "auth/platform_errors.py:<module>"
+   ]
+  },
+  {
+   "ru": "Слишком маленькое значение",
+   "uz": "Qiymat juda kichik",
+   "places": [
+    "auth/platform_errors.py:<module>"
    ]
   },
   {
@@ -14952,6 +15218,20 @@
    ]
   },
   {
+   "ru": "Файл выписки",
+   "uz": "Koʻchirma fayli",
+   "places": [
+    "auth/payments_pay2_router.py:membership_statement_export"
+   ]
+  },
+  {
+   "ru": "Файл журнала",
+   "uz": "Jurnal fayli",
+   "places": [
+    "auth/payments_income_router.py:payments_journal_export"
+   ]
+  },
+  {
    "ru": "Файл не найден",
    "uz": "Fayl topilmadi",
    "places": [
@@ -14966,6 +15246,13 @@
    "uz": "Fayl yuborilmadi.",
    "places": [
     "auth/router.py:_read_import_upload"
+   ]
+  },
+  {
+   "ru": "Файл остатков (лист «Остатки»)",
+   "uz": "Qoldiqlar fayli («Qoldiqlar» varagʻi)",
+   "places": [
+    "auth/openings_router.py:export_openings"
    ]
   },
   {

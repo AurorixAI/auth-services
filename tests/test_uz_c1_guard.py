@@ -97,7 +97,8 @@ def test_the_guard_exits_red_on_a_broken_dictionary_and_green_when_every_place_i
         assert "ERROR auth/nowhere.py:f" in capsys.readouterr().out
         assert uz_check.main(["--dictionary", str(good), "--no-openapi"]) == 1                 # С2: strict - an empty dictionary leaves every phrase without an entry
         assert "ERROR " in capsys.readouterr().out
-        every = {p.split(":")[0]: "test" for e in uz_extract.extract()["phrases"] for p in e["places"]}
+        ext = uz_extract.extract()
+        every = {p.split(":")[0]: "test" for e in ext["phrases"] + ext["constants"] for p in e["places"]}
         only = tmp_path / "only.json"
         only.write_text(json.dumps(every), encoding="utf-8")
         assert uz_check.main(["--dictionary", str(good), "--no-openapi", "--russian-only", str(only)]) == 0       # ... unless the places are named as Russian on purpose

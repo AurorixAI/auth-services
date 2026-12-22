@@ -31,13 +31,13 @@ CODE = {"phrases": [{"ru": "Долг {0}", "places": ["auth/x.py:f"]}, {"ru": "�
 
 def test_a_phrase_without_an_entry_is_an_error_but_not_in_russian_only_nor_in_a_function_with_a_twin():
     missing = uz_check.missing_entries([], CODE)
-    assert len(missing) == 4
+    assert len(missing) == 5          # the templates and the whole constant
     only = {"auth/platform_team_router.py": "the console"}
     errors = uz_check.check_strict(missing, only, set())
-    assert sorted(p for p, _ in errors) == ["auth/x.py:f", "auth/x.py:g", "auth/y.py:Svc.h"]
+    assert sorted(p for p, _ in errors) == ["auth/x.py:<module>", "auth/x.py:f", "auth/x.py:g", "auth/y.py:Svc.h"]
     assert all("no entry" in m and "russian_only.json" in m for _, m in errors)
-    assert [p for p, _ in uz_check.check_strict(missing, only, {"x.f", "x.g"})] == ["auth/y.py:Svc.h"]          # a twin of module.function covers the phrase built inside it
-    assert uz_check.check_strict(missing, {**only, "auth/x.py:f": "why", "auth/x.py:g": "why", "auth/y.py:Svc.h": "why"}, set()) == []       # a place with the function; Class.method counts as the method
+    assert [p for p, _ in uz_check.check_strict(missing, only, {"x.f", "x.g"})] == ["auth/x.py:<module>", "auth/y.py:Svc.h"]          # a twin of module.function covers the phrase built inside it
+    assert uz_check.check_strict(missing, {**only, "auth/x.py:f": "why", "auth/x.py:g": "why", "auth/y.py:Svc.h": "why"}, set(), {"Закрыто": ["auth/x.py:<module>"]}) == []       # a place with the function; Class.method counts as the method
 
 
 def test_an_item_of_russian_only_whose_place_is_gone_or_has_no_reason_is_an_error():
@@ -60,7 +60,7 @@ def test_the_real_russian_only_list_has_no_stale_item_and_names_the_places_of_th
 
 
 def test_the_phrases_of_the_files_that_the_cabinets_share_with_the_console_have_entries_in_the_new_file():
-    new = json.loads((ROOT / "tests/fixtures/uz_c2_work_entries.json").read_text(encoding="utf-8"))
+    new = json.loads((ROOT / "tests/fixtures/uz_c2_work_entries.json").read_text(encoding="utf-8"))          # the entries not yet in uz.json
     dictionary = json.loads(pathlib.Path(catalog.DICTIONARY_PATH).read_text(encoding="utf-8"))["entries"]
     base = {(e["ru"], p) for e in dictionary for p in e["places"]} | {(e["ru"], p) for e in new for p in e["places"]}
     shared = ("auth/platform_blocks.py", "auth/platform_errors.py", "auth/platform_validation.py", "auth/platform_common.py")
@@ -149,9 +149,7 @@ PROBE = """
     from fastapi.testclient import TestClient
     import src.api.main_v2 as m
     from src.core.uz import catalog, registry
-    extra = json.load(open("tests/fixtures/uz_c2_work_entries.json", encoding="utf-8"))
-    have = {(e["ru"], p) for e in catalog.ENTRIES for p in e["places"]}
-    catalog.set_entries(list(catalog.ENTRIES) + [e for e in extra if not all((e["ru"], p) in have for p in e["places"])])
+    catalog.load()
     registry.rebind_all()
     out = {}
     cab = TestClient(m.app)
@@ -175,3 +173,39 @@ def test_a_real_422_with_a_map_of_fields_is_uzbek_and_the_console_answer_is_russ
     assert res["form_uz"][1]["detail"] == "Formani toʻldirishni tekshiring"
     assert res["form_uz"][1]["fields"]["email"] == "Elektron pochta: majburiy maydon" and res["form_uz"][1]["fields"]["phone"] == "Telefon: majburiy maydon"
     assert res["form_uz"][1]["code"] == "validation_error"
+
+
+def test_a_whole_constant_without_an_entry_is_red_and_an_entry_a_keep_or_russian_only_makes_it_green(tmp_path, capsys):
+    """The exit code of the guard on the real tree: every phrase and constant is covered by a russian_only file, except one constant that stays bare."""
+    extraction = uz_extract.extract()
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps({"entries": []}), encoding="utf-8")
+    every = {pl.split(":")[0]: "test" for p in extraction["phrases"] for pl in p["places"]}
+    keep = {}
+    for c in extraction["constants"]:
+        for pl in c["places"]:
+            if pl.split(":")[0] not in every:
+                keep.setdefault(c["ru"], []).append(pl)
+    bare_ru, bare_places = next((ru, pls) for ru, pls in sorted(keep.items()) if len(pls) == 1 and not ru.isspace())
+    only, keep_f = tmp_path / "only.json", tmp_path / "keep.json"
+    only.write_text(json.dumps(every), encoding="utf-8")
+    args = ["--dictionary", str(good), "--no-openapi", "--russian-only", str(only), "--keep", str(keep_f)]
+    keep_f.write_text(json.dumps({k: v for k, v in keep.items() if k != bare_ru}), encoding="utf-8")
+    saved = list(catalog.ENTRIES)
+    try:
+        assert uz_check.main(args) == 1                                                                           # one constant has nothing: red
+        assert f"ERROR {bare_places[0]}: no entry for" in capsys.readouterr().out
+        keep_f.write_text(json.dumps(keep), encoding="utf-8")
+        assert uz_check.main(args) == 0                                                                           # kept on purpose: green
+        keep_f.write_text(json.dumps({k: v for k, v in keep.items() if k != bare_ru}), encoding="utf-8")
+        good.write_text(json.dumps({"entries": [{"ru": bare_ru, "uz": "x", "places": bare_places}]}), encoding="utf-8")
+        assert uz_check.main(args) == 0                                                                           # an entry of the dictionary: green
+        keep_f.write_text(json.dumps({**keep, "Нет такого": ["auth/gone.py:f"]}), encoding="utf-8")
+        assert uz_check.main(args) == 1 and "keep.json" in capsys.readouterr().out                                # a pair of the keep whose place is gone: red
+        every[bare_places[0].split(":")[0]] = "test"                                                              # russian_only covers the whole file: green
+        only.write_text(json.dumps(every), encoding="utf-8")
+        keep_f.write_text(json.dumps({k: v for k, v in keep.items() if k != bare_ru}), encoding="utf-8")
+        good.write_text(json.dumps({"entries": []}), encoding="utf-8")
+        assert uz_check.main(args) == 0
+    finally:
+        catalog.set_entries(saved)
