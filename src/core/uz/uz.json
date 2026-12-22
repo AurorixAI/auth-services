@@ -18231,14 +18231,34 @@
    "sample": {
     "args": [
      "Litsey-A",
-     "100 000"
+     "Karimov A."
     ],
-    "ru": "исправлена Litsey-A: было 100 000",
-    "uz": "tuzatilgan Litsey-A: avval 100 000"
+    "ru": "исправлена Litsey-A: было Karimov A.",
+    "uz": "tuzatilgan Litsey-A: avval Karimov A."
    },
    "read_by": [
     "переводчик s1a",
     "Opus"
+   ]
+  },
+  {
+   "ru": "исправлена {0}: было {1} (№ {2})",
+   "uz": "tuzatilgan {0}: avval {1} (№ {2})",
+   "places": [
+    "auth/payments_journal_xlsx.py:details_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A.",
+     "Fizika 9"
+    ],
+    "ru": "исправлена Litsey-A: было Karimov A. (№ Fizika 9)",
+    "uz": "tuzatilgan Litsey-A: avval Karimov A. (№ Fizika 9)"
+   },
+   "read_by": [
+    "переводчик new_p5_export",
+    "ведущий"
    ]
   },
   {
@@ -20495,14 +20515,14 @@
   },
   {
    "ru": "серая 1 — засчитан, но ученик не заплатил (в «Заработано» входит только с «да» в колонке «Включено в расчёт»)",
-   "uz": "kulrang 1 — hisobga olingan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga faqat «Oylikka qoʻshilgan» ustunida «ha» boʻlsa kiradi)",
+   "uz": "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga faqat «Oylikka qoʻshilgan» ustunida «ha» boʻlsa kiradi)",
    "places": [
     "auth/payroll_export.py:<module>"
    ]
   },
   {
    "ru": "серая 1 — засчитан, но ученик не заплатил (в «Заработано» не входит)",
-   "uz": "kulrang 1 — hisobga olingan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga kirmaydi)",
+   "uz": "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga kirmaydi)",
    "places": [
     "auth/payroll_export.py:<module>"
    ]

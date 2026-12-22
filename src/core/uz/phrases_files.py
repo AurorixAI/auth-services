@@ -32,7 +32,7 @@ _LEGEND_GREY = "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishla
 _LEGEND_GREY_INCLUDED = "kulrang 1 — dars oʻtgan, lekin oʻquvchi toʻlamagan («Ishlab topilgan»ga faqat «Oylikka qoʻshilgan» ustunida «ha» boʻlsa kiradi)"
 
 
-@uz_twin("payroll_export.legend_line", fp="f5daf7bae247")
+@uz_twin("payroll_export.legend_line", fp="6eb249ccf596")
 def _legend_line(show_included, show_unpaid=True):
     from src.auth import payroll_export as pe              # the head and the tail are the constants of the code: their Uzbek is the entry of the dictionary of the place
 
@@ -41,7 +41,7 @@ def _legend_line(show_included, show_unpaid=True):
     return u(pe.LEGEND_HEAD) + (_LEGEND_GREY_INCLUDED if show_included else _LEGEND_GREY) + " · " + u(pe.LEGEND_TAIL_ALONE)
 
 
-@uz_twin("payroll_export._earned_words", fp="74aee2ef3650")
+@uz_twin("payroll_export._earned_words", fp="d46c5718dd2a")
 def _earned_words(sheet):
     from src.auth import payroll_export as pe
 
