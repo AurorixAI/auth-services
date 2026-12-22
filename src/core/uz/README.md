@@ -19,6 +19,17 @@ until the twin is looked at. A twin takes plain values only (numbers, strings, d
 answers without a kind in `fields.json`, a twin that went stale). A phrase of the code without an entry is an ERROR (С2): write the entry, build it by a twin (a function with a twin covers the phrases inside it), or, if the text must stay Russian (the console of the team, the requests of the Russian site), name the place in `russian_only.json` with the reason (a place that is gone from the code is an error too). A warning is a number (`%`, `*`, cuts of a text that nobody replaces). A request to `/api/v1/platform/*` stays Russian whatever `X-Lang` says.
 The shadow run: `pytest -p tests.uz_shadow <files>` (Uzbek for every request, a fake translation; the answers do not change) prints what is not recognised, by field.
 
-**Switch it off on a server.** (1) nginx stops passing `X-Lang` to the service + reload: every answer is Russian within seconds. (2) Remove `ALGO_UZ_TEXTS` and recreate the container:
-the source code runs as it is. Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
+**Switch it off on a server.** (1) nginx stops passing `X-Lang` to the service + reload: every answer is Russian within seconds. nginx passes every header of the client on by itself, so the header is
+removed with this exact line inside each `location` that has `proxy_pass http://$preview_auth;` (on prod `proxy_pass http://auth…;`): `proxy_set_header X-Lang "";` (an empty value means «the header is not
+passed»). In `algo-infrastructure-uz/nginx/conf.d/preview.conf` (read, do not change here; the file of stage) these are: `/api/v1/public/`, `/api/v1/auth/diagnostic/…`, `^/api/v1/auth/(password-links|invite|email-change|diagnostic)/`,
+`…/support/tickets/…/attachments`, `^/api/v1/auth/(login|password/forgot|apply)/?$`, `…/org/import/(preview|commit)`, the export/template location, `/api/v1/auth/` (the main one) and the same locations of the other server blocks of the file
+(`/api/v1/platform/` is Russian anyway). The locations that proxy to exam, diagnostic or landing do not reach this service and need nothing. Check: `curl -H 'X-Lang: uz' …` gives Russian text.
+(2) Remove `ALGO_UZ_TEXTS` and recreate the container: the source code runs as it is.
+**A broken file of the layer never stops the service.** At start the layer reads and checks `uz.json`, `fields.json`, `keep.json`, `russian_only.json`; a missing file, a file that is not JSON or has the wrong shape,
+an entry that is not an object: ONE line `ERROR uz_off why=…` in the journal, `ALGO_UZ_TEXTS` becomes `0` in the process, the service starts and speaks Russian (migrations and `bootstrap` too). The same files make the guard
+(`scripts/uz_check.py`) red. A module the processing cannot handle runs as its source, with the same line (`why=the module … is loaded as it is`). `ALGO_UZ_DIR` names another folder with the four files (the tests use it).
+**Numbers.** The guard compares the numbers (digits with a minus or a percent, and the months) of `ru` and `uz` of every entry; a right difference («60 минут» → «bir soat») is written as `numbers_ok: "the reason"` in the entry (the
+reason is a sentence). **Fingerprints** of twins cover the Russian function, the functions of `src` it calls and the literal tables it reads: after a change run `PYTHONPATH=. python scripts/uz_fp.py` (names the twins), look at each,
+then `--write`.
+Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
 `APP_ENV` is `testing` / `development` — on stage the compose file sets the variable (stage and prod are both `APP_ENV=staging`).

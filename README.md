@@ -20,6 +20,7 @@
 | `EXAM_SERVICE_URL` | — | URL exam-service для колбэков | `http://algo-exam:8003/api/v1` |
 | `GCP_PROJECT_ID` | — | GCP project ID | `algo-495713` |
 | `SENTRY_DSN` | — | Sentry error tracking | — |
+| `ALGO_UZ_TEXTS` | — | `1` включает узбекские фразы сервера (по заголовку `X-Lang: uz`); без неё слой не загружается. Как он устроен и как его выключить на сервере — [`src/core/uz/README.md`](src/core/uz/README.md) | `1` |
 
 ## Как запустить
 
