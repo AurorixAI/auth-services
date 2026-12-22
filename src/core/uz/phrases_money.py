@@ -9,7 +9,7 @@ from src.core.uz.phrases import uz_twin  # noqa: F401
 import re
 from typing import Optional
 
-from src.core.text import cap_first
+from src.core.text import cap_first, low_first
 from src.core.uz.phrases import MONTHS, MONTHS_SHORT, NBSP, cover, ddmm, day_, money, num, short_span, span, ta_dars, year_month, u  # noqa: F401
 
 # ------------------------------------------------------------------------------------------------------------------------------ helpers of the money part (twins_s1b «Помощники» rows 5-6)
@@ -370,6 +370,10 @@ def _dative_uz(cur, prev, today):
 
 @uz_twin("payments_income._previous_hint", fp="01350e5af3b8")
 def _income_previous_hint(cur, prev, today):
+    if not (cur.in_progress and cur.kind == "week") and cur.kind not in ("day", "custom") and (cur.in_progress or (cur.kind == "month" and prev.last != _month_end(prev.first))):
+        return span(prev.first, prev.last)          # the Russian hint «1–21 сентября» is also the label of that period: ONE Uzbek text (two_translations), the table's «…ga nisbatan» stays in the delta line
+    if cur.kind == "day" and (today - prev.first).days != 1:
+        return day_(prev.first)                       # «19 октября»: the hint is also the label of that day (see above)
     words, dates = _dative_uz(cur, prev, today)
     return f"{words} {dates}".strip()
 
@@ -795,3 +799,35 @@ def _header_text(n, cancelled, empty_reason, first, last, all_pay_from, all_pay_
     if all_pay_from is not None:
         text += f" {all_pay_from.strftime('%d.%m.%Y')} dan boshlab hamma har oyning {all_pay_day}-sanasida toʻlaydi."
     return text
+
+# ------------------------------------------------------------------------------------------------------------------------------ the most frequent glue sites of the shadow run of С1 (REPORT.md section 5) that no table has
+
+
+@uz_twin("payments_texts.advance_card_text", fp="f12f1523bd44")
+def _advance_card_text(students, left_students):
+    if students <= 0:
+        return ""
+    text = f"{students} ta oʻquvchi"
+    if left_students > 0:
+        text += f" · {left_students} tasi guruhdan ketgan"
+    return text
+
+
+@uz_twin("money_effects.signed_money", fp="38542d47f54d")
+def _signed_money(n):
+    return _signed_uz(n)
+
+
+@uz_twin("payments_views._run_label", fp="a70d58a0e3b4")
+def _run_label(first_label, end_label):
+    return f"{u(first_label)} – {low_first(u(end_label))}"
+
+
+@uz_twin("payments_income._collection_month_label", fp="665c16036e67")
+def _collection_month_label(first):
+    return year_month(first)
+
+
+@uz_twin("payments_views._cover_phrase_text", fp="0cc1d35b864b")
+def _cover_phrase_text(kind, until):
+    return cover(until, kind)

@@ -208,7 +208,12 @@ def cover_phrase(l: bl.Ledger, due, closed: bool = False) -> Optional[str]:
     until = cover_until(l)
     if until is None or l.covered_by not in ("money", "opening", None):
         return None
-    return f"{tx.cover_words(l.covered_by).lower()} {tx.ddmm(until)}"
+    return _cover_phrase_text(l.covered_by, until)
+
+
+def _cover_phrase_text(kind: Optional[str], until: date) -> str:
+    """``оплачено до 14.11`` / ``прощено до …`` / ``оплата не нужна до …`` (a function of its own for the Uzbek twin)."""
+    return f"{tx.cover_words(kind).lower()} {tx.ddmm(until)}"
 
 
 def forward_phrase(l: bl.Ledger, due, closed: bool = False) -> Optional[str]:
@@ -546,6 +551,11 @@ def period_label(seg: bl.Segment, today: date, *, advance: bool = False) -> str:
     return _period_name_of(seg.kind, seg.package_no, seg.period_start, seg.period_end, seg.by_cell, today, advance)
 
 
+def _run_label(first_label: str, end_label: str) -> str:
+    """``Сентябрь – ноябрь``: the months of a run of closed periods, the second one in the middle of the line (a function of its own for the Uzbek twin)."""
+    return f"{first_label} – {low_first(end_label)}"
+
+
 def _period_name_of(kind: str, package_no: Optional[int], first: date, last: date, by_cell: bool, today: date, advance: bool) -> str:
     """``period_label`` on plain values (the segment has a function inside it): the Uzbek twin takes the same arguments."""
     if kind == "opening":
@@ -631,8 +641,7 @@ def money_rows(ledger: bl.Ledger, credit_id: str, today: date) -> List[MoneyRow]
             if first.kind == "package":
                 label = f"Пакеты № {first.package_no}–{last.package_no}"
             elif _folding_kind(first) == "month":
-                end = period_label(last, today)
-                label = f"{period_label(first, today)} – {low_first(end)}"
+                label = _run_label(period_label(first, today), period_label(last, today))
             else:
                 label = f"{tx.ddmm(first.period_start)}–{tx.ddmm(last.period_end)}"
             out.append(MoneyRow(label=label, amount=sum(r[1].amount for r in run), state="closed", periods=len(run)))

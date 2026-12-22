@@ -330,8 +330,8 @@ def test_rows_116_to_123_the_percent_to_the_period_and_the_hint(uz, pi):
         assert flat(ru) == ru_hint and flat(got) == uz_hint, (ru, got)
     case(D(2026, 10, 21), D(2026, 10, 19), D(2026, 10, 25), "12% к тем же дням прошлой недели (12–14 окт.)", "oʻtgan haftaning xuddi shu kunlariga nisbatan 12% (12–14-okt.)", "тем же дням прошлой недели (12–14 окт.)", "oʻtgan haftaning xuddi shu kunlariga nisbatan (12–14-okt.)")   # 116, 123
     case(D(2026, 10, 22), D(2026, 10, 22), D(2026, 10, 22), "12% ко вчерашнему дню", "kechagi kunga nisbatan 12%", "вчерашнему дню", "kechagi kunga nisbatan")                  # 117
-    case(D(2026, 10, 25), D(2026, 10, 21), D(2026, 10, 21), "12% к 20 октября", "20-oktabrga nisbatan 12%", "20 октября", "20-oktabrga nisbatan")                              # 118
-    case(D(2026, 10, 22), D(2026, 10, 1), D(2026, 10, 31), "12% к 1–22 сентября", "1–22-sentabrga nisbatan 12%", "1–22 сентября", "1–22-sentabrga nisbatan")                  # 119
+    case(D(2026, 10, 25), D(2026, 10, 21), D(2026, 10, 21), "12% к 20 октября", "20-oktabrga nisbatan 12%", "20 октября", "20-oktabr")                              # 118
+    case(D(2026, 10, 22), D(2026, 10, 1), D(2026, 10, 31), "12% к 1–22 сентября", "1–22-sentabrga nisbatan 12%", "1–22 сентября", "1–22-sentabr")                  # 119 (the hint is the label of the same Russian text: one Uzbek text, no «two translations»)
     case(D(2026, 11, 20), D(2026, 10, 12), D(2026, 10, 18), "12% к прошлой неделе", "oʻtgan haftaga nisbatan 12%", "прошлой неделе", "oʻtgan haftaga nisbatan")               # 120
     case(D(2026, 11, 20), D(2026, 10, 1), D(2026, 10, 31), "12% к сентябрю", "sentabrga nisbatan 12%", "сентябрю", "sentabrga nisbatan")                                       # 121
     case(D(2026, 11, 20), D(2026, 10, 3), D(2026, 10, 20), "12% к предыдущему периоду", "oldingi davrga nisbatan 12%", "предыдущему периоду", "oldingi davrga nisbatan")        # 122
@@ -661,3 +661,41 @@ def test_the_move_of_the_day_and_the_forecast_rows_of_twins_s1a(uz):
     check(uz, pf._added_text, ([D(2026, 1, 13), D(2026, 1, 15)],), {}, "В сумму войдут уроки: вт 13.01, чт 15.01. Их можно будет отметить.", "Summaga darslar kiradi: se 13.01, pa 15.01. Ularga davomat belgilash mumkin.")        # written by me
     pu = load(uz, "auth/pay_upcoming.py")
     check(uz, pu._lessons_text_of, (2, 8, 11), {}, "2 урока из 8 в ноябре", "noyabr oyida 2 ta dars (jami 8 ta)")                                                                             # s1a: pay_upcoming.lessons_text
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the most frequent glue sites of the shadow run of С1 that no table has (written by me)
+
+
+def test_the_card_of_the_advance_the_signed_sum_and_the_run_of_months(uz):
+    pt = load(uz, "auth/payments_texts.py")
+    check(uz, pt.advance_card_text, (5, 4), {}, "5 учеников · 4 ушли из группы", "5 ta oʻquvchi · 4 tasi guruhdan ketgan")
+    check(uz, pt.advance_card_text, (5, 0), {}, "5 учеников", "5 ta oʻquvchi")
+    check(uz, pt.advance_card_text, (1, 1), {}, "1 ученик · 1 ушёл из группы", "1 ta oʻquvchi · 1 tasi guruhdan ketgan")
+    assert pt.advance_card_text(0, 3) == ""
+    me = load(uz, "auth/money_effects.py")
+    check(uz, me.signed_money, (125000,), {}, "+125 000 сум", "+125 000 soʻm")
+    check(uz, me.signed_money, (-45000,), {}, "−45 000 сум", "−45 000 soʻm")
+    check(uz, me.signed_money, (0,), {}, "0 сум", "0 soʻm")
+    pv = load(uz, "auth/payments_views.py")
+    with uz.request() as reg:
+        first = pv.period_label(Seg(kind="period", package_no=None, by_cell=True, period_start=D(2026, 9, 1), period_end=D(2026, 9, 30)), D(2026, 11, 20))
+        last = pv.period_label(Seg(kind="period", package_no=None, by_cell=True, period_start=D(2026, 11, 1), period_end=D(2026, 11, 30)), D(2026, 11, 20))
+        run = pv._run_label(first, last)
+        assert run == "Сентябрь – ноябрь" and reg[run] == "Sentabr – noyabr"
+    from src.auth import payments_texts as tx
+    for a, b in ((1, 0), (5, 4), (21, 1), (3, 11), (0, 3)):
+        want = "" if a <= 0 else f"{a} {tx.plural(a, 'ученик', 'ученика', 'учеников')}" + (f" · {b} {'ушёл' if b % 10 == 1 and b % 100 != 11 else 'ушли'} из группы" if b > 0 else "")
+        assert tx.advance_card_text(a, b) == want                     # the Russian of the old build
+    from src.auth import payments_views as pv2
+    assert pv2._run_label("Сентябрь", "Ноябрь") == "Сентябрь – ноябрь"
+
+
+def test_the_month_card_and_the_cover_phrase_of_the_receipt(uz):
+    pi = load(uz, "auth/payments_income.py")
+    check(uz, pi._collection_month_label, (D(2026, 10, 1),), {}, "октябрь 2026", "2026-yil oktabr")
+    pv = load(uz, "auth/payments_views.py")
+    for kind, ru, uzb in ((None, "оплачено до 14.11", "14.11 gacha toʻlangan"), ("money", "оплачено до 14.11", "14.11 gacha toʻlangan"), ("forgiven", "прощено до 14.11", "14.11 gacha qarz kechirilgan"), ("recalc", "оплата не нужна до 14.11", "14.11 gacha toʻlov kerak emas")):
+        check(uz, pv._cover_phrase_text, (kind, D(2026, 11, 14)), {}, ru, uzb)
+    from src.auth import payments_texts as tx
+    assert pi._collection_month_label(D(2026, 10, 1)) == f"{tx.MONTHS_NOMINATIVE[9]} 2026"            # the old build of the card: ``f"{name} {first.year}"``
+    assert pv._cover_phrase_text("recalc", D(2026, 11, 14)) == f"{tx.cover_words('recalc').lower()} {tx.ddmm(D(2026, 11, 14))}"

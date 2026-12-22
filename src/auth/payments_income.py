@@ -254,6 +254,11 @@ def _previous_ref(cur: Period, prev: Period, today: date) -> str:
     return f"за предыдущие {n} {tx.days_word(n)}"
 
 
+def _collection_month_label(first: date) -> str:
+    """``октябрь 2026`` (the title of the card «Собрано за месяц»)."""
+    return f"{tx.MONTHS_NOMINATIVE[first.month - 1]} {first.year}"
+
+
 def _cash_label(day: date, today: date) -> str:
     return "Наличные в кассе за " + ("сегодня" if day == today else tx.day_genitive(day))
 
@@ -670,9 +675,8 @@ class IncomeReports:
                 students=len(g["students"]), debtors=len(g["debtors"]), due_students=len(g["due_students"]), pct=pct(g["paid"], g["charged"]),
                 debt_text=tx.debt_text(g["debt"]) if g["debt"] > 0 else None, due_text=tx.due_text(g["due"]) if g["due"] > 0 else None))
         rows.sort(key=lambda r: (r.paid / r.charged, -r.debt, r.group_name or ""))
-        name = tx.MONTHS_NOMINATIVE[first.month - 1]
         return MonthCollection(
-            month=first.strftime("%Y-%m"), month_label=f"{name} {first.year}", **{"from": first}, to=month_end(first),
+            month=first.strftime("%Y-%m"), month_label=_collection_month_label(first), **{"from": first}, to=month_end(first),
             text=tx.collection_text(total["paid"], total["charged"], pct(total["paid"], total["charged"])),
             total=CollectionRow(charged=total["charged"], paid=total["paid"], forgiven=total["forgiven"], debt=total["debt"], due=total["due"],
                                 students=len(all_students), debtors=len(debtors), due_students=len(due_students),

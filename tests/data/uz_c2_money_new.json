@@ -1,0 +1,1356 @@
+[
+ {
+  "ru": " (все группы)",
+  "uz": " (barcha guruhlar)",
+  "places": [
+   "auth/payments_income.py:_cash_scope_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_income.py:IncomeReports._cash to auth/payments_income.py:_cash_scope_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " (ушёл {0})",
+  "uz": " (ketgan: {0})",
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " · срок был {0}",
+  "uz": " · muddati {0} edi",
+  "places": [
+   "auth/payments_texts.py:_debt_only_line"
+  ],
+  "ctx": "auth/payments_texts.py:_debt_only_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_only_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " · срок был {0}",
+  "uz": " · muddati {0} edi",
+  "places": [
+   "auth/payments_texts.py:_debt_part_line"
+  ],
+  "ctx": "auth/payments_texts.py:_debt_part_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_part_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " С {0} все платят {1}-го числа.",
+  "uz": " {0} dan boshlab hamma har oyning {1}-sanasida toʻlaydi.",
+  "sample": {
+   "args": [
+    "05.11",
+    "18.12"
+   ],
+   "ru": " С 05.11 все платят 18.12-го числа.",
+   "uz": " 05.11 dan boshlab hamma har oyning 18.12-sanasida toʻlaydi."
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_header_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_header to auth/regime_preview.py:_header_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " без этого ученика: добавьте отметку в журнале.",
+  "uz": " (bu oʻquvchisiz): jurnalga belgi qoʻshing.",
+  "places": [
+   "auth/pay_from_edit.py:_without_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_without_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " до {0}",
+  "uz": " {0} gacha",
+  "same": true,
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " до {0}",
+  "uz": " {0} gacha",
+  "same": true,
+  "places": [
+   "auth/leave_effects.py:_due_stays_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_due_stays_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " не платят.",
+  "uz": " uchun toʻlanmaydi.",
+  "places": [
+   "auth/pay_from_edit.py:_teacher_pay_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._teacher_phrase to auth/pay_from_edit.py:_teacher_pay_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " платят.",
+  "uz": " uchun toʻlanadi.",
+  "places": [
+   "auth/pay_from_edit.py:_teacher_pay_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._teacher_phrase to auth/pay_from_edit.py:_teacher_pay_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": " — до {0}",
+  "uz": " — endi {0}",
+  "places": [
+   "auth/payments_texts.py:_debt_fell_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_debt_fell_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": ", с {0}",
+  "uz": ", {0} dan boshlab",
+  "places": [
+   "auth/regime_preview.py:_header_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_header to auth/regime_preview.py:_header_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": ", ушёл {0}",
+  "uz": ", ketgan: {0}",
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} {1} {2} должниками",
+  "uz": "{0} {1} qarzdor {2}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A.",
+    "Fizika 9"
+   ],
+   "ru": "Litsey-A Karimov A. Fizika 9 должниками",
+   "uz": "Litsey-A Karimov A. qarzdor Fizika 9"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} {1} из {2} в {3}",
+  "uz": "{3} {0} {1} (jami {2} ta)",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "3",
+    "7",
+    "Karimov A."
+   ],
+   "ru": "Litsey-A 3 из 7 в Karimov A.",
+   "uz": "Karimov A. Litsey-A 3 (jami 7 ta)"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/pay_upcoming.py:_lessons_text_of"
+  ],
+  "why": "moved: the phrase went from auth/pay_upcoming.py:Upcoming.lessons_text to auth/pay_upcoming.py:_lessons_text_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} {1} из должников {2} «К оплате»",
+  "uz": "{0} {1} qarzdorlardan «Toʻlanishi kerak» holatiga {2}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A.",
+    "Fizika 9"
+   ],
+   "ru": "Litsey-A Karimov A. из должников Fizika 9 «К оплате»",
+   "uz": "Litsey-A Karimov A. qarzdorlardan «Toʻlanishi kerak» holatiga Fizika 9"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} У {1} {2} изменятся начисления после смены",
+  "uz": "{0} {1} {2} uchun oʻzgartirishdan keyin hisoblangan summalar oʻzgaradi",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "3",
+    "Karimov A."
+   ],
+   "ru": "Litsey-A У 3 Karimov A. изменятся начисления после смены",
+   "uz": "Litsey-A 3 Karimov A. uchun oʻzgartirishdan keyin hisoblangan summalar oʻzgaradi"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_header_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_header to auth/regime_preview.py:_header_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} из {1} {2}",
+  "uz": "{0} / {1} {2}",
+  "sample": {
+   "args": [
+    "3",
+    "7",
+    "Litsey-A"
+   ],
+   "ru": "3 из 7 Litsey-A",
+   "uz": "3 / 7 Litsey-A"
+  },
+  "read_by": [
+   "переводчик known",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} не {1}: {2} {3} авансом",
+  "uz": "{0} {1}: {2} oldindan toʻlov boʻlib {3}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A.",
+    "100 000",
+    "Fizika 9"
+   ],
+   "ru": "Litsey-A не Karimov A.: 100 000 Fizika 9 авансом",
+   "uz": "Litsey-A Karimov A.: 100 000 oldindan toʻlov boʻlib Fizika 9"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} уже ",
+  "uz": "{0} — davomat ",
+  "places": [
+   "auth/pay_from_edit.py:_without_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_without_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "{0} — неполный месяц ({1})",
+  "uz": "{0} — toʻliq boʻlmagan oy ({1})",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Litsey-A — неполный месяц (Karimov A.)",
+   "uz": "Litsey-A — toʻliq boʻlmagan oy (Karimov A.)"
+  },
+  "read_by": [
+   "переводчик known",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Аванс на {0}",
+  "uz": "{0} uchun oldindan toʻlov",
+  "same": true,
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Аванс на новые уроки",
+  "uz": "Yangi darslar uchun oldindan toʻlov",
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Аванс: уроки следующего пакета",
+  "uz": "Oldindan toʻlov: keyingi paket darslari",
+  "same": true,
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "В группе «{0}» останется сумма к оплате, срок не меняется: оплатить или простить её можно в выписке группы",
+  "uz": "«{0}» guruhida toʻlanishi kerak boʻlgan summa qoladi, muddat oʻzgarmaydi: uni guruh koʻchirmasida toʻlash yoki kechirish mumkin",
+  "places": [
+   "auth/leave_effects.py:_due_stays_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:due_text to auth/leave_effects.py:_due_stays_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "В группе «{0}»{1} {2}: смотрите её выписку",
+  "uz": "«{0}» guruhi{1} — {2}. Tafsilotlar guruh koʻchirmasida",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "05.11",
+    "Karimov A."
+   ],
+   "ru": "В группе «Litsey-A»05.11 Karimov A.: смотрите её выписку",
+   "uz": "«Litsey-A» guruhi05.11 — Karimov A.. Tafsilotlar guruh koʻchirmasida"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "В сумму войдут уроки: {0}. Их можно будет отметить.",
+  "uz": "Summaga quyidagi darslar kiradi: {0}. Ularni belgilash mumkin boʻladi.",
+  "places": [
+   "auth/pay_from_edit.py:_added_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_added_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Всего долг",
+  "uz": "Jami qarz",
+  "places": [
+   "auth/payments_texts.py:_debt_part_line"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_part_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Всего долг сразу",
+  "uz": "Qoʻshilishi bilan jami qarz",
+  "places": [
+   "auth/payments_texts.py:_debt_only_line"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_only_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Всего к оплате",
+  "uz": "Jami toʻlanishi kerak",
+  "places": [
+   "auth/payments_texts.py:_due_only_line"
+  ],
+  "ctx": "auth/payments_texts.py:_due_only_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_due_only_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Всего к оплате",
+  "uz": "Jami toʻlanishi kerak",
+  "places": [
+   "auth/payments_texts.py:_due_part_line"
+  ],
+  "ctx": "auth/payments_texts.py:_due_part_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_due_part_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Долг",
+  "uz": "Qarz",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_debt_part_line"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_part_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Долг на начало учёта",
+  "uz": "Boshlangʻich qarz",
+  "same": true,
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Долг сразу",
+  "uz": "Qoʻshilishi bilan qarz",
+  "places": [
+   "auth/payments_texts.py:_debt_only_line"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_debt_only_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "К оплате",
+  "uz": "Toʻlanishi kerak",
+  "places": [
+   "auth/payments_texts.py:_due_only_line"
+  ],
+  "ctx": "auth/payments_texts.py:_due_only_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_due_only_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "К оплате",
+  "uz": "Toʻlanishi kerak",
+  "places": [
+   "auth/payments_texts.py:_due_part_line"
+  ],
+  "ctx": "auth/payments_texts.py:_due_part_line",
+  "why": "moved: the phrase went from auth/payments_texts.py:immediate_lines to auth/payments_texts.py:_due_part_line (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "К оплате {0}{1} осталось за учеником",
+  "uz": "Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: {0}{1}",
+  "sample": {
+   "args": [
+    "100 000",
+    "05.11"
+   ],
+   "ru": "К оплате 100 00005.11 осталось за учеником",
+   "uz": "Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: 100 00005.11"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_due_stays_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:due_text to auth/leave_effects.py:_due_stays_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "На {0} {1} до {2} стоит «был» — ",
+  "uz": "{2} sanasigacha boʻlgan {0} {1}da «keldi» belgisi turibdi — ",
+  "sample": {
+   "args": [
+    "3",
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "На 3 Litsey-A до Karimov A. стоит «был» — ",
+   "uz": "Karimov A. sanasigacha boʻlgan 3 Litsey-Ada «keldi» belgisi turibdi — "
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/pay_from_edit.py:_marked_free_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_marked_free_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Наличные в кассе за ",
+  "uz": "Kassadagi naqd pul — ",
+  "places": [
+   "auth/payments_income.py:_cash_label"
+  ],
+  "why": "moved: the phrase went from auth/payments_income.py:IncomeReports._cash to auth/payments_income.py:_cash_label (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Не оплачиваются уроки: {0}.",
+  "uz": "Bu darslar uchun pul hisoblanmaydi: {0}.",
+  "places": [
+   "auth/pay_from_edit.py:_not_paid_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_not_paid_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Останется к оплате {0}{1}",
+  "uz": "Toʻlanishi kerak boʻlib qoladi: {0}{1}",
+  "sample": {
+   "args": [
+    "100 000",
+    "05.11"
+   ],
+   "ru": "Останется к оплате 100 00005.11",
+   "uz": "Toʻlanishi kerak boʻlib qoladi: 100 00005.11"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_due_stays_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:due_text to auth/leave_effects.py:_due_stays_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Пакет",
+  "uz": "Paket",
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Пакет {0}",
+  "uz": "Paket {0}",
+  "places": [
+   "auth/payments_statement_texts.py:_upcoming_line_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:upcoming_line to auth/payments_statement_texts.py:_upcoming_line_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Пакет № {0}",
+  "uz": "Paket № {0}",
+  "places": [
+   "auth/payments_views.py:_period_name_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_views.py:period_label to auth/payments_views.py:_period_name_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Период {0}{1}",
+  "uz": "Davr {0}{1}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Период Litsey-AKarimov A.",
+   "uz": "Davr Litsey-AKarimov A."
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Преподавателю за ",
+  "uz": "Oʻqituvchiga ",
+  "places": [
+   "auth/pay_from_edit.py:_teacher_pay_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._teacher_phrase to auth/pay_from_edit.py:_teacher_pay_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Прощено: {0} → {1}",
+  "uz": "Kechirilgan qarz: {0} → {1}",
+  "sample": {
+   "args": [
+    "100 000",
+    "200 000"
+   ],
+   "ru": "Прощено: 100 000 → 200 000",
+   "uz": "Kechirilgan qarz: 100 000 → 200 000"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Сегодня ученика перевели в группу «{0}», а оттуда дальше — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
+  "uz": "Bugun oʻquvchi «{0}» guruhiga, u yerdan esa yana boshqasiga oʻtkazilgan — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
+  "places": [
+   "auth/leave_undo.py:_transfer_gone_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_transfer_gone_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Сегодня ученика перевели в группу «{0}». Чтобы вернуть всё как было, переведите его обратно из этой группы",
+  "uz": "Bugun oʻquvchi «{0}» guruhiga oʻtkazilgan. Hammasini avvalgidek qaytarish uchun uni shu guruhdan qaytarib oʻtkazing",
+  "places": [
+   "auth/leave_undo.py:_transfer_back_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_transfer_back_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Сегодняшний урок в группе «{0}» не оплачивается: день оплачен в группе {1}",
+  "uz": "«{0}» guruhidagi bugungi dars uchun toʻlov olinmaydi: bu kun boshqa guruhda toʻlangan — {1}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Сегодняшний урок в группе «Litsey-A» не оплачивается: день оплачен в группе Karimov A.",
+   "uz": "«Litsey-A» guruhidagi bugungi dars uchun toʻlov olinmaydi: bu kun boshqa guruhda toʻlangan — Karimov A."
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_texts.py:_second_group_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:second_group_texts to auth/payments_texts.py:_second_group_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Смена коснётся {0} {1}{2}.",
+  "uz": "Oʻzgartirish {0} {1} uchun amal qiladi{2}.",
+  "sample": {
+   "args": [
+    "3",
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Смена коснётся 3 Litsey-AKarimov A..",
+   "uz": "Oʻzgartirish 3 Litsey-A uchun amal qiladiKarimov A.."
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_header_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_header to auth/regime_preview.py:_header_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Уже был в этой группе{0} — {1}",
+  "uz": "Bu guruhda avval ham boʻlgan{0} — {1}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Уже был в этой группеLitsey-A — Karimov A.",
+   "uz": "Bu guruhda avval ham boʻlganLitsey-A — Karimov A."
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Ученика убрали сегодня, но после этого ему {0} в группе «{1}» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
+  "uz": "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «{1}» guruhida unga {0} — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "Karimov A."
+   ],
+   "ru": "Ученика убрали сегодня, но после этого ему Litsey-A в группе «Karimov A.» — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
+   "uz": "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «Karimov A.» guruhida unga Litsey-A — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_undo.py:_refund_blocker_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_refund_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "Ученика убрали сегодня, но после этого ему {0} — поэтому уход не отменяется, ученик зачисляется обычным порядком: прежние индивидуальная цена и паузы не вернутся",
+  "uz": "Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin unga {0} — shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek qoʻshiladi, avvalgi individual narx va pauzalar qaytmaydi",
+  "places": [
+   "auth/leave_undo.py:_forgiven_blocker_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_forgiven_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "аванс",
+  "uz": "oldindan toʻlov",
+  "same": true,
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "бесплатно",
+  "uz": "bepul",
+  "same": true,
+  "places": [
+   "auth/payments_statement_texts.py:_charge_sub"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_sub (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "в кассе центра за ",
+  "uz": "markaz kassasi — ",
+  "places": [
+   "auth/payments_income.py:_cash_scope_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_income.py:IncomeReports._cash to auth/payments_income.py:_cash_scope_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "в месяц",
+  "uz": "oyiga",
+  "places": [
+   "auth/payments_statement_texts.py:_charge_sub"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_sub (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "вернули аванс",
+  "uz": "oldindan toʻlov qaytarildi",
+  "places": [
+   "auth/leave_undo.py:_refund_blocker_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_refund_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "вернули аванс {0}",
+  "uz": "{0} oldindan toʻlov qaytarildi",
+  "places": [
+   "auth/leave_undo.py:_refund_blocker_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_refund_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "возврат",
+  "uz": "pul qaytarish",
+  "same": true,
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "возвращены",
+  "uz": "qaytarildi",
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "возвращены или переведены",
+  "uz": "qaytarilgan yoki oʻtkazilgan",
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "вырастет",
+  "uz": "oshadi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_advance_grew_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_advance_grew_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "вырос",
+  "uz": "oshdi",
+  "places": [
+   "auth/payments_texts.py:_advance_grew_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_advance_grew_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "долг",
+  "uz": "qarz",
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "долг {0}",
+  "uz": "qarz {0}",
+  "same": true,
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "долга не осталось",
+  "uz": "qarz qolmadi",
+  "places": [
+   "auth/payments_texts.py:_debt_fell_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_debt_fell_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "долга не останется",
+  "uz": "qarz qolmaydi",
+  "places": [
+   "auth/payments_texts.py:_debt_fell_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_debt_fell_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "за пакет",
+  "uz": "paket uchun",
+  "places": [
+   "auth/payments_statement_texts.py:_charge_sub"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_sub (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "закончился",
+  "uz": "tugagan",
+  "places": [
+   "auth/regime_preview.py:_package_side_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_cancel_side to auth/regime_preview.py:_package_side_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "идёт, {0} из {1}",
+  "uz": "davom etmoqda, {0} / {1}",
+  "sample": {
+   "args": [
+    "05.11",
+    "Litsey-A"
+   ],
+   "ru": "идёт, 05.11 из Litsey-A",
+   "uz": "davom etmoqda, 05.11 / Litsey-A"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_package_side_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_cancel_side to auth/regime_preview.py:_package_side_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "к оплате {0}",
+  "uz": "toʻlanishi kerak: {0}",
+  "places": [
+   "auth/payments_statement_texts.py:_upcoming_line_of"
+  ],
+  "ctx": "auth/payments_statement_texts.py:_upcoming_line_of",
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:upcoming_line to auth/payments_statement_texts.py:_upcoming_line_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "месяц",
+  "uz": "oy",
+  "places": [
+   "auth/regime_preview.py:_unit_words_of"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_unit_words to auth/regime_preview.py:_unit_words_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "начался",
+  "uz": "boshlanmadi",
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "начнётся",
+  "uz": "boshlanmaydi",
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "него",
+  "uz": "u",
+  "same": true,
+  "places": [
+   "auth/pay_from_edit.py:_teacher_pay_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._teacher_phrase to auth/pay_from_edit.py:_teacher_pay_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "них",
+  "uz": "ular",
+  "same": true,
+  "places": [
+   "auth/pay_from_edit.py:_teacher_pay_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._teacher_phrase to auth/pay_from_edit.py:_teacher_pay_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ничего не начислено",
+  "uz": "hech narsa hisoblanmagan",
+  "places": [
+   "auth/regime_preview.py:_nothing_side_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_cancel_side to auth/regime_preview.py:_nothing_side_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "он бесплатный.",
+  "uz": "u bepul.",
+  "places": [
+   "auth/pay_from_edit.py:_marked_free_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_marked_free_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "они бесплатные.",
+  "uz": "ular bepul.",
+  "places": [
+   "auth/pay_from_edit.py:_marked_free_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_marked_free_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "оплата пакета {0} — в счёт нового способа, {1}",
+  "uz": "paket uchun toʻlangan {0} yangi usulda hisobga olinadi, {1}",
+  "sample": {
+   "args": [
+    "100 000",
+    "Litsey-A"
+   ],
+   "ru": "оплата пакета 100 000 — в счёт нового способа, Litsey-A",
+   "uz": "paket uchun toʻlangan 100 000 yangi usulda hisobga olinadi, Litsey-A"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "оплачено {0} из {1}",
+  "uz": "toʻlangan: {0} / {1}",
+  "same": true,
+  "sample": {
+   "args": [
+    "100 000",
+    "200 000"
+   ],
+   "ru": "оплачено 100 000 из 200 000",
+   "uz": "toʻlangan: 100 000 / 200 000"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_statement_texts.py:_upcoming_line_of"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:upcoming_line to auth/payments_statement_texts.py:_upcoming_line_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "осталась сумма к оплате",
+  "uz": "toʻlanishi kerak boʻlgan summa qolgan",
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "остались",
+  "uz": "qoldi",
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "осталось к оплате{0}{1}",
+  "uz": "toʻlanishi kerak:{0}{1}",
+  "sample": {
+   "args": [
+    "100 000",
+    "05.11"
+   ],
+   "ru": "осталось к оплате100 00005.11",
+   "uz": "toʻlanishi kerak:100 00005.11"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "остался {0}{1}",
+  "uz": "{0}{1} qolgan",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "100 000"
+   ],
+   "ru": "остался Litsey-A100 000",
+   "uz": "Litsey-A100 000 qolgan"
+  },
+  "read_by": [
+   "переводчик s1a",
+   "Opus"
+  ],
+  "places": [
+   "auth/leave_effects.py:_balance_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_effects.py:_balance_rows to auth/leave_effects.py:_balance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "останутся",
+  "uz": "qoladi",
+  "places": [
+   "auth/leave_recalc.py:_wording_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_recalc.py:wording to auth/leave_recalc.py:_wording_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "остатка нет",
+  "uz": "qoldiq yoʻq",
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "остаток {0}",
+  "uz": "qoldiq {0}",
+  "same": true,
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "отмечен",
+  "uz": "belgilangan",
+  "places": [
+   "auth/pay_from_edit.py:_without_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_without_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "отмечены",
+  "uz": "belgilangan",
+  "places": [
+   "auth/pay_from_edit.py:_without_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_without_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "пакет",
+  "uz": "paket",
+  "places": [
+   "auth/regime_preview.py:_unit_words_of"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_unit_words to auth/regime_preview.py:_unit_words_of (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "пакет из {0} {1} — {2}, {3}",
+  "uz": "paket ({0} {1}) — {2}, {3}",
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "3",
+    "100 000",
+    "Karimov A."
+   ],
+   "ru": "пакет из Litsey-A 3 — 100 000, Karimov A.",
+   "uz": "paket (Litsey-A 3) — 100 000, Karimov A."
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_package_side_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_cancel_side to auth/regime_preview.py:_package_side_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "пакет из {0} {1} — {2}, начнётся с первого урока",
+  "uz": "paket ({0} {1}) — {2}, birinchi darsdan boshlanadi",
+  "same": true,
+  "sample": {
+   "args": [
+    "Litsey-A",
+    "3",
+    "100 000"
+   ],
+   "ru": "пакет из Litsey-A 3 — 100 000, начнётся с первого урока",
+   "uz": "paket (Litsey-A 3) — 100 000, birinchi darsdan boshlanadi"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/regime_preview.py:_package_side_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_cancel_side to auth/regime_preview.py:_package_side_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "переведены",
+  "uz": "oʻtkazilgan",
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "перевод",
+  "uz": "oʻtkazish",
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "прощена неоплаченная сумма",
+  "uz": "toʻlanmagan summa kechirildi",
+  "places": [
+   "auth/leave_undo.py:_forgiven_blocker_text"
+  ],
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_forgiven_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "прощено {0}",
+  "uz": "{0} qarz kechirildi",
+  "places": [
+   "auth/leave_undo.py:_forgiven_blocker_text"
+  ],
+  "ctx": "auth/leave_undo.py:_forgiven_blocker_text",
+  "why": "moved: the phrase went from auth/leave_undo.py:_blocker to auth/leave_undo.py:_forgiven_blocker_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "с {0}",
+  "uz": "{0} dan boshlab",
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "ctx": "auth/payments_statement_texts.py:_charge_title",
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "сегодня",
+  "uz": "bugun",
+  "same": true,
+  "places": [
+   "auth/payments_income.py:_cash_label"
+  ],
+  "why": "moved: the phrase went from auth/payments_income.py:IncomeReports._cash to auth/payments_income.py:_cash_label (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "сегодня",
+  "uz": "bugun",
+  "same": true,
+  "places": [
+   "auth/payments_income.py:_cash_scope_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_income.py:IncomeReports._cash to auth/payments_income.py:_cash_scope_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "станет",
+  "uz": "boʻladi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "станет",
+  "uz": "boʻladi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "станут",
+  "uz": "boʻladi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "станут",
+  "uz": "boʻladi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уменьшилась",
+  "uz": "kamaydi",
+  "places": [
+   "auth/payments_texts.py:_debt_fell_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_debt_fell_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уменьшится",
+  "uz": "kamayadi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_debt_fell_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:other_gains_text to auth/payments_texts.py:_debt_fell_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "урок",
+  "uz": "ta dars",
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "ctx": "auth/payments_statement_texts.py:_charge_title",
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "урок {0}",
+  "uz": "{0} darsi",
+  "same": true,
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уроках",
+  "uz": "ta dars",
+  "places": [
+   "auth/pay_from_edit.py:_marked_free_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_marked_free_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уроке",
+  "uz": "ta dars",
+  "places": [
+   "auth/pay_from_edit.py:_marked_free_text"
+  ],
+  "why": "moved: the phrase went from auth/pay_from_edit.py:PayFromService._dates_text to auth/pay_from_edit.py:_marked_free_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уроки {0}",
+  "uz": "darslar {0}",
+  "places": [
+   "auth/regime_preview.py:_advance_text"
+  ],
+  "why": "moved: the phrase went from auth/regime_preview.py:_advance_words to auth/regime_preview.py:_advance_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "уроков",
+  "uz": "ta dars",
+  "same": true,
+  "places": [
+   "auth/payments_statement_texts.py:_charge_title"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_title (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ученик",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ученик",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ученика",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ученика",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "учеников",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_debt_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_debt_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "учеников",
+  "uz": "ta oʻquvchi",
+  "same": true,
+  "places": [
+   "auth/payments_texts.py:_impact_to_due_text"
+  ],
+  "why": "moved: the phrase went from auth/payments_texts.py:pay_due_impact_texts to auth/payments_texts.py:_impact_to_due_text (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "цена {0} {1} · {2}",
+  "uz": "narx: {1} {0} · {2}",
+  "sample": {
+   "args": [
+    "100 000",
+    "200 000",
+    "Litsey-A"
+   ],
+   "ru": "цена 100 000 200 000 · Litsey-A",
+   "uz": "narx: 200 000 100 000 · Litsey-A"
+  },
+  "read_by": [
+   "переводчик s1b",
+   "Opus"
+  ],
+  "places": [
+   "auth/payments_statement_texts.py:_charge_sub"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_sub (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "цена не задана",
+  "uz": "narx belgilanmagan",
+  "same": true,
+  "places": [
+   "auth/payments_statement_texts.py:_charge_sub"
+  ],
+  "why": "moved: the phrase went from auth/payments_statement_texts.py:charge_words to auth/payments_statement_texts.py:_charge_sub (a pure function taken out for a twin, UZ-С2 A)"
+ },
+ {
+  "ru": "ы",
+  "uz": "lar",
+  "places": [
+   "auth/recalc_issued.py:_outflow_words"
+  ],
+  "ctx": "auth/recalc_issued.py:_outflow_words",
+  "why": "moved: the phrase went from auth/recalc_issued.py:outflow_clause to auth/recalc_issued.py:_outflow_words (a pure function taken out for a twin, UZ-С2 A)"
+ }
+]
