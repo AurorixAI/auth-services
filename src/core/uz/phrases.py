@@ -359,3 +359,24 @@ def _series_label(dates, closes):
 @uz_twin("payments_texts.opening_label", fp="fc6aa6213cba")
 def _opening_label(day, closes):
     return f"Boshlangʻich qarz ({day.strftime('%d.%m.%Y')}) {'yopildi' if closes else 'qisman yopildi'}"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ the window of a payment that went stale, the price of another period (rows 48-55)
+
+
+@uz_twin("payments_texts.stale_text", fp="e8496dbe09bc")
+def _stale_text(kind, was, now):
+    if kind == "pay_unpaid" and now == 0:
+        return f"Oyna ochiq turgan vaqtda toʻlov allaqachon kiritildi: {money(was)} toʻlanishi kerak edi, hozir toʻlanadigan summa yoʻq."
+    if kind in ("pay_unpaid", "pay_advance"):
+        what = "toʻlanishi kerak boʻlgan summa oʻzgardi" if kind == "pay_unpaid" else "oʻquvchining oldindan toʻlovi oʻzgardi"
+        return f"Oyna ochiq turgan vaqtda {what}: avval {money(was)} edi, hozir {money(now)}. Tekshiring va «Kiritish» tugmasini yana bosing."
+    lead = {"debt": "Summa oʻzgardi — yangilang", "refundable": "Qaytariladigan summa oʻzgardi", "advance": "Oldindan toʻlov oʻzgardi"}[kind]
+    return f"{lead}: avval {money(was)} edi, hozir {money(now)}"
+
+
+@uz_twin("payments_texts.price_change_warning", fp="bcd0ab7e1767")
+def _price_change_warning(start, end, amount, current):
+    more = "koʻproq" if amount < current else "kamroq"
+    span_ = ddmm(start) if start == end else f"{ddmm(start)}–{ddmm(end)}"
+    return f"{span_} davrining narxi — {money(amount)} (hozir {money(current)}): oldindan toʻlov bu davrda {more} kunga yetadi"

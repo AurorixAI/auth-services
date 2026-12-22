@@ -278,3 +278,16 @@ def test_the_purpose_of_a_payment_and_the_rows_of_a_list(uz, pt):
     assert both(uz, pt.debt_also_text, 150000, 3, 45)[1] == f"va yana qarz {m(150000)} · 3 ta dars · 45 kun kechikkan"                                                              # row 68
     assert both(uz, pt.due_also_text, 231000, None, D(2026, 11, 24))[1] == f"va yana toʻlanishi kerak: {m(231000)} · 24.11 gacha"                                                   # row 70
     assert both(uz, pt.due_also_text, 231000, None, None)[1] == f"va yana toʻlanishi kerak: {m(231000)}"                                                                             # row 73
+
+
+def test_the_window_that_went_stale_and_the_price_of_another_period(uz, pt):
+    m = lambda n: f"{n:,}".replace(",", NB) + NB + "soʻm"          # noqa: E731
+    assert both(uz, pt.stale_text, "pay_unpaid", 100000, 0)[1] == f"Oyna ochiq turgan vaqtda toʻlov allaqachon kiritildi: {m(100000)} toʻlanishi kerak edi, hozir toʻlanadigan summa yoʻq."      # row 48
+    assert both(uz, pt.stale_text, "pay_unpaid", 100000, 70000)[1] == f"Oyna ochiq turgan vaqtda toʻlanishi kerak boʻlgan summa oʻzgardi: avval {m(100000)} edi, hozir {m(70000)}. Tekshiring va «Kiritish» tugmasini yana bosing."   # row 49
+    assert both(uz, pt.stale_text, "pay_advance", 100000, 70000)[1].startswith("Oyna ochiq turgan vaqtda oʻquvchining oldindan toʻlovi oʻzgardi: avval")                                           # row 50
+    assert both(uz, pt.stale_text, "debt", 100000, 70000) == (f"Сумма изменилась — обновите: было 100{NB}000{NB}сум, сейчас 70{NB}000{NB}сум", f"Summa oʻzgardi — yangilang: avval {m(100000)} edi, hozir {m(70000)}")   # row 51
+    assert both(uz, pt.stale_text, "refundable", 100000, 70000)[1] == f"Qaytariladigan summa oʻzgardi: avval {m(100000)} edi, hozir {m(70000)}"                                                      # row 52
+    assert both(uz, pt.stale_text, "advance", 100000, 70000)[1] == f"Oldindan toʻlov oʻzgardi: avval {m(100000)} edi, hozir {m(70000)}"                                                              # row 53
+    start, end = D(2026, 11, 15), D(2026, 12, 14)
+    assert both(uz, pt.price_change_warning, start, end, 600000, 500000)[1] == f"15.11–14.12 davrining narxi — {m(600000)} (hozir {m(500000)}): oldindan toʻlov bu davrda kamroq kunga yetadi"        # row 54
+    assert both(uz, pt.price_change_warning, start, end, 400000, 500000)[1].endswith("koʻproq kunga yetadi")                                                                                        # row 55
