@@ -383,3 +383,15 @@ def install() -> bool:
     sys.meta_path.insert(0, finder)
     _INSTALLED.append(finder)
     return True
+
+
+def load_all() -> None:
+    """Every module of ``src.auth`` is loaded at the start.  Some are imported inside a function (``openings_excel``): their constants came into the table at the first request that needed them, and a word
+    looked up by its text had one translation before and two after (UZ-С3, Opus №7)."""
+    import importlib
+    import pkgutil
+
+    import src.auth as package
+
+    for module in pkgutil.walk_packages(package.__path__, "src.auth."):
+        importlib.import_module(module.name)

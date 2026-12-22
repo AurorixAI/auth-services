@@ -231,9 +231,7 @@
   "auth/xlsx_style.py:<module>"
  ],
  "да": [
-  "auth/centre_policy.py:PolicyKey.words",
-  "auth/excel_names.py:<module>",
-  "auth/payroll_export.py:write_sheet"
+  "auth/excel_names.py:<module>"
  ],
  "дано ": [
   "mail/render.py:_prepare"

@@ -491,9 +491,10 @@ def test_the_names_in_quotes_of_the_instructions_are_the_names_of_the_table_in_t
     merged = json.loads((dictionary.build(uzbek.dir / "check") / "uz.json").read_text(encoding="utf-8"))["entries"]
     by_ru = {}
     for e in merged:
-        if e.get("ctx") == "auth/excel_names.py:<module>":
+        if "auth/excel_names.py:<module>" in e["places"]:
             by_ru[e["ru"]] = e["uz"]
-    assert by_ru == {ru: uz for ru, uz in en.TABLE.values()}
+    refusals = set(en.TWICE_SHEET.values())                                                                                # the other phrases of the same module: the refusals of a twin sheet, not names
+    assert refusals <= set(by_ru) and {ru: uz for ru, uz in by_ru.items() if ru not in refusals} == {ru: uz for ru, uz in en.TABLE.values()}
 
 
 def test_a_refusal_is_told_in_uzbek_with_the_names_of_the_person_and_the_headers_of_his_file(uzbek):

@@ -195,6 +195,8 @@ if os.environ.get("ALGO_UZ_TEXTS") == "1":    # UZ-C1: the OUTERMOST layer (503,
     try:
         from src.core.uz.outgoing import UzOutgoing, load_fields as _uz_load_fields
         _uz_load_fields()
+        from src.core.uz.rewrite import load_all
+        load_all()                             # the modules a request would load later: a translation by the text must not depend on what was opened before
         app.add_middleware(UzOutgoing)
     except Exception as _uz_exc:               # a broken layer never stops the service: Russian only
         os.environ["ALGO_UZ_TEXTS"] = "0"

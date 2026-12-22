@@ -13,7 +13,7 @@ from src.core.uz import registry, runtime
 from src.core.uz.registry import CYR
 
 # what the code writes when a person gave no reason: whole sentences, known by their text (the closed set; a person's own words are never looked up among the constants)
-PLACEHOLDERS = frozenset({"Отмена подтверждена", "Преподаватель отозвал отмену", "Автор отмены отозвал её", "Исправлено"})
+PLACEHOLDERS = frozenset({"Отмена подтверждена", "Преподаватель отозвал отмену", "Автор отмены отозвал её"})
 _REASON = re.compile(r"Выходной \((.+)\)", re.S)
 _MOVED = re.compile(r"Перенесён на (\d\d)\.(\d\d), (\d\d):(\d\d)–(\d\d):(\d\d): (.+)", re.S)
 _CONVERTED = re.compile(r"Выходной «(.+)»: отмена урока стала «праздник», подтверждать её не нужно", re.S)

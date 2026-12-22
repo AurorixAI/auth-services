@@ -439,7 +439,7 @@ def test_10_a_key_with_no_kind_of_its_own_takes_the_kind_of_the_dictionary_it_st
     monkeypatch.setattr(outgoing, "UNKNOWN_FIELDS", type(outgoing.UNKNOWN_FIELDS)())
     assert "cancellationReasons" in catalog.load_fields()["pair"]          # С3: a person's reason or a stored sentence: looked up only by the pair of the request
     body = {"cancellationReasons": {"12": "Перерасчёт", "13": "Своя причина", "2026-11-23_lesson-mon": "Перерасчёт"}}
-    assert _translate(body, "GET /x", reg) == {"cancellationReasons": {"12": "Qayta hisob", "13": "Своя причина", "2026-11-23_lesson-mon": "Перерасчёт"}}      # the numbers inside take the kind of the dictionary; a date-and-lesson key is a code (data); no «unknown field» is counted
+    assert _translate(body, "GET /x", reg) == {"cancellationReasons": {"12": "Qayta hisob", "13": "Своя причина", "2026-11-23_lesson-mon": "Qayta hisob"}}      # the ids inside take the kind of the dictionary (Opus С3 №3: the real ids begin with a date); no «unknown field» is counted
     assert not outgoing.UNKNOWN_FIELDS
     monkeypatch.setitem(outgoing._FIELDS, "text", outgoing._FIELDS["text"] | {"labelsByNumber"})
 

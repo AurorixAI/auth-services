@@ -132,6 +132,8 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
         if t is dict:
             if key == "fields":                 # ``{"fields": {field: sentence}}`` of the 422 of the new routes: the names are ours, the values are phrases of the server
                 return {k: walk(v, k, "text" if type(v) is str else kind_of(k, route_key)) for k, v in x.items()}
+            if kind == "pair":                 # ``cancellationReasons``: the keys are ids of lessons («2026-10-28_lesson-l2»), not names of fields: a key that looks like a date is the reason of a lesson too
+                return {k: walk(v, k, "pair" if type(v) is str else kind_of(k, route_key, key)) for k, v in x.items()}
             return {k: walk(v, k, kind_of(k, route_key, key) or kind) for k, v in x.items()}          # a key with no kind of its own (a number of a lesson, an id) takes the kind of the dictionary it stands in, when that has one
         if t is list:
             return [walk(v, key, kind) for v in x]

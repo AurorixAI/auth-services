@@ -21,6 +21,7 @@ from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import Session, aliased
 
 from src.models.auth import Group, MembershipPause, Organization, Student, StudentGroup, StudentPayment, StudentRefund, StudentWriteoff
+from src.core import uz_pairs
 from src.core.uz_files import say
 
 from . import billing_ledger as bl
@@ -982,6 +983,7 @@ class IncomeReports:
         out = []
         for a in found:
             d = a.details or {}
+            uz_pairs.remember(d)          # UZ-С3 А2: the pairs frozen with the line (an Uzbek reader only)
             student = students.get(UUID(d["studentId"])) if d.get("studentId") else None
             group = groups.get(UUID(d["groupId"])) if d.get("groupId") else None
             debt_line = a.action in (DEBT_CONFIRMED, DEBT_AFTER_MARK, DEBT_AFTER_SCHEDULE)

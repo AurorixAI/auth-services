@@ -50,3 +50,20 @@ def test_the_lines_written_by_a_russian_request_hold_a_whole_uzbek_pair(world, f
             names = set(re.findall(r"«([^»]+)»", d[key])) | {w for n in re.findall(r"[А-ЯЁ][а-яё]+(?: [А-ЯЁ]\.)?", d[key]) for w in n.split()}
             assert not [w for w in CYR.findall(uz) if w not in names], (d[key], uz)         # no Russian word but a name
         assert re.findall(r"\d+", d["text"].replace("\u00a0", "")) == re.findall(r"\d+", pairs[d["text"]].replace("\u00a0", ""))          # the sums and the dates are the same
+
+
+def test_the_page_of_the_decisions_shows_a_russian_line_of_the_journal_in_uzbek(world, fixed_today, layered):
+    """Opus С3 №5: the pair was frozen and «Решения» never read it: «пауза 12.11–19.11 снята» stood among the Uzbek labels.  Written by a RUSSIAN request, read by an Uzbek one; the sums are the same."""
+    lf.test_b1_a_pause_taken_off_over_a_refund_asks_the_debt_to_be_confirmed(world, fixed_today)
+    params = {"from": "2026-12-01", "to": "2026-12-31"}
+    ask = lambda headers: lf.owner(world).get(f"{lf.API}/org/payments/decisions", params=params, headers=headers).json()["rows"]      # noqa: E731
+    russian, uzbek = ask({}), ask({"X-Lang": "uz"})
+    assert russian and len(russian) == len(uzbek)
+    words = 0
+    for ru, uz in zip(russian, uzbek):
+        assert (ru["id"], ru.get("amount"), ru.get("debt_before"), ru.get("debt_after")) == (uz["id"], uz.get("amount"), uz.get("debt_before"), uz.get("debt_after"))
+        for key in ("line", "text", "kind_label"):
+            if ru.get(key):
+                words += 1
+                assert CYR.search(ru[key]) and not CYR.search(re.sub(r"«[^»]+»", "", uz[key])), (key, ru[key], uz[key])
+    assert words >= 2

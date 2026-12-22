@@ -17386,6 +17386,22 @@
    ]
   },
   {
+   "ru": "да",
+   "uz": "ha",
+   "places": [
+    "auth/centre_policy.py:PolicyKey.words"
+   ],
+   "ctx": "auth/centre_policy.py:PolicyKey.words"
+  },
+  {
+   "ru": "да",
+   "uz": "ha",
+   "places": [
+    "auth/payroll_export.py:write_sheet"
+   ],
+   "ctx": "auth/payroll_export.py:write_sheet"
+  },
+  {
    "ru": "два",
    "uz": "ikki",
    "places": [

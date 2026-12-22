@@ -84,7 +84,7 @@ def test_a_person_who_wrote_the_words_of_the_dictionary_keeps_them():
 
 
 @pytest.mark.parametrize("text,uz", [("Отмена подтверждена", "Bekor qilish tasdiqlandi"), ("Преподаватель отозвал отмену", "Oʻqituvchi bekor qilishni qaytarib oldi"),
-                                      ("Автор отмены отозвал её", "Bekor qilish muallifi uni qaytarib oldi"), ("Исправлено", "Tuzatildi")])
+                                      ("Автор отмены отозвал её", "Bekor qilish muallifi uni qaytarib oldi")])
 def test_the_placeholder_reasons_the_code_writes_are_known_by_their_text(text, uz):
     assert pair_made_by_the_reader("cancellation_reason", text) == uz
 
@@ -160,10 +160,10 @@ def test_the_exit_translates_the_fields_of_the_kind_pair_by_the_stored_sentences
 
     assert outgoing.kind_of("cancellationReasons", "GET /x") == "pair" and outgoing.kind_of("comment", "GET /x") == "pair"
     out = run_exit({"cancellationReasons": {"12": "Выходной (Хайит)", "13": "Отмена подтверждена", "14": "болел", "15": "Урок отменён"}, "comment": "Заменяющий Рахимов А. больше не ведёт уроки. Нужно новое решение.",
-                    "previous": {"cancellationReason": "Исправлено"}, "reason": "Перенесён на 05.11, 10:00–11:30: болел", "name": "Выходной (Хайит)"}, None)
+                    "previous": {"cancellationReason": "Отмена подтверждена"}, "reason": "Перенесён на 05.11, 10:00–11:30: болел", "name": "Выходной (Хайит)"}, None)
     assert out["cancellationReasons"] == {"12": "Dam olish kuni (Хайит)", "13": "Bekor qilish tasdiqlandi", "14": "болел", "15": "Урок отменён"}
     assert out["comment"] == "Almashtiruvchi Рахимов А. endi dars oʻtmaydi. Yangi qaror kerak."
-    assert out["previous"]["cancellationReason"] == "Tuzatildi" and out["reason"].startswith("05.11 sanasiga koʻchirildi, 10:00–11:30")
+    assert out["previous"]["cancellationReason"] == "Bekor qilish tasdiqlandi" and out["reason"].startswith("05.11 sanasiga koʻchirildi, 10:00–11:30")
     assert out["name"] == "Выходной (Хайит)"                                    # a field of the kind data is never touched
 
 
@@ -178,3 +178,22 @@ def test_every_dynamic_what_of_the_journal_has_its_entry_in_the_dictionary(ru, p
 
     entry, why = catalog.resolve(ru, place)
     assert entry is not None and "{0}" in entry["uz"], (ru, place, why)
+
+
+def test_the_reasons_of_lessons_are_translated_under_their_real_keys():
+    """Opus С3 №3: the key of a lesson begins with a date («2026-10-28_lesson-l2») and was read as a day of a calendar: no reason was ever translated."""
+    out = run_exit({"cancellationReasons": {"2026-10-28_lesson-l2": "Перенесён на 29.10, 16:00–17:30: болел", "2026-10-29_lesson-l3": "Выходной (Хайит)", "2026-10-30_lesson-l4": "болел", "2026-10-31_l5": "Исправлено"}}, None)
+    assert out["cancellationReasons"] == {"2026-10-28_lesson-l2": "29.10 sanasiga koʻchirildi, 16:00–17:30: болел", "2026-10-29_lesson-l3": "Dam olish kuni (Хайит)", "2026-10-30_lesson-l4": "болел", "2026-10-31_l5": "Исправлено"}
+
+
+def test_a_translation_by_the_text_does_not_depend_on_what_was_opened_before():
+    """Opus С3 №7: «Оплачено до» had one translation until the first opening of «Остатки» loaded ``openings_excel``.  After the start of the service no module of ``src.auth`` is left to load."""
+    from tests.test_uz_c1_core import child
+
+    left = child("""
+        import json, pkgutil, sys
+        import src.api.main_v2
+        import src.auth
+        print(json.dumps([m.name for m in pkgutil.walk_packages(src.auth.__path__, "src.auth.") if m.name not in sys.modules]))
+    """, True)
+    assert left == []

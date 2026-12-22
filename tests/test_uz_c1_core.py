@@ -34,6 +34,7 @@ def uz(monkeypatch):
     for name, fn in runtime.HELPERS.items():
         monkeypatch.setattr(builtins, name, fn, raising=False)
     saved = list(catalog.ENTRIES)
+    consts, by_text, their_places = dict(registry.CONSTS), {k: list(v) for k, v in registry.BY_TEXT.items()}, {k: set(c.places) for k, c in registry.CONSTS.items()}      # the constants of the copies must not stay: the same word of a real module would get two translations
     monkeypatch.setitem(runtime.STATS, "on", True)                  # the counters are read here
     saved_pairs = dict(runtime.PERMANENT)             # the sentences the real modules built at their load: the tests after this one need them (UZ-С2 B2)
     runtime.COUNTS.clear()
@@ -72,6 +73,13 @@ def uz(monkeypatch):
     catalog.set_entries(saved)
     runtime.PERMANENT.clear()
     runtime.PERMANENT.update(saved_pairs)
+    registry.CONSTS.clear()
+    registry.CONSTS.update(consts)
+    registry.BY_TEXT.clear()
+    registry.BY_TEXT.update(by_text)
+    for k, c in registry.CONSTS.items():
+        c.places.clear()
+        c.places.update(their_places[k])
     registry.rebind_all()
 
 
