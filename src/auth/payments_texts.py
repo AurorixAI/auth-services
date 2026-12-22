@@ -299,11 +299,26 @@ def immediate_lines(debt: int, due: int, due_until: Optional[date], *, debt_less
     return []
 
 
+def immediate_captions(debt: int, due: int, due_until: Optional[date], *, term_was: Optional[date] = None, total: bool = False, today: Optional[date] = None) -> List[str]:
+    """UZ-С5: the words over the big sum of the window, ONE per line of ``immediate_lines`` (the same arguments, the same length): a single line says its name without the sum and the lessons
+    (``К оплате до 19.11`` / ``Долг сразу · срок был 03.11``: the sum stands big under them, the lessons are the line under that); two lines (a debt and a sum in term) are their own caption."""
+    if debt > 0 and due > 0:
+        return [_debt_part_line(total, debt, term_was), _due_part_line(total, due, due_until, today)]
+    if debt > 0:
+        return [_debt_only_caption(total, term_was)]
+    if due > 0:
+        return [_due_only_caption(total, due_until, today)]
+    return []
+
+
+def _was_words(term_was: Optional[date]) -> str:
+    return f" · срок был {ddmm(term_was)}" if term_was else ""
+
+
 def _debt_part_line(total: bool, debt: int, term_was: Optional[date]) -> str:
     """``Долг 300 000 сум · срок был 03.11`` (a part of each: the debt line) - a function of its own: the Uzbek twin takes the same plain arguments."""
-    was = f" · срок был {ddmm(term_was)}" if term_was else ""
     first = "Всего долг" if total else "Долг"
-    return f"{first} {money(debt)}{was}"
+    return f"{first} {money(debt)}{_was_words(term_was)}"
 
 
 def _due_part_line(total: bool, due: int, due_until: Optional[date], today: Optional[date]) -> str:
@@ -313,16 +328,28 @@ def _due_part_line(total: bool, due: int, due_until: Optional[date], today: Opti
     return f"{second} {money(due)}{until}"
 
 
+def _debt_only_head(total: bool) -> str:
+    return "Всего долг сразу" if total else "Долг сразу"
+
+
+def _debt_only_caption(total: bool, term_was: Optional[date]) -> str:
+    """``Долг сразу · срок был 03.11`` - the words over the big sum of a window with only a debt (a function of its own: the Uzbek twin takes the same plain arguments)."""
+    return f"{_debt_only_head(total)}{_was_words(term_was)}"
+
+
 def _debt_only_line(total: bool, debt: int, lessons: int, term_was: Optional[date]) -> str:
     """``Долг сразу: 300 000 сум (за 14 уроков) · срок был 03.11`` (only a debt)."""
-    was = f" · срок был {ddmm(term_was)}" if term_was else ""
-    return f"{'Всего долг сразу' if total else 'Долг сразу'}: {money(debt)}{_lessons_tail(lessons)}{was}"
+    return f"{_debt_only_head(total)}: {money(debt)}{_lessons_tail(lessons)}{_was_words(term_was)}"
+
+
+def _due_only_caption(total: bool, due_until: Optional[date], today: Optional[date]) -> str:
+    """``К оплате до 19.11`` - the words over the big sum of a window with only a sum within the term (a function of its own for the Uzbek twin); the line of the server is made of it."""
+    return f"{'Всего к оплате' if total else 'К оплате'}{_until_words(due_until, today)}"
 
 
 def _due_only_line(total: bool, due: int, due_until: Optional[date], today: Optional[date], lessons: int) -> str:
     """``К оплате до 19.11: 300 000 сум (за 14 уроков)`` (only a sum within the term)."""
-    until = _until_words(due_until, today)
-    return f"{'Всего к оплате' if total else 'К оплате'}{until}: {money(due)}{_lessons_tail(lessons)}"
+    return f"{_due_only_caption(total, due_until, today)}: {money(due)}{_lessons_tail(lessons)}"
 
 
 def opening_line(day: date) -> str:

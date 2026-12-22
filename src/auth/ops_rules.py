@@ -105,8 +105,13 @@ def group_archived() -> OpsError:
 # UZ-С4: the 403 of a role without the money right says its CODE (the screen shows its own card instead of the bare words, and never reads the words)
 MONEY_ACCESS_DENIED = "MONEY_ACCESS_DENIED"
 
-# UZ-С4: the 409 ``NOBODY_CAME`` says its message (``Никто не пришёл. …``) and, apart, the QUESTION - the same sentence without its first words; the screen shows the question and never cuts the message by its words (LESSONS 352)
-NOBODY_CAME_QUESTION = "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»"
+# UZ-С4: the 409 ``NOBODY_CAME`` says its message (``Никто не пришёл. …``) and, apart, the QUESTION - the same sentence without its first words; the screen shows the question and never cuts the message by its words (LESSONS 352).
+# UZ-С5: ONE rule in ONE place - the message and the question are made of the same two parts (the consequence of finishing; the way out), not typed twice
+NOBODY_CAME_CONSEQUENCE = "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя"
+NOBODY_CAME_WAY_OUT = "Если урока не было, нажмите «Урока не было»"
+NOBODY_CAME_QUESTION = NOBODY_CAME_CONSEQUENCE + ". " + NOBODY_CAME_WAY_OUT
+NOBODY_CAME_MESSAGE = "Никто не пришёл. " + NOBODY_CAME_CONSEQUENCE
+NOBODY_CAME_ASKED = "Никто не пришёл. " + NOBODY_CAME_QUESTION        # the answer of the save of the attendance: the message with the way out
 
 # code -> (HTTP status, default message); the catalogue the contract exports (``errors.json``)
 ERROR_CATALOGUE: Dict[str, tuple[int, str]] = {
@@ -123,7 +128,7 @@ ERROR_CATALOGUE: Dict[str, tuple[int, str]] = {
     "LESSON_OUTSIDE_WINDOW": (422, "Урок вне окна уроков без отметки"),
     "PERIOD_CLOSED": (409, "Месяц закрыт (зарплата сохранена). Чтобы изменить урок, переоткройте месяц (это делает владелец или администратор с доступом к деньгам)"),
     "MONEY_RIGHT_REQUIRED": (403, "Это действие меняет деньги: его выполняет владелец или администратор с доступом к деньгам"),
-    "NOBODY_CAME": (409, "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя"),
+    "NOBODY_CAME": (409, NOBODY_CAME_MESSAGE),
     "LESSON_NOT_HELD": (404, "Проведённого урока нет: возвращать нечего"),
     "NOT_LESSON_TEACHER": (403, "Этот урок ведёт другой преподаватель"),
     "TARGET_NOT_TEACHER": (422, "Выберите преподавателя центра"),

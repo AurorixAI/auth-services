@@ -206,11 +206,16 @@ def _outflow_words(refunds: Sequence[date], moves: Sequence[date]) -> str:
     return f"деньги уже {verb} ({', '.join(parts)})"
 
 
+def _issued_cause(total_now: int, total_later: int, common: Optional[date], refunds: Sequence[date], moves: Sequence[date]) -> str:
+    """The second part of the title: why the debt appears and, when one day is common, the sentence of the pause (a function of its own for the Uzbek twin; the screen shows it under the head)."""
+    return _outflow_words(refunds, moves) + (f". {split_words(total_now, total_later, common)}" if common is not None else "")
+
+
 def _issued_full_title(total: int, students: int, total_now: int, total_later: int, common: Optional[date], refunds: Sequence[date], moves: Sequence[date]) -> str:
-    """The whole title of the block of the money handed out: the sum, the clause of the money, the sentence of the pause (a function of its own for the Uzbek twin)."""
+    """The whole title of the block of the money handed out: the head (the sum) and, when a part of the debt is held, the cause (a function of its own for the Uzbek twin).  ONE place that joins them."""
     title = issued_title(total, students)
     if total_later:
-        title += f": {_outflow_words(refunds, moves)}" + (f". {split_words(total_now, total_later, common)}" if common is not None else "")
+        title += f": {_issued_cause(total_now, total_later, common, refunds, moves)}"
     return title
 
 
@@ -242,8 +247,9 @@ def issued_block(db: Session, lines: Sequence[IssuedLine]) -> Optional[Dict[str,
     debts = debts_of(lines)
     total = sum(debts.values())
     students = len({line.student_id for line in lines})
-    title = _issued_full_title(total, students, total_now, total_later, common, *_outflow_days(lines))
-    return {"title": title, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
+    outflow_days = _outflow_days(lines)
+    title = _issued_full_title(total, students, total_now, total_later, common, *outflow_days)
+    return {"title": title, "titleHead": issued_title(total, students), "titleCause": _issued_cause(total_now, total_later, common, *outflow_days) if total_later else None, "lines": sorted(with_names(db, rows), key=lambda r: (r["name"] or "", r["studentId"], r["date"], r["outflowId"])), "debts": [{"membershipId": m, "debt": d} for m, d in sorted(debts.items())], "total": total, "students": students,
             "now": total_now, "later": total_later, "laterFrom": common.isoformat() if common is not None else None, "text": title}
 
 

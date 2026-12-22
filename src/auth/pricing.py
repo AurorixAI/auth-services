@@ -519,7 +519,7 @@ def unusual_warnings(old: Optional[int], new: int) -> List[Dict[str, str]]:
 def check_correction_reason(reason: Optional[str]) -> str:
     reason = clean_text(reason)
     if reason is None or len(reason) < MIN_REASON:
-        raise PriceInvalid(f"Укажите причину исправления — от {MIN_REASON} до {MAX_REASON} символов", code="REASON_REQUIRED")
+        raise PriceInvalid(f"Укажите причину исправления — от {MIN_REASON} до {MAX_REASON} символов", code="REASON_REQUIRED", reasonAsked=True)
     if len(reason) > MAX_REASON:
         raise PriceInvalid(f"Причина — не более {MAX_REASON} символов")
     return reason
@@ -535,7 +535,7 @@ def check_override_input(amount: Optional[int], reason: Optional[str]) -> Tuple[
     check_amount(amount)
     if reason is None or len(reason) < MIN_REASON:
         raise PriceInvalid(
-            f"Укажите причину индивидуальной цены — от {MIN_REASON} до {MAX_REASON} символов", code="REASON_REQUIRED"
+            f"Укажите причину индивидуальной цены — от {MIN_REASON} до {MAX_REASON} символов", code="REASON_REQUIRED", reasonAsked=True
         )
     if len(reason) > MAX_REASON:
         raise PriceInvalid(f"Причина — не более {MAX_REASON} символов")

@@ -50,7 +50,7 @@ def _was_uz(term_was) -> str:
     return f" · muddati {ddmm(term_was)} edi" if term_was else ""
 
 
-@uz_twin("payments_texts._debt_part_line", fp="f7e64145a8c5")
+@uz_twin("payments_texts._debt_part_line", fp="0c9cfe7e980f")
 def _debt_part_line(total, debt, term_was):
     return f"{'Jami qarz' if total else 'Qarz'} {money(debt)}{_was_uz(term_was)}"
 
@@ -66,14 +66,28 @@ def _due_part_line(total, due, due_until, today):
     return f"{_due_head(total, due_until, today)}: {money(due)}"
 
 
-@uz_twin("payments_texts._debt_only_line", fp="12b262b17444")
+def _debt_only_head_uz(total) -> str:
+    return "Qoʻshilishi bilan jami qarz" if total else "Qoʻshilishi bilan qarz"
+
+
+@uz_twin("payments_texts._debt_only_caption", fp="02a3d46e1b24")
+def _debt_only_caption(total, term_was):
+    return f"{_debt_only_head_uz(total)}{_was_uz(term_was)}"
+
+
+@uz_twin("payments_texts._debt_only_line", fp="b8a19c434ec0")
 def _debt_only_line(total, debt, lessons, term_was):
-    return f"{'Qoʻshilishi bilan jami qarz' if total else 'Qoʻshilishi bilan qarz'}: {money(debt)}{_lessons_tail_uz(lessons)}{_was_uz(term_was)}"
+    return f"{_debt_only_head_uz(total)}: {money(debt)}{_lessons_tail_uz(lessons)}{_was_uz(term_was)}"
 
 
-@uz_twin("payments_texts._due_only_line", fp="404aa4329ddc")
+@uz_twin("payments_texts._due_only_caption", fp="83f0c3097e65")
+def _due_only_caption(total, due_until, today):
+    return _due_head(total, due_until, today)
+
+
+@uz_twin("payments_texts._due_only_line", fp="79042cf7b5c3")
 def _due_only_line(total, due, due_until, today, lessons):
-    return f"{_due_head(total, due_until, today)}: {money(due)}{_lessons_tail_uz(lessons)}"
+    return f"{_due_only_caption(total, due_until, today)}: {money(due)}{_lessons_tail_uz(lessons)}"
 
 
 @uz_twin("payments_texts._impact_to_due_text", fp="e4cc8cde4c60")
@@ -607,11 +621,16 @@ def _split_words(now, later, day):
     return f"Hozir — {first}, pauza tugagach, {ddmm(day)} dan boshlab — {money(later)}" if day is not None else f"Hozir — {first}, keyinroq — {money(later)}"
 
 
-@uz_twin("recalc_issued._issued_full_title", fp="6965454d727c")
+@uz_twin("recalc_issued._issued_cause", fp="2586979293c2")
+def _issued_cause(total_now, total_later, common, refunds, moves):
+    return _outflow_uz(refunds, moves) + (f". {_split_words(total_now, total_later, common)}" if common is not None else "")
+
+
+@uz_twin("recalc_issued._issued_full_title", fp="ea617e03430a")
 def _issued_full_title(total, students, total_now, total_later, common, refunds, moves):
     title = _issued_title(total, students)
     if total_later:
-        title += f" — {_outflow_uz(refunds, moves)}" + (f". {_split_words(total_now, total_later, common)}" if common is not None else "")
+        title += f" — {_issued_cause(total_now, total_later, common, refunds, moves)}"
     return title
 
 

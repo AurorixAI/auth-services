@@ -393,17 +393,20 @@ def test_sv22_login_reads_the_centre_once_and_answers_the_same(world):
     world.admin.password_hash = hash_password("wave-c-password-1")
     world.admin.default_org_id = world.org.id
     world.db.commit()
+    org_id, org_name = str(world.org.id), world.org.name
+    world.db.expunge(world.org)             # UZ-С5: a request of its own holds no row of the centre in the session (the test keeps ``world.org`` alive, a real request does not): every read goes to the database
 
     def sign_in():
         return world.svc.login(LoginRequest(email=world.admin.email, password="wave-c-password-1"))
 
     statements, answer = capture_queries(world, sign_in)
     print(f"[wca] SV-22 login: {len(statements)} SQL")
-    assert len(statements) == 18                                # was 21: the membership and the centre are read once, not three times
+    assert len(statements) == 18                                # was 21: the membership and the centre are read once, not three times (UZ-С5: the row of the centre comes from that one reading)
+    assert sum("FROM organizations" in s and "organizations.settings" in s for s in statements) == 1, statements       # the centre is read ONCE on the sign-in itself (UZ-С5; not on ``_build_user_response`` alone)
     claims = jwt.get_unverified_claims(answer.tokens.access_token)
-    assert (claims["org_id"], claims["org_role"]) == (str(world.org.id), "admin")
-    assert answer.user.org_role == "admin" and answer.user.org_name == world.org.name
-    assert answer.org.id == str(world.org.id) and answer.org.name == world.org.name
+    assert (claims["org_id"], claims["org_role"]) == (org_id, "admin")
+    assert answer.user.org_role == "admin" and answer.user.org_name == org_name
+    assert answer.org.id == org_id and answer.org.name == org_name
 
 
 def test_the_person_is_answered_with_the_language_of_the_centre_from_one_reading_of_it(world):

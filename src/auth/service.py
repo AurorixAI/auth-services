@@ -638,8 +638,8 @@ class AuthService:
 
         password_links.revoke_live_resets(self.db, user.id, self_requested_only=True)  # he remembered the password: the «Забыли пароль» links HE asked for are over (K2-2, B); a link sent by the leadership lives on
 
-        org_info = self._get_user_org_info(user)           # wave C SV-22: the membership and the centre once for the tokens, the user and the centre of the answer
-        org_obj = self.db.get(Organization, user.default_org_id) if user.default_org_id else None      # the row `_get_user_org_info` has just read
+        org_id, org_role, org_obj = self._read_user_org(user)           # wave C SV-22: the membership and the centre are read ONCE (the row of the centre comes back with them) for the tokens, the user and the centre of the answer
+        org_info = (org_id, org_role, org_obj.name if org_obj else None)
         org_out = self._build_org_response(org_obj) if org_obj else None
         tokens = self._create_tokens(user, remember=bool(getattr(request, "remember_me", False)), org_info=org_info)
         self.db.commit()
@@ -5986,7 +5986,7 @@ class AuthService:
                 # LESSON-RULES С4 / С11: a lesson that was ARRANGED after its own day (the day the row of the arrangement was created, not the moment of the completion) and that nobody came to is not «held» by its teacher - it would be paid without a witness (always, ``confirmNobodyCame`` does not matter)
                 raise ops_rules.conflict("NOBODY_CAME_BACKDATED", "Никто не пришёл? Такой урок задним числом оформляет администратор — он видит его в уроках без отметки.")
             if records and att and att.status != LessonAttendanceStatus.COMPLETED.value and not any(m in ("present", "late") for m in records.values()) and getattr(req, "confirmNobodyCame", None) is False:     # only the request of the screen carries the field (``SaveAttendanceRequestB``)
-                raise ops_rules.conflict("NOBODY_CAME", "Никто не пришёл. Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя. Если урока не было, нажмите «Урока не было»", question=ops_rules.NOBODY_CAME_QUESTION)
+                raise ops_rules.conflict("NOBODY_CAME", ops_rules.NOBODY_CAME_ASKED, question=ops_rules.NOBODY_CAME_QUESTION)
 
         # Reasons for new "excused" marks are validated before any write.
         excuse_service = AttendanceExcuseService(self.db)

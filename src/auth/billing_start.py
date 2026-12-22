@@ -98,14 +98,9 @@ def default_pay_from(db: Session, group: Group, today: Optional[date] = None, ac
 
 
 def default_text(info: Dict[str, Any], accounting_start: Optional[date] = None) -> str:
-    """The sentence under the field «Оплата с» of the dialog (ONE phrase, LESSONS 104): ``Оплата с 25.10.2026 — ближайшее занятие группы`` (today: «сегодня у группы занятие»)."""
-    chosen = info["default_pay_from"]
-    when = chosen.strftime("%d.%m.%Y")
-    if info["first_lesson"] is not None and chosen == info["first_lesson"]:
-        return f"Оплата с {when} — " + ("сегодня у группы занятие" if chosen == info["today"] else "ближайшее занятие группы")
-    if accounting_start is not None and chosen == accounting_start and chosen > info["today"]:
-        return f"Оплата с {when} — начало учёта центра"
-    return f"Оплата с {when} — у группы нет занятий в ближайшие дни"
+    """The sentence under the field «Оплата с» of the dialog (ONE phrase, LESSONS 104): ``Оплата с 25.10.2026 — ближайшее занятие группы`` (today: «сегодня у группы занятие»); the reason is ``default_reason`` (UZ-С5: one rule, one place)."""
+    reason = default_reason(info, accounting_start)
+    return f"Оплата с {info['default_pay_from'].strftime('%d.%m.%Y')} — " + reason
 
 
 # UZ-С4: WHY the day is what it is - the second half of the sentences above, apart (``day_reason`` of the answers; the screen shows it and never cuts the sentence by its words, LESSONS 352)
@@ -279,10 +274,12 @@ def immediate_from_ledger(ledger: Any, lesson_days: Any, due: pay_due.DueResult,
     said = {n: sum(p["lessons"] for p in ps_) if ps_ and all(p["lessons"] > 0 for p in ps_) else 0 for n, ps_ in shown.items()}
     lines = tx.immediate_lines(debt, owed, until, debt_lessons=said[pay_due.DEBT], due_lessons=said[pay_due.DUE], term_was=term_was, today=ps.business_today())
     opened = bl.opening_of_newest_stay(inp) if inp is not None else None       # ALGO-103: the NEW stay begins before the first lesson of the group - the charge goes from it, and the window says so (the day is the first lesson, not the first day after a pause)
+    captions = tx.immediate_captions(debt, owed, until, term_was=term_was, today=ps.business_today())
     if opened is not None:
         lines = [tx.opening_line(opened), *lines]
+        captions = [lines[0], *captions]       # the sentence of the opening is its own caption
     return {"amount": amount, "debt_amount": debt, "due_amount": owed, "due_until": until, "term_was": term_was, "lessons": lessons,
-            "text": tx.immediate_text(lines), "lines": lines, "parts": parts}
+            "text": tx.immediate_text(lines), "lines": lines, "captions": captions, "parts": parts}
 
 
 def _minus_before(amount: int, lessons: int, parts: list, before: Dict[str, Any]) -> tuple:
@@ -342,14 +339,14 @@ def immediate_total(items: list) -> Dict[str, Any]:
     until = min((i["due_until"] for i in items if i["due_until"]), default=None)
     day = date.fromisoformat(until) if isinstance(until, str) else until
     lines = tx.immediate_lines(debt, owed, day, debt_lessons=lessons if owed == 0 else 0, due_lessons=lessons if debt == 0 else 0, total=True, today=ps.business_today())
-    return {"amount": amount, "debt_amount": debt, "due_amount": owed, "due_until": until, "lessons": lessons, "students": len(items), "text": tx.immediate_text(lines), "lines": lines}
+    return {"amount": amount, "debt_amount": debt, "due_amount": owed, "due_until": until, "lessons": lessons, "students": len(items), "text": tx.immediate_text(lines), "lines": lines,
+            "captions": tx.immediate_captions(debt, owed, day, total=True, today=ps.business_today())}
 
 
 def text_of(chosen: date, today: date, explicit: bool, first_lesson: Optional[date]) -> str:
-    """The sentence of the answer (the dictionary of the money words): from which day the student is charged and why."""
+    """The sentence of the answer (the dictionary of the money words): from which day the student is charged and why; the reason is ``reason_of`` (UZ-С5: one rule, one place)."""
     when = chosen.strftime("%d.%m.%Y")
-    if explicit:
-        return f"Оплата считается с {when}: так выбрал сотрудник"
-    if first_lesson is None:
-        return f"Оплата считается с {when}: у группы нет занятий в ближайшие дни"
-    return f"Оплата считается с {when} — с первого занятия группы"
+    reason = reason_of(explicit, first_lesson)
+    if explicit or first_lesson is None:
+        return f"Оплата считается с {when}: " + reason
+    return f"Оплата считается с {when} — " + reason

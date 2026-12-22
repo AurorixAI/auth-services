@@ -143,7 +143,10 @@
   "question",
   "day_reason",
   "summary_line",
-  "tail_text"
+  "tail_text",
+  "titleHead",
+  "titleCause",
+  "captions"
  ],
  "data": [
   "accepted_by_name",
