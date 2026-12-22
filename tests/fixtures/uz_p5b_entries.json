@@ -1,0 +1,10 @@
+[
+ {
+  "ru": "Файл",
+  "uz": "Fayl",
+  "places": [
+   "auth/xlsx_style.py:file_name"
+  ],
+  "why": "twins_s2 row 126: a file whose name has no words (an empty name of a teacher) is «Fayl.xlsx»"
+ }
+]

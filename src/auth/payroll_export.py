@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from openpyxl import Workbook
 from openpyxl.comments import Comment
 
+from src.core.uz_files import say
+
 from . import business_clock as bc
 from . import centre_policy
 from . import payroll_engine as engine
@@ -121,8 +123,9 @@ def _price_note(line: Mapping[str, Any]) -> Optional[str]:
 
 def sheet_title(name: Optional[str], taken: Sequence[str]) -> str:
     """A worksheet name: at most 31 characters, none of ``\\ / ? * [ ] :``, not starting or ending with ``'``, unique."""
-    base = _BAD_SHEET_CHARS.sub(" ", clean_text(name) or "Преподаватель").strip().strip("'").strip() or "Преподаватель"
-    base = base[:31].strip().strip("'") or "Преподаватель"
+    word = say("Преподаватель")                                                  # the name of a teacher is as typed, the word of the server is in the language of the file
+    base = _BAD_SHEET_CHARS.sub(" ", clean_text(name) or word).strip().strip("'").strip() or word
+    base = base[:31].strip().strip("'") or word
     candidate, n = base, 1
     while candidate.casefold() in {t.casefold() for t in taken}:
         n += 1
@@ -169,6 +172,16 @@ def _balance(payout: Optional[Mapping[str, Any]], total: int) -> Tuple[int, int,
 def _sum(amount: Any) -> str:
     """``125 000 сум`` - every sum in a sentence has its unit (LESSONS 109)."""
     return f"{int(amount):,}".replace(",", " ") + " сум"
+
+
+def _word(text: str) -> str:
+    """A word of the server as it stands in the code (a twin of ``phrases_files`` says THAT literal in Uzbek: a short word like «да» is in the dictionary of several places and the text alone is not enough)."""
+    return text
+
+
+def _word_sum(word: str, amount: Any) -> str:
+    """«Выплачено вперёд 200 000 сум»: the word of the balance and the sum (a function of its own: in Uzbek a colon stands between them, a twin of ``phrases_files`` writes it)."""
+    return f"{word} {_sum(amount)}"
 
 
 def advance_lines(payout: Optional[Mapping[str, Any]]) -> List[str]:
@@ -267,20 +280,20 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
             subtotal()
             current_group, group_name = line["group_id"], line["group_name"]
             sums = {"counted": 0, "unpaid": 0, "amount": 0}
-            xs.section_row(ws, row, f"{group_name} · {engine.LESSON_TYPE_LABELS.get(line['lesson_type'], line['lesson_type'])}", width)
+            xs.section_row(ws, row, f"{group_name} · {say(engine.LESSON_TYPE_LABELS.get(line['lesson_type'], line['lesson_type']))}", width)
             row += 1
         sums["counted"] += int(line["counted"])
         sums["unpaid"] += int(line["unpaid"])
         sums["amount"] += int(line["amount"])
         left, centre = xs.ALIGN_LEFT_TOP, xs.ALIGN_CENTER_TOP
         _put(ws, row, 1, line["group_name"], font=xs.FONT_BODY, border=xs.BORDER, alignment=left)
-        _put(ws, row, 2, engine.LESSON_TYPE_LABELS.get(line["lesson_type"], line["lesson_type"]), font=xs.FONT_BODY, border=xs.BORDER, alignment=left)
+        _put(ws, row, 2, say(engine.LESSON_TYPE_LABELS.get(line["lesson_type"], line["lesson_type"])), font=xs.FONT_BODY, border=xs.BORDER, alignment=left)
         _put(ws, row, 3, line.get("lesson_time") or None, font=xs.FONT_BODY, border=xs.BORDER, alignment=centre)
         _put(ws, row, 4, line["student_name"], font=xs.FONT_BODY, border=xs.BORDER, alignment=left)
         fee_cell = _put(ws, row, 5, line.get("monthly_fee"), font=xs.FONT_BODY, border=xs.BORDER, number_format=MONEY, alignment=centre)
         note = _price_note(line)
         if note:
-            fee_cell.comment = Comment(note, "ALGO", width=320, height=90)
+            fee_cell.comment = Comment(say(note), "ALGO", width=320, height=90)
             if line.get("price_changed") and not line.get("fee_overridden"):
                 fee_cell.fill = xs.fill(xs.PENDING_FILL)
         percent = float(line["percent"]) if line.get("percent") is not None else None
@@ -295,13 +308,13 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
             elif state == engine.EXCUSED_CONFIRMED:
                 _put(ws, row, col, 0, **{**style, "font": red, "fill": excused_fill})
             elif state == engine.EXCUSED_PENDING:
-                _put(ws, row, col, "Ув.?", **{**style, "fill": pending_fill})
+                _put(ws, row, col, say("Ув.?"), **{**style, "fill": pending_fill})
             elif state == engine.UNPAID and show_unpaid:
                 _put(ws, row, col, 1, **{**style, "fill": unpaid_fill, "font": grey})
             elif state == engine.UNDECIDED:                                  # #154: an additional lesson whose payment is not decided yet (not in the sum)
-                _put(ws, row, col, "ждёт решения", **{**style, "fill": pending_fill, "font": grey})
+                _put(ws, row, col, say("ждёт решения"), **{**style, "fill": pending_fill, "font": grey})
             elif state == engine.NO_PAY:
-                _put(ws, row, col, "не включён", **{**style, "font": grey})
+                _put(ws, row, col, say("не включён"), **{**style, "font": grey})
             else:
                 _put(ws, row, col, 1, **style)
         for col in range(first_date_col, last_date_col + 1):                 # a day without a mark still has its borders
@@ -310,7 +323,7 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
         if show_unpaid:
             _put(ws, row, right_col + 1, line["unpaid"], font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
         if included_col:
-            _put(ws, row, included_col, "да" if line.get("include_unpaid") else None, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
+            _put(ws, row, included_col, say(_word("да")) if line.get("include_unpaid") else None, font=xs.FONT_BODY, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
         _put(ws, row, amount_col, line["amount"], font=xs.FONT_BODY, border=xs.BORDER, number_format=MONEY, alignment=xs.ALIGN_CENTER_TOP)
         row += 1
     subtotal()
@@ -329,10 +342,10 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
     xs.total_row(ws, row, "", dict(zip((1, 2, 3), (earned, paid, to_pay) if payout else (earned,))), 3 if payout else 1, label_col=1)
     for line in advance_lines(payout):
         row += 1
-        _put(ws, row, 1, line, font=xs.FONT_NOTE)
+        _put(ws, row, 1, say(line), font=xs.FONT_NOTE)
     if payout and payout.get("change_text"):
         row += 1
-        _put(ws, row, 1, payout["change_text"], font=xs.FONT_NOTE)
+        _put(ws, row, 1, say(payout["change_text"]), font=xs.FONT_NOTE)
     items = [item for item in (payout or {}).get("items") or ()]
     if items:
         row += 2
@@ -344,15 +357,15 @@ def write_sheet(ws, sheet: Mapping[str, Any]) -> None:
             paid_on = item["paid_on"]
             _put(ws, row, 1, paid_on if isinstance(paid_on, date) else date.fromisoformat(str(paid_on)), number_format=xs.DATE, font=body,
                  border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-            _put(ws, row, 2, method_label(item.get("method")), font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
+            _put(ws, row, 2, say(method_label(item.get("method"))), font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
             _put(ws, row, 3, int(item["amount"]), number_format=MONEY, font=body, border=xs.BORDER, alignment=xs.ALIGN_CENTER_TOP)
-            text = (f"отменена: {item['void_reason']}" if gone and item.get("void_reason") else "отменена" if gone else item.get("note") or None)
+            text = (say(f"отменена: {item['void_reason']}") if gone and item.get("void_reason") else say("отменена") if gone else item.get("note") or None)      # the note and the reason are the words of a person
             _put(ws, row, 4, text, font=quiet, border=xs.BORDER, alignment=xs.ALIGN_LEFT_TOP)
 
     # ---- the legend of the codes of the date columns: one quiet line
     row += 2
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=width)
-    _put(ws, row, 1, legend_line(show_included, show_unpaid), font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT_TOP)
+    _put(ws, row, 1, say(legend_line(show_included, show_unpaid)), font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT_TOP)
 
     # ---- widths: from the content; a lesson day is as narrow as its date
     xs.autosize(ws, header_row_number=header_row, last_col=width, min_width=10, wrap_cols=(1, 4),
@@ -374,16 +387,16 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
     totals = [0, 0, 0, 0, 0]
     for sheet in sheets:
         earned, paid, to_pay, word = _balance(sheet.get("payout"), sheet["total_amount"])
-        note = (f"{word} {_sum(to_pay)}" + (" — покроется начислениями до конца месяца" if word == WORD_AHEAD else " — вычтем из следующей выплаты")) if word in OVER_WORDS else ""
+        note = (_word_sum(word, to_pay) + (" — покроется начислениями до конца месяца" if word == WORD_AHEAD else " — вычтем из следующей выплаты")) if word in OVER_WORDS else ""
         used = int((sheet.get("payout") or {}).get("carry_used") or 0)
         if used:                                                            # R3 3: the earned sum is whole, the advance of the earlier months is told in the note
             note = (note + " · " if note else "") + f"из прошлого месяца вычтено {_sum(used)}"
         shown_to_pay = 0 if word in OVER_WORDS else to_pay
         values = (len({line["group_id"] for line in sheet["lines"]}), _lessons_held(sheet), earned, paid, shown_to_pay)
-        rows.append((sheet.get("teacher_name") or "Преподаватель", values, note))
+        rows.append((sheet.get("teacher_name") or say("Преподаватель"), values, say(note)))
         totals = [a + b for a, b in zip(totals, values)]
     for item in unsaved:
-        rows.append((item.get("teacher_name") or "Преподаватель", None, item.get("note") or UNSAVED_NOTE))
+        rows.append((item.get("teacher_name") or say("Преподаватель"), None, say(item.get("note") or UNSAVED_NOTE)))
     status = xs.words_join([f"По состоянию на {xs.date_ru(as_of)}" if as_of else None, f"Учителей: {len(rows)}",
                             f"Не сохранено зарплат: {len(unsaved)}" if unsaved else None, "месяц ещё не закончился" if month_open else None,
                             basis_caption([s["pay_basis_words"] for s in sheets]) + _price_base_tail(sheets) if sheets else None])
@@ -406,7 +419,7 @@ def write_month_summary(ws, month: str, sheets: Sequence[Mapping[str, Any]], tit
     xs.total_row(ws, row, "Итого", dict(zip((2, 3, 4, 5, 6), totals)), width, formats={2: "0", 3: "0"})
     row += 2
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=width)
-    _put(ws, row, 1, SUMMARY_NOTE, font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT)
+    _put(ws, row, 1, say(SUMMARY_NOTE), font=xs.FONT_NOTE, alignment=xs.ALIGN_LEFT)
     xs.autosize(ws, header_row_number=header_row, last_col=width, min_width=10, wrap_cols=(1, 7))
     xs.print_setup(ws, header=header_row)
 
@@ -416,19 +429,19 @@ def build_workbook(sheets: Sequence[Mapping[str, Any]], *, summary: Optional[Map
     ``{"month": "2026-10", "month_open": bool, "unsaved": [{"teacher_name", "note"}]}`` adds the first sheet «Итого»."""
     workbook = Workbook()
     workbook.remove(workbook.active)
-    taken: List[str] = [SUMMARY_SHEET] if summary is not None else []
+    taken: List[str] = [say(SUMMARY_SHEET)] if summary is not None else []
     titles: List[str] = []
     for sheet in sheets:
         title = sheet_title(sheet.get("teacher_name"), taken)
         taken.append(title)
         titles.append(title)
     if summary is not None:
-        write_month_summary(workbook.create_sheet(title=SUMMARY_SHEET), summary["month"], sheets, titles, summary.get("unsaved") or (),
+        write_month_summary(workbook.create_sheet(title=say(SUMMARY_SHEET)), summary["month"], sheets, titles, summary.get("unsaved") or (),
                             summary.get("month_open"), summary.get("org_name"), summary.get("as_of"))
     for sheet, title in zip(sheets, titles):
         write_sheet(workbook.create_sheet(title=title), sheet)
     if not sheets and summary is None:
-        workbook.create_sheet(title="Пусто")
+        workbook.create_sheet(title=say("Пусто"))
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -436,5 +449,5 @@ def build_workbook(sheets: Sequence[Mapping[str, Any]], *, summary: Optional[Map
 
 def export_filename(month: str, teacher_name: Optional[str] = None) -> str:
     """``Зарплата_октябрь-2026.xlsx`` / ``Зарплата_Иван_Фамилия_октябрь-2026.xlsx`` (``month`` = ``2026-10``): Russian, no path characters, no control characters."""
-    slug = xs.month_slug(date(int(month[:4]), int(month[5:7]), 1)) if re.fullmatch(r"\d{4}-\d{2}", month or "") else month
-    return xs.file_name("Зарплата", clean_text(teacher_name) if teacher_name else None, slug)
+    slug = say(xs.month_slug(date(int(month[:4]), int(month[5:7]), 1))) if re.fullmatch(r"\d{4}-\d{2}", month or "") else month
+    return xs.file_name(say("Зарплата"), clean_text(teacher_name) if teacher_name else None, slug)
