@@ -85,6 +85,40 @@ def test_a_debt_of_today_has_a_head_and_no_cause_in_both_languages(world, fixed_
     dump("issued_today", "uz", uz)
 
 
+def test_the_money_went_to_another_group_by_a_transfer_the_row_names_the_group_of_the_debt_in_both_languages(world, fixed_today):
+    """Hand (Opus, the review of UZ-С5): 5А takes 444 000 on 12.11, the student moves to «6Б» (800 000 a month, Tue/Thu: 8 lessons in November, 100 000 each), the money goes with him; the pause in «6Б» 12-20.11 leaves
+    24.11 and 26.11 = 200 000.  The payment of 5А is cancelled: the debt 200 000 comes on 21.11, and it stands in «6Б».  The CAUSE does not name the group, only the reason of the ROW does: the screen may not hide the row for a transfer."""
+    from tests.money1b_helpers import add, set_schedule, slot
+    from tests.pg_world import ensure_billing, give_group_price, make_group
+    from tests.test_algo72_b2_pause_first_day_refund_pg import centre, enrol, pay, put_pause
+    from tests.test_pay2_api_pg import membership
+
+    g = centre(world, fixed_today)
+    g2 = make_group(world.db, world.org, world.teacher, "6Б")
+    give_group_price(world.db, g2, 800_000)
+    set_schedule(world, [slot("tue", 2, "2026-10-01", "15:00", "16:00"), slot("thu", 4, "2026-10-01", "15:00", "16:00")], g2)
+    ensure_billing(world, g2, price=None)
+    s = enrol(world, fixed_today, g)
+    m = membership(world, s, g)
+    pay(world, m, 444_000, date(2026, 11, 12))
+    add(world, s, group=g2, mode="transfer")
+    put_pause(world, membership(world, s, g2), "2026-11-12", "2026-11-20")
+    pid = payment_id(world, m, 444_000)
+    got = {}
+    for lang in ("ru", "uz"):
+        answer = void(world, lang, pid, dry=True)
+        assert answer.status_code == 200, answer.text
+        got[lang] = block = answer.json()["issued"]
+        dump("issued_transfer", lang, block)
+        line, = block["lines"]
+        assert (block["total"], block["now"], block["later"], block["laterFrom"]) == (200_000, 0, 200_000, "2026-11-21")
+        assert (line["kind"], line["groupName"], line["debtGroupName"], line["debt"]) == ("transfer", "5А", "6Б", 200_000)
+        assert "6Б" in line["reasonText"] and "6Б" not in block["titleHead"] + block["titleCause"], "the group of the debt is named by the row only"
+    assert flat(got["ru"]["titleCause"]).startswith("деньги уже переведены (перевод 12.11)") and got["ru"]["lines"][0]["reasonText"] == "Перевод 12.11 в «6Б» больше, чем положено после изменения"
+    uz = got["uz"]
+    assert not CYR.search((uz["titleHead"] + uz["titleCause"] + uz["lines"][0]["reasonText"]).replace("6Б", "")), uz
+
+
 # ----------------------------------------------------------------------------------------------------------------------------------------------- the window «Зачислить»
 def test_the_window_of_adding_has_a_caption_over_the_big_sum_for_every_line(world, fixed_today):
     """Hand (as ``test_b1`` of the pay-from file): Mon/Wed/Fri from 01.09, «today» 21.10 (Wednesday), 300 000 a month.  «Оплата с» 07.10: the term of 5 days is over -> «Долг сразу … · срок был 11.10» (one line);
