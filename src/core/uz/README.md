@@ -40,3 +40,8 @@ or a receipt snapshot is written, `src/core/uz/frozen.py:attach` adds `uz_pairs 
 the permanent pairs and the constants; the first wins). Remove a wrong frozen translation: delete the key `uz_pairs` of that record. A sentence the server wrote into a column (`reason`, `comment`, …) is recognised by `stored.read`
 (strict patterns over the functions of `src/auth/stored_texts.py`, the endings are constants of that file, the placeholders «Отмена подтверждена» … are a closed set) and gets its pair by the SAME Russian function; the fields of the
 kind `pair` of `fields.json` are looked up in nothing else (never among the constants: a person's words stay his). Without `ALGO_UZ_TEXTS` none of this reads or writes anything.
+
+**A glue of parts** (`f"{n} {word}"`, `"…" + tail`, `join`) keeps its pair only where the joint is safe (`runtime.joint_is_safe`); otherwise the whole sentence goes out Russian and only the journal says so. Write a
+sentence as ONE template or ONE function (then give it an entry or a twin). `scripts/uz_glue.py` (part of `uz_check.py`) reads the source and is red for a new unsafe joint; `glue_ok.json` explains the places where nobody
+sees a Russian sentence - add an item only after calling the function with the real dictionary. What matters is the FINAL field of the answer: an inner refused glue is harmless when the caller has a twin.
+Names of people and groups are data: `" ".join(name.split())` is treated as one text, the functions that build a key of a name are in `rewrite.DATA_FUNCTIONS`. In `fields.json` a name with a dot (`issued.title`) is `parent.key` on every route.
