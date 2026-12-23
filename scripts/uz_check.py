@@ -108,7 +108,7 @@ def check_strict(missing, russian_only, twin_names, keep=None) -> list:
             for ru, pl in missing if not catalog.is_russian_only(pl, russian_only) and not twin_covered(pl, twin_names) and pl not in keep.get(ru, ())]
 
 
-# Words with two translations on purpose: each stands only INSIDE a phrase (the place chooses the pair).  A text that reaches the answer alone is found by its words, and with two translations it goes out Russian.
+# Words with two translations on purpose: each stands only INSIDE a phrase, or is a template with a substitution (then the place chooses the pair).  A text that reaches the answer alone is found by its words, and with two translations it goes out Russian.
 PARTS_WITH_TWO = {"Оплачено до", "больше", "меньше", "возвращено", "групп", "группах", "группе", "группы", "к оплате {0}", "позже", "прощено {0}", "с {0}", "строка", "строки", "урок"}
 
 

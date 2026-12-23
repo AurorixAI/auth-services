@@ -229,8 +229,9 @@ def test_a_twin_has_the_names_of_the_parameters_of_its_function():
     import importlib
     import inspect
 
-    from src.core.uz import phrases_files, phrases_work  # noqa: F401
+    from src.core.uz import phrases, phrases_files, phrases_money, phrases_work  # noqa: F401
     from src.core.uz.registry import TWINS
+    assert len(TWINS) >= 170                         # all four files are read: without the money file the check would be green over nothing
     wrong = []
     for name, twin in TWINS.items():
         module, function = name.rsplit(".", 1)
