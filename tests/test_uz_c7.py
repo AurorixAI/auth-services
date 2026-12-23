@@ -123,7 +123,7 @@ HAND = {      # written by hand
     "way_out": ("Выходной назначен: отменено уроков 0. Отметка «не завершён» не сохранилась: обновите страницу и нажмите «Продолжить».",
                 "Dam olish kuni belgilandi: bekor qilingan darslar 0. «Yakunlanmagan» belgisi saqlanmadi: sahifani yangilang va «Davom etish» tugmasini bosing."),
     "month_title": ("Сумма за декабрь:", "Dekabr uchun summa:"),
-    "two_bases": ("Основа: за все проведённые уроки / за оплаченные уроки", "Hisoblash asosi: barcha oʻtilgan darslar uchun / toʻlangan darslar uchun"),
+    "two_bases": ("Основа: за все проведённые уроки / за оплаченные уроки", "Hisoblash asosi: oʻtkazilgan barcha darslar uchun / toʻlangan darslar uchun"),
     "series": ("чт 10.12, сб 12.12 · 2 × 100 000", "pa 10.12, sha 12.12 · 2 × 100 000"),
 }
 
