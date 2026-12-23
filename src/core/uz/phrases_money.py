@@ -7,6 +7,7 @@ from __future__ import annotations
 from src.core.uz.phrases import uz_twin  # noqa: F401
 
 import re
+from datetime import timedelta
 from typing import Optional
 
 from src.core.text import cap_first, low_first
@@ -878,3 +879,34 @@ def _amount_words(amount, currency_word="сум"):
     if currency_word != "сум":
         raise Refuse("the twin knows the sum only")
     return f"{cap_first(number_words(amount))} soʻm"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ UZ-С6: the glues the shadow run of all the tests named
+
+
+@uz_twin("lesson_not_marked.lesson_words", fp="bace52acb0f9")
+def _lesson_words(day, more):
+    return f"{WEEKDAYS[day.weekday()]} {ddmm(day)}" + (f" va yana {more} ta" if more else "")
+
+
+@uz_twin("schedule_cancel_guard._text", fp="3b0ec6094c89")
+def _centre_cancelled_ahead(days):
+    one, after = len(days) == 1, ddmm(days[-1] + timedelta(days=1))
+    named = ", ".join(ddmm(d) for d in days[:3]) + (" va boshqa darslar" if len(days) > 3 else " darsi" if one else " darslari")
+    return (f"{named} markaz aybi bilan bekor qilingan, {'u' if one else 'ular'} uchun toʻlov olib tashlangan. "
+            f"{after} yoki undan keyingi sanani tanlang yoki avval {'darsni' if one else 'darslarni'} qaytaring")
+
+
+@uz_twin("money_effects._pending_share_text", fp="3643b8eae961")
+def _pending_share_text(now, pending):
+    from src.auth import centre_policy
+
+    words = centre_policy.KEYS[centre_policy.PAYROLL_PRICE_BASE].words
+    month = MONTHS[pending[1].month - 1]
+    return f"1-{month}gacha oʻqituvchi oyligi {u(words(now))} hisoblanadi, 1-{month}dan{NBSP}— {u(words(pending[0]))}."
+
+
+@uz_twin("payments_reports.reference_text", fp="6f0916243a72")
+def _statement_reference_text(lead, day, what, group_name, debt):
+    where = f" («{u(group_name, data=True)}» guruhi)" if group_name else ""
+    return f"{u(lead)} ({ddmm(day)}): {u(what)}{where} — {money(debt)}"

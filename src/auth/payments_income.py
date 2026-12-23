@@ -1067,7 +1067,9 @@ class IncomeReports:
             return f"Оплата № {snap.get('receipt_no')} на {tx.money(int(snap.get('amount') or 0))} от {at(snap.get('paid_on'))} восстановлена как № {snap.get('new_receipt_no')}"
         if kind == "leave_undone":
             count = sum((snap.get("restored_counts") or {}).values())
-            text = "Ученика убрали и в тот же день вернули — всё осталось как было: цены и паузы сохранены" + (f": {count} {tx.plural(count, 'запись', 'записи', 'записей')}" if count else "")
+            text = "Ученика убрали и в тот же день вернули — всё осталось как было: цены и паузы сохранены"
+            if count:
+                text = f"Ученика убрали и в тот же день вернули — всё осталось как было: цены и паузы сохранены: {count} {tx.plural(count, 'запись', 'записи', 'записей')}"
             return text + (". " + leave_undo.FORGIVENESS_NOT_BACK if snap.get("forgiveness_cancelled") else "")
         if kind == "pause_moved":
             return f"Пауза {at(snap.get('first_day'))}–{at(snap.get('last_day'))} перенесена в группу «{group.name if group else '—'}» вместе с учеником"

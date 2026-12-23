@@ -86,6 +86,12 @@ def method_clause(column, method: str):
     return column == method
 
 
+def reference_text(lead: str, day: date, what: str, group_name: Optional[str], debt: int) -> str:
+    """«Долг после исправления 10.12: урок 05.12, причина отмены изменена (группа «Б») — 50 000 сум»: the line of the statement about a debt that a confirmed change left."""
+    where = f" (группа «{group_name}»)" if group_name else ""
+    return f"{lead} {day.strftime('%d.%m')}: {what}{where} — {tx.money(debt)}"
+
+
 class PaymentsReports:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -226,11 +232,10 @@ class PaymentsReports:
             first = parts[0][0]
             debt = sum(part for _line, part in parts)
             day = bc.utc_to_business_date(first.occurred_at)
-            where = ""
+            name = None
             if first.where and first.where != str(entry.membership.group_id):          # Д-2а 2.1: the group of the LESSON (``lessonGroupId``); an old line has only the group of the debt
                 name = self.db.query(Group.name).filter(Group.id == first.where).scalar()
-                where = f" (группа «{name}»)" if name else ""
-            out.append(StatementReference(date=day, amount=debt, text=f"{first.lead} {day.strftime('%d.%m')}: {first.what}{where} — {tx.money(debt)}"))
+            out.append(StatementReference(date=day, amount=debt, text=reference_text(first.lead, day, first.what, name, debt)))
         return out + pay_from_edit.statement_lines(self.db, org_id, membership_id)
 
     @staticmethod

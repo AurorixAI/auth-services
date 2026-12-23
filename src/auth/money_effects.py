@@ -734,8 +734,7 @@ def deduction_text(gone: List[Dict[str, Any]], *, done: bool, past: bool = True)
         return ("Перерасчёт учеников за этот урок не изменится" if not done else "Перерасчёт учеников не изменился") + f"; {tail}"
     total = sum(g["amount"] for g in gone)
     count = len(gone)
-    who = f"{count} {plural(count, 'ученик', 'ученика', 'учеников')}"
-    return f"Ученикам {'снят' if done else 'снимем'} перерасчёт за этот урок: всего {num(total)}{NBSP}сум ({who}); {tail}"
+    return f"Ученикам {'снят' if done else 'снимем'} перерасчёт за этот урок: всего {num(total)}{NBSP}сум ({count} {plural(count, 'ученик', 'ученика', 'учеников')}); {tail}"
 
 
 # ============================================================================================ Money-1 V9: the pay of the teacher in the windows of a price and of a forgiveness

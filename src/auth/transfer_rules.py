@@ -36,8 +36,9 @@ def resolve_sources(db: Session, org_id: Any, student_id: Any, target_group_id: 
         if not others:
             return []
         names = _names(db, org_id, [m.group_id for m in others])
+        where = ", ".join(f"«{names.get(m.group_id, '')}»" for m in others)
         raise ops_rules.unprocessable(
-            "TRANSFER_SOURCE_REQUIRED", "Укажите, из какой группы переводить ученика (он учится в: " + ", ".join(f"«{names.get(m.group_id, '')}»" for m in others) + ")",
+            "TRANSFER_SOURCE_REQUIRED", f"Укажите, из какой группы переводить ученика (он учится в: {where})",
             groups=[{"group_id": str(m.group_id), "group_name": names.get(m.group_id, "")} for m in others])
     if str(from_group_id) == str(target_group_id):
         raise ops_rules.unprocessable("TRANSFER_SOURCE_IS_TARGET", "Нельзя перевести ученика в ту же группу, из которой он переводится")

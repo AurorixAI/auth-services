@@ -267,7 +267,3 @@ def result_add_all(n: int, groups: Sequence[str] = ()) -> str:
 
 def result_add_none(n: int, groups: Sequence[str] = ()) -> str:
     return f"Никого из {n} не добавляем в {_file_groups(groups)}"
-
-
-def count_students(n: int) -> str:
-    return f"{n} {plural(n, 'ученик', 'ученика', 'учеников')}"

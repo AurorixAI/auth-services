@@ -23,7 +23,7 @@ def added_on(s: Student, with_time: bool = False) -> str:
     if not s.created_at:
         return ""
     wall = utc_to_business_wall(s.created_at)      # Asia/Tashkent
-    return f"добавлен {wall.strftime('%d.%m.%Y')}" + (f" {wall.strftime('%H:%M')}" if with_time else "")
+    return f"добавлен {wall.strftime('%d.%m.%Y %H:%M' if with_time else '%d.%m.%Y')}"
 
 
 def centre_line(name: Optional[str], where: str, phone: str, class_level, added: Optional[str]) -> str:

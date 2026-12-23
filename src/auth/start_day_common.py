@@ -120,7 +120,7 @@ def month_blocks(db: Any, was: Mapping[str, ri.MoneyWorld], deltas: Dict[date, D
         rows.sort(key=lambda r: (-r["_n"] if r["_n"] > 1 else 1, r["label"]))
         for r in rows:
             del r["_n"]
-        notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')}" + " сумма не изменится: они платят с " + dm(day) for day, n in sorted(quiet.get(month, {}).items())] + list(extra.get(month, ()))
+        notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} сумма не изменится: они платят с {dm(day)}" for day, n in sorted(quiet.get(month, {}).items())] + list(extra.get(month, ()))
         blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
     return blocks
 

@@ -25,6 +25,7 @@ from src.core.uz.registry import CYR  # noqa: E402
 from src.core.uz.runtime import numbers_of  # noqa: E402
 
 import uz_extract  # noqa: E402
+import uz_glue  # noqa: E402
 
 
 def fields_of(template: str) -> list:
@@ -125,6 +126,13 @@ def check_russian_only(table, extraction) -> list:
     return errors
 
 
+def check_glue(found, explained, russian_only, twin_names) -> list:
+    """UZ-С7: a joint the runtime refuses (``scripts/uz_glue.py``) is an error until the place has a twin, is russian only, or is explained in ``glue_ok.json``; an explanation of a place that is gone is an error too."""
+    return ([(place, f"the sentence is glued from parts and would go out Russian ({'; '.join(lines)[:160]}): write it as one template or give it a twin (scripts/uz_glue.py)")
+             for place, lines in found.items() if place not in explained and not catalog.is_russian_only(place, russian_only) and not twin_covered(place, twin_names)]
+            + [(place, "glue_ok.json explains a place that has no such glue: remove the item") for place in explained if place not in found])
+
+
 def check_fields(names) -> list:
     raw = catalog.load_fields()
     known = set(raw.get("text", ())) | set(raw.get("data", ())) | set(raw.get("pair", ()))
@@ -177,6 +185,7 @@ def main(argv=None) -> int:
     missing = missing_entries(catalog.ENTRIES, extraction)
     from src.core.uz.registry import TWINS
     errors += check_strict(missing, russian_only, set(TWINS), keep) + check_russian_only(russian_only, extraction) + check_keep(keep, extraction)
+    errors += check_glue(uz_glue.risky(), uz_glue.load_ok(), russian_only, set(TWINS))
     for place, message in errors:
         print(f"ERROR {place}: {message}")
     if args.v:

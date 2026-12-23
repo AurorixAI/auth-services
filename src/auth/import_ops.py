@@ -614,7 +614,8 @@ def _write(db: Session, svc, plan: _Plan, org_id: Any, creator_id: Any) -> Impor
 
 def _where(names: List[str]) -> str:
     """«группе «A»» / «группах «A», «B»» for the words of a skip."""
-    return ("группе " if len(names) == 1 else "группах ") + qt.quoted_groups(names)
+    groups = qt.quoted_groups(names)
+    return f"группе {groups}" if len(names) == 1 else f"группах {groups}"
 
 
 ROW_REFUSED_CODES = ("LEAVE_UNDO_MISMATCH", "LEAVE_UNDO_NO_START", "SOURCE_ONLY_FOR_TRANSFER")

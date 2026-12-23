@@ -15,13 +15,6 @@
    ]
   },
   {
-   "ru": " (группа «{0}»)",
-   "uz": " («{0}» guruhi)",
-   "places": [
-    "auth/payments_reports.py:PaymentsReports._references"
-   ]
-  },
-  {
    "ru": " (за {0} {1})",
    "uz": " ({0} {1} uchun)",
    "places": [
@@ -407,13 +400,6 @@
     "auth/payroll_export.py:_sum"
    ],
    "same": true
-  },
-  {
-   "ru": " сумма не изменится: они платят с ",
-   "uz": " — summa oʻzgarmaydi, toʻlov boshlanishi: ",
-   "places": [
-    "auth/start_day_common.py:month_blocks"
-   ]
   },
   {
    "ru": " — вычтем из следующей выплаты",
@@ -10710,8 +10696,8 @@
    "same": true
   },
   {
-   "ru": "Перерасчёт {0}{1}, всего {2}{3}сум. {4}",
-   "uz": "Qayta hisob-kitob: {0}{1}, jami {2}{3}soʻm. {4}",
+   "ru": "Перерасчёт {0} {1}{2}, всего {3}{4}сум. {5}",
+   "uz": "Qayta hisob-kitob: {0} {1}{2}, jami {3}{4}soʻm. {5}",
    "places": [
     "auth/cancellation_kind.py:outcome_texts"
    ],
@@ -10721,10 +10707,11 @@
      "Karimov A.",
      "100 000",
      "Fizika 9",
-     "Aliyeva M."
+     "Aliyeva M.",
+     "12.11"
     ],
-    "ru": "Перерасчёт Litsey-AKarimov A., всего 100 000Fizika 9сум. Aliyeva M.",
-    "uz": "Qayta hisob-kitob: Litsey-AKarimov A., jami 100 000Fizika 9soʻm. Aliyeva M."
+    "ru": "Перерасчёт Litsey-A Karimov A.100 000, всего Fizika 9Aliyeva M.сум. 12.11",
+    "uz": "Qayta hisob-kitob: Litsey-A Karimov A.100 000, jami Fizika 9Aliyeva M.soʻm. 12.11"
    },
    "read_by": [
     "переводчик s3",
@@ -13707,18 +13694,19 @@
    ]
   },
   {
-   "ru": "У {0} {1}",
-   "uz": "{0} {1}",
+   "ru": "У {0} {1} сумма не изменится: они платят с {2}",
+   "uz": "{0} {1} uchun summa oʻzgarmaydi: toʻlov boshlanishi — {2}",
    "places": [
     "auth/start_day_common.py:month_blocks"
    ],
    "sample": {
     "args": [
-     "3",
-     "Litsey-A"
+     "Litsey-A",
+     "Karimov A.",
+     "100 000"
     ],
-    "ru": "У 3 Litsey-A",
-    "uz": "3 Litsey-A"
+    "ru": "У Litsey-A Karimov A. сумма не изменится: они платят с 100 000",
+    "uz": "Litsey-A Karimov A. uchun summa oʻzgarmaydi: toʻlov boshlanishi — 100 000"
    },
    "read_by": [
     "переводчик s4",
@@ -14336,8 +14324,8 @@
    ]
   },
   {
-   "ru": "Укажите, из какой группы переводить ученика (он учится в: ",
-   "uz": "Oʻquvchini qaysi guruhdan oʻtkazishni koʻrsating (u quyidagilarda oʻqiydi: ",
+   "ru": "Укажите, из какой группы переводить ученика (он учится в: {0})",
+   "uz": "Oʻquvchini qaysi guruhdan oʻtkazishni koʻrsating (u quyidagi guruhlarda oʻqiydi: {0})",
    "places": [
     "auth/transfer_rules.py:resolve_sources"
    ]
@@ -15254,6 +15242,25 @@
    ]
   },
   {
+   "ru": "Ученика убрали и в тот же день вернули — всё осталось как было: цены и паузы сохранены: {0} {1}",
+   "uz": "Oʻquvchi guruhdan chiqarilib, oʻsha kunning oʻzida qaytarildi — hammasi avvalgidek qoldi: narxlar va pauzalar saqlandi: {0} {1}",
+   "places": [
+    "auth/payments_income.py:IncomeReports._decision_text"
+   ],
+   "sample": {
+    "args": [
+     "Litsey-A",
+     "Karimov A."
+    ],
+    "ru": "Ученика убрали и в тот же день вернули — всё осталось как было: цены и паузы сохранены: Litsey-A Karimov A.",
+    "uz": "Oʻquvchi guruhdan chiqarilib, oʻsha kunning oʻzida qaytarildi — hammasi avvalgidek qoldi: narxlar va pauzalar saqlandi: Litsey-A Karimov A."
+   },
+   "read_by": [
+    "ведущий",
+    "Opus"
+   ]
+  },
+  {
    "ru": "Ученика убрали сегодня — возвращаем как было",
    "uz": "Oʻquvchi bugun guruhdan chiqarilgan edi — avvalgidek qaytaramiz",
    "places": [
@@ -15315,21 +15322,22 @@
    ]
   },
   {
-   "ru": "Ученикам {0} перерасчёт за этот урок: всего {1}{2}сум ({3}); {4}",
-   "uz": "Oʻquvchilarning bu dars boʻyicha qayta hisob-kitobi {0}: jami {1}{2}soʻm ({3}); {4}",
+   "ru": "Ученикам {0} перерасчёт за этот урок: всего {1}{2}сум ({3} {4}); {5}",
+   "uz": "Oʻquvchilarning bu dars boʻyicha qayta hisob-kitobi {0}: jami {1}{2}soʻm ({3} {4}); {5}",
    "places": [
     "auth/money_effects.py:deduction_text"
    ],
    "sample": {
     "args": [
      "Litsey-A",
-     "100 000",
      "Karimov A.",
+     "100 000",
      "Fizika 9",
-     "Aliyeva M."
+     "Aliyeva M.",
+     "12.11"
     ],
-    "ru": "Ученикам Litsey-A перерасчёт за этот урок: всего 100 000Karimov A.сум (Fizika 9); Aliyeva M.",
-    "uz": "Oʻquvchilarning bu dars boʻyicha qayta hisob-kitobi Litsey-A: jami 100 000Karimov A.soʻm (Fizika 9); Aliyeva M."
+    "ru": "Ученикам Litsey-A перерасчёт за этот урок: всего Karimov A.100 000сум (Fizika 9 Aliyeva M.); 12.11",
+    "uz": "Oʻquvchilarning bu dars boʻyicha qayta hisob-kitobi Litsey-A: jami Karimov A.100 000soʻm (Fizika 9 Aliyeva M.); 12.11"
    },
    "read_by": [
     "переводчик s1a",
@@ -16576,7 +16584,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -16658,7 +16665,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -17324,8 +17330,8 @@
    "ctx": "auth/payroll_price_base.py:PriceBaseService.preview"
   },
   {
-   "ru": "группах ",
-   "uz": "guruhlar: ",
+   "ru": "группах {0}",
+   "uz": "guruhlar: {0}",
    "places": [
     "auth/import_ops.py:_where"
    ]
@@ -17347,8 +17353,8 @@
    "ctx": "auth/payroll_price_base.py:PriceBaseService.preview"
   },
   {
-   "ru": "группе ",
-   "uz": "guruh: ",
+   "ru": "группе {0}",
+   "uz": "guruh: {0}",
    "places": [
     "auth/import_ops.py:_where"
    ]
@@ -17477,7 +17483,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -18209,10 +18214,22 @@
    ]
   },
   {
-   "ru": "исправил {0}, ",
-   "uz": "{0} tuzatgan, ",
+   "ru": "исправил {0}, {1}",
+   "uz": "{0} tuzatgan, {1}",
    "places": [
     "auth/pay_from_edit.py:_set_texts"
+   ],
+   "sample": {
+    "args": [
+     "Karimov A.",
+     "12.11"
+    ],
+    "ru": "исправил Karimov A., 12.11",
+    "uz": "Karimov A. tuzatgan, 12.11"
+   },
+   "read_by": [
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -18269,8 +18286,8 @@
    ]
   },
   {
-   "ru": "исправлено ",
-   "uz": "tuzatilgan ",
+   "ru": "исправлено {0}",
+   "uz": "{0} da tuzatilgan",
    "places": [
     "auth/pay_from_edit.py:_set_texts"
    ]
@@ -18297,7 +18314,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -18341,7 +18357,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -18467,7 +18482,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -18487,7 +18501,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -18962,7 +18975,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -19041,7 +19053,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -20512,7 +20523,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -21552,7 +21562,6 @@
    "uz": "ta oʻquvchi",
    "places": [
     "auth/cancellation_kind.py:removed_text",
-    "auth/import_review_texts.py:count_students",
     "auth/lessons_start.py:question_texts",
     "auth/money_effects.py:deduction_text",
     "auth/my_payroll_profile.py:waiting_item_text",
@@ -21628,7 +21637,6 @@
     "auth/cancellation_kind.py:removed_text",
     "auth/group_lifecycle.py:GroupLifecycle._balance_texts",
     "auth/import_people.py:Resolver._enrol",
-    "auth/import_review_texts.py:count_students",
     "auth/import_review_texts.py:result_add_all",
     "auth/lesson_substitutions.py:Substitutions._student_busy",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
@@ -21704,7 +21712,6 @@
     "auth/cancellation_kind.py:removed_text",
     "auth/group_lifecycle.py:GroupLifecycle._balance_texts",
     "auth/import_people.py:Resolver._enrol",
-    "auth/import_review_texts.py:count_students",
     "auth/import_review_texts.py:result_add_all",
     "auth/lesson_substitutions.py:Substitutions._student_busy",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
@@ -21809,7 +21816,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true
@@ -22066,7 +22072,6 @@
     "auth/payments_statement_texts.py:<module>",
     "auth/payments_texts.py:<module>",
     "auth/payments_views.py:<module>",
-    "auth/payroll_export.py:<module>",
     "auth/xlsx_style.py:<module>"
    ],
    "same": true

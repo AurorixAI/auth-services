@@ -177,8 +177,9 @@ def test_a_real_422_with_a_map_of_fields_is_uzbek_and_the_console_answer_is_russ
     assert res["form_uz"][1]["code"] == "validation_error"
 
 
-def test_a_whole_constant_without_an_entry_is_red_and_an_entry_a_keep_or_russian_only_makes_it_green(tmp_path, capsys):
+def test_a_whole_constant_without_an_entry_is_red_and_an_entry_a_keep_or_russian_only_makes_it_green(tmp_path, capsys, monkeypatch):
     """The exit code of the guard on the real tree: every phrase and constant is covered by a russian_only file, except one constant that stays bare."""
+    monkeypatch.setattr(uz_check, "check_glue", lambda *a: [])          # the glues have their own test (test_uz_c7) and their own list of the real russian_only places
     extraction = uz_extract.extract()
     good = tmp_path / "good.json"
     good.write_text(json.dumps({"entries": []}), encoding="utf-8")

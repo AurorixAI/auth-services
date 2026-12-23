@@ -333,7 +333,7 @@ def glue(reg: dict, ru: str, parts, seps, site) -> None:
     if not server:
         return                                              # all of it is a person's text, or no text at all
     stats = GLUE.setdefault((site.place, site.line, site.kind), Counter()) if STATS["on"] else _NOCOUNT
-    if any(CYR.search(sep) for sep in seps) or not all(joint_is_safe(parts, seps, i) for i in range(1, len(parts))):
+    if any(CYR.search(sep) for sep in seps) or not all((known[i - 1] is PLAIN and known[i] is PLAIN) or joint_is_safe(parts, seps, i) for i in range(1, len(parts))):          # two parts without letters of ours (18:00–19:30, 2 × 100 000) read the same in both languages
         stats["russian: joint"] += 1
         return put(reg, ru, NO, site, "glue")
     out = [seps[0]]

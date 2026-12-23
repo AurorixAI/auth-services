@@ -320,8 +320,7 @@ def outcome_texts(added: Any, *, recalc_off: bool, zero_text: Optional[str], win
         centre = f"{zero_text or 'Ученикам: без перерасчёта.'} {TEACHER_NOT_PAID}"
     else:
         n = len(amounts)
-        who = f"{n} {plural(n, 'ученику', 'ученикам', 'ученикам')}"
         each = f" по {me.num(amounts[0])}{me.NBSP}сум" if len(set(amounts)) == 1 else ""
-        centre = f"Перерасчёт {who}{each}, всего {me.num(sum(amounts))}{me.NBSP}сум. {TEACHER_NOT_PAID}"
+        centre = f"Перерасчёт {n} {plural(n, 'ученику', 'ученикам', 'ученикам')}{each}, всего {me.num(sum(amounts))}{me.NBSP}сум. {TEACHER_NOT_PAID}"
     held = held_text(leader, teacher_can_mark, window)
     return {"centre_text": centre, "holiday_text": f"{removed_text(removed)}. {TEACHER_NOT_PAID}" if removed else f"Ученикам: без перерасчёта. {TEACHER_NOT_PAID}", "held_text": held}

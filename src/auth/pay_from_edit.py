@@ -160,7 +160,8 @@ def _set_texts(db: Any, org_id: Any, membership_ids: Sequence[UUID]) -> Dict[UUI
     out: Dict[UUID, str] = {}
     for r in rows:
         who = short_name(users.get(r.actor_id))
-        out[UUID(r.details["membershipId"])] = (f"исправил {who}, " if who else "исправлено ") + dm(bc.utc_to_business_date(r.occurred_at))
+        day = dm(bc.utc_to_business_date(r.occurred_at))
+        out[UUID(r.details["membershipId"])] = f"исправил {who}, {day}" if who else f"исправлено {day}"
     return out
 
 

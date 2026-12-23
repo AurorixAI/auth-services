@@ -32,10 +32,6 @@ from .payments_statement_texts import method_label
 
 XLSX_MIME = xs.SPREADSHEET_MIME
 
-MONTHS = (
-    "январь", "февраль", "март", "апрель", "май", "июнь",
-    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
-)
 _BAD_SHEET_CHARS = re.compile(r"[\\/?*\[\]:]")
 
 MONEY = xs.MONEY
@@ -132,12 +128,6 @@ def sheet_title(name: Optional[str], taken: Sequence[str]) -> str:
         suffix = f" ({n})"
         candidate = base[: 31 - len(suffix)] + suffix
     return candidate
-
-
-def month_title(month: str) -> str:
-    """``2026-10`` -> «октябрь 2026» (inside a sentence)."""
-    year, number = month.split("-")
-    return f"{MONTHS[int(number) - 1]} {year}"
 
 
 def _columns(sheet: Mapping[str, Any]) -> Tuple[List[Tuple[str, int]], Dict[Tuple[str, str, str], int]]:
