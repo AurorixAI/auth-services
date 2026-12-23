@@ -171,7 +171,7 @@ def test_the_uzbek_words_made_of_parts_are_the_old_words(world, now_4_nov):
     r = person(world, world.owner, "uz").post(f"/api/v1/auth/org/groups/{world.group.id}/attendance", json=body)
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
-    question = ("Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi. "
+    question = ("Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilar uchun hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi. "
                 "Agar dars boʻlmagan boʻlsa, «Dars boʻlmadi» tugmasini bosing")
     assert detail["question"] == question and detail["message"] == f"Hech kim kelmadi. {question}"                  # the words of UZ-С4, as they were
 
