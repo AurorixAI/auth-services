@@ -139,6 +139,7 @@ def test_the_refusals_that_the_front_shows_verbatim_speak_the_dictionary():
 import re  # noqa: E402
 
 BROKEN_SUM = re.compile(r"(?<=\d) (?=\d{3}(?!\d))|(?<=\d) (?=сум)")        # a digit, a plain space, three digits | a digit, a plain space, «сум»
+SUM_WORD = re.compile(r" сум(?![а-яё])")                                    # the currency after a value; «{who} сумма не изменится» is another word
 # the texts of these modules go into Excel files only (a number in a file is a number: ``export_safety.plain``)
 FILE_ONLY = {"payroll_export.py", "openings_excel.py", "import_service.py", "openings_service.py"}
 
@@ -154,9 +155,13 @@ def test_no_text_of_the_server_writes_a_sum_with_a_plain_space(path):
             found.append(f"{path.name}:{node.lineno}: {node.value[:90]!r}")
         if isinstance(node, ast.JoinedStr):
             for before, piece in zip(node.values, node.values[1:]):
-                if isinstance(before, ast.FormattedValue) and isinstance(piece, ast.Constant) and isinstance(piece.value, str) and piece.value.startswith(" сум"):
+                if isinstance(before, ast.FormattedValue) and isinstance(piece, ast.Constant) and isinstance(piece.value, str) and SUM_WORD.match(piece.value):
                     found.append(f"{path.name}:{node.lineno}: a formatted value and a plain space before «сум»")
     assert not found, "\n".join(found)
+
+
+def test_the_word_of_the_currency_is_not_the_beginning_of_another_word():
+    assert all(SUM_WORD.match(text) for text in (" сум", " сум, срок", " сум. Дальше")) and not any(SUM_WORD.match(text) for text in (" сумма не изменится", " суммы", "\u00a0сум"))
 
 
 def _texts_of(value):
