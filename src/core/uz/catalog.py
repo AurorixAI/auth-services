@@ -140,9 +140,14 @@ def is_russian_only(place: str, table: Dict[str, str]) -> bool:
 
 
 
+KEEP: Dict[str, frozenset] = {}              # what ``load_keep`` read: the word «да» of the table of the words a FILE may hold is no text of the server
+
+
 def load_keep(path: Optional[str] = None) -> Dict[str, List[str]]:
     """``{"Russian text": ["file:function", ...]}``: words that stay Russian ON PURPOSE at these places (letters of the tables of names, headers of the import template, letters to the team)."""
     raw = _read_json(path or data_path("keep.json"), "keep.json")
     if not isinstance(raw, dict) or not all(isinstance(v, list) and all(isinstance(p, str) for p in v) for v in raw.values()):
         raise ValueError("keep.json: must be {text: [places]}")
+    KEEP.clear()
+    KEEP.update({text: frozenset(places) for text, places in raw.items()})
     return raw

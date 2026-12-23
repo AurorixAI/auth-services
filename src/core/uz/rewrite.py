@@ -53,7 +53,9 @@ _DATE_CALLS = {"timedelta", "relativedelta", "combine", "utcnow", "toordinal", "
 _NOT_TEXT_OPERATORS = (ast.Sub, ast.Div, ast.FloorDiv, ast.Pow)
 _NOT_TEXT_NODES = (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 # The functions that only put a name of a person together (or a key of a sort from it): never a phrase of the server, and a list of a centre calls them for every row.
-DATA_FUNCTIONS = {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys"}
+DATA_FUNCTIONS = {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys",
+                  # the keys names are compared by: nobody reads them
+                  "auth/student_identity.py:_punctuation_to_space", "auth/name_keys.py:_combine", "auth/name_keys.py:_marked", "auth/name_keys.py:name_key_strict", "auth/payroll_engine.py:_sort_name"}
 _MONEY, _DATE, _NUMBER = {"money", "_money"}, {"ddmm", "period_text", "range_text", "date_text", "month_text", "day_text"}, {"num", "len"}
 
 
@@ -160,6 +162,12 @@ def place_of(rel: str, stack) -> str:
     return f"{rel}:{'.'.join(names) if names else '<module>'}"
 
 
+def _one_text(sep: ast.AST, arg: ast.AST):
+    """``x`` of ``" ".join(x.split())``, otherwise ``None``."""
+    one = isinstance(sep, ast.Constant) and sep.value == " " and isinstance(arg, ast.Call) and not arg.args and not arg.keywords
+    return arg.func.value if one and isinstance(arg.func, ast.Attribute) and arg.func.attr == "split" else None
+
+
 class Rewriter(ast.NodeTransformer):
     """The f-string (with its own Cyrillic: a template of the dictionary; without: a glue), ``.format``, ``+``, ``+=`` on a name, ``join``, the methods of a string."""
 
@@ -258,6 +266,9 @@ class Rewriter(ast.NodeTransformer):
         if isinstance(f, ast.Attribute) and f.attr == "join" and len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
             sid = add_site(Site(self.place(), node.lineno, "join"))
             self.count += 1
+            text = _one_text(f.value, node.args[0])
+            if text is not None:                     # the spaces of ONE text are put in order: the pair of that text, not a glue of its words
+                return self._call("_uz_spaces_", [ast.Constant(sid), text], node)
             return self._call("_uz_join_", [ast.Constant(sid), f.value, node.args[0]], node)
         if isinstance(f, ast.Attribute) and f.attr in _STR_METHODS and not node.keywords:      # a keyword (``day.replace(tzinfo=None)``) is never a method of a string: the ledger calls it thousands of times
             sid = add_site(Site(self.place(), node.lineno, "method"))

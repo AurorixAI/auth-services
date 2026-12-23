@@ -10910,18 +10910,40 @@
    ]
   },
   {
-   "ru": "Период: {0} → {1} (",
-   "uz": "Davr: {0} → {1} (",
+   "ru": "Период: {0} → {1} ({2})",
+   "uz": "Davr: {0} → {1} ({2})",
    "places": [
-    "auth/start_day_common.py:period_shifts"
+    "auth/start_day_common.py:shift_text"
    ],
    "sample": {
     "args": [
-     "Litsey-A",
-     "Karimov A."
+     "15.01–14.02",
+     "11.01–10.02",
+     "Каримова Лола"
     ],
-    "ru": "Период: Litsey-A → Karimov A. (",
-    "uz": "Davr: Litsey-A → Karimov A. ("
+    "ru": "Период: 15.01–14.02 → 11.01–10.02 (Каримова Лола)",
+    "uz": "Davr: 15.01–14.02 → 11.01–10.02 (Каримова Лола)"
+   },
+   "read_by": [
+    "переводчик s4",
+    "ведущий"
+   ]
+  },
+  {
+   "ru": "Период: {0} → {1} (у {2} {3})",
+   "uz": "Davr: {0} → {1} ({2} {3}da)",
+   "places": [
+    "auth/start_day_common.py:shift_text"
+   ],
+   "sample": {
+    "args": [
+     "15.01–14.02",
+     "11.01–10.02",
+     "4",
+     "ta oʻquvchi"
+    ],
+    "ru": "Период: 15.01–14.02 → 11.01–10.02 (у 4 ta oʻquvchi)",
+    "uz": "Davr: 15.01–14.02 → 11.01–10.02 (4 ta oʻquvchida)"
    },
    "read_by": [
     "переводчик s4",
@@ -21053,8 +21075,7 @@
    "uz": "{0} {1}da",
    "places": [
     "auth/money_effects.py:_of_students",
-    "auth/start_day_common.py:month_blocks",
-    "auth/start_day_common.py:period_shifts"
+    "auth/start_day_common.py:month_blocks"
    ],
    "same": true,
    "sample": {
@@ -21657,7 +21678,7 @@
     "auth/regime_preview.py:_students_after_touch",
     "auth/series_decisions.py:students_word",
     "auth/start_day_common.py:month_blocks",
-    "auth/start_day_common.py:period_shifts"
+    "auth/start_day_common.py:shift_text"
    ],
    "same": true
   },
@@ -21732,7 +21753,7 @@
     "auth/regime_preview.py:_students_after_touch",
     "auth/series_decisions.py:students_word",
     "auth/start_day_common.py:month_blocks",
-    "auth/start_day_common.py:period_shifts"
+    "auth/start_day_common.py:shift_text"
    ],
    "same": true
   },

@@ -16,8 +16,10 @@ from types import SimpleNamespace
 import src.core.uz  # noqa: F401
 from src.core.uz import runtime
 from src.auth import cancellation_kind as ck, import_ops as io, import_review_texts as rt, import_review_view as rv, lesson_not_marked as lnm, money_effects as me, payments_income as pi, payments_reports as pr
+from src.auth import money_whatif as mw, payments_reports as pr, regime_preview as rp, start_day_common as sd
 from src.auth import payments_texts as tx, recalc_issued as ri, schedule_cancel_guard as sg
 D = date(2026, 12, 10)                      # Thursday
+MONEY = {"debt": 0, "advance": 0, "paid_until": None, "lessons": None}
 card = SimpleNamespace(created_at=datetime(2026, 12, 10, 9, 30))
 same = [{"amount": 50_000}] * 5
 words = lambda added: ck.outcome_texts(added, recalc_off=False, zero_text=None, window=7, teacher_can_mark=True)["centre_text"]
@@ -33,6 +35,11 @@ CASES = {
     "card": lambda: rt.same_numbered(1, rv.added_on(card, True)),
     "import_two": lambda: io.skipped_row(1, "IN_OTHER_GROUP", "m", "s", "g", other=io._where(["Alfa", "Beta"])).reason,
     "series": lambda: tx.series_row_text([D, D + timedelta(days=2)], 100_000),
+    # the real dictionary run
+    "never_paid": lambda: mw.sentence("Юсупов Бек", {**MONEY, "debt": 100_000}, {**MONEY, "debt": 200_000, "paid_until": D}, on=D),
+    "moved": lambda: sd.shift_text("15.01–14.02", "11.01–10.02", ["Орлова Дана", "Каримова Лола"]), "moved_many": lambda: sd.shift_text("15.01–14.02", "11.01–10.02", ["а", "б", "в", "г"]),
+    "group_word": lambda: (io.match_key("Группа  А"), rt.result_second_pending("Группа А"))[1],
+    "unit": lambda: rp._unit_words_of(False, 13),
 }
 out = {}
 for name, build in CASES.items():
@@ -43,6 +50,15 @@ for name, build in CASES.items():
     finally:
         runtime.REG.reset(token)
     out[name] = [ru, reg.get(ru)]
+from src.mail import render  # noqa: F401
+from src.auth import days_off, excel_names  # noqa: F401  (the constants of a module are known once it is imported)
+from src.core.uz import outgoing
+outgoing.load_fields()
+refusal = {"detail": [{"type": "value_error", "msg": "Value error, Укажите причину: не короче 3 символов", "ours": True}]}
+out["_refusal"] = json.loads(outgoing.translate_json(json.dumps(refusal, ensure_ascii=False).encode(), {}, "POST /org/days-off"))["detail"][0]["msg"]
+out["_words"] = [outgoing.translate_string(t, {})[0] for t in ("да", "нет")]
+out["_kinds"] = [outgoing.kind_of("title", "PUT /x", p) for p in ("issued", "money", "exam")] + [outgoing.kind_of(k, "PUT /x", "rows") for k in ("unit_before", "unit_after", "package_from")]
+out["_foreign"] = list(outgoing.translate_string("Value error, Чужие слова", {}))
 print(json.dumps(out))
 '''
 HAND = {      # written by hand
@@ -72,6 +88,12 @@ HAND = {      # written by hand
     "card": ("Это он — В центре 1 (добавлен 10.12.2026 14:30)", "Bu oʻsha — markazdagi 1-oʻquvchi (qoʻshilgan: 10.12.2026 14:30)"),
     "import_two": ("ученик уже состоит в группах «Alfa», «Beta»; перевод выполните вручную — при переводе переносятся оплаты",
                    "oʻquvchi allaqachon boshqa guruhda oʻqiydi (guruhlar: «Alfa», «Beta»); oʻtkazishni qoʻlda bajaring — oʻtkazishda toʻlovlar koʻchiriladi"),
+    "never_paid": ("Юсупов Бек (на 10.12): неоплаченная сумма 100 000 сум → 200 000 сум; оплачено до — → 10.12",
+                   "Юсупов Бек (10.12 holatiga): toʻlanmagan summa 100 000 soʻm → 200 000 soʻm; qaysi kungacha toʻlangan: — → 10.12"),
+    "moved": ("Период: 15.01–14.02 → 11.01–10.02 (Каримова Лола, Орлова Дана)", "Davr: 15.01–14.02 → 11.01–10.02 (Каримова Лола, Орлова Дана)"),
+    "moved_many": ("Период: 15.01–14.02 → 11.01–10.02 (у 4 учеников)", "Davr: 15.01–14.02 → 11.01–10.02 (4 ta oʻquvchida)"),
+    "group_word": ("Выберите, добавлять ли в «Группа А»", "«Группа А» guruhiga qoʻshish yoki qoʻshmaslikni tanlang"),
+    "unit": ("месяц, 13 уроков", "oy, 13 ta dars"),
     "series": ("чт 10.12, сб 12.12 · 2 × 100 000", "pa 10.12, sha 12.12 · 2 × 100 000"),
 }
 
@@ -137,3 +159,15 @@ def test_the_check_is_red_for_a_new_glue_and_for_an_explanation_of_a_place_that_
     found = {"auth/a.py:f": ["3: x"], "auth/b.py:g": ["4: y"], "auth/c.py:h": ["5: z"], "auth/d.py:i": ["6: q"]}
     errors = uz_check.check_glue(found, {"auth/b.py:g": "why", "auth/gone.py:k": "why"}, {"auth/c.py": "the console"}, {"d.i"})
     assert [place for place, _message in errors] == ["auth/a.py:f", "auth/gone.py:k"]
+
+
+def test_a_refusal_of_a_validator_keeps_its_prefix_and_gets_the_uzbek_text(spoken):
+    """pydantic puts «Value error, » before the text of our validator; the screens take it off, the text after it must be in the reader's language."""
+    assert spoken["_refusal"] == "Value error, Sababni yozing: kamida 3 ta belgi"
+    assert spoken["_foreign"] == ["Value error, Чужие слова", "missing"]
+
+
+def test_the_fields_the_real_dictionary_run_found_are_texts(spoken):
+    """The title of a block of money is a text on every route, the title of an exam is a name; the cells «Было / Станет» of the change of the way of paying are texts."""
+    assert spoken["_kinds"] == ["text", "text", "data", "text", "text", "text"]
+    assert spoken["_words"] == ["ha", "yoʻq"]

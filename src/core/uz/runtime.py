@@ -423,6 +423,23 @@ def _uz_m_(sid: int, name: str, s, /, *a, **k):
     return r
 
 
+def _uz_spaces_(sid: int, s, /):
+    """``" ".join(s.split())``: the same text with its spaces in order.  The name of a group («Группа А») is not a glue of the words «Группа» and «А»."""
+    r = " ".join(s.split())
+    if type(s) is not str or r == s:
+        return r
+    reg = REG.get()
+    if reg is not None and CYR.search(r):
+        site = SITES[sid]
+        try:
+            u = lookup(s, reg)
+            if u is not DATA:
+                put(reg, r, NO, site, "infected") if u is NO else finish(reg, r, " ".join(u.split()), site)
+        except Exception as exc:                 # noqa: BLE001
+            failed(reg, r, site, exc)
+    return r
+
+
 def _uz_cap_(sid: int, name: str, s, /):
     """``cap_first`` / ``low_first``: the first letter of a phrase changes, in Uzbek too."""
     fn = cap_first if name == "cap_first" else low_first
@@ -551,7 +568,7 @@ def _twin_pair(reg: dict, tw, ru: str, a, k) -> None:
         failed(reg, ru, tw.name, exc)
 
 
-HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_, "_uz_twin_": _uz_twin_}
+HELPERS = {"_uz_t_": _uz_t_, "_uz_fmt_": _uz_fmt_, "_uz_add_": _uz_add_, "_uz_iadd_": _uz_iadd_, "_uz_join_": _uz_join_, "_uz_spaces_": _uz_spaces_, "_uz_fg_": _uz_fg_, "_uz_m_": _uz_m_, "_uz_cap_": _uz_cap_, "_uz_twin_": _uz_twin_}
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the shared calculations

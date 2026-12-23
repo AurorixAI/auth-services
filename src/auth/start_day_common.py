@@ -92,6 +92,13 @@ def _period_spans(world: Optional[ri.MoneyWorld]) -> Dict[date, Tuple[date, date
     return out
 
 
+def shift_text(was: str, now: str, who: Sequence[str]) -> str:
+    """«Период: 15.01–14.02 → 11.01–10.02 (Каримова Лола)»; more than three students - their number."""
+    if len(who) <= 3:
+        return f"Период: {was} → {now} ({', '.join(sorted(who))})"
+    return f"Период: {was} → {now} (у {len(who)} {tx.plural(len(who), 'ученика', 'учеников', 'учеников')})"
+
+
 def period_shifts(db: Any, was: Mapping[str, ri.MoneyWorld], now: Mapping[str, ri.MoneyWorld], deltas: Mapping[date, Mapping[str, Tuple[int, int]]]) -> Dict[date, List[str]]:
     """``{month: [«Период: 15.01–14.02 → 11.01–10.02 (Каримова Лола)»]}``: the period of a student moved (a «personal month» begins on his own first day) while its sum did not - there is no row of money for it, so it is said in words."""
     names = names_of(db, was)
@@ -101,7 +108,7 @@ def period_shifts(db: Any, was: Mapping[str, ri.MoneyWorld], now: Mapping[str, r
         for month in sorted(set(a) & set(b)):
             if a[month] != b[month] and mid not in deltas.get(month, {}):
                 moved.setdefault(month, {}).setdefault((f"{dm(a[month][0])}–{dm(a[month][1])}", f"{dm(b[month][0])}–{dm(b[month][1])}"), []).append(names.get(before.student_id, "—"))
-    return {month: [f"Период: {x} → {y} (" + (", ".join(sorted(who)) if len(who) <= 3 else f"у {len(who)} {tx.plural(len(who), 'ученика', 'учеников', 'учеников')}") + ")" for (x, y), who in sorted(pairs.items())] for month, pairs in moved.items()}
+    return {month: [shift_text(x, y, who) for (x, y), who in sorted(pairs.items())] for month, pairs in moved.items()}
 
 
 def month_blocks(db: Any, was: Mapping[str, ri.MoneyWorld], deltas: Dict[date, Dict[str, Tuple[int, int]]], quiet: Optional[Dict[date, Dict[date, int]]] = None, extra: Optional[Mapping[date, Sequence[str]]] = None) -> List[Dict[str, Any]]:

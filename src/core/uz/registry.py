@@ -78,6 +78,7 @@ def text_uz(text: str):
             r = (MISSING, "")
         else:
             places = set().union(*(c.places for c in consts))
+            places = places - catalog.KEEP.get(text, frozenset()) or places            # the same word kept Russian elsewhere (a word a file may hold) does not take the translation away
             out, why = _translations(text, places)
             r = (NO, why) if why else ((NO, "two_translations") if len(out) != 1 else (next(iter(out)), ""))
         if r[0] is not MISSING:

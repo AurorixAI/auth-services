@@ -42,7 +42,7 @@ def kind_of(key: str, route_key: str, parent: str = "") -> Optional[str]:
         return kind
     if _DATE_KEY.match(key):
         return "data"
-    if key in _FIELDS["text"]:
+    if key in _FIELDS["text"] or f"{parent}.{key}" in _FIELDS["text"]:
         return "text"
     if key in _FIELDS["pair"]:
         return "pair"
@@ -60,8 +60,14 @@ def is_uz(headers) -> bool:
     return False
 
 
+_VALUE_ERROR = "Value error, "          # pydantic puts it in front of the text that a validator of ours raised (the standard 422); the screens take it off
+
+
 def translate_string(s: str, reg: dict) -> tuple:
     """``(text, outcome)``: the list of the request, then the constants by the text; whatever is not known stays as it is."""
+    if s.startswith(_VALUE_ERROR):
+        text, outcome = translate_string(s[len(_VALUE_ERROR):], reg)
+        return _VALUE_ERROR + text, outcome
     r = reg.get(s, MISSING)
     if r is MISSING:
         r = runtime.PERMANENT.get(s, MISSING)

@@ -460,7 +460,7 @@ from src.core.uz.registry import SITES  # noqa: E402
 
 def test_14_the_functions_that_only_put_a_name_together_are_not_processed(uz):
     """Breakage: ``DATA_FUNCTIONS`` empty: the list of a centre would call the glue for every name of every row."""
-    assert rewrite.DATA_FUNCTIONS == {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys"}
+    assert rewrite.DATA_FUNCTIONS >= {"auth/payments_files.py:person_name", "auth/payments_files.py:staff_name", "auth/payments_service.py:PaymentService._sort_keys"}
     for rel in ("auth/payments_files.py", "auth/payments_service.py"):
         before = len(SITES)
         rewrite.process((ROOT / "src" / rel).read_text(encoding="utf-8"), str(ROOT / "src" / rel))

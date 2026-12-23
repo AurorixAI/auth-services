@@ -555,6 +555,10 @@ def _cover_word_uz(kind) -> str:
     return {"forgiven": "qaysi kungacha qarz kechirilgan", "recalc": "qaysi kungacha toʻlov kerak emas"}.get(kind or "", "qaysi kungacha toʻlangan")
 
 
+def _day_or_dash(day) -> str:
+    return ddmm(day) if day else "—"             # a student who never paid: «— → 24.10»
+
+
 @uz_twin("money_whatif.sentence", fp="8e5803409775")
 def _whatif_sentence(name, before, after, *, on=None, next_period=None):
     parts = []
@@ -563,7 +567,7 @@ def _whatif_sentence(name, before, after, *, on=None, next_period=None):
     if before["advance"] != after["advance"]:
         parts.append(f"oldindan toʻlov {money(before['advance'])} → {money(after['advance'])}")
     if before["paid_until"] != after["paid_until"] and not after.get("package"):
-        parts.append(f"{_cover_word_uz(after.get('covered_by') or before.get('covered_by'))}: {ddmm(before['paid_until'])} → {ddmm(after['paid_until'])}")
+        parts.append(f"{_cover_word_uz(after.get('covered_by') or before.get('covered_by'))}: {_day_or_dash(before['paid_until'])} → {_day_or_dash(after['paid_until'])}")
     lb, la = before["lessons"], after["lessons"]
     if after.get("package") and not before.get("package") and la is not None:
         parts.append(f"qolgan darslar: {la['left']}")

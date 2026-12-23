@@ -20,6 +20,5 @@
  "auth/payroll_export.py:write_sheet": "numbers of columns, no text",
  "auth/roster_late.py:journal_late": "the first part is a whole sentence that ends with a dot",
  "auth/service.py:AuthService.end_recurring_lesson": "the second part begins with a colon",
- "auth/start_day_common.py:period_shifts": "the names or the number of students stand inside brackets",
  "mail/render.py:tashkent_text": "the Uzbek letter has its own format of the date (mail_language)"
 }
