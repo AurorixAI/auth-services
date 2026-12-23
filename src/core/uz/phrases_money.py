@@ -12,6 +12,7 @@ from typing import Optional
 
 from src.core.text import cap_first, low_first
 from src.core.uz.runtime import Refuse
+from src.core.uz.phrases import money as say_money          # for a twin whose parameter is called ``money`` too: the names of the parameters are the names of the function
 from src.core.uz.phrases import MONTHS, MONTHS_SHORT, NBSP, cover, ddmm, day_, money, num, short_span, span, ta_dars, year_month, u  # noqa: F401
 
 # ------------------------------------------------------------------------------------------------------------------------------ helpers of the money part (twins_s1b «Помощники» rows 5-6)
@@ -650,11 +651,21 @@ def _reason_text(kind, day, to_name):
 # ------------------------------------------------------------------------------------------------------------------------------ leaving: the balances, the sum «к оплате», the lines of the recalculation, the blockers of the cancel (twins_s1a)
 
 
+@uz_twin("start_day_common.sum_title", fp="73fe57fd605b")
+def _sum_title(month):
+    return f"{cap_first(MONTHS[month.month - 1])} uchun summa:"
+
+
+@uz_twin("payroll_export.basis_caption", fp="e48019b7ff1c")
+def _basis_caption(words):
+    return "Hisoblash asosi: " + " / ".join(u(w) for w in dict.fromkeys(words))
+
+
 @uz_twin("leave_effects._balance_text", fp="755b40fb9947")
-def _balance_text(name, kind, amount, money_, due_until, left_on, same_group):
-    sum_text = f" {money(amount)}" if money_ else ""
+def _balance_text(name, kind, amount, money, due_until, left_on, same_group):
+    sum_text = f" {say_money(amount)}" if money else ""
     if kind == "due":
-        what = f"toʻlanishi kerak:{sum_text}" + (f" {ddmm(due_until)} gacha" if money_ and due_until else "") if money_ else "toʻlanishi kerak boʻlgan summa qolgan"
+        what = f"toʻlanishi kerak:{sum_text}" + (f" {ddmm(due_until)} gacha" if money and due_until else "") if money else "toʻlanishi kerak boʻlgan summa qolgan"
     else:
         what = f"{'qarz' if kind == 'debt' else 'oldindan toʻlov'}{sum_text} qolgan"
     dmy = left_on.strftime("%d.%m.%Y") if left_on else ""
@@ -664,10 +675,10 @@ def _balance_text(name, kind, amount, money_, due_until, left_on, same_group):
 
 
 @uz_twin("leave_effects._due_stays_text", fp="f59f067c0547")
-def _due_stays_text(group_name, money_, done, named_due, due_until):
-    if money_:
+def _due_stays_text(group_name, money, done, named_due, due_until):
+    if money:
         until = f" {ddmm(due_until)} gacha" if due_until else ""
-        return f"Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: {money(named_due)}{until}" if done else f"Toʻlanishi kerak boʻlib qoladi: {money(named_due)}{until}"
+        return f"Oʻquvchida toʻlanishi kerak boʻlgan summa qoldi: {say_money(named_due)}{until}" if done else f"Toʻlanishi kerak boʻlib qoladi: {say_money(named_due)}{until}"
     return f"«{u(group_name, data=True)}» guruhida toʻlanishi kerak boʻlgan summa qoladi, muddat oʻzgarmaydi: uni guruh koʻchirmasida toʻlash yoki kechirish mumkin"
 
 
@@ -692,14 +703,14 @@ _BLOCK_TAIL = "shuning uchun chiqarish bekor qilinmaydi: oʻquvchi odatdagidek q
 
 
 @uz_twin("leave_undo._refund_blocker_text", fp="a66bf5ca32a2")
-def _refund_blocker_text(money_, amount, group_name):
-    what = f"{money(amount)} oldindan toʻlov qaytarildi" if money_ else "oldindan toʻlov qaytarildi"
+def _refund_blocker_text(money, amount, group_name):
+    what = f"{say_money(amount)} oldindan toʻlov qaytarildi" if money else "oldindan toʻlov qaytarildi"
     return f"Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin «{u(group_name, data=True)}» guruhida unga {what} — {_BLOCK_TAIL}"
 
 
 @uz_twin("leave_undo._forgiven_blocker_text", fp="7c00fe4aa52e")
-def _forgiven_blocker_text(money_, amount):
-    what = f"{money(amount)} qarz kechirildi" if money_ else "toʻlanmagan summa kechirildi"
+def _forgiven_blocker_text(money, amount):
+    what = f"{say_money(amount)} qarz kechirildi" if money else "toʻlanmagan summa kechirildi"
     return f"Oʻquvchi bugun guruhdan chiqarilgan, lekin shundan keyin unga {what} — {_BLOCK_TAIL}"
 
 

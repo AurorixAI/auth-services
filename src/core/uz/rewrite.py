@@ -29,7 +29,8 @@ _LOG_NAMES = {"logger", "log", "_logger", "LOGGER", "LOG", "logging"}
 _LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
 _RE_NAMES = {"re", "regex", "_re"}
 _RE_FUNCS = {"compile", "sub", "subn", "match", "search", "fullmatch", "findall", "finditer", "split", "escape"}
-_DESCRIPTION_KEYWORDS = {"description", "summary", "response_description"}       # the descriptions of the schemas and routes are not answers
+_DESCRIPTION_KEYWORDS = {"description", "summary", "response_description"}       # the descriptions of the schemas and routes are not answers …
+_DESCRIBED_CALLS = {"Field", "Query", "Path", "Body", "Form", "File", "Header", "Cookie", "APIRouter", "FastAPI", "get", "post", "put", "patch", "delete", "api_route"}      # … of these calls only: ``DayOffApplied(summary=…)`` is an answer
 
 
 def is_skipped_call(node: ast.Call) -> bool:
@@ -44,7 +45,8 @@ def is_skipped_call(node: ast.Call) -> bool:
 
 
 def _live_keywords(node: ast.Call):
-    return [k for k in node.keywords if k.arg not in _DESCRIPTION_KEYWORDS]
+    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+    return [k for k in node.keywords if name not in _DESCRIBED_CALLS or k.arg not in _DESCRIPTION_KEYWORDS]
 
 
 _STR_METHODS = {"strip", "lstrip", "rstrip", "capitalize", "lower", "upper", "removeprefix", "removesuffix", "replace"}

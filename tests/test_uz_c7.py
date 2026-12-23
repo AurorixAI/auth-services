@@ -18,6 +18,7 @@ from src.core.uz import runtime
 from src.auth import cancellation_kind as ck, import_ops as io, import_review_texts as rt, import_review_view as rv, lesson_not_marked as lnm, money_effects as me, payments_income as pi, payments_reports as pr
 from src.auth import money_whatif as mw, payments_reports as pr, regime_preview as rp, start_day_common as sd
 from src.auth import payments_texts as tx, recalc_issued as ri, schedule_cancel_guard as sg
+from src.auth import days_off as do, leave_effects, lessons_start as ls, payroll_export as pe, payroll_service  # noqa: F401
 D = date(2026, 12, 10)                      # Thursday
 MONEY = {"debt": 0, "advance": 0, "paid_until": None, "lessons": None}
 card = SimpleNamespace(created_at=datetime(2026, 12, 10, 9, 30))
@@ -40,7 +41,30 @@ CASES = {
     "moved": lambda: sd.shift_text("15.01–14.02", "11.01–10.02", ["Орлова Дана", "Каримова Лола"]), "moved_many": lambda: sd.shift_text("15.01–14.02", "11.01–10.02", ["а", "б", "в", "г"]),
     "group_word": lambda: (io.match_key("Группа  А"), rt.result_second_pending("Группа А"))[1],
     "unit": lambda: rp._unit_words_of(False, 13),
+    # the review
+    "start_admin": lambda: ls.question_texts(SimpleNamespace(start=D), [1, 2, 3], D, money_right=False, teacher=False)["cardText"],
+    "way_out": lambda: day_off_not_marked(), "month_title": lambda: sd.sum_title(D), "two_bases": lambda: pe.basis_caption([payroll_service.basis_words(b) for b in ("held", "paid", "held")]),
 }
+
+
+def day_off_not_marked():
+    """The real ``_apply`` of a day off cut by the database, whose mark «не завершён» could not be written."""
+    row = SimpleNamespace(id=1, date_from=D, date_to=D, reason="x", incomplete=False)
+    query = SimpleNamespace(filter=lambda *a: SimpleNamespace(one=lambda: row))
+    def run(*a):
+        step = do.DayOffStep()
+        step.down = True
+        return step
+    service = SimpleNamespace(db=SimpleNamespace(query=lambda *a: query), _lessons=lambda *a: ([], []), _run=run, _set_incomplete=lambda *a: False,
+                              _out=lambda r: do.DayOffOut.model_construct(id="1"))
+    do.DayOffApplied, kept = (lambda **k: k), do.DayOffApplied
+    try:
+        return do.DaysOffService._apply(service, "o", "a", 1)["summary"]
+    finally:
+        do.DayOffApplied = kept
+
+
+
 out = {}
 for name, build in CASES.items():
     reg = {}
@@ -56,7 +80,7 @@ from src.core.uz import outgoing
 outgoing.load_fields()
 refusal = {"detail": [{"type": "value_error", "msg": "Value error, Укажите причину: не короче 3 символов", "ours": True}]}
 out["_refusal"] = json.loads(outgoing.translate_json(json.dumps(refusal, ensure_ascii=False).encode(), {}, "POST /org/days-off"))["detail"][0]["msg"]
-out["_words"] = [outgoing.translate_string(t, {})[0] for t in ("да", "нет")]
+out["_words"] = [outgoing.translate_string(t, {})[0] for t in ("да", "нет", "Расчётов нет", "Расчётов нет — можно убирать")]
 out["_kinds"] = [outgoing.kind_of("title", "PUT /x", p) for p in ("issued", "money", "exam")] + [outgoing.kind_of(k, "PUT /x", "rows") for k in ("unit_before", "unit_after", "package_from")]
 out["_foreign"] = list(outgoing.translate_string("Value error, Чужие слова", {}))
 print(json.dumps(out))
@@ -94,6 +118,12 @@ HAND = {      # written by hand
     "moved_many": ("Период: 15.01–14.02 → 11.01–10.02 (у 4 учеников)", "Davr: 15.01–14.02 → 11.01–10.02 (4 ta oʻquvchida)"),
     "group_word": ("Выберите, добавлять ли в «Группа А»", "«Группа А» guruhiga qoʻshish yoki qoʻshmaslikni tanlang"),
     "unit": ("месяц, 13 уроков", "oy, 13 ta dars"),
+    "start_admin": ("По расписанию группа начинает 10.12, а 3 ученика платят раньше. Занималась ли она до 10.12 — укажет владелец",
+                    "Jadval boʻyicha guruh 10.12 kuni boshlanadi, lekin 3 ta oʻquvchi undan oldingi davr uchun toʻlaydi. Guruh 10.12 gacha shugʻullanganmi — buni markaz egasi koʻrsatadi"),
+    "way_out": ("Выходной назначен: отменено уроков 0. Отметка «не завершён» не сохранилась: обновите страницу и нажмите «Продолжить».",
+                "Dam olish kuni belgilandi: bekor qilingan darslar 0. «Yakunlanmagan» belgisi saqlanmadi: sahifani yangilang va «Davom etish» tugmasini bosing."),
+    "month_title": ("Сумма за декабрь:", "Dekabr uchun summa:"),
+    "two_bases": ("Основа: за все проведённые уроки / за оплаченные уроки", "Hisoblash asosi: barcha oʻtilgan darslar uchun / toʻlangan darslar uchun"),
     "series": ("чт 10.12, сб 12.12 · 2 × 100 000", "pa 10.12, sha 12.12 · 2 × 100 000"),
 }
 
@@ -170,4 +200,42 @@ def test_a_refusal_of_a_validator_keeps_its_prefix_and_gets_the_uzbek_text(spoke
 def test_the_fields_the_real_dictionary_run_found_are_texts(spoken):
     """The title of a block of money is a text on every route, the title of an exam is a name; the cells «Было / Станет» of the change of the way of paying are texts."""
     assert spoken["_kinds"] == ["text", "text", "data", "text", "text", "text"]
-    assert spoken["_words"] == ["ha", "yoʻq"]
+    assert spoken["_words"] == ["ha", "yoʻq", "Hisob-kitoblar yoʻq", "Hisob-kitoblar yoʻq — chiqarish mumkin"]          # one meaning in two places, one translation: a text alone is found by its words
+
+
+def test_a_text_that_stands_alone_has_one_translation():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        import uz_check
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
+    parts = [{"ru": ru, "uz": uz} for ru in uz_check.PARTS_WITH_TWO for uz in ("a", "b")]
+    assert uz_check.check_two_translations(parts + [{"ru": "Готово", "uz": "Tayyor"}] * 2) == []
+    errors = uz_check.check_two_translations(parts + [{"ru": "Расчётов нет", "uz": "a"}, {"ru": "Расчётов нет", "uz": "b"}])
+    assert len(errors) == 1 and "two translations (a / b)" in errors[0][1]
+    assert "remove it" in uz_check.check_two_translations(parts[2:])[0][1]
+
+
+def test_only_the_descriptions_of_schemas_and_routes_are_left_as_they_are():
+    import ast
+
+    from src.core.uz import rewrite
+    live = lambda text: [k.arg for k in rewrite._live_keywords(ast.parse(text).body[0].value)]
+    assert live('DayOffApplied(summary="x", id=1)') == ["summary", "id"] and live('Field(None, description="x", ge=1)') == ["ge"] and live('router.post("/x", summary="x", status_code=1)') == ["status_code"]
+
+
+def test_a_twin_has_the_names_of_the_parameters_of_its_function():
+    """A call by keyword (``_balance_text(money=True)``) would lose the pair without a word."""
+    import importlib
+    import inspect
+
+    from src.core.uz import phrases_files, phrases_work  # noqa: F401
+    from src.core.uz.registry import TWINS
+    wrong = []
+    for name, twin in TWINS.items():
+        module, function = name.rsplit(".", 1)
+        found = next((pre + module for pre in ("src.auth.", "src.core.", "src.mail.") if importlib.util.find_spec(pre + module)), None)
+        ours = [p.name for p in inspect.signature(inspect.unwrap(getattr(importlib.import_module(found), function))).parameters.values()]
+        if ours != [p.name for p in inspect.signature(twin.fn).parameters.values()]:
+            wrong.append(name)
+    assert wrong == []

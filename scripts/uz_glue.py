@@ -96,6 +96,10 @@ def _joints(node):
         a, b = (node.left, node.right) if isinstance(node, ast.BinOp) else (node.target, node.value)
         if not any(isinstance(x, (ast.List, ast.ListComp, ast.Tuple)) or (isinstance(x, ast.Constant) and not isinstance(x.value, str)) for x in (a, b)):
             yield a, "", b
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join" and len(node.args) == 1:
+        sep = node.func.value
+        if isinstance(sep, ast.Constant) and isinstance(sep.value, str) and sep.value.strip():       # ``" / ".join(words)``: the same joint between any two of its items
+            yield node.args[0], sep.value, node.args[0]
 
 
 def risky(src: pathlib.Path = ROOT / "src") -> dict:

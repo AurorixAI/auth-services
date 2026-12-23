@@ -108,6 +108,19 @@ def check_strict(missing, russian_only, twin_names, keep=None) -> list:
             for ru, pl in missing if not catalog.is_russian_only(pl, russian_only) and not twin_covered(pl, twin_names) and pl not in keep.get(ru, ())]
 
 
+# Words with two translations on purpose: each stands only INSIDE a phrase (the place chooses the pair).  A text that reaches the answer alone is found by its words, and with two translations it goes out Russian.
+PARTS_WITH_TWO = {"Оплачено до", "больше", "меньше", "возвращено", "групп", "группах", "группе", "группы", "к оплате {0}", "позже", "прощено {0}", "с {0}", "строка", "строки", "урок"}
+
+
+def check_two_translations(entries) -> list:
+    pairs = {}
+    for e in entries:
+        pairs.setdefault(e.get("ru"), set()).add(e.get("uz"))
+    return ([("uz.json", f"«{ru[:60]}» has two translations ({' / '.join(sorted(uz))}): alone in an answer it would go out Russian: write one, or, if it stands only inside a phrase, add it to PARTS_WITH_TWO")
+             for ru, uz in sorted(pairs.items()) if len(uz) > 1 and ru not in PARTS_WITH_TWO]
+            + [("uz.json", f"PARTS_WITH_TWO names «{ru}», which has one translation now: remove it") for ru in sorted(PARTS_WITH_TWO) if len(pairs.get(ru, ())) < 2])
+
+
 def check_keep(keep, extraction) -> list:
     """A pair of ``keep.json`` whose place is no longer in the code is an error (the same as an item of ``russian_only.json``)."""
     places = {pl for p in extraction["phrases"] for pl in p["places"]} | {pl for c in extraction["constants"] for pl in c["places"]} | {g["place"] for g in extraction["glue"]}
@@ -179,7 +192,7 @@ def main(argv=None) -> int:
         print(f"ERROR src/core/uz: {type(exc).__name__}: {exc}: fix the file")
         return 1
     extraction = uz_extract.extract()
-    errors = [("uz.json", p) for p in catalog.PROBLEMS] + check_entries(catalog.ENTRIES, extraction) + check_twins()
+    errors = [("uz.json", p) for p in catalog.PROBLEMS] + check_entries(catalog.ENTRIES, extraction) + check_two_translations(catalog.ENTRIES) + check_twins()
     if not args.no_openapi:
         errors += check_fields(openapi_string_names())
     missing = missing_entries(catalog.ENTRIES, extraction)

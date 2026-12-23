@@ -268,9 +268,10 @@ def question_texts(state: GroupStart, asked: Sequence[Tuple[str, Any, date]], ac
         return {"cardText": "Начало занятий группы пока не подтверждено", "askText": None, "suggested": None}
     n = len(asked)
     verb = tx.plural(n, "платит", "платят", "платят")
-    body = f"По расписанию группа начинает {_dm(start)}, а {n} {tx.plural(n, 'ученик', 'ученика', 'учеников')} {verb} раньше. Занималась ли она до {_dm(start)}?"
+    people = tx.plural(n, "ученик", "ученика", "учеников")
     if not money_right:
-        return {"cardText": body[:-1] + " — укажет владелец", "askText": None, "suggested": None}
+        return {"cardText": f"По расписанию группа начинает {_dm(start)}, а {n} {people} {verb} раньше. Занималась ли она до {_dm(start)} — укажет владелец", "askText": None, "suggested": None}
+    body = f"По расписанию группа начинает {_dm(start)}, а {n} {people} {verb} раньше. Занималась ли она до {_dm(start)}?"
     earliest = max(min(first for _, _, first in asked), accounting_start)
     suggested = plan_move(state, earliest, accounting_start).target
     return {"cardText": body, "askText": f"Группа занималась до {_dm(start)}?", "suggested": suggested.isoformat()}
@@ -578,7 +579,7 @@ class LessonsStartService:
             for (amount, part, whole), n in sorted(by_month[month].items(), key=lambda kv: (-kv[1], kv[0])):
                 who = f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} {tx.MONTHS_NOMINATIVE[month.month - 1]}"
                 notes.append(f"{who} — {tx.num(amount)}, {part} {tx.plural(part, 'урок', 'урока', 'уроков')} из {whole}" if amount and whole else f"{who} — {tx.num(amount)}" if amount else f"{who} — 0")          # a period by days («личный месяц») has no lessons to count
-            blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": [], "notes": notes})
+            blocks.append({"title": sdc.sum_title(month), "rows": [], "notes": notes})
         return blocks
 
     # ------------------------------------------------------------------------------------------------ the move

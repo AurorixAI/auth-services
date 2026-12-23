@@ -458,13 +458,6 @@
    ]
   },
   {
-   "ru": " — укажет владелец",
-   "uz": " — markaz egasi koʻrsatadi",
-   "places": [
-    "auth/lessons_start.py:question_texts"
-   ]
-  },
-  {
    "ru": "): ни одна не применена",
    "uz": "): hech biri qoʻllanmadi",
    "places": [
@@ -10986,6 +10979,27 @@
    ]
   },
   {
+   "ru": "По расписанию группа начинает {0}, а {1} {2} {3} раньше. Занималась ли она до {4} — укажет владелец",
+   "uz": "Jadval boʻyicha guruh {0} kuni boshlanadi, lekin {1} {2} undan oldingi davr uchun {3}. Guruh {4} gacha shugʻullanganmi — buni markaz egasi koʻrsatadi",
+   "places": [
+    "auth/lessons_start.py:question_texts"
+   ],
+   "sample": {
+    "args": [
+     "05.11",
+     "3",
+     "Litsey-A",
+     "Karimov A.",
+     "18.12"
+    ],
+    "ru": "По расписанию группа начинает 05.11, а 3 Litsey-A Karimov A. раньше. Занималась ли она до 18.12 — укажет владелец",
+    "uz": "Jadval boʻyicha guruh 05.11 kuni boshlanadi, lekin 3 Litsey-A undan oldingi davr uchun Karimov A.. Guruh 18.12 gacha shugʻullanganmi — buni markaz egasi koʻrsatadi"
+   },
+   "read_by": [
+    "ведущий"
+   ]
+  },
+  {
    "ru": "По расписанию группа начинает {0}, а {1} {2} {3} раньше. Занималась ли она до {4}?",
    "uz": "Jadval boʻyicha guruh {0} kuni boshlanadi, lekin {1} {2} undan oldingi davr uchun {3}. Guruh {4} gacha shugʻullanganmi?",
    "places": [
@@ -12204,19 +12218,12 @@
   },
   {
    "ru": "Расчётов нет",
-   "uz": "Qarz ham, oldindan toʻlov ham yoʻq",
+   "uz": "Hisob-kitoblar yoʻq",
    "places": [
+    "auth/payments_texts.py:<module>",
     "auth/leave_effects.py:build"
    ],
-   "ctx": "auth/leave_effects.py:build"
-  },
-  {
-   "ru": "Расчётов нет",
-   "uz": "Hisob-kitoblar boʻlmagan",
-   "places": [
-    "auth/payments_texts.py:<module>"
-   ],
-   "ctx": "auth/payments_texts.py:<module>"
+   "same": true
   },
   {
    "ru": "Расчётов нет — можно убирать",
@@ -13363,15 +13370,6 @@
    "places": [
     "auth/pricing.py:check_amount"
    ]
-  },
-  {
-   "ru": "Сумма за {0}:",
-   "uz": "{0} uchun summa:",
-   "places": [
-    "auth/lessons_start.py:LessonsStartService._answer_notes",
-    "auth/start_day_common.py:month_blocks"
-   ],
-   "same": true
   },
   {
    "ru": "Сумма изменилась — обновите",
@@ -20391,7 +20389,7 @@
   },
   {
    "ru": "с первого урока после {0}",
-   "uz": "{0} dan keyingi birinchi darsdan boshlab",
+   "uz": "{0} dan keyingi birinchi darsdan",
    "places": [
     "auth/regime_preview.py:_analyse"
    ]

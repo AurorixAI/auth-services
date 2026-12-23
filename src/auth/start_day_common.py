@@ -111,6 +111,11 @@ def period_shifts(db: Any, was: Mapping[str, ri.MoneyWorld], now: Mapping[str, r
     return {month: [shift_text(x, y, who) for (x, y), who in sorted(pairs.items())] for month, pairs in moved.items()}
 
 
+def sum_title(month: date) -> str:
+    """The title of a block of money: «Сумма за декабрь:»."""
+    return f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:"
+
+
 def month_blocks(db: Any, was: Mapping[str, ri.MoneyWorld], deltas: Dict[date, Dict[str, Tuple[int, int]]], quiet: Optional[Dict[date, Dict[date, int]]] = None, extra: Optional[Mapping[date, Sequence[str]]] = None) -> List[Dict[str, Any]]:
     """«было → станет» per month (one block per month): equal pairs are one row «у 11 учеников»; ``quiet`` (``{month: {first day: students}}``) - who is not touched but pays later is a note; ``extra`` - more notes of the month (``period_shifts``)."""
     quiet, extra = quiet or {}, extra or {}
@@ -128,7 +133,7 @@ def month_blocks(db: Any, was: Mapping[str, ri.MoneyWorld], deltas: Dict[date, D
         for r in rows:
             del r["_n"]
         notes = [f"У {n} {tx.plural(n, 'ученика', 'учеников', 'учеников')} сумма не изменится: они платят с {dm(day)}" for day, n in sorted(quiet.get(month, {}).items())] + list(extra.get(month, ()))
-        blocks.append({"title": f"Сумма за {tx.MONTHS_NOMINATIVE[month.month - 1]}:", "rows": rows, "notes": notes})
+        blocks.append({"title": sum_title(month), "rows": rows, "notes": notes})
     return blocks
 
 
