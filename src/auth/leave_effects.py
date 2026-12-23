@@ -375,6 +375,11 @@ KEEP_UNPAID_LABEL = "Оставить как есть"
 KEEP_HINT = "оплатить можно и после ухода"
 
 
+def forgive_label(amount: int) -> str:
+    """«Простить 120 000 сум»: the name of the action with its sum (the window of leaving, the window of archiving a group)."""
+    return f"Простить {tx.money(amount)}"
+
+
 def unpaid_words(snap: Snap, money: bool, kind: str) -> Dict[str, Optional[str]]:
     """T3 (09.12): the ready words of the window of leaving for the unpaid sum - the money roles only (a role without the right gets ``None`` everywhere, as before: no sum, no word about it).
     ``debtLine``: the sentence of the debt (and of the sum «к оплате» when both stay) - the very words of ``stays``; ``keepLabel`` / ``keepHint``: the choice «keep» («Оставить долг» when the whole unpaid sum is a debt after the action,
@@ -384,7 +389,7 @@ def unpaid_words(snap: Snap, money: bool, kind: str) -> Dict[str, Optional[str]]
         return empty
     lines = [i["text"] for i in unpaid_stays({}, snap, True, kind) if i["code"] in ("debt", "due")]
     only_debt = snap.named_debt > 0 and snap.named_due == 0          # the very rule of the screen so far (``keepUnpaidLabel``)
-    return {"debtLine": ". ".join(lines) or None, "keepLabel": KEEP_DEBT_LABEL if only_debt else KEEP_UNPAID_LABEL, "keepHint": KEEP_HINT, "forgiveLabel": f"Простить {tx.money(snap.debt)}"}
+    return {"debtLine": ". ".join(lines) or None, "keepLabel": KEEP_DEBT_LABEL if only_debt else KEEP_UNPAID_LABEL, "keepHint": KEEP_HINT, "forgiveLabel": forgive_label(snap.debt)}
 
 
 def detail_lines(snap: Snap, money: bool, recalc: Optional[Any] = None) -> List[str]:

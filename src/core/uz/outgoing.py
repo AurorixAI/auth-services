@@ -115,6 +115,8 @@ def translate_json(raw: bytes, reg: dict, route_key: str = "") -> Optional[bytes
                 OUT_COUNTS[outcome] += 1
         else:
             out, outcome = s, ("data" if kind == "data" else "unknown_field")
+            if kind == "data" and reg.get(s, NO) is not NO:          # UZ-С6: a sentence THIS request built and translated goes out in a field of the data: it stays Russian, but the journal names the field (``details`` of the window of leaving was silent)
+                runtime.note(route_key, "data_field", s, key)
             if kind is None and runtime.STATS["on"]:
                 OUT_COUNTS["unknown_field"] += 1
                 if len(UNKNOWN_FIELDS) < MAX_UNKNOWN_FIELDS or (route_key, key) in UNKNOWN_FIELDS:      # a dict whose keys are ids of people would grow it for ever

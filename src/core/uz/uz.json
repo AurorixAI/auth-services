@@ -11926,7 +11926,7 @@
    "ru": "Простить {0}",
    "uz": "Kechirish: {0}",
    "places": [
-    "auth/leave_effects.py:unpaid_words"
+    "auth/leave_effects.py:forgive_label"
    ]
   },
   {

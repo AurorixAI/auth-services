@@ -851,3 +851,30 @@ def _collection_month_label(first):
 @uz_twin("payments_views._cover_phrase_text", fp="7df2cfc4cab4")
 def _cover_phrase_text(kind, until):
     return cover(until, kind)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ money_words: the sum of a receipt in words
+
+_UZ_HUNDREDS = ("", "yuz", "ikki yuz", "uch yuz", "toʻrt yuz", "besh yuz", "olti yuz", "yetti yuz", "sakkiz yuz", "toʻqqiz yuz")
+_UZ_TENS = ("", "oʻn", "yigirma", "oʻttiz", "qirq", "ellik", "oltmish", "yetmish", "sakson", "toʻqson")
+_UZ_ONES = ("", "bir", "ikki", "uch", "toʻrt", "besh", "olti", "yetti", "sakkiz", "toʻqqiz")
+_UZ_SCALES = ("", "ming", "million", "milliard")
+
+
+def number_words(amount: int) -> str:
+    """The integer ``0 .. 999 999 999 999`` in Uzbek words: «sakkiz yuz ming», «bir million ikki yuz ellik ming»; a thousand and a million always say how many («bir ming»: nothing can be written in front of it)."""
+    if amount == 0:
+        return "nol"
+    words = []
+    for index in range(len(_UZ_SCALES) - 1, -1, -1):
+        group = amount // 1000 ** index % 1000
+        if group:
+            words += [_UZ_HUNDREDS[group // 100], _UZ_TENS[group // 10 % 10], _UZ_ONES[group % 10], _UZ_SCALES[index]]
+    return " ".join(word for word in words if word)
+
+
+@uz_twin("money_words.amount_words", fp="444288d8f0f2", numbers="words")
+def _amount_words(amount, currency_word="сум"):
+    if currency_word != "сум":
+        raise Refuse("the twin knows the sum only")
+    return f"{cap_first(number_words(amount))} soʻm"

@@ -31,7 +31,7 @@ an entry that is not an object: ONE line `ERROR uz_off why=…` in the journal, 
 **Numbers.** The guard compares the numbers (digits with a minus or a percent, and the months) of `ru` and `uz` of every entry; a right difference («60 минут» → «bir soat») is written as `numbers_ok: "the reason"` in the entry (the
 reason is a sentence). **Fingerprints** of twins cover the Russian function, the functions of `src` it calls and the literal tables it reads: after a change run `PYTHONPATH=. python scripts/uz_fp.py` (names the twins), look at each,
 then `--write`.
-Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
+Journal of skips: logger `algo.uz`, line `uz_skip place= why= route= field=`; `why=data_field` = a sentence this request translated went out Russian because its field is `data` in `fields.json` (give the route a rule); the TEXT of a phrase (names and sums) only where `ALGO_UZ_LOG_TEXT=1` or
 `APP_ENV` is `testing` / `development` — on stage the compose file sets the variable (stage and prod are both `APP_ENV=staging`).
 
 **Phrases that lie in the database (UZ-С3 А).** A request that writes (POST/PUT/PATCH/DELETE) keeps the list of pairs in ANY language (the answer of a Russian request goes out untouched). Just before a row of `org_money_audit`

@@ -100,7 +100,7 @@ class GroupLifecycle:
             name = _student_name(entry.student)
             left_on = ps.business_date(entry.membership.left_at).isoformat() if entry.membership.left_at else None
             row: Dict[str, Any] = {"student_id": str(entry.student.id), "membership_id": str(entry.membership.id), "name": name, "left_on": left_on, "kind": kind,
-                                       "actions": [{"code": code, "label": f"{label} {tx.money(amount)}" if code == "writeoff" else label} for code, label in BALANCE_ACTIONS[kind]] if money else []}
+                                       "actions": [{"code": code, "label": leave_effects.forgive_label(amount) if code == "writeoff" else label} for code, label in BALANCE_ACTIONS[kind]] if money else []}
             if money:
                 row["amount"] = amount
                 row["text"] = (f"{name}: долг {tx.money(amount)} — принять оплату или простить его можно в выписке группы" if kind == "debt"
