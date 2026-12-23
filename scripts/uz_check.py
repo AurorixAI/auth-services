@@ -112,13 +112,14 @@ def check_strict(missing, russian_only, twin_names, keep=None) -> list:
 PARTS_WITH_TWO = {"Оплачено до", "больше", "меньше", "возвращено", "групп", "группах", "группе", "группы", "к оплате {0}", "позже", "прощено {0}", "с {0}", "строка", "строки", "урок"}
 
 
-def check_two_translations(entries) -> list:
+def check_two_translations(entries, whole=True) -> list:
+    """``whole``: the dictionary of the service (a test hands over a small one, where the words of the list are simply absent)."""
     pairs = {}
     for e in entries:
         pairs.setdefault(e.get("ru"), set()).add(e.get("uz"))
     return ([("uz.json", f"«{ru[:60]}» has two translations ({' / '.join(sorted(uz))}): alone in an answer it would go out Russian: write one, or, if it stands only inside a phrase, add it to PARTS_WITH_TWO")
              for ru, uz in sorted(pairs.items()) if len(uz) > 1 and ru not in PARTS_WITH_TWO]
-            + [("uz.json", f"PARTS_WITH_TWO names «{ru}», which has one translation now: remove it") for ru in sorted(PARTS_WITH_TWO) if len(pairs.get(ru, ())) < 2])
+            + [("uz.json", f"PARTS_WITH_TWO names «{ru}», which has one translation now: remove it") for ru in sorted(PARTS_WITH_TWO) if whole and len(pairs.get(ru, ())) < 2])
 
 
 def check_keep(keep, extraction) -> list:
@@ -192,7 +193,7 @@ def main(argv=None) -> int:
         print(f"ERROR src/core/uz: {type(exc).__name__}: {exc}: fix the file")
         return 1
     extraction = uz_extract.extract()
-    errors = [("uz.json", p) for p in catalog.PROBLEMS] + check_entries(catalog.ENTRIES, extraction) + check_two_translations(catalog.ENTRIES) + check_twins()
+    errors = [("uz.json", p) for p in catalog.PROBLEMS] + check_entries(catalog.ENTRIES, extraction) + check_two_translations(catalog.ENTRIES, whole=args.dictionary is None) + check_twins()
     if not args.no_openapi:
         errors += check_fields(openapi_string_names())
     missing = missing_entries(catalog.ENTRIES, extraction)
