@@ -61,6 +61,11 @@ def day_label(day: str) -> str:
     return f"{WEEKDAYS[d.weekday()]} {d.strftime('%d.%m')}"
 
 
+def candidate_label(day: str, start: str, end: str) -> str:
+    """A cancelled lesson in the list to choose from: ``пн 28.12, 23:00–23:45``."""
+    return f"{day_label(day)}, {start}–{end}"
+
+
 def purpose_label(purpose: Optional[str], made_up_date: Optional[str]) -> Optional[str]:
     if purpose == MAKEUP and made_up_date:
         return f"Отработка за {day_label(made_up_date)}"
@@ -198,7 +203,7 @@ class OneOffPurpose:
                     continue
                 shown = manager or AttendanceRules.teacher_sees_lesson(group, actor, teachers.get(f"{row.lesson_date}_{row.lesson_id}"), row.lesson_date)
                 items.append({"lessonId": row.lesson_id, "lessonDate": row.lesson_date, "startTime": occ["startTime"], "endTime": occ["endTime"],
-                              "label": f"{day_label(row.lesson_date)}, {occ['startTime']}–{occ['endTime']}", "reason": row.cancellation_reason if shown else None})
+                              "label": candidate_label(row.lesson_date, occ["startTime"], occ["endTime"]), "reason": row.cancellation_reason if shown else None})
         return {"items": items, "emptyReason": None if items else NO_CANDIDATES_TEXT}
 
     def _journal_teachers(self, group: Group, rows: List[GroupAttendance], occurrences: Dict[Tuple[str, str], Dict[str, Any]]) -> Dict[str, Optional[str]]:

@@ -284,7 +284,7 @@ def test_rows_93_to_99_108_to_115_the_sentence_under_the_cards_in_all_its_period
     month = (D(2026, 10, 1), D(2026, 10, 31))
     ru, got = sm(today, *month, 7885000, 7040000, 63)                                                                    # running month: row 97, 111, 103, 107
     assert flat(ru) == "За октябрь (по 22-е) пришло 7 885 000 сум — на 12% больше, чем за те же дни сентября. Собрано 63% стоимости месяца."
-    assert flat(got) == "Oktabrda (22-sanagacha) 7 885 000 soʻm tushdi — sentabrning xuddi shu kunlaridagidan 12% koʻp. Oy oʻqish haqining 63% yigʻildi."
+    assert flat(got) == "Oktabrda (22-sanagacha) 7 885 000 soʻm tushdi — sentabrning xuddi shu kunlaridagidan 12% koʻp. Oy uchun oʻqish haqidan yigʻilgan: 63%."
     ru, got = sm(today, *month, 7000000, 10000000)                                                                       # row 104
     assert flat(ru).endswith("на 30% меньше, чем за те же дни сентября.") and flat(got) == "Oktabrda (22-sanagacha) 7 000 000 soʻm tushdi — sentabrning xuddi shu kunlaridagidan 30% kam."
     ru, got = sm(today, *month, 5000000, 5000000)                                                                        # row 105

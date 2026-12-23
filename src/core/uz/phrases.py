@@ -552,5 +552,5 @@ def _xlsx_month_title(key):
 
 @uz_twin("payroll_price_base._day_words", fp="3d9861987622")
 def _day_words(first):
-    """«1 января» -> «1-yanvar»: the day a change acts from (always the 1st); the dictionary puts the rest («Oʻzgartirish — {0}»)."""
+    """«1 января» -> «1-yanvar»: the day a change acts from (always the 1st); the dictionary puts the rest («{0}dan boshlab oʻzgartirish»)."""
     return day_(first)

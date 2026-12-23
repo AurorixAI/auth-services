@@ -263,7 +263,7 @@
   },
   {
    "ru": " Собрано {0}% стоимости месяца.",
-   "uz": " Oy oʻqish haqidan yigʻilgan: {0}%.",
+   "uz": " Oy uchun oʻqish haqidan yigʻilgan: {0}%.",
    "places": [
     "auth/payments_texts.py:income_summary_text"
    ]
@@ -1828,7 +1828,7 @@
   },
   {
    "ru": "{0}, выплат нет, к выплате {1}",
-   "uz": "{0}, toʻlab berilgan summa yoʻq, toʻlab berilishi kerak: {1}",
+   "uz": "{0}, toʻlab berilgan summa yoʻq, toʻlanadigan summa: {1}",
    "places": [
     "auth/payments_texts.py:open_month_payout_text"
    ],
@@ -1838,16 +1838,16 @@
      "100 000"
     ],
     "ru": "Litsey-A, выплат нет, к выплате 100 000",
-    "uz": "Litsey-A, toʻlab berilgan summa yoʻq, toʻlab berilishi kerak: 100 000"
+    "uz": "Litsey-A, toʻlab berilgan summa yoʻq, toʻlanadigan summa: 100 000"
    },
    "read_by": [
-    "переводчик s1b",
+    "ведущий",
     "Opus"
    ]
   },
   {
    "ru": "{0}, выплачено {1}, к выплате {2}",
-   "uz": "{0}, toʻlab berilgan: {1}, toʻlab berilishi kerak: {2}",
+   "uz": "{0}, toʻlab berilgan: {1}, toʻlanadigan summa: {2}",
    "places": [
     "auth/payments_texts.py:open_month_payout_text"
    ],
@@ -1858,16 +1858,16 @@
      "200 000"
     ],
     "ru": "Litsey-A, выплачено 100 000, к выплате 200 000",
-    "uz": "Litsey-A, toʻlab berilgan: 100 000, toʻlab berilishi kerak: 200 000"
+    "uz": "Litsey-A, toʻlab berilgan: 100 000, toʻlanadigan summa: 200 000"
    },
    "read_by": [
-    "переводчик s1b",
+    "ведущий",
     "Opus"
    ]
   },
   {
    "ru": "{0}, выплачено {1}. Выплачено вперёд {2}: покроется начислениями до конца месяца; если останется — уменьшит следующую выплату",
-   "uz": "{0}, toʻlab berilgan: {1}. Oldindan toʻlab berilgan: {2} — oy oxirigacha hisoblanadigan summalar bilan qoplanadi; ortib qolsa — keyingi toʻlab berishni kamaytiradi",
+   "uz": "{0}, toʻlab berilgan: {1}. Oldindan toʻlab berilgan: {2} — oy oxirigacha hisoblanadigan summalar bilan qoplanadi; ortib qolsa — keyingi oylik berilganda ushlab qolinadi",
    "places": [
     "auth/payments_texts.py:open_month_payout_text"
    ],
@@ -1878,10 +1878,10 @@
      "200 000"
     ],
     "ru": "Litsey-A, выплачено 100 000. Выплачено вперёд 200 000: покроется начислениями до конца месяца; если останется — уменьшит следующую выплату",
-    "uz": "Litsey-A, toʻlab berilgan: 100 000. Oldindan toʻlab berilgan: 200 000 — oy oxirigacha hisoblanadigan summalar bilan qoplanadi; ortib qolsa — keyingi toʻlab berishni kamaytiradi"
+    "uz": "Litsey-A, toʻlab berilgan: 100 000. Oldindan toʻlab berilgan: 200 000 — oy oxirigacha hisoblanadigan summalar bilan qoplanadi; ortib qolsa — keyingi oylik berilganda ushlab qolinadi"
    },
    "read_by": [
-    "переводчик s1b",
+    "ведущий",
     "Opus"
    ]
   },
@@ -3582,7 +3582,7 @@
   },
   {
    "ru": "В этой группе у вас нет замены",
-   "uz": "Bu guruhda sizda almashtirish yoʻq",
+   "uz": "Siz bu guruhga almashtiruvchi qilib tayinlanmagansiz",
    "places": [
     "auth/lesson_substitutions.py:lesson_access"
    ]
@@ -4272,7 +4272,7 @@
   },
   {
    "ru": "Выплачено больше на {0} — вычтем из следующей выплаты",
-   "uz": "Ortiqcha toʻlab berilgan: {0} — keyingi toʻlab berishdan ayiriladi",
+   "uz": "Ortiqcha toʻlab berilgan: {0} — keyingi oylik berilganda ushlab qolinadi",
    "places": [
     "auth/payments_texts.py:payout_text"
    ]
@@ -4723,21 +4723,21 @@
   },
   {
    "ru": "Дальше {0} нельзя: {1} добавили в расписание позже",
-   "uz": "Keyingi sanaga surib boʻlmaydi (eng kechi: {0}): {1} kunlari jadvalga keyin qoʻshilgan",
+   "uz": "Keyingi sanaga surib boʻlmaydi (eng kechi: {0}): {1} jadvalga keyin qoʻshilgan",
    "places": [
     "auth/lessons_start.py:LessonsStartService._refuse_later_day"
    ],
    "sample": {
     "args": [
      "05.11",
-     "18.12"
+     "chorshanba"
     ],
-    "ru": "Дальше 05.11 нельзя: 18.12 добавили в расписание позже",
-    "uz": "Keyingi sanaga surib boʻlmaydi (eng kechi: 05.11): 18.12 kunlari jadvalga keyin qoʻshilgan"
+    "ru": "Дальше 05.11 нельзя: chorshanba добавили в расписание позже",
+    "uz": "Keyingi sanaga surib boʻlmaydi (eng kechi: 05.11): chorshanba jadvalga keyin qoʻshilgan"
    },
    "read_by": [
-    "переводчик s3",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -5739,7 +5739,7 @@
   },
   {
    "ru": "Если завершить, урок будет считаться проведённым: он засчитывается ученикам (у учеников с пакетом из пакета спишется 1 урок) и войдёт в зарплату преподавателя",
-   "uz": "Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilarga hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi",
+   "uz": "Yakunlasangiz, dars oʻtkazilgan hisoblanadi: u oʻquvchilar uchun hisobga olinadi (paketli oʻquvchilarda paketdan 1 ta dars yechiladi) va oʻqituvchining oyligiga kiradi",
    "places": [
     "auth/ops_rules.py:<module>"
    ]
@@ -5753,7 +5753,7 @@
   },
   {
    "ru": "Если отменить эти уроки при архивации, ученикам перерасчёта не будет, а в зарплату преподавателей они не войдут. Если уроки были — сначала отметьте посещаемость",
-   "uz": "Agar bu darslar arxivlashda bekor qilinsa, oʻquvchilarga qayta hisob-kitob boʻlmaydi va ular oʻqituvchilarning oyligiga kirmaydi. Agar darslar boʻlgan boʻlsa — avval davomatni belgilang",
+   "uz": "Agar bu darslar arxivlashda bekor qilinsa, oʻquvchilar uchun qayta hisob-kitob boʻlmaydi, darslar esa oʻqituvchilarning oyligiga kirmaydi. Agar darslar boʻlgan boʻlsa — avval davomatni belgilang",
    "places": [
     "auth/group_lifecycle.py:GroupLifecycle.impact"
    ]
@@ -5969,7 +5969,7 @@
   },
   {
    "ru": "Зависит от {0} — ответьте на неё",
-   "uz": "Bogʻliq: {0} — unga javob bering",
+   "uz": "{0}ga bogʻliq — unga javob bering",
    "places": [
     "auth/import_review_texts.py:result_waits"
    ]
@@ -6011,7 +6011,7 @@
   },
   {
    "ru": "Замены и запросы на уроки, которых больше нет: {0} — закрыты, запись в журнале «Замены»",
-   "uz": "Endi yoʻq darslar boʻyicha almashtirishlar va soʻrovlar: {0} ta — yopildi, yozuv «Almashtirishlar» jurnalida",
+   "uz": "Endi mavjud boʻlmagan darslar boʻyicha almashtirishlar va soʻrovlar: {0} ta — yopildi, yozuv «Almashtirishlar» jurnalida",
    "places": [
     "auth/service.py:AuthService.revise_recurring_lesson"
    ]
@@ -6511,21 +6511,21 @@
   },
   {
    "ru": "Из группы «{0}» уже возвращены деньги: без этого изменения паузы их стало бы меньше. Сначала отмените возврат в группе «{1}»",
-   "uz": "«{0}» guruhidan pul allaqachon qaytarilgan: pauzani bu oʻzgartirishsiz pul kamroq boʻlardi. Avval «{1}» guruhida pul qaytarishni bekor qiling",
+   "uz": "«{0}» guruhidan pul allaqachon qaytarilgan: pauza shunday oʻzgartirilsa, bu guruhdagi pul qaytarilgan summaga yetmay qoladi. Avval «{1}» guruhida pul qaytarishni bekor qiling",
    "places": [
     "auth/logica_service.py:PauseService._others"
    ],
    "sample": {
     "args": [
      "Litsey-A",
-     "Karimov A."
+     "Alfa-2"
     ],
-    "ru": "Из группы «Litsey-A» уже возвращены деньги: без этого изменения паузы их стало бы меньше. Сначала отмените возврат в группе «Karimov A.»",
-    "uz": "«Litsey-A» guruhidan pul allaqachon qaytarilgan: pauzani bu oʻzgartirishsiz pul kamroq boʻlardi. Avval «Karimov A.» guruhida pul qaytarishni bekor qiling"
+    "ru": "Из группы «Litsey-A» уже возвращены деньги: без этого изменения паузы их стало бы меньше. Сначала отмените возврат в группе «Alfa-2»",
+    "uz": "«Litsey-A» guruhidan pul allaqachon qaytarilgan: pauza shunday oʻzgartirilsa, bu guruhdagi pul qaytarilgan summaga yetmay qoladi. Avval «Alfa-2» guruhida pul qaytarishni bekor qiling"
    },
    "read_by": [
-    "переводчик s3",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -6604,7 +6604,7 @@
   },
   {
    "ru": "Изменить с {0}",
-   "uz": "Oʻzgartirish — {0}",
+   "uz": "{0}dan boshlab oʻzgartirish",
    "places": [
     "auth/payroll_price_base.py:PriceBaseService.preview",
     "auth/payroll_price_base.py:PriceBaseService.view"
@@ -7340,7 +7340,7 @@
   },
   {
    "ru": "Месяц зарплаты закрыт: отмена остаётся праздником, решения не ждёт",
-   "uz": "Oylik oyi yopilgan: bekor qilish bayram boʻlib qoladi, qaror kutmaydi",
+   "uz": "Oy yopilgan: bekor qilish «bayram» boʻlib qoladi, qaror kutmaydi",
    "places": [
     "auth/days_off.py:DaysOffService"
    ]
@@ -8471,7 +8471,7 @@
   },
   {
    "ru": "Нельзя изменить цену задним числом: у {N} учеников уже есть оплаты за период, который это затронет ({names}). Разницу за прошлое закройте прощением или возвратом.",
-   "uz": "Narxni orqaga sana bilan oʻzgartirib boʻlmaydi: {N} ta oʻquvchining bu oʻzgarish taʼsir qiladigan davr uchun toʻlovlari bor ({names}). Oʻtgan davr farqini qarzni kechirish yoki pul qaytarish bilan yoping.",
+   "uz": "Narxni oʻtgan sana bilan oʻzgartirib boʻlmaydi: {N} ta oʻquvchining bu oʻzgarish taʼsir qiladigan davr uchun toʻlovlari bor ({names}). Oʻtgan davr farqini qarzni kechirish yoki pul qaytarish bilan yoping.",
    "places": [
     "auth/logica_errors.py:<module>"
    ],
@@ -8481,7 +8481,7 @@
      "Karimov A."
     ],
     "ru": "Нельзя изменить цену задним числом: у Litsey-A учеников уже есть оплаты за период, который это затронет (Karimov A.). Разницу за прошлое закройте прощением или возвратом.",
-    "uz": "Narxni orqaga sana bilan oʻzgartirib boʻlmaydi: Litsey-A ta oʻquvchining bu oʻzgarish taʼsir qiladigan davr uchun toʻlovlari bor (Karimov A.). Oʻtgan davr farqini qarzni kechirish yoki pul qaytarish bilan yoping."
+    "uz": "Narxni oʻtgan sana bilan oʻzgartirib boʻlmaydi: Litsey-A ta oʻquvchining bu oʻzgarish taʼsir qiladigan davr uchun toʻlovlari bor (Karimov A.). Oʻtgan davr farqini qarzni kechirish yoki pul qaytarish bilan yoping."
    },
    "read_by": [
     "переводчик s3",
@@ -8565,7 +8565,7 @@
   },
   {
    "ru": "Нельзя перевести ученика в ту же группу, из которой он переводится",
-   "uz": "Oʻquvchini oʻzi oʻtkazilayotgan guruhga oʻtkazib boʻlmaydi",
+   "uz": "Oʻquvchi qaysi guruhdan oʻtkazilayotgan boʻlsa, uni yana oʻsha guruhga oʻtkazib boʻlmaydi",
    "places": [
     "auth/transfer_rules.py:resolve_sources"
    ]
@@ -8760,21 +8760,21 @@
   },
   {
    "ru": "Никого из {0} не добавляем в {1}",
-   "uz": "Qoʻshilmaydi — {0} tadan hech kim ({1})",
+   "uz": "{0} ta oʻquvchidan hech biri qoʻshilmaydi ({1})",
    "places": [
     "auth/import_review_texts.py:result_add_none"
    ],
    "sample": {
     "args": [
      "3",
-     "Litsey-A"
+     "«Litsey-A»"
     ],
-    "ru": "Никого из 3 не добавляем в Litsey-A",
-    "uz": "Qoʻshilmaydi — 3 tadan hech kim (Litsey-A)"
+    "ru": "Никого из 3 не добавляем в «Litsey-A»",
+    "uz": "3 ta oʻquvchidan hech biri qoʻshilmaydi («Litsey-A»)"
    },
    "read_by": [
-    "переводчик s2",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -9134,7 +9134,7 @@
   },
   {
    "ru": "Оплата и долг взяты из {0}",
-   "uz": "Toʻlov va qarz manbasi — {0}",
+   "uz": "Toʻlov va qarz {0}dan olindi",
    "places": [
     "auth/import_review_texts.py:opening_from"
    ]
@@ -10132,7 +10132,7 @@
   },
   {
    "ru": "Отмечено до введения причин",
-   "uz": "Sabablar kiritilishidan oldin belgilangan",
+   "uz": "Sabablar joriy etilishidan oldin belgilangan",
    "places": [
     "auth/attendance_excuses.py:<module>"
    ]
@@ -10713,7 +10713,7 @@
   },
   {
    "ru": "Перерасчёт за отмены в центре выключен — ученикам ничего не изменится. {0}",
-   "uz": "Markazda bekor qilishlar uchun qayta hisob-kitob oʻchirilgan — oʻquvchilarga hech narsa oʻzgarmaydi. {0}",
+   "uz": "Markazda bekor qilishlar uchun qayta hisob-kitob oʻchirilgan — oʻquvchilar uchun hech narsa oʻzgarmaydi. {0}",
    "places": [
     "auth/cancellation_kind.py:outcome_texts"
    ]
@@ -12369,7 +12369,7 @@
   },
   {
    "ru": "Ручная отмена: вернулась в «Ждут решения»",
-   "uz": "Qoʻlda bekor qilish: «Qaror kutmoqda» boʻlimiga qaytdi",
+   "uz": "Qoʻlda bekor qilish: «Qaror kutayotganlar» boʻlimiga qaytdi",
    "places": [
     "auth/days_off.py:DaysOffService.void"
    ]
@@ -12437,28 +12437,28 @@
   },
   {
    "ru": "Сдвинуть вперёд нельзя: {0} добавили в расписание позже",
-   "uz": "Oldinga surib boʻlmaydi: {0} kunlari jadvalga keyin qoʻshilgan",
+   "uz": "Oldinga surib boʻlmaydi: {0} jadvalga keyin qoʻshilgan",
    "places": [
     "auth/lessons_start.py:LessonsStartService._refuse_later_day"
    ]
   },
   {
    "ru": "Сдвинуть назад нельзя: {0} записан{1} в расписание отдельно",
-   "uz": "Orqaga surib boʻlmaydi: {0} kunlari jadvalga alohida kiritilgan{1}",
+   "uz": "Orqaga surib boʻlmaydi: {0} — jadvalga alohida kiritilgan kun{1}",
    "places": [
     "auth/lessons_start.py:LessonsStartService._refuse_later_day"
    ],
    "sample": {
     "args": [
-     "05.11",
-     "18.12"
+     "juma va shanba",
+     "lar"
     ],
-    "ru": "Сдвинуть назад нельзя: 05.11 записан18.12 в расписание отдельно",
-    "uz": "Orqaga surib boʻlmaydi: 05.11 kunlari jadvalga alohida kiritilgan18.12"
+    "ru": "Сдвинуть назад нельзя: juma va shanba записанlar в расписание отдельно",
+    "uz": "Orqaga surib boʻlmaydi: juma va shanba — jadvalga alohida kiritilgan kunlar"
    },
    "read_by": [
-    "переводчик s3",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -12687,7 +12687,7 @@
   },
   {
    "ru": "Слишком много заявок на регистрацию. Повторите попытку позже или напишите в поддержку.",
-   "uz": "Roʻyxatdan oʻtish uchun arizalar juda koʻp. Keyinroq qayta urinib koʻring yoki yordamga yozing.",
+   "uz": "Roʻyxatdan oʻtish uchun arizalar juda koʻp. Keyinroq qayta urinib koʻring yoki yordam xizmatiga yozing.",
    "places": [
     "auth/router.py:_throttle_apply"
    ]
@@ -12891,28 +12891,28 @@
   },
   {
    "ru": "Сначала отметьте урок {0} — затем уберите ученика",
-   "uz": "Avval darsni belgilang ({0}), keyin oʻquvchini olib tashlang",
+   "uz": "Avval darsda davomatni belgilang ({0}), keyin amalni takrorlang",
    "places": [
     "auth/lesson_not_marked.py:_answer"
    ]
   },
   {
    "ru": "Сначала отметьте уроки у {0} учеников (первый — {1}) — затем уберите их",
-   "uz": "Avval {0} ta oʻquvchining darslarini belgilang (birinchisi — {1}), keyin ularni olib tashlang",
+   "uz": "Avval {0} ta oʻquvchining darslarida davomatni belgilang (birinchisi — {1}), keyin amalni takrorlang",
    "places": [
     "auth/lesson_not_marked.py:_answer"
    ],
    "sample": {
     "args": [
      "3",
-     "05.11"
+     "pa 12.11 va yana 2 ta"
     ],
-    "ru": "Сначала отметьте уроки у 3 учеников (первый — 05.11) — затем уберите их",
-    "uz": "Avval 3 ta oʻquvchining darslarini belgilang (birinchisi — 05.11), keyin ularni olib tashlang"
+    "ru": "Сначала отметьте уроки у 3 учеников (первый — pa 12.11 va yana 2 ta) — затем уберите их",
+    "uz": "Avval 3 ta oʻquvchining darslarida davomatni belgilang (birinchisi — pa 12.11 va yana 2 ta), keyin amalni takrorlang"
    },
    "read_by": [
-    "переводчик s3",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -12969,7 +12969,7 @@
   },
   {
    "ru": "Сообщить о неточности можно за текущий и предыдущий месяц.",
-   "uz": "Noaniqlik haqida joriy va oldingi oy uchun xabar berish mumkin.",
+   "uz": "Xato haqida joriy va oldingi oy uchun xabar berish mumkin.",
    "places": [
     "auth/lesson_remarks.py:<module>"
    ]
@@ -14620,7 +14620,7 @@
   },
   {
    "ru": "Урок отменён. Вернуть его на отметку («Вернуть на отметку») может владелец или администратор с доступом к деньгам",
-   "uz": "Dars bekor qilingan. Uni belgilashga qaytarish («Belgilashga qaytarish») ni markaz egasi yoki toʻlovlarga ruxsati bor administrator qila oladi",
+   "uz": "Dars bekor qilingan. Uni belgilashga («Belgilashga qaytarish») markaz egasi yoki toʻlovlarga ruxsati bor administrator qaytara oladi",
    "places": [
     "auth/service.py:AuthService.save_group_attendance"
    ]
@@ -14641,21 +14641,21 @@
   },
   {
    "ru": "Урок оформлен задним числом: на {0} позже даты урока{1}",
-   "uz": "Dars orqaga sana bilan rasmiylashtirilgan: dars sanasidan {0} keyin{1}",
+   "uz": "Dars oʻtgan sana bilan rasmiylashtirilgan: dars sanasidan {0} keyin{1}",
    "places": [
     "auth/substitution_lists.py:entry_text"
    ],
    "sample": {
     "args": [
-     "05.11",
-     "Litsey-A"
+     "3 kun",
+     "; rasmiylashtirgan: Karimov A."
     ],
-    "ru": "Урок оформлен задним числом: на 05.11 позже даты урокаLitsey-A",
-    "uz": "Dars orqaga sana bilan rasmiylashtirilgan: dars sanasidan 05.11 keyinLitsey-A"
+    "ru": "Урок оформлен задним числом: на 3 kun позже даты урока; rasmiylashtirgan: Karimov A.",
+    "uz": "Dars oʻtgan sana bilan rasmiylashtirilgan: dars sanasidan 3 kun keyin; rasmiylashtirgan: Karimov A."
    },
    "read_by": [
-    "переводчик s3",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -15124,7 +15124,7 @@
   },
   {
    "ru": "Ученик уже не отмечен как пропустивший по уважительной причине",
-   "uz": "Oʻquvchi endi uzrli sabab bilan qoldirgan deb belgilanmagan",
+   "uz": "Oʻquvchi endi darsni uzrli sabab bilan qoldirgan deb belgilanmagan",
    "places": [
     "auth/attendance_excuses.py:AttendanceExcuseService._apply_review"
    ]
@@ -17243,7 +17243,7 @@
   },
   {
    "ru": "выходной «{0}»",
-   "uz": "dam olish kuni «{0}»",
+   "uz": "«{0}» dam olish kuni",
    "places": [
     "auth/days_off.py:DaysOffService._retire"
    ]
@@ -17757,7 +17757,7 @@
   },
   {
    "ru": "ждущая отмена осталась «праздник»: месяц зарплаты закрыт",
-   "uz": "qaror kutayotgan bekor qilish «bayram» boʻlib qoldi: oylik oyi yopilgan",
+   "uz": "qaror kutayotgan bekor qilish «bayram» boʻlib qoldi: oy yopilgan",
    "places": [
     "auth/stored_texts.py:<module>"
    ]
@@ -19484,7 +19484,7 @@
   },
   {
    "ru": "отмена снова «по вине центра»",
-   "uz": "bekor qilish yana markaz aybi bilan boʻldi",
+   "uz": "bekor qilish turi yana «markaz aybi bilan»",
    "places": [
     "auth/stored_texts.py:<module>"
    ]
@@ -19603,7 +19603,7 @@
   },
   {
    "ru": "отработка за {0} назначена на {1}",
-   "uz": "qoldirilgan darsni qaytarish belgilandi (qoldirilgan: {0}, yangi: {1})",
+   "uz": "bekor qilingan dars oʻrniga dars tayinlandi (bekor qilingan: {0}, yangi: {1})",
    "places": [
     "auth/router.py:create_one_off_lesson"
    ],
@@ -19613,11 +19613,11 @@
      "18.12"
     ],
     "ru": "отработка за 05.11 назначена на 18.12",
-    "uz": "qoldirilgan darsni qaytarish belgilandi (qoldirilgan: 05.11, yangi: 18.12)"
+    "uz": "bekor qilingan dars oʻrniga dars tayinlandi (bekor qilingan: 05.11, yangi: 18.12)"
    },
    "read_by": [
-    "переводчик s4",
-    "ведущий"
+    "ведущий",
+    "Opus"
    ]
   },
   {
@@ -21312,21 +21312,21 @@
   },
   {
    "ru": "урок {0} возвращён на отметку",
-   "uz": "dars {0} belgilashga qaytarildi",
+   "uz": "{0} darsi belgilashga qaytarildi",
    "places": [
     "auth/lesson_return_router.py:return_held_lesson"
    ]
   },
   {
    "ru": "урок {0} отменён",
-   "uz": "dars {0} bekor qilindi",
+   "uz": "{0} darsi bekor qilindi",
    "places": [
     "auth/lesson_cancel.py:LessonCancelMixin._cancel_locked"
    ]
   },
   {
    "ru": "урок {0}, причина отмены изменена",
-   "uz": "dars {0}: bekor qilish sababi oʻzgartirildi",
+   "uz": "{0} darsi: bekor qilish sababi oʻzgartirildi",
    "places": [
     "auth/cancellation_kind.py:_watch",
     "auth/cancellation_kind.py:change_cancellation_kind"
@@ -21335,7 +21335,7 @@
   },
   {
    "ru": "урок {0}, урок возвращён",
-   "uz": "dars {0}, dars qaytarildi",
+   "uz": "{0} darsi qaytarildi",
    "places": [
     "auth/lesson_cancel.py:LessonCancelMixin._restore_locked"
    ]
@@ -21656,7 +21656,6 @@
    "places": [
     "auth/cancellation_kind.py:removed_text",
     "auth/group_lifecycle.py:GroupLifecycle._balance_texts",
-    "auth/import_people.py:Resolver._enrol",
     "auth/import_review_texts.py:result_add_all",
     "auth/lesson_substitutions.py:Substitutions._student_busy",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
@@ -21680,6 +21679,14 @@
     "auth/start_day_common.py:shift_text"
    ],
    "same": true
+  },
+  {
+   "ru": "ученика",
+   "uz": "oʻquvchi",
+   "places": [
+    "auth/import_people.py:Resolver._enrol"
+   ],
+   "ctx": "auth/import_people.py:Resolver._enrol"
   },
   {
    "ru": "ученика вернули в день ухода",
@@ -21731,7 +21738,6 @@
    "places": [
     "auth/cancellation_kind.py:removed_text",
     "auth/group_lifecycle.py:GroupLifecycle._balance_texts",
-    "auth/import_people.py:Resolver._enrol",
     "auth/import_review_texts.py:result_add_all",
     "auth/lesson_substitutions.py:Substitutions._student_busy",
     "auth/lessons_start.py:LessonsStartService._answer_notes",
@@ -21755,6 +21761,14 @@
     "auth/start_day_common.py:shift_text"
    ],
    "same": true
+  },
+  {
+   "ru": "учеников",
+   "uz": "oʻquvchilar",
+   "places": [
+    "auth/import_people.py:Resolver._enrol"
+   ],
+   "ctx": "auth/import_people.py:Resolver._enrol"
   },
   {
    "ru": "ученику",

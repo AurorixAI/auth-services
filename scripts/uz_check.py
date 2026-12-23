@@ -109,7 +109,7 @@ def check_strict(missing, russian_only, twin_names, keep=None) -> list:
 
 
 # Words with two translations on purpose: each stands only INSIDE a phrase, or is a template with a substitution (then the place chooses the pair).  A text that reaches the answer alone is found by its words, and with two translations it goes out Russian.
-PARTS_WITH_TWO = {"Оплачено до", "больше", "меньше", "возвращено", "групп", "группах", "группе", "группы", "к оплате {0}", "позже", "прощено {0}", "с {0}", "строка", "строки", "урок"}
+PARTS_WITH_TWO = {"Оплачено до", "больше", "меньше", "возвращено", "групп", "группах", "группе", "группы", "к оплате {0}", "позже", "прощено {0}", "с {0}", "строка", "строки", "урок", "ученика", "учеников"}
 
 
 def check_two_translations(entries, whole=True) -> list:

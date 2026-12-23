@@ -348,7 +348,7 @@ def _income_summary_text(cur, prev, today, received, previous_received, collecte
             diff = f"{than} {abs(pct)}% {'koʻp' if pct > 0 else 'kam'}"
         text = f"{lead} {money(received)} tushdi — {diff}."
     if collected_pct is not None:
-        text += f" Oy oʻqish haqining {collected_pct}% yigʻildi."
+        text += f" Oy uchun oʻqish haqidan yigʻilgan: {collected_pct}%."
     return text
 
 

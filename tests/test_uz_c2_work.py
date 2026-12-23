@@ -311,6 +311,7 @@ def test_the_day_of_a_one_off_lesson_and_the_words_of_a_series(uz):
     oo = load(uz, "auth/one_off_purpose.py")
     assert both(uz, oo.day_label, "2026-11-02") == ("пн 02.11", "du 02.11")
     assert both(uz, oo.day_label, "2026-11-08") == ("вс 08.11", "ya 08.11")
+    assert both(uz, oo.candidate_label, "2026-12-28", "23:00", "23:45") == ("пн 28.12, 23:00–23:45", "du 28.12, 23:00–23:45")
     sd = load(uz, "auth/series_decisions.py", [entry("Если платно", "Agar pullik boʻlsa", ["auth/x.py:<module>"]), entry("Начислено", "Hisoblangan", ["auth/x.py:<module>"])])
     assert both(uz, sd.students_word, 1) == (f"1{NB}ученик", f"1{NB}ta oʻquvchi")
     assert both(uz, sd.students_word, 2)[0] == f"2{NB}ученика" and both(uz, sd.students_word, 11)[0] == f"11{NB}учеников"

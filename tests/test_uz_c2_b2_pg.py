@@ -36,7 +36,7 @@ def test_rows_137_144_the_preview_of_the_price_base(pg_session, clock, uz_dictio
         assert d["students_text"] == f"Hozir 7{NB}ta oʻquvchida individual narx bor."                                                  # row 139
         assert d["example_text"] == f"Misol (joriy maʼlumotlar boʻyicha), noyabr: jami oylik 1{NB}260{NB}000{NB}soʻm oʻrniga 1{NB}575{NB}000{NB}soʻm boʻlar edi — 315{NB}000{NB}soʻm koʻp."    # row 141
         assert d["lines"] == [d["change_text"], d["students_text"], d["example_text"]]
-        assert d["button"] == "Oʻzgartirish — 1-yanvar"
+        assert d["button"] == "1-yanvardan boshlab oʻzgartirish"
         c.put(f"{ORG}/payroll/price-base", json=price_base_body(c, "group"))
         back = c.get(f"{ORG}/payroll/price-base/preview", params={"value": "student"}).json()
         assert back["lines"] == ["1-yanvardagi oʻzgarish bekor qilinadi."] and back["button"] == "Hozirgidek qoldirish"                 # row 137
